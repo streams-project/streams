@@ -115,7 +115,13 @@ where
             .as_ref()
             .is_some_and(|el| root.contains(Some(el.as_ref())));
         if event.shift_key() {
-            let at_first = active.as_ref().is_some_and(|el| el == first.as_ref());
+            // The first control, or a heading over it that holds the keyboard and is no stop itself.
+            let at_first = active.as_ref().is_some_and(|el| {
+                el == first.as_ref()
+                    || first.compare_document_position(el)
+                        & web_sys::Node::DOCUMENT_POSITION_PRECEDING
+                        != 0
+            });
             if at_first || !inside {
                 event.prevent_default();
                 let _ = last.focus();

@@ -566,50 +566,38 @@ struct MacSettingsView: SwiftUI.View {
     // MARK: Who is asking
 
     private var stepUp: some SwiftUI.View {
-        ZStack {
-            Back.opacity(0.72)
-                .contentShape(Rectangle())
-                .onTapGesture {}
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 16) {
-                Text(seen.say("settings.confirm_identity"))
-                    .line(24, 600, high: 36)
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if usesCode {
-                    MacEntryField(label: seen.say("signin.code"), text: $code, entry: .name, focus: $focus, kind: .oneTimeCode, submit: known)
-                } else {
-                    MacPasswordField(
-                        label: seen.say("signin.password"), show: seen.say("signin.password.show"), hide: seen.say("signin.password.hide"),
-                        text: $password, focus: $focus, kind: .password, submit: known
-                    )
-                }
-                if stepUpFailed { MacTrouble(words: seen.say(usesCode ? "error.code" : "error.sign_in")).padding(.top, -14) }
-                HStack(spacing: 12) {
-                    MacWideButton(word: seen.say("common.done"), solid: true, act: known).disabled(stepUpBusy)
-                    MacWideButton(word: seen.say("common.cancel")) { shutStepUp() }
-                        .keyboardShortcut(.escape, modifiers: [])
-                }
-                MacWordButton(word: seen.say(usesCode ? "signin.use_password" : "signin.use_code"), weight: 500) {
-                    if usesCode {
-                        usesCode = false
-                        code = ""
-                        stepUpFailed = false
-                        focus = .password
-                    } else {
-                        Task { await sendCode() }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
+        MacCardOver {
+            Text(seen.say("settings.confirm_identity"))
+                .line(24, 600, high: 36)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if usesCode {
+                MacEntryField(label: seen.say("signin.code"), text: $code, entry: .name, focus: $focus, kind: .oneTimeCode, submit: known)
+            } else {
+                MacPasswordField(
+                    label: seen.say("signin.password"), show: seen.say("signin.password.show"), hide: seen.say("signin.password.hide"),
+                    text: $password, focus: $focus, kind: .password, submit: known
+                )
             }
-            .padding(32)
-            .frame(width: 480)
-            .background(Plate, in: MacRounded(Corner.panel))
-            .overlay(MacRounded(Corner.panel).strokeBorder(Color.white.opacity(0.10)))
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
+            if stepUpFailed { MacTrouble(words: seen.say(usesCode ? "error.code" : "error.sign_in"), over: 0) }
+            HStack(spacing: 12) {
+                MacWideButton(word: seen.say("common.done"), solid: true, act: known).disabled(stepUpBusy)
+                MacWideButton(word: seen.say("common.cancel")) { shutStepUp() }
+                    .keyboardShortcut(.escape, modifiers: [])
+            }
+            MacWordButton(word: seen.say(usesCode ? "signin.use_password" : "signin.use_code"), weight: 500) {
+                if usesCode {
+                    usesCode = false
+                    code = ""
+                    stepUpFailed = false
+                    focus = .password
+                } else {
+                    Task { await sendCode() }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
         }
         .onAppear { focus = .password }
     }
@@ -797,30 +785,6 @@ private struct MacGraveWord: SwiftUI.View {
                 .frame(height: 48)
                 .background(Join.opacity(hovered ? 0.12 : 0), in: MacRounded(Corner.field))
                 .contentShape(MacRounded(Corner.field))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .saysItsWords()
-    }
-}
-
-/// A button as wide as what it is in, 48 high.
-private struct MacWideButton: SwiftUI.View {
-    let word: String
-    var solid = false
-    let act: () -> Void
-    @State private var hovered = false
-
-    var body: some SwiftUI.View {
-        Button(action: act) {
-            Text(word)
-                .brand(16, 600)
-                .foregroundStyle(solid ? Back : .white)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(Color.white.opacity(solid ? (hovered ? 0.84 : 1) : hovered ? 0.20 : 0.14), in: MacRounded(Corner.button))
-                .contentShape(MacRounded(Corner.button))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }

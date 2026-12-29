@@ -1243,6 +1243,21 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(MacPlace.shown(signedIn: false, kids: false), [.languages])
     }
 
+    /// Five faces stand in one row of the smallest window, and wrap where they do not.
+    func testTheFacesStandWhereTheWebsDo() throws {
+        let sheet = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"), encoding: .utf8)
+        for said in ["overflow-y: auto; padding: 88px var(--edge) 56px;", "clamp(28px, 6vw, 48px)", "gap: 24px 32px; margin-top: 44px; }",
+                     "justify-items: center; gap: 14px; width: 152px;", ".person { width: 120px; }", ".people { gap: 24px 18px; margin-top: 32px; }"] {
+            XCTAssertTrue(sheet.contains(said), said)
+        }
+        let wide = MacGateStand(width: 1440, count: 5)
+        XCTAssertEqual([wide.side, wide.gap, wide.first, wide.heading], [152, 32, 44, 48])
+        XCTAssertEqual(wide.rows(5), [0..<5])
+        XCTAssertEqual(MacGateStand(width: 960, count: 5).rows(5), [0..<5])
+        XCTAssertEqual(MacGateStand(width: 700, count: 5).rows(5), [0..<4, 4..<5])
+        XCTAssertEqual(MacGateStand(width: 1440, count: 1).rows(1), [0..<1])
+    }
+
     /// The style sheet is the one place these are decided.
     func testTheAccountPagesStandWhereTheWebsDo() throws {
         let sheet = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"), encoding: .utf8)

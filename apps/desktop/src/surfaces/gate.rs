@@ -1,8 +1,8 @@
 //! Who is watching.
 //!
-//! The faces of one household fit in one line, so they are gathered in the middle of the window
-//! under the question, with nothing else to look at. Where they do not fit they fall back to the
-//! page's own grid: the same page margin, the same count across and the same 8 px gutter as a row
+//! The faces of one household are gathered in the middle of the window under the question, with
+//! nothing else to look at. Where they are too many for the window they fall back to the page's own
+//! grid: the same page margin, the same count across and the same 8 px gutter as a row
 //! of tiles. A face there is a square as tall as a tile, which is the one measurement the
 //! reference gives for anything that size.
 //!
@@ -13,9 +13,9 @@
 use contract::account::Profile;
 use contract::core_msg::Action;
 
-use super::browse::about_wide;
+use super::letters::wide_of;
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
-use super::{Ask, LocalMove, Surface, cards, door, sizes};
+use super::{Ask, LocalMove, Surface, door, settings, sizes};
 
 /// The letter that stands in for a picture of a person: the first of their name.
 pub(super) fn letter(name: &str) -> String {
@@ -57,47 +57,58 @@ struct Stand {
     button: f64,
 }
 
-const NAME_HIGH: f64 = 26.0;
-const NAME_GAP: f64 = 12.0;
-const MANAGE_HIGH: f64 = 46.0;
+/// The website's own measures (`.gate`, `.people`, `.person`, `.gate-manage`).
+const NAME_HIGH: f64 = 24.0;
+const NAME_GAP: f64 = 14.0;
+const MANAGE_HIGH: f64 = 48.0;
+const MANAGE_PAD: f64 = 26.0;
+/// What stays clear over the faces, for the bar, and under them.
+const OVER: f64 = 88.0;
+const UNDER: f64 = 56.0;
+const ROWS_APART: f64 = 24.0;
 
-/// One gathered line where it fits, and the page's grid where it does not.
+/// The faces in the middle of the window, in as many rows as they need, and the page's grid where
+/// they are too many for that.
 fn stand(window: super::Window, count: usize, manage: bool) -> Stand {
     let (wide, high) = (window.wide, window.high);
-    let many = count.max(1) as f64;
-    let compact = wide < 940.0;
+    let side = if wide < 940.0 { 120.0 } else { 152.0 };
     let gap = if wide < 600.0 { 18.0 } else { 32.0 };
-    let room = (sizes::content(wide) - (many - 1.0) * gap) / many;
-    let side = if compact { 120.0_f64 } else { 152.0 }.min(room);
-    let (heading_size, heading_high) = if wide < 600.0 {
-        (28.0, 36.0)
-    } else if compact {
-        (36.0, 46.0)
-    } else {
-        (48.0, 58.0)
-    };
-    let under = if compact { 38.0 } else { 46.0 };
-    let button_gap = if compact { 38.0 } else { 46.0 };
-    let button_room = if manage {
-        button_gap + MANAGE_HIGH
-    } else {
-        0.0
-    };
-    let block = heading_high + under + side + NAME_GAP + NAME_HIGH + button_room;
-    if side >= 88.0 && block + 2.0 * sizes::BAR_HIGH <= high {
-        let top = (high - block) / 2.0;
-        let line = many * side + (many - 1.0) * gap;
-        let from = (wide - line) / 2.0;
-        let faces_y = top + heading_high + under;
+    let under = if wide < 600.0 { 32.0 } else { 44.0 };
+    let heading_size = (wide * 0.06).clamp(28.0, 48.0);
+    let heading_high = heading_size * 1.2;
+    let line = |faces: usize| faces as f64 * (side + gap) - gap;
+    let room = sizes::content(wide);
+    let across = (1..=count.max(1))
+        .rev()
+        .find(|faces| line(*faces) <= room)
+        .unwrap_or(1);
+    let row_high = side + NAME_GAP + NAME_HIGH;
+    let rows = count.max(1).div_ceil(across) as f64;
+    let people = rows * (row_high + ROWS_APART) - ROWS_APART;
+    let foot = if manage { 44.0 + MANAGE_HIGH } else { 0.0 };
+    let spare = high - OVER - UNDER - (heading_high + under + people + foot);
+    if spare >= 0.0 {
+        let top = OVER + spare / 2.0;
+        let first = top + heading_high + under;
         return Stand {
-            heading: Rect::new(sizes::margin(wide), top, sizes::content(wide), heading_high),
+            heading: Rect::new(sizes::margin(wide), top, room, heading_high),
             heading_size,
             faces: (0..count)
-                .map(|place| Rect::new(from + place as f64 * (side + gap), faces_y, side, side))
+                .map(|place| {
+                    let row = place / across;
+                    let from = (wide - line(across.min(count - row * across))) / 2.0;
+                    Rect::new(
+                        from + (place % across) as f64 * (side + gap),
+                        first + row as f64 * (row_high + ROWS_APART),
+                        side,
+                        side,
+                    )
+                })
                 .collect(),
-            button: faces_y + side + NAME_GAP + NAME_HIGH + button_gap,
+            button: first + people + 44.0,
         };
     }
+    let many = count.max(1) as f64;
     let across = sizes::across(wide);
     let shift = if (count as f64) < across {
         (across - many) * sizes::pitch(wide) / 2.0
@@ -112,12 +123,7 @@ fn stand(window: super::Window, count: usize, manage: bool) -> Stand {
         .collect();
     let last = faces.last().map_or(sizes::BAR_HIGH, |face| face.bottom());
     Stand {
-        heading: Rect::new(
-            sizes::margin(wide),
-            sizes::BAR_HIGH - 12.0,
-            sizes::content(wide),
-            40.0,
-        ),
+        heading: Rect::new(sizes::margin(wide), sizes::BAR_HIGH - 12.0, room, 40.0),
         heading_size: 28.0,
         faces,
         button: last + NAME_GAP + NAME_HIGH + 24.0,
@@ -171,11 +177,10 @@ fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile,
             rect,
             on,
             letter(&profile.name),
-            (rect.high * 0.32).max(26.0),
+            if rect.wide < 152.0 { 38.0 } else { 48.0 },
             600,
         )
-        .middle()
-        .displayed(),
+        .middle(),
     );
     scene.add(Part::picture(rect, Corner::Field, wears(place, profile)));
     if managing {
@@ -198,38 +203,38 @@ fn person(surface: &Surface, scene: &mut Scene, place: usize, profile: &Profile,
             Glyph::Edit,
         ));
     }
-    let name_at = Rect::new(
-        rect.x - 8.0,
-        rect.bottom() + NAME_GAP,
-        rect.wide + 16.0,
-        NAME_HIGH,
-    );
-    scene.add(
-        Part::words(name_at, Ink::Text, profile.name.clone(), 18.0, 500)
-            .middle()
-            .opacity(0.92),
-    );
+    name_under(scene, rect, profile.name.clone());
     if profile.has_pin {
         let lock = Rect::new(rect.right() - 34.0, rect.y + 10.0, 24.0, 24.0);
-        scene.add(Part::plate(lock, Ink::Background, Corner::Button).opacity(0.66));
+        scene.add(Part::plate(lock, Ink::Background, Corner::Button).opacity(0.72));
         scene.add(Part::glyph(
-            Rect::new(lock.x + 6.0, lock.y + 6.0, 12.0, 12.0),
+            Rect::new(lock.x + 5.0, lock.y + 5.0, 14.0, 14.0),
             Ink::Text,
             Glyph::Lock,
         ));
     }
     if profile.kids {
         let words = surface.text("profile.badge.kids");
-        let badge_w = (words.chars().count() as f64 * 8.0 + 18.0).clamp(46.0, rect.wide - 12.0);
+        let badge_w = (wide_of(&words, 12.0, 700) + 20.0).min(rect.wide - 20.0);
         let badge = Rect::new(
             rect.right() - badge_w - 10.0,
             rect.bottom() - 32.0,
             badge_w,
             22.0,
         );
-        scene.add(Part::plate(badge, Ink::Background, Corner::ChipEnd).opacity(0.72));
-        scene.add(Part::words(badge, Ink::Text, words, 12.0, 600).middle());
+        scene.add(Part::plate(badge, Ink::Background, Corner::Button).opacity(0.72));
+        scene.add(Part::words(badge, Ink::Text, words, 12.0, 700).middle());
     }
+}
+
+/// The name under a face.
+fn name_under(scene: &mut Scene, face: Rect, name: String) {
+    let at = Rect::new(face.x, face.bottom() + NAME_GAP, face.wide, NAME_HIGH);
+    scene.add(
+        Part::words(at, Ink::Text, name, 18.0, 500)
+            .middle()
+            .opacity(0.80),
+    );
 }
 
 /// The place for one more profile.
@@ -241,7 +246,7 @@ fn add_tile(surface: &Surface, scene: &mut Scene, rect: Rect) {
             .touched(Touch::Does(Ask::Local(LocalMove::AddProfile)))
             .saying(words.clone()),
     );
-    let side = 40.0;
+    let side = 44.0;
     scene.add(
         Part::glyph(
             Rect::new(
@@ -255,47 +260,32 @@ fn add_tile(surface: &Surface, scene: &mut Scene, rect: Rect) {
         )
         .opacity(0.8),
     );
-    scene.add(
-        Part::words(
-            Rect::new(
-                rect.x - 8.0,
-                rect.bottom() + NAME_GAP,
-                rect.wide + 16.0,
-                NAME_HIGH,
-            ),
-            Ink::Text,
-            words,
-            18.0,
-            500,
-        )
-        .middle()
-        .opacity(0.74),
-    );
+    name_under(scene, rect, words);
 }
 
 /// The card that makes one more profile: its name, and whether it is a child's.
 fn adder(surface: &Surface, scene: &mut Scene) {
-    let wide = scene.window.wide;
-    let inset = if wide < 600.0 { 20.0 } else { 32.0 };
-    let (_, head_high) = sizes::row_title(wide);
-    let (_, line_high) = sizes::body_type(wide);
-    let pill = sizes::pill(wide);
+    let inside = card_wide(scene, 480.0) - 2.0 * CARD_PAD;
+    let wrong = surface.trouble();
+    let wrong_high = wrong.as_deref().map_or(0.0, |words| wrong_high(words, inside));
     let gap = 16.0;
-    let card = middle_card(
-        scene,
-        head_high + line_high + 3.0 * pill + 3.0 * gap + 2.0 * inset,
-    );
-    let mut at = Rect::new(
-        card.x + inset,
-        card.y + inset,
-        (card.wide - 2.0 * inset).max(0.0),
-        0.0,
-    );
-    at.y += cards::heading(scene, at, &surface.text("profile.add")) + gap;
-    at.y += cards::field(surface, scene, at, Field::ProfileName, "profile.name") + gap;
+    let more = if wrong.is_some() { wrong_high + gap } else { 0.0 };
+    let high = 36.0 + door::FIELD_HIGH + 48.0 + more + 48.0 + 3.0 * gap + 2.0 * CARD_PAD;
+    let mut at = middle_card(scene, 480.0, high);
+    at.high = 36.0;
+    scene.add(Part::words(
+        at,
+        Ink::Text,
+        surface.text("profile.add"),
+        24.0,
+        600,
+    ));
+    at.y += 36.0 + gap;
+    let field = Rect::new(at.x, at.y, at.wide, door::FIELD_HIGH);
+    door::entry(surface, scene, field, Field::ProfileName, "profile.name");
+    at.y += door::FIELD_HIGH + gap;
     let words = surface.text("profile.add.kids");
-    let row = Rect::new(at.x, at.y, at.wide, pill);
-    let track = Rect::new(row.right() - 46.0, row.y + (pill - 26.0) / 2.0, 46.0, 26.0);
+    let row = Rect::new(at.x, at.y, at.wide, 48.0);
     let answer = surface.text(if surface.new_kids {
         "profile.add.kids.yes"
     } else {
@@ -308,96 +298,130 @@ fn adder(surface: &Surface, scene: &mut Scene) {
             .saying(format!("{words} {answer}")),
     );
     scene.add(Part::words(
-        Rect::new(row.x, row.y, row.wide - 62.0, row.high),
+        Rect::new(row.x, row.y, row.wide - 60.0, row.high),
         Ink::Text,
         words,
         16.0,
         500,
     ));
-    scene.add(if surface.new_kids {
-        Part::plate(track, Ink::Accent, Corner::Button)
-    } else {
-        Part::plate(track, Ink::Text, Corner::Button).opacity(0.22)
-    });
-    let knob = if surface.new_kids {
-        track.right() - 23.0
-    } else {
-        track.x + 3.0
-    };
-    scene.add(Part::plate(
-        Rect::new(knob, track.y + 3.0, 20.0, 20.0),
-        Ink::Text,
-        Corner::Button,
-    ));
-    at.y += pill + gap;
-    pair(
+    settings::switch(
+        scene,
+        Rect::new(row.right() - 44.0, row.y + 11.0, 44.0, 26.0),
+        surface.new_kids,
+    );
+    at.y += 48.0 + gap;
+    if let Some(words) = wrong {
+        say_wrong(scene, Rect::new(at.x, at.y, at.wide, wrong_high), words);
+        at.y += more;
+    }
+    answers(
         surface,
         scene,
         at,
-        (Ink::Text, Ink::Background),
         Ask::Local(LocalMove::SaveProfile),
-        LocalMove::CloseProfile,
+        Ask::Local(LocalMove::CloseProfile),
     );
 }
 
-/// A card this tall over the faces, in the middle of the window.
-fn middle_card(scene: &mut Scene, high: f64) -> Rect {
-    let wide = scene.window.wide;
-    let card_wide = sizes::content(wide).min(480.0);
+/// A card's room round what is in it, and the line round the card.
+pub(super) const CARD_PAD: f64 = 33.0;
+
+fn card_wide(scene: &Scene, most: f64) -> f64 {
+    sizes::content(scene.window.wide).min(most)
+}
+
+/// A card this tall over what the page shows, in the middle of the window. Returns the room in it.
+pub(super) fn middle_card(scene: &mut Scene, most: f64, high: f64) -> Rect {
+    let wide = card_wide(scene, most);
     let card = Rect::new(
-        (wide - card_wide) / 2.0,
-        ((scene.window.high - high) / 2.0).max(sizes::BAR_HIGH),
-        card_wide,
+        (scene.window.wide - wide) / 2.0,
+        ((scene.window.high - high) / 2.0).max(24.0),
+        wide,
         high,
     );
-    scene.add(Part::plate(card, Ink::Surface, Corner::Panel).border(Ink::Text, 0.10, 1.0));
-    card
+    scene.add(
+        Part::plate(card, Ink::Surface, Corner::Panel)
+            .border(Ink::Text, 0.10, 1.0)
+            .touched(Touch::Does(Ask::Local(LocalMove::Noop))),
+    );
+    Rect::new(
+        card.x + CARD_PAD,
+        card.y + CARD_PAD,
+        card.wide - 2.0 * CARD_PAD,
+        0.0,
+    )
+}
+
+/// How high the words of what went wrong are in a card this wide inside.
+pub(super) fn wrong_high(words: &str, inside: f64) -> f64 {
+    22.0 * settings::lines(words, 15.0, 500, inside - WRONG_IN)
+}
+
+/// The mark before what went wrong, and the room after it.
+const WRONG_IN: f64 = 26.0;
+
+/// What went wrong, beside the lines it is about.
+pub(super) fn say_wrong(scene: &mut Scene, at: Rect, words: String) {
+    scene.add(Part::glyph(
+        Rect::new(at.x, at.y + 2.0, 18.0, 18.0),
+        Ink::Join,
+        Glyph::Alert,
+    ));
+    scene.add(
+        Part::words(
+            Rect::new(at.x + WRONG_IN, at.y, at.wide - WRONG_IN, at.high),
+            Ink::Text,
+            words,
+            15.0,
+            500,
+        )
+        .leading(22.0),
+    );
 }
 
 /// Yes and no, side by side across this column.
-fn pair(
-    surface: &Surface,
-    scene: &mut Scene,
-    at: Rect,
-    (ink, on): (Ink, Ink),
-    yes: Ask,
-    no: LocalMove,
-) {
-    let gap = 16.0;
-    let half = (at.wide - gap) / 2.0;
-    cards::button(
-        scene,
-        Rect::new(at.x, at.y, half, 0.0),
-        ink,
-        on,
-        &surface.text("common.done"),
-        yes,
-    );
-    cards::button(
-        scene,
-        Rect::new(at.x + half + gap, at.y, half, 0.0),
-        Ink::Raised,
-        Ink::Text,
-        &surface.text("common.cancel"),
-        Ask::Local(no),
-    );
+pub(super) fn answers(surface: &Surface, scene: &mut Scene, at: Rect, yes: Ask, no: Ask) {
+    let half = (at.wide - 12.0) / 2.0;
+    let no_at = Rect::new(at.x + half + 12.0, at.y, half, 48.0);
+    for (button, label, on, alpha, ask) in [
+        (
+            Rect::new(at.x, at.y, half, 48.0),
+            "common.done",
+            Ink::Background,
+            1.0,
+            yes,
+        ),
+        (no_at, "common.cancel", Ink::Text, 0.16, no),
+    ] {
+        let words = surface.text(label);
+        scene.add(
+            Part::plate(button, Ink::Text, Corner::Button)
+                .opacity(alpha)
+                .touched(Touch::Does(ask))
+                .saying(words.clone()),
+        );
+        scene.add(Part::words(button, on, words, 16.0, 600).middle());
+    }
 }
 
 /// The card that asks for a PIN, over the faces.
 fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
-    let wide = scene.window.wide;
-    let inset = if wide < 600.0 { 20.0 } else { 32.0 };
-    let gap = 24.0;
+    let gap = 20.0;
     let words = surface.text("profile.pin.enter");
-    let inside = sizes::content(wide).min(480.0) - 2.0 * inset;
-    let words_high = 28.0 * door::lines(&words, 20.0, inside);
-    let high = words_high + door::BOX_HIGH + sizes::pill(wide) + 2.0 * gap + 2.0 * inset;
-    let card = middle_card(scene, high);
-    let mut at = Rect::new(card.x + inset, card.y + inset, inside, words_high);
+    let inside = card_wide(scene, 400.0) - 2.0 * CARD_PAD;
+    let words_high = 28.0 * settings::lines(&words, 20.0, 600, inside);
+    let high = words_high + door::BOX_HIGH + 48.0 + 2.0 * gap + 2.0 * CARD_PAD;
+    let mut at = middle_card(scene, 400.0, high);
     scene.add(
-        Part::words(at, Ink::Text, words, 20.0, 600)
-            .middle()
-            .leading(28.0),
+        Part::words(
+            Rect::new(at.x, at.y, at.wide, words_high),
+            Ink::Text,
+            words,
+            20.0,
+            600,
+        )
+        .middle()
+        .leading(28.0),
     );
     at.y += words_high + gap;
     door::digit_boxes(
@@ -409,16 +433,15 @@ fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
         "say.pin",
     );
     at.y += door::BOX_HIGH + gap;
-    cards::button(
+    answers(
+        surface,
         scene,
         at,
-        Ink::Accent,
-        Ink::AccentText,
-        &surface.text("common.done"),
         Ask::Act(Action::EnterProfile {
             profile: profile.to_owned(),
             pin: Some(surface.text_in(Field::Pin).to_owned()),
         }),
+        Ask::Local(LocalMove::CancelPin),
     );
 }
 
@@ -432,7 +455,7 @@ fn veil(surface: &Surface, scene: &mut Scene, away: LocalMove) {
             Ink::Background,
             Corner::Square,
         )
-        .opacity(0.78)
+        .opacity(0.72)
         .touched(Touch::Does(Ask::Local(away)))
         .saying(surface.text("common.cancel")),
     );
@@ -465,9 +488,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 "profiles.who"
             }),
             at.heading_size,
-            800,
+            700,
         )
-        .displayed()
+        .spaced(-0.025)
         .middle(),
     );
     for (place, (profile, face)) in surface.profiles.iter().zip(&at.faces).enumerate() {
@@ -483,47 +506,32 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             "profiles.manage"
         });
         // The pencil and the words after it take the middle of the pill together.
-        let pencil = if surface.managing { 0.0 } else { 25.0 };
-        let words_w = about_wide(&words, 15.0) * 1.02;
-        let button_w = (words_w + pencil + 48.0).min(sizes::content(wide));
+        let pencil = if surface.managing { 0.0 } else { 18.0 + 10.0 };
+        let words_w = wide_of(&words, 15.0, 600);
+        let button_w = (words_w + pencil + 2.0 * MANAGE_PAD).min(sizes::content(wide));
         let button = Rect::new((wide - button_w) / 2.0, at.button, button_w, MANAGE_HIGH);
-        let (plate, on) = if surface.managing {
-            (
-                Part::plate(button, Ink::Text, Corner::Button),
-                Ink::Background,
-            )
+        let (alpha, on) = if surface.managing {
+            (1.0, Ink::Background)
         } else {
-            (
-                Part::plate(button, Ink::Text, Corner::Button).opacity(0.14),
-                Ink::Text,
-            )
+            (0.14, Ink::Text)
         };
         scene.add(
-            plate
+            Part::plate(button, Ink::Text, Corner::Button)
+                .opacity(alpha)
                 .touched(Touch::Does(Ask::Local(LocalMove::ManageProfiles)))
                 .saying(words.clone()),
         );
-        if surface.managing {
-            scene.add(Part::words(button, on, words, 15.0, 600).middle());
-        } else {
+        if !surface.managing {
             scene.add(Part::glyph(
-                Rect::new(button.x + 24.0, button.y + 15.0, 16.0, 16.0),
+                Rect::new(button.x + MANAGE_PAD, button.y + 15.0, 18.0, 18.0),
                 on,
                 Glyph::Edit,
             ));
-            scene.add(Part::words(
-                Rect::new(
-                    button.x + 24.0 + pencil,
-                    button.y,
-                    button.wide - 36.0 - pencil,
-                    button.high,
-                ),
-                on,
-                words,
-                15.0,
-                600,
-            ));
         }
+        // To the far edge, so a word a hair wider than it was counted is not cut.
+        let from = button.x + MANAGE_PAD + pencil;
+        let words_at = Rect::new(from, button.y, button.right() - from, button.high);
+        scene.add(Part::words(words_at, on, words, 15.0, 600));
     }
     if let Some(profile) = &surface.locked {
         veil(surface, scene, LocalMove::CancelPin);
@@ -536,11 +544,11 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::reading::english;
+    use super::super::reading::{english, source};
     use super::super::scene::Field;
     use super::super::tests::a_profile;
     use super::super::{Ask, Face, Surface, Window, sizes};
-    use super::face_at;
+    use super::{face_at, stand};
     use crate::host::{Reply, Turn, WIRE};
     use contract::account::{ProfileCreate, ProfileList, ProfileUpdate};
     use contract::core_msg::{Action, GateView, HttpMethod, SessionState, SessionView, View};
@@ -600,6 +608,36 @@ mod tests {
                 "at {wide}"
             );
         }
+    }
+
+    /// The web's style sheet says where the faces stand, and this file only repeats it.
+    #[test]
+    fn the_faces_stand_where_the_website_puts_them() {
+        let sheet = source("apps/web/style.css");
+        for said in [
+            "overflow-y: auto; padding: 88px var(--edge) 56px;",
+            "& h1 { font-size: clamp(28px, 6vw, 48px); line-height: 1.2; font-weight: 700; letter-spacing: -0.025em;",
+            "justify-content: center; gap: 24px 32px; margin-top: 44px; }",
+            "justify-items: center; gap: 14px; width: 152px;",
+            "font-size: 18px; line-height: 24px; font-weight: 500; text-overflow: ellipsis;",
+            "min-height: 48px; margin-top: 44px; padding: 0 26px;",
+            ".person { width: 120px; }",
+            ".people { gap: 24px 18px; margin-top: 32px; }",
+        ] {
+            assert!(sheet.contains(said), "the style sheet no longer says {said}");
+        }
+        let near = |at: f64, wanted: f64| assert!((at - wanted).abs() < 0.01, "{at} is not {wanted}");
+        let at = stand(Window::new(1440.0, 900.0), 5, true);
+        near(at.heading.y, 274.2);
+        near(at.faces[0].x, 276.0);
+        near(at.faces[4].right(), 1164.0);
+        near(at.faces[0].y, 375.8);
+        near(at.button, 609.8);
+        // Five of them stand in one row of the smallest window, and wrap where they do not.
+        assert_eq!(stand(Window::new(960.0, 700.0), 5, true).faces[4].y, stand(Window::new(960.0, 700.0), 5, true).faces[0].y);
+        let two = stand(Window::new(700.0, 900.0), 5, true);
+        near(two.faces[4].y - two.faces[0].y, 120.0 + 14.0 + 24.0 + 24.0);
+        near(two.faces[4].x + 60.0, 350.0);
     }
 
     /// The faces sit on the same grid the rows do: the page margin, the row's pitch, and the count

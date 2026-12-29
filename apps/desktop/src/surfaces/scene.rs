@@ -449,6 +449,8 @@ pub enum Mark {
         loud: Option<String>,
         /// Stretches that are heavier, or lead somewhere and are underlined.
         marked: Vec<Stretch>,
+        /// Room between the letters, in ems. Below nothing draws them together.
+        spaced: f64,
     },
     /// A numeral that starts at its box's start and is written on its foot: a line of this part's ink
     /// round the page's own ground.
@@ -654,6 +656,7 @@ impl Part {
                 ticket: None,
                 loud: None,
                 marked: Vec::new(),
+                spaced: 0.0,
             },
             touch: None,
             says: String::new(),
@@ -725,6 +728,15 @@ impl Part {
     pub fn loud(mut self, stretch: impl Into<String>) -> Self {
         if let Mark::Words { loud, .. } = &mut self.mark {
             *loud = Some(stretch.into());
+        }
+        self
+    }
+
+    /// The same words, with this much room between the letters, in ems.
+    #[must_use]
+    pub fn spaced(mut self, ems: f64) -> Self {
+        if let Mark::Words { spaced, .. } = &mut self.mark {
+            *spaced = ems;
         }
         self
     }

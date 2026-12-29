@@ -339,16 +339,15 @@ struct MacSignInView: SwiftUI.View {
 /// What went wrong, beside the lines it is about.
 struct MacTrouble: SwiftUI.View {
     let words: String
+    /// The room over it, where what it stands under leaves none.
+    var over: CGFloat = 14
 
     var body: some SwiftUI.View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Join)
-                .accessibilityHidden(true)
-            Text(words).brand(15, 500).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 8) {
+            MacDrawn(drawing: .alert, size: 18, tint: Join).padding(.top, 2)
+            Text(words).line(15, 500, high: 22).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 14)
+        .padding(.top, over)
     }
 }
 

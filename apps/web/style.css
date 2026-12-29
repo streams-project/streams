@@ -277,7 +277,7 @@ button { cursor: pointer; border: 0; background: none; }
 .trouble { color: var(--join); font-size: 14px; }
 
 .gate { position: fixed; inset: 0; z-index: 40; display: grid; align-content: safe center; justify-items: center; overflow-y: auto; padding: 88px var(--edge) 56px; background: var(--wash), var(--background);
-  & h1 { font-size: clamp(28px, 6vw, 48px); line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; text-align: center; }
+  & h1 { font-size: clamp(28px, 6vw, 48px); line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; text-align: center; outline: none; }
   & .door-top { position: absolute; top: 0; inset-inline: 0; }
 }
 .people { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px 32px; margin-top: 44px; }
@@ -307,10 +307,10 @@ button { cursor: pointer; border: 0; background: none; }
 /* A card over the faces: a new profile, or a PIN. */
 .gate-card { position: fixed; inset: 0; z-index: 4; display: grid; align-content: safe center; justify-items: center; overflow-y: auto; padding: calc(var(--unit) * 6) var(--edge); background: color-mix(in srgb, var(--background) 72%, transparent); }
 .pin { display: grid; justify-items: center; gap: calc(var(--unit) * 5); width: min(400px, 100%); padding: calc(var(--unit) * 8); border-radius: var(--radius-panel); background: var(--surface); border: 1px solid rgb(from var(--text) r g b / 10%);
-  & h2 { font-size: 20px; font-weight: 600; text-align: center; }
+  & h2 { font-size: 20px; line-height: 28px; font-weight: 600; text-align: center; }
   & .boxes { width: 100%; margin-top: 0; }
   & .row-of-buttons { width: 100%; margin-top: 0; }
-  & .row-of-buttons > * { flex: 1; }
+  & .row-of-buttons > * { flex: 1; min-height: 48px; }
 }
 
 .top { position: fixed; z-index: 20; top: 0; inset-inline: 0; display: flex; align-items: center; gap: calc(var(--unit) * 6); min-height: 80px; padding: 0 var(--edge); background: linear-gradient(rgb(from var(--background) r g b / 70%), rgb(from var(--background) r g b / 65.3%) 16.67%, rgb(from var(--background) r g b / 52.5%) 33.33%, rgb(from var(--background) r g b / 35%) 50%, rgb(from var(--background) r g b / 17.5%) 66.67%, rgb(from var(--background) r g b / 4.7%) 83.33%, transparent); transition: background-color 200ms linear;
@@ -1374,7 +1374,7 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   & form { display: grid; gap: 16px; }
   & .row-of-buttons > * { flex: 1; min-height: 48px; }
 }
-.settings-other-way { display: block; margin: 20px auto 0; color: var(--text); font-size: 16px; font-weight: 500; line-height: 24px;
+.settings-other-way { display: block; margin: 4px auto 0; color: var(--text); font-size: 16px; font-weight: 500; line-height: 24px;
   &:hover { text-decoration: underline; }
 }
 /* No room beside the page for the list: it is one line over it, and scrolls. */
@@ -1454,8 +1454,8 @@ body:has(.watch) .notice { bottom: calc(var(--unit) * 28); }
   border-radius: var(--radius-panel);
   background: var(--surface);
   border: 1px solid rgb(from var(--text) r g b / 10%);
-  & h2 { font-size: 24px; font-weight: 600; }
-  & .entry { margin: 0; }
+  & h2 { font-size: 24px; line-height: 36px; font-weight: 600; }
+  & .entry, & .door-trouble { margin: 0; }
   & .row-of-buttons { margin-top: 0; }
   & > .row-of-buttons > * { flex: 1; min-height: 48px; }
 }

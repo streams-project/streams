@@ -67,6 +67,7 @@ struct PartDTO: Decodable, Equatable {
     let ticket: TicketDTO?
     let loud: String?
     let marked: [[Int]]?
+    let spaced: Double?
     let turn: Double?
     let across: Int?
     let dark: String?
@@ -703,17 +704,19 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     ctx.restoreGraphicsState()
 }
 
-func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, marked: [[Int]] = [], markedColor: NSColor = .white, underline: Bool = false) {
+func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, marked: [[Int]] = [], markedColor: NSColor = .white, spaced: CGFloat = 0, underline: Bool = false) {
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     let font = brandFont(size, weight)
     let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-    let attrs: [NSAttributedString.Key: Any] = [
+    var attrs: [NSAttributedString.Key: Any] = [
         .font: font,
         ink: color.cgColor,
         .writingDirection: [(rtl ? NSWritingDirection.rightToLeft : .leftToRight).rawValue | NSWritingDirectionFormatType.embedding.rawValue],
         .paragraphStyle: para
     ]
+    // On top of the typeface's own pairs. A room of nothing, said out loud, would take those away.
+    if spaced != 0 { attrs[NSAttributedString.Key(kCTTrackingAttributeName as String)] = size * spaced }
     func written() -> NSAttributedString {
         let out = NSMutableAttributedString(string: str, attributes: attrs)
         var whole = NSRange(location: 0, length: out.length)
@@ -1516,7 +1519,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":
             if let across = part.across, across > 0, let dark = part.dark {
@@ -2564,6 +2567,7 @@ fn scene_to_painter_json(
                     ticket,
                     loud,
                     marked,
+                    spaced,
                     ..
                 } => serde_json::json!({
                     "kind": "words",
@@ -2581,6 +2585,7 @@ fn scene_to_painter_json(
                     "leading": leading,
                     "day": day,
                     "loud": loud,
+                    "spaced": spaced,
                     "marked": marked
                         .iter()
                         .map(|stretch| [stretch.from, stretch.long, usize::from(stretch.link)])

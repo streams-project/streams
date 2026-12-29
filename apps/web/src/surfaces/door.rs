@@ -74,6 +74,7 @@ const NEW_PASSWORD: &str = "recovery-password";
 const NAME: &str = "join-name";
 const CODE: &str = "signin-code";
 const DEVICE_CODE: &str = "activate-code";
+const GATE_HEAD: &str = "gate-head";
 
 /// Put the keyboard on a line once the page that holds it is drawn.
 pub(super) fn put_on(id: &str) {
@@ -953,6 +954,9 @@ pub fn Profiles() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let gate = NodeRef::<leptos::html::Div>::new();
     focus::trap_modal(gate);
+    // The faces are still on their way, so the keyboard waits on the question before them. The first
+    // Tab from there is the first face.
+    put_on(GATE_HEAD);
     let pin_for = RwSignal::new(None::<String>);
     let pin = RwSignal::new(String::new());
     let managing = RwSignal::new(false);
@@ -1096,14 +1100,17 @@ pub fn Profiles() -> impl IntoView {
     let said = move || {
         trouble.get().map(|key| {
             view! {
-                <p class="trouble" role="alert">{label_text(shared, key)}</p>
+                <p class="door-trouble" role="alert">
+                    {icons::icon(icons::ALERT)}
+                    <span>{label_text(shared, key)}</span>
+                </p>
             }
         })
     };
     // The faces go while a profile's page is open, so nothing behind it can be pressed or read.
     let faces = move || {
         view! {
-            <h1>{move || label_text(shared, if managing.get() { "profiles.manage" } else { "profiles.who" })}</h1>
+            <h1 id=GATE_HEAD tabindex="-1">{move || label_text(shared, if managing.get() { "profiles.manage" } else { "profiles.who" })}</h1>
             <div class="people" inert=card_open>
                 {move || shared.profiles.get().into_iter().enumerate().map(|(place, profile)| {
                     let chosen = profile.clone();

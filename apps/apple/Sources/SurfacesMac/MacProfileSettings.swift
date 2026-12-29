@@ -68,31 +68,35 @@ struct MacProfileSettings: SwiftUI.View {
         GeometryReader { geo in
             let beside = geo.size.width >= 920
             let margin = macPageMargin(for: geo.size.width)
+            let apart: CGFloat = beside ? 32 : 24
             VStack(spacing: 0) {
                 MacEntranceBar(brand: seen.brand, rtl: seen.rtl, back: nil) { EmptyView() }
                 ScrollView {
                     ZStack(alignment: .topLeading) {
-                        arrow.padding(.leading, beside ? 0 : -12)
+                        arrow.padding(.leading, beside ? 0 : -12).padding(.top, beside ? 4 : 0)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(title)
-                                .brand(beside ? 40 : 30, 700)
-                                .tracking(-0.8)
+                                .tracking(beside ? -1 : -0.75)
+                                .line(beside ? 40 : 30, 700, high: beside ? 48 : 38)
                                 .foregroundStyle(.white)
                                 .accessibilityAddTraits(.isHeader)
                             if let help {
                                 Text(help)
-                                    .brand(17)
+                                    .line(17, high: 24)
                                     .foregroundStyle(Muted)
-                                    .padding(.top, 8)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.top, apart - 16)
                             }
-                            content.padding(.top, 32)
+                            // The page's name has 4 of room under it, and a form keeps its parts closer.
+                            content(width: min(690, geo.size.width - 2 * margin), apart: apart)
+                                .padding(.top, help == nil ? apart + 4 : isForm ? 24 : apart)
                         }
                         .frame(maxWidth: 690, alignment: .leading)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, beside ? 0 : 60)
+                        .padding(.top, beside ? 4 : 52)
                     }
                     .padding(.horizontal, margin)
-                    .padding(.top, 28)
+                    .padding(.top, 8)
                     .padding(.bottom, 48)
                 }
                 .id(page)
@@ -174,12 +178,14 @@ struct MacProfileSettings: SwiftUI.View {
         }
     }
 
-    @ViewBuilder private var content: some SwiftUI.View {
+    private var isForm: Bool { [.password, .pin, .pinAgain].contains(page) }
+
+    @ViewBuilder private func content(width: CGFloat, apart: CGFloat) -> some SwiftUI.View {
         switch page {
         case .all: all
         case .edit: edit
-        case .icon: icons
-        case .language: speech
+        case .icon: icons(width)
+        case .language: speech(apart)
         case .password, .pin, .pinAgain: lock
         }
     }
@@ -206,7 +212,7 @@ struct MacProfileSettings: SwiftUI.View {
                     row("age", age.name, age.help, act: nil) { MacDrawn(drawing: .shared("icon_person")) }.parted()
                 }
             }
-            if let trouble { MacTrouble(words: trouble) }
+            if let trouble { MacTrouble(words: trouble, over: 0) }
             // The first profile of an account stays with it, so it has no such button.
             if !person.main { end }
         }
@@ -230,27 +236,22 @@ struct MacProfileSettings: SwiftUI.View {
     private var end: some SwiftUI.View {
         Group {
             if asking {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(seen.say("profile.delete.ask")).brand(17, 500).foregroundStyle(.white)
-                    HStack(spacing: 12) {
-                        pill(seen.say("profile.delete"), Join, act: remove)
-                            .accessibilityIdentifier("profile.delete.yes")
-                        pill(seen.say("common.cancel"), .white.opacity(0.14)) { asking = false }
+                MacCard {
+                    MacConfirm(ask: seen.say("profile.delete.ask"), yes: seen.say("profile.delete"), no: seen.say("common.cancel"), grave: true, go: remove) {
+                        asking = false
                     }
+                    .disabled(busy)
+                    .accessibilityIdentifier("profile.delete.ask")
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Plate, in: MacRounded(Corner.card))
-                .overlay(MacRounded(Corner.card).strokeBorder(Color.white.opacity(0.08)))
             } else {
                 Button { asking = true } label: {
                     Text(seen.say("profile.delete"))
                         .brand(16, 600)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 26)
+                        .padding(.horizontal, 25)
                         .frame(height: 52)
                         .background(Color.white.opacity(hovered == "delete" ? 0.06 : 0), in: MacRounded(Corner.button))
-                        .overlay(MacRounded(Corner.button).strokeBorder(Color.white.opacity(0.34)))
+                        .overlay(MacRounded(Corner.button).strokeBorder(Color.white.opacity(0.30)))
                         .contentShape(MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
@@ -281,7 +282,7 @@ struct MacProfileSettings: SwiftUI.View {
             .says(seen.say("say.avatar_pick"))
             .accessibilityIdentifier("profile.icon")
             MacEntryField(label: seen.say("profile.name"), text: $name, entry: .name, focus: $focus, submit: save)
-            if let trouble { MacTrouble(words: trouble) }
+            if let trouble { MacTrouble(words: trouble, over: 0) }
             HStack(spacing: 12) {
                 MacPill(word: seen.say("common.save"), busy: busy, waiting: busy, act: save)
                     .accessibilityIdentifier("profile.save")
@@ -297,24 +298,35 @@ struct MacProfileSettings: SwiftUI.View {
         return worn
     }
 
-    private var icons: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 32) {
+    /// As many across as 84 leaves room for, each as wide as that makes it.
+    private func icons(_ width: CGFloat) -> some SwiftUI.View {
+        let gap: CGFloat = 12
+        let across = max(1, ((width + gap) / (84 + gap)).rounded(.down))
+        let side = (width - (across - 1) * gap) / across
+        return VStack(alignment: .leading, spacing: 32) {
             ForEach(sets, id: \.name) { set in
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(set.name).brand(18, 500).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 12)], alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: gap) {
+                    Text(set.name).line(18, 500, high: 24).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.fixed(side), spacing: gap), count: Int(across)),
+                        alignment: .leading, spacing: gap
+                    ) {
                         ForEach(Array(set.pictures.enumerated()), id: \.element.path) { place, picture in
                             Button {
                                 avatar = picture.path
                                 turn(.edit)
                             } label: {
-                                face(wearing(picture.path), 84)
-                                    .overlay {
-                                        let on = avatar == picture.path || hovered == picture.path
-                                        RoundedRectangle(cornerRadius: Corner.field + 2, style: .continuous)
-                                            .stroke(Color.white.opacity(on ? 1 : 0), lineWidth: 2.5)
-                                            .padding(-3)
-                                    }
+                                ProfileAvatar(
+                                    pictures: shell.pictures, profile: wearing(picture.path), server: seen.server,
+                                    size: side, cornerRadius: Corner.card
+                                )
+                                .overlay {
+                                    // 2 wide and 2 clear of the picture.
+                                    let on = avatar == picture.path || hovered == picture.path
+                                    RoundedRectangle(cornerRadius: Corner.card + 4, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(on ? 1 : 0), lineWidth: 2)
+                                        .padding(-4)
+                                }
                             }
                             .buttonStyle(.plain)
                             .onHover { hovered = $0 ? picture.path : nil }
@@ -337,9 +349,9 @@ struct MacProfileSettings: SwiftUI.View {
 
     // MARK: Its language
 
-    private var speech: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 24) {
-            if let trouble { MacTrouble(words: trouble) }
+    private func speech(_ apart: CGFloat) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: apart) {
+            if let trouble { MacTrouble(words: trouble, over: 0) }
             MacCard {
                 ForEach(Array(languages.enumerated()), id: \.element.code) { place, language in
                     let on = person.hasLanguage && person.language == language.code
@@ -373,7 +385,7 @@ struct MacProfileSettings: SwiftUI.View {
                 )
                 .id(page)
             }
-            if let trouble { MacTrouble(words: trouble) }
+            if let trouble { MacTrouble(words: trouble, over: 0) }
             HStack(spacing: 12) {
                 MacPill(word: lockWord, busy: busy, waiting: busy, act: lockNext)
                     .accessibilityIdentifier("profile.lock.next")
@@ -519,20 +531,5 @@ struct MacProfileSettings: SwiftUI.View {
             MacRowWords(name: name, help: help, lead: lead) { EmptyView() }
                 .accessibilityElement(children: .combine)
         }
-    }
-
-    private func pill(_ word: String, _ fill: Color, act: @escaping () -> Void) -> some SwiftUI.View {
-        Button(action: act) {
-            Text(word)
-                .brand(16, 600)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 24)
-                .frame(height: 48)
-                .background(fill, in: MacRounded(Corner.button))
-                .contentShape(MacRounded(Corner.button))
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .saysItsWords()
     }
 }

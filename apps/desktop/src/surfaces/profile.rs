@@ -16,7 +16,8 @@ use contract::core_msg::HttpMethod;
 use contract::hello::{Language, LanguageList};
 
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, Touch};
-use super::settings::{End, Row, group};
+use super::letters::wide_of;
+use super::settings::{BETWEEN, End, Item, Row, card, group, lines};
 use super::{
     Ask, FAILED, LocalMove, Notice, Surface, door, gate, refusal_notice, sizes, url_encode,
 };
@@ -444,7 +445,7 @@ fn page(surface: &Surface, scene: &mut Scene, down: f64) -> f64 {
     } else {
         margin
     };
-    let mut y = sizes::BAR_HIGH + 28.0 - down;
+    let mut y = if beside { 92.0 } else { 88.0 } - down;
     let arrow = Rect::new(margin - if beside { 0.0 } else { 12.0 }, y, 48.0, 48.0);
     scene.add(
         Part::plate(arrow, Ink::Text, Corner::Button)
@@ -458,7 +459,7 @@ fn page(surface: &Surface, scene: &mut Scene, down: f64) -> f64 {
         Glyph::Back,
     ));
     if !beside {
-        y += 60.0;
+        y += 48.0 + 4.0;
     }
     let (size, high) = if beside { (40.0, 48.0) } else { (30.0, 38.0) };
     let locked = profile.has_pin;
@@ -486,25 +487,26 @@ fn page(surface: &Surface, scene: &mut Scene, down: f64) -> f64 {
             size,
             700,
         )
-        .displayed(),
+        .spaced(-0.025),
     );
-    y += high;
+    // The page's name has 4 of room over and under it.
+    y += high + 4.0;
+    let apart = if beside { 32.0 } else { 24.0 };
     if let Some(help) = help {
         let words = surface.text(help);
-        let high = 24.0 * door::lines(&words, 17.0, wide);
+        let high = 24.0 * lines(&words, 17.0, 400, wide);
+        y += apart - 20.0;
         scene.add(
-            Part::words(
-                Rect::new(x, y + 8.0, wide, high),
-                Ink::Muted,
-                words,
-                17.0,
-                400,
-            )
-            .leading(24.0),
+            Part::words(Rect::new(x, y, wide, high), Ink::Muted, words, 17.0, 400).leading(24.0),
         );
-        y += 8.0 + high;
+        y += high;
     }
-    y += 32.0;
+    // A form keeps its own parts closer.
+    y += if matches!(open.page, Page::Password | Page::Pin | Page::PinAgain) {
+        24.0
+    } else {
+        apart
+    };
     let form = wide.min(FORM);
     match open.page {
         Page::All => all(
@@ -521,7 +523,7 @@ fn page(surface: &Surface, scene: &mut Scene, down: f64) -> f64 {
         ),
         Page::Icon => icons(surface, scene, open, Rect::new(x, y, wide, 0.0)),
         Page::Language => {
-            y = trouble(surface, scene, Rect::new(x, y, wide, 0.0));
+            y = trouble(surface, scene, Rect::new(x, y, wide, 0.0), apart);
             let rows = open
                 .languages
                 .iter()
@@ -552,7 +554,7 @@ fn all(
 ) -> f64 {
     let (x, wide) = (at.x, at.wide);
     let to = |page| Some(Ask::Local(LocalMove::ProfilePage(page)));
-    let mut y = trouble(surface, scene, at);
+    let mut y = at.y;
     let locked = profile.has_pin;
     let lock = Row::new(
         surface.text(if locked {
@@ -608,65 +610,42 @@ fn all(
         );
     }
     group(surface, scene, x, wide, &mut y, rows);
+    y = trouble(surface, scene, Rect::new(x, y, wide, 0.0), BETWEEN);
     // The first profile of an account stays with it, so it has no such button.
-    if surface.can_delete(profile) {
-        let words = surface.text("profile.delete");
-        if open.asking {
-            let narrow = wide < 520.0;
-            let card = Rect::new(x, y, wide, if narrow { 200.0 } else { 132.0 });
-            scene.add(Part::plate(card, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
-            scene.add(Part::words(
-                Rect::new(card.x + 20.0, card.y + 18.0, wide - 40.0, 24.0),
-                Ink::Text,
-                surface.text("profile.delete.ask"),
-                17.0,
-                500,
-            ));
-            let half = if narrow { wide - 40.0 } else { 180.0 };
-            let yes = Rect::new(card.x + 20.0, card.y + 62.0, half, 50.0);
-            pill(
-                scene,
-                yes,
-                Ink::Join,
-                1.0,
-                &words,
-                open.busy,
-                LocalMove::DeleteProfile,
-            );
-            let no = if narrow {
-                Rect::new(yes.x, yes.bottom() + 12.0, half, 50.0)
-            } else {
-                Rect::new(yes.right() + 12.0, yes.y, 140.0, 50.0)
-            };
-            let cancel = surface.text("common.cancel");
-            pill(
-                scene,
-                no,
-                Ink::Text,
-                0.14,
-                &cancel,
-                false,
-                LocalMove::KeepProfile,
-            );
-            y = card.bottom();
-        } else {
-            let button = Rect::new(
-                x,
-                y,
-                (super::browse::about_wide(&words, 16.0) + 52.0).min(wide),
-                52.0,
-            );
-            scene.add(
-                Part::plate(button, Ink::Background, Corner::Button)
-                    .border(Ink::Text, 0.34, 1.0)
-                    .touched(Touch::Does(Ask::Local(LocalMove::AskDeleteProfile)))
-                    .saying(words.clone()),
-            );
-            scene.add(Part::words(button, Ink::Text, words, 16.0, 600).middle());
-            y = button.bottom();
-        }
+    if !surface.can_delete(profile) {
+        return y - BETWEEN;
     }
-    y
+    if open.asking {
+        let question = Item::Confirm {
+            prompt: "profile.delete.ask",
+            label: "profile.delete",
+            grave: true,
+            yes: Ask::Local(if open.busy {
+                LocalMove::Noop
+            } else {
+                LocalMove::DeleteProfile
+            }),
+            no: Ask::Local(LocalMove::KeepProfile),
+        };
+        card(surface, scene, x, wide, &mut y, vec![question]);
+        return y;
+    }
+    let words = surface.text("profile.delete");
+    let button = Rect::new(
+        x,
+        y,
+        (wide_of(&words, 16.0, 600) + 50.0).min(wide),
+        52.0,
+    );
+    scene.add(
+        Part::plate(button, Ink::Text, Corner::Button)
+            .opacity(0.0)
+            .border(Ink::Text, 0.30, 1.0)
+            .touched(Touch::Does(Ask::Local(LocalMove::AskDeleteProfile)))
+            .saying(words.clone()),
+    );
+    scene.add(Part::words(button, Ink::Text, words, 16.0, 600).middle());
+    button.bottom()
 }
 
 fn edit(
@@ -692,7 +671,7 @@ fn edit(
         44.0,
         600,
     );
-    scene.add(letter.middle().displayed());
+    scene.add(letter.middle());
     scene.add(Part::picture(
         face,
         Corner::Field,
@@ -713,6 +692,7 @@ fn edit(
         surface,
         scene,
         Rect::new(at.x, field.bottom() + 24.0, at.wide, 0.0),
+        24.0,
     );
     pair(
         surface,
@@ -761,14 +741,18 @@ fn icons(surface: &Surface, scene: &mut Scene, open: &Open, at: Rect) -> f64 {
             scene.add(Part::plate(tile, Ink::Raised, Corner::Card));
             scene.add(
                 Part::picture(tile, Corner::Card, picture.path.clone())
-                    .border(
-                        Ink::Text,
-                        if chosen { 1.0 } else { 0.10 },
-                        if chosen { 3.0 } else { 1.0 },
-                    )
                     .touched(Touch::Does(ask))
                     .saying(says),
             );
+            if chosen {
+                // A line of 2, clear of the picture by as much.
+                let round = Rect::new(tile.x - 4.0, tile.y - 4.0, side + 8.0, side + 8.0);
+                scene.add(
+                    Part::plate(round, Ink::Text, Corner::Card)
+                        .opacity(0.0)
+                        .border(Ink::Text, 1.0, 2.0),
+                );
+            }
         }
         y += rows * (side + gap) + 20.0;
     }
@@ -799,7 +783,12 @@ fn lock(surface: &Surface, scene: &mut Scene, (open, locked): (&Open, bool), at:
         );
         y = boxes.bottom();
     }
-    y = trouble(surface, scene, Rect::new(at.x, y + 24.0, at.wide, 0.0));
+    y = trouble(
+        surface,
+        scene,
+        Rect::new(at.x, y + 24.0, at.wide, 0.0),
+        24.0,
+    );
     let label = match open.page {
         Page::Password if locked => "profile.lock.remove",
         Page::PinAgain => "common.save",
@@ -815,28 +804,15 @@ fn lock(surface: &Surface, scene: &mut Scene, (open, locked): (&Open, bool), at:
     )
 }
 
-/// What went wrong, in the page and beside what it is about. Returns where the page goes on.
-fn trouble(surface: &Surface, scene: &mut Scene, at: Rect) -> f64 {
+/// What went wrong, in the page and beside what it is about, with this much room under it. Returns
+/// where the page goes on.
+fn trouble(surface: &Surface, scene: &mut Scene, at: Rect, under: f64) -> f64 {
     let Some(words) = surface.trouble() else {
         return at.y;
     };
-    let high = 22.0 * door::lines(&words, 15.0, at.wide - 23.0);
-    scene.add(Part::glyph(
-        Rect::new(at.x, at.y + 3.5, 15.0, 15.0),
-        Ink::Join,
-        Glyph::Alert,
-    ));
-    scene.add(
-        Part::words(
-            Rect::new(at.x + 23.0, at.y, at.wide - 23.0, high),
-            Ink::Text,
-            words,
-            15.0,
-            500,
-        )
-        .leading(22.0),
-    );
-    at.y + high + 24.0
+    let high = gate::wrong_high(&words, at.wide);
+    gate::say_wrong(scene, Rect::new(at.x, at.y, at.wide, high), words);
+    at.y + high + under
 }
 
 fn pill(

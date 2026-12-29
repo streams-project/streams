@@ -481,7 +481,7 @@ pub(super) const TOP: f64 = 104.0;
 pub(super) const FOOT: f64 = 64.0;
 /// The menu's share of the block, and what stands between it and the page.
 const MENU: f64 = 0.275;
-const BETWEEN: f64 = 32.0;
+pub(super) const BETWEEN: f64 = 32.0;
 /// The block's share of the window, the least it may be and the most.
 const BLOCK: (f64, f64, f64) = (0.775, 1000.0, 1350.0);
 /// Under this the menu is a line over the page.
@@ -638,6 +638,8 @@ pub(super) enum Item<'a> {
     /// The question before something, in the place it was asked from.
     Confirm {
         prompt: &'static str,
+        /// What the button that goes on says.
+        label: &'static str,
         /// It cannot be taken back.
         grave: bool,
         yes: Ask,
@@ -695,10 +697,11 @@ pub(super) fn card(
             Item::Row(row) => row_at(scene, at, row),
             Item::Confirm {
                 prompt,
+                label,
                 grave,
                 yes,
                 no,
-            } => confirm_at(surface, scene, at, prompt, grave, yes, no),
+            } => confirm_at(surface, scene, at, (prompt, label, grave), yes, no),
             Item::Note(words, ink) => note_at(scene, at, words, ink),
             Item::Add => add_at(surface, scene, at),
             Item::Transfer => transfer_at(surface, scene, at),
@@ -930,7 +933,7 @@ fn face_at(scene: &mut Scene, at: Rect, letter: String, picture: String) {
     scene.add(Part::picture(at, Corner::Face, picture));
 }
 
-fn switch(scene: &mut Scene, track: Rect, on: bool) {
+pub(super) fn switch(scene: &mut Scene, track: Rect, on: bool) {
     let (ink, alpha) = if on { (Ink::Accent, 1.0) } else { (Ink::Text, 0.24) };
     scene.add(Part::plate(track, ink, Corner::Button).opacity(alpha));
     let knob = if on { track.right() - 23.0 } else { track.x + 3.0 };
@@ -972,8 +975,7 @@ fn confirm_at(
     surface: &Surface,
     scene: &mut Scene,
     at: Rect,
-    prompt: &str,
-    grave: bool,
+    (prompt, label, grave): (&str, &str, bool),
     yes: Ask,
     no: Ask,
 ) -> f64 {
@@ -990,7 +992,7 @@ fn confirm_at(
         surface,
         scene,
         (line.x, at.y + foot),
-        ("common.done", ink, on),
+        (label, ink, on),
         yes,
         no,
     );
@@ -1147,9 +1149,8 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
         .touched(Touch::Does(Ask::Local(LocalMove::StepUpCancel)))
         .saying(surface.text("common.cancel")),
     );
-    let wide = sizes::content(window.wide).min(480.0);
-    let (pad, gap) = (33.0, 16.0);
-    let inside = wide - 2.0 * pad;
+    let gap = 16.0;
+    let inside = sizes::content(window.wide).min(480.0) - 2.0 * gate::CARD_PAD;
     let title = surface.text("settings.confirm_identity");
     let title_high = 36.0 * lines(&title, 24.0, 600, inside);
     let wrong = surface.step_up_error.then(|| {
@@ -1160,22 +1161,19 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
         })
     });
     let wrong_high = wrong
-        .as_ref()
-        .map_or(0.0, |words| 22.0 * lines(words, 15.0, 500, inside - 23.0));
+        .as_deref()
+        .map_or(0.0, |words| gate::wrong_high(words, inside));
     let wrong_room = if wrong.is_some() { wrong_high + gap } else { 0.0 };
-    let high = 2.0 * pad + title_high + gap + door::FIELD_HIGH + gap + wrong_room + 48.0 + gap + 24.0;
-    let at = Rect::new(
-        (window.wide - wide) / 2.0,
-        ((window.high - high) / 2.0).max(24.0),
-        wide,
-        high,
-    );
-    scene.add(
-        Part::plate(at, Ink::Surface, Corner::Panel)
-            .border(Ink::Text, 0.10, 1.0)
-            .touched(Touch::Does(Ask::Local(LocalMove::Noop))),
-    );
-    let (x, mut y) = (at.x + pad, at.y + pad);
+    let high = 2.0 * gate::CARD_PAD
+        + title_high
+        + door::FIELD_HIGH
+        + wrong_room
+        + 48.0
+        + 4.0
+        + 24.0
+        + 3.0 * gap;
+    let at = gate::middle_card(scene, 480.0, high);
+    let (x, mut y) = (at.x, at.y);
     scene.add(
         Part::words(
             Rect::new(x, y, inside, title_high),
@@ -1201,53 +1199,17 @@ fn step_up_modal(surface: &Surface, scene: &mut Scene) {
     );
     y += door::FIELD_HIGH + gap;
     if let Some(words) = wrong {
-        scene.add(Part::glyph(
-            Rect::new(x, y + 3.5, 15.0, 15.0),
-            Ink::Join,
-            Glyph::Alert,
-        ));
-        scene.add(
-            Part::words(
-                Rect::new(x + 23.0, y, inside - 23.0, wrong_high),
-                Ink::Text,
-                words,
-                15.0,
-                500,
-            )
-            .leading(22.0),
-        );
+        gate::say_wrong(scene, Rect::new(x, y, inside, wrong_high), words);
         y += wrong_room;
     }
-    let half = (inside - 12.0) / 2.0;
-    for (nth, key, ink, on, alpha, ask) in [
-        (
-            0.0,
-            "common.done",
-            Ink::Text,
-            Ink::Background,
-            1.0,
-            LocalMove::StepUpSubmit,
-        ),
-        (
-            1.0,
-            "common.cancel",
-            Ink::Text,
-            Ink::Text,
-            0.14,
-            LocalMove::StepUpCancel,
-        ),
-    ] {
-        let words = surface.text(key);
-        let button = Rect::new(x + nth * (half + 12.0), y, half, 48.0);
-        scene.add(
-            Part::plate(button, ink, Corner::Button)
-                .opacity(alpha)
-                .touched(Touch::Does(Ask::Local(ask)))
-                .saying(words.clone()),
-        );
-        scene.add(Part::words(button, on, words, 17.0, 600).middle());
-    }
-    y += 48.0 + gap;
+    gate::answers(
+        surface,
+        scene,
+        Rect::new(x, y, inside, 48.0),
+        Ask::Local(LocalMove::StepUpSubmit),
+        Ask::Local(LocalMove::StepUpCancel),
+    );
+    y += 48.0 + gap + 4.0;
     let other = surface.text(if surface.step_up_use_code {
         "signin.use_password"
     } else {
@@ -1425,6 +1387,7 @@ fn place(surface: &Surface, scene: &mut Scene, open: SettingsTab, page: Rect, to
 fn confirm(prompt: &'static str, grave: bool) -> Item<'static> {
     Item::Confirm {
         prompt,
+        label: "common.done",
         grave,
         yes: Ask::Local(LocalMove::ConfirmProceed),
         no: Ask::Local(LocalMove::ConfirmCancel),

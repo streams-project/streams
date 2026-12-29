@@ -13,7 +13,7 @@ use qrcodegen::{QrCode, QrCodeEcc};
 
 use super::browse::about_wide;
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Touch};
-use super::{Ask, LocalMove, SignInMode, Surface, sizes};
+use super::{Ask, LocalMove, SignInMode, Surface, gate, sizes};
 
 /// How wide the column every page of signing in stands in is.
 const COLUMN: f64 = 440.0;
@@ -286,23 +286,8 @@ impl Column<'_> {
             return;
         };
         self.room(14.0);
-        let inset = 23.0;
-        let at = self.take(22.0 * lines(&words, 15.0, self.wide - inset));
-        self.scene.add(Part::glyph(
-            Rect::new(at.x, at.y + 3.5, 15.0, 15.0),
-            Ink::Join,
-            Glyph::Alert,
-        ));
-        self.scene.add(
-            Part::words(
-                Rect::new(at.x + inset, at.y, at.wide - inset, at.high),
-                Ink::Text,
-                words,
-                15.0,
-                500,
-            )
-            .leading(22.0),
-        );
+        let at = self.take(gate::wrong_high(&words, self.wide));
+        gate::say_wrong(self.scene, at, words);
     }
 
     fn hint(&mut self) {

@@ -46,6 +46,7 @@ enum MacDrawing: Equatable {
     static let history = path("M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3Zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12Z")
     static let transfer = path("M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z")
     static let subtitles = path("M21 4H3a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1ZM20 18H4V6h16ZM6 11h12v2H6ZM8 14h8v2H8Z")
+    static let alert = path("M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z")
     static let onward = path("M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z")
     static let down = path("M12 16 5 9l1.4-1.4 5.6 5.6 5.6-5.6L19 9z")
 }
@@ -356,6 +357,56 @@ struct MacConfirm: SwiftUI.View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(ask)
+    }
+}
+
+/// A button as wide as what it is in, 48 high.
+struct MacWideButton: SwiftUI.View {
+    let word: String
+    var solid = false
+    let act: () -> Void
+    @State private var hovered = false
+
+    var body: some SwiftUI.View {
+        Button(action: act) {
+            Text(word)
+                .brand(16, 600)
+                .foregroundStyle(solid ? Back : .white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Color.white.opacity(solid ? (hovered ? 0.84 : 1) : hovered ? 0.24 : 0.16), in: MacRounded(Corner.button))
+                .contentShape(MacRounded(Corner.button))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .saysItsWords()
+    }
+}
+
+/// A card over what the page shows, in the middle of the window: who is asking, a PIN, a new profile.
+/// Nothing behind it can be pressed.
+struct MacCardOver<Inside: SwiftUI.View>: SwiftUI.View {
+    /// The room round what is in it, and the line round the card.
+    static var side: CGFloat { 33 }
+    var width: CGFloat = 480
+    var spacing: CGFloat = 16
+    @ViewBuilder let inside: Inside
+
+    var body: some SwiftUI.View {
+        ZStack {
+            Back.opacity(0.72)
+                .contentShape(Rectangle())
+                .onTapGesture {}
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: spacing) { inside }
+                .padding(Self.side)
+                .frame(width: width)
+                .background(Plate, in: MacRounded(Corner.panel))
+                .overlay(MacRounded(Corner.panel).strokeBorder(Color.white.opacity(0.10)))
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+        }
     }
 }
 

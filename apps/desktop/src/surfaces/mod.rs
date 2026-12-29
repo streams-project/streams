@@ -1956,6 +1956,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::CloseProfile) => {
                 self.close_profile();
+                self.notice = None;
                 self.back_from_faces()
             }
             Ask::Local(LocalMove::SaveProfile) if self.opened.is_some() => self.save_profile(),
@@ -2682,7 +2683,7 @@ impl Surface {
         match self.face() {
             Face::SignIn => self.sign_in_mode != SignInMode::Phone,
             Face::Activate => true,
-            Face::Gate => self.opened.is_some(),
+            Face::Gate => self.opened.is_some() || self.adding,
             _ => false,
         }
     }
