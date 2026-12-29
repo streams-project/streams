@@ -307,6 +307,10 @@ wire! {
         pub boot_id: String,
         /// The byte cap from the capability card. 0 means nothing is kept across a restart.
         pub storage_bytes: u64,
+        /// True keeps the list of downloads and nothing else: pages and commands go through as
+        /// they would with no layer.
+        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+        pub downloads_only: bool,
     }
 
     /// What a screen asks for.

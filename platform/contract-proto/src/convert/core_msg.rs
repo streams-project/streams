@@ -74,6 +74,7 @@ impl ProtoWire for LayerConfig {
         Ok(p::LayerConfig {
             boot_id: Some(self.boot_id.clone()),
             storage_bytes: Some(self.storage_bytes),
+            downloads_only: self.downloads_only,
         })
     }
 
@@ -82,6 +83,7 @@ impl ProtoWire for LayerConfig {
         Ok(Self {
             boot_id: req(wire.boot_id, "LayerConfig.boot_id")?,
             storage_bytes: req(wire.storage_bytes, "LayerConfig.storage_bytes")?,
+            downloads_only: wire.downloads_only,
         })
     }
 }

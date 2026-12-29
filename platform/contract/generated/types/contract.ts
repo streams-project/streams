@@ -1289,6 +1289,8 @@ export interface LanguageList {
 export interface LayerConfig {
   /** Names this boot. It changes when monotonic time restarts. */
   boot_id: string;
+  /** True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer. */
+  downloads_only?: boolean;
   /** The byte cap from the capability card. 0 means nothing is kept across a restart. */
   storage_bytes: number;
 }

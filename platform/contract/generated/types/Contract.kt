@@ -1931,6 +1931,8 @@ data class LanguageList(
 data class LayerConfig(
     /** Names this boot. It changes when monotonic time restarts. */
     @SerialName("boot_id") val bootId: String,
+    /** True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer. */
+    @SerialName("downloads_only") val downloadsOnly: Boolean? = null,
     /** The byte cap from the capability card. 0 means nothing is kept across a restart. */
     @SerialName("storage_bytes") val storageBytes: Long,
 )

@@ -59,6 +59,7 @@ fn config() -> Config {
     Config {
         boot_id: BOOT.to_string(),
         storage_bytes: 100_000,
+        downloads_only: false,
     }
 }
 
@@ -335,12 +336,14 @@ fn loaded(queue: &[&str], items: &[Body]) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
     let out = step(&mut layer, 1_000, Vec::new());
     let list = store_effect(&out, "qp/");
     let index = store_effect(&out, "index.pb");
+    let saved = store_effect(&out, "saved.pb");
     let out = step(
         &mut layer,
         1_100,
         vec![
             store_done(&list, None, queue),
             store_done(&index, None, &[]),
+            store_done(&saved, None, &[]),
         ],
     );
     for (key, item) in queue.iter().copied().zip(items.iter().cloned()) {
@@ -428,15 +431,21 @@ fn with_cap(bytes: u64) -> (Layer<Fake>, Rc<RefCell<Tape>>) {
         Config {
             boot_id: BOOT.to_string(),
             storage_bytes: bytes,
+            downloads_only: false,
         },
     );
     let out = step(&mut layer, 1_000, Vec::new());
     let list = store_effect(&out, "qp/");
     let index = store_effect(&out, "index.pb");
+    let saved = store_effect(&out, "saved.pb");
     step(
         &mut layer,
         1_100,
-        vec![store_done(&list, None, &[]), store_done(&index, None, &[])],
+        vec![
+            store_done(&list, None, &[]),
+            store_done(&index, None, &[]),
+            store_done(&saved, None, &[]),
+        ],
     );
     (layer, tape)
 }

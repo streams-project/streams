@@ -922,6 +922,7 @@ inline constexpr Field fields_175[] = {
 inline constexpr Field fields_176[] = {
     {1, "boot_id", Kind::String, 20, ""},
     {2, "storage_bytes", Kind::Varint, 20, ""},
+    {3, "downloads_only", Kind::Bool, 64, ""},
 };
 inline constexpr Field fields_177[] = {
     {1, "profiles_max", Kind::Varint, 20, ""},
@@ -1681,7 +1682,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.KeyDelivery", fields_173, 4},
     {"contract.v1.Language", fields_174, 3},
     {"contract.v1.LanguageList", fields_175, 1},
-    {"contract.v1.LayerConfig", fields_176, 2},
+    {"contract.v1.LayerConfig", fields_176, 3},
     {"contract.v1.Limits", fields_177, 15},
     {"contract.v1.ListState", fields_178, 3},
     {"contract.v1.Marks", fields_179, 1},

@@ -398,6 +398,7 @@ export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "Image": ["width"],
   "KeyDelivery": ["certificate_path", "headers"],
   "Language": ["dir"],
+  "LayerConfig": ["downloads_only"],
   "MarksRequest": ["delay_ms", "file"],
   "More": ["cursor", "sections", "tiles"],
   "NavItem": ["genre"],

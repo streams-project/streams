@@ -4001,6 +4001,10 @@ pub struct LayerConfig {
     /// restart.
     #[prost(uint64, optional, tag = "2")]
     pub storage_bytes: ::core::option::Option<u64>,
+    /// True keeps the list of downloads and nothing else: pages and commands go
+    /// through as they would with no layer.
+    #[prost(bool, tag = "3")]
+    pub downloads_only: bool,
 }
 /// What a screen asks for.
 /// What a page already shows of a title, kept with its download so the list can be drawn with

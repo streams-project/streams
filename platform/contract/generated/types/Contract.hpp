@@ -3842,16 +3842,20 @@ struct CoreMode {
 struct LayerConfig {
     /// Names this boot. It changes when monotonic time restarts.
     std::string boot_id;
+    /// True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer.
+    std::optional<bool> downloads_only;
     /// The byte cap from the capability card. 0 means nothing is kept across a restart.
     std::int64_t storage_bytes = 0;
 
     static LayerConfig read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::need(fields, "boot_id", "LayerConfig");
-        const Json::Value* raw1 = Json::need(fields, "storage_bytes", "LayerConfig");
+        const Json::Value* raw1 = Json::at(fields, "downloads_only");
+        const Json::Value* raw2 = Json::need(fields, "storage_bytes", "LayerConfig");
         return LayerConfig{
                 Json::as_text(*raw0),
-                Json::as_long(*raw1)};
+                raw1 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw1)),
+                Json::as_long(*raw2)};
     }
 
     void write(std::string& out) const {
@@ -3859,6 +3863,10 @@ struct LayerConfig {
         int count = 0;
         count = Json::key(out, count, "boot_id");
         Json::text(out, this->boot_id);
+        if (this->downloads_only.has_value()) {
+            count = Json::key(out, count, "downloads_only");
+            out += (*this->downloads_only) ? "true" : "false";
+        }
         count = Json::key(out, count, "storage_bytes");
         out += std::to_string(this->storage_bytes);
         out += '}';

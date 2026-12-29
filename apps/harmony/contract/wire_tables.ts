@@ -3959,6 +3959,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "uint",
       20,
       ""
+    ],
+    [
+      3,
+      "downloads_only",
+      "bool",
+      64,
+      ""
     ]
   ],
   "contract.v1.Limits": [

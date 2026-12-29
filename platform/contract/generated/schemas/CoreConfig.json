@@ -221,6 +221,10 @@
           "description": "Names this boot. It changes when monotonic time restarts.",
           "type": "string"
         },
+        "downloads_only": {
+          "description": "True keeps the list of downloads and nothing else: pages and commands go through as\nthey would with no layer.",
+          "type": "boolean"
+        },
         "storage_bytes": {
           "description": "The byte cap from the capability card. 0 means nothing is kept across a restart.",
           "maximum": 9007199254740991,

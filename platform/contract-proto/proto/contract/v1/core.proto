@@ -55,6 +55,9 @@ message LayerConfig {
   // The byte cap from the capability card. 0 means nothing is kept across a
   // restart.
   optional uint64 storage_bytes = 2 [(contract.constraints.v1.field) = {required: true}];
+  // True keeps the list of downloads and nothing else: pages and commands go
+  // through as they would with no layer.
+  bool downloads_only = 3;
 }
 
 // What a screen asks for.

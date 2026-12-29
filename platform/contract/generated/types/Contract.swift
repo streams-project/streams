@@ -3970,16 +3970,20 @@ public struct LanguageList: Codable, Equatable, Sendable {
 public struct LayerConfig: Codable, Equatable, Sendable {
     /// Names this boot. It changes when monotonic time restarts.
     public var bootId: String
+    /// True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer.
+    public var downloadsOnly: Bool?
     /// The byte cap from the capability card. 0 means nothing is kept across a restart.
     public var storageBytes: Int
 
     enum CodingKeys: String, CodingKey {
         case bootId = "boot_id"
+        case downloadsOnly = "downloads_only"
         case storageBytes = "storage_bytes"
     }
 
-    public init(bootId: String, storageBytes: Int) {
+    public init(bootId: String, downloadsOnly: Bool? = nil, storageBytes: Int) {
         self.bootId = bootId
+        self.downloadsOnly = downloadsOnly
         self.storageBytes = storageBytes
     }
 }

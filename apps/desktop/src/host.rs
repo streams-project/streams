@@ -742,6 +742,7 @@ fn config(settings: &Settings) -> CoreConfig {
         layer: Some(LayerConfig {
             boot_id: hex(8),
             storage_bytes: settings.storage_bytes,
+            downloads_only: false,
         }),
     }
 }

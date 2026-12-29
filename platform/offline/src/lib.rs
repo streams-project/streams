@@ -12,6 +12,7 @@ pub mod cache;
 #[cfg(any(test, feature = "chunk-integrity"))]
 pub mod downloads;
 pub mod queue;
+pub mod saved;
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -27,11 +28,14 @@ use contract::core_msg::{
     Event, EventBody, HttpClass, HttpMethod, NoAnswerReason, ScreenBody, SessionState, SessionView,
     StoreOp, View,
 };
-use contract::error::ErrorBody;
+use contract::error::{ErrorBody, ErrorCode};
+use contract::kept::KeptDownloads;
+use contract::play::DownloadGrant;
 use contract::version::WireDate;
 use core_rules::net::{Next, problem_of_status, route_of};
 use core_rules::{BadMessage, Core, Step, Wire};
 use queue::{Admitted, Hold, Kept, KeptExt as _, Queue, SESSION_MAX};
+use saved::{Answer, Saved};
 
 /// What the host tells the layer at start.
 pub use contract::core_msg::LayerConfig as Config;
@@ -52,6 +56,8 @@ enum Own {
     QueueItem(Wire),
     /// The index, on this wire.
     Index(Wire),
+    /// The list of downloads.
+    Saved,
     Write,
     /// An http effect of the core, taken for the cache, by key and scope.
     Fetch {
@@ -69,6 +75,8 @@ enum Own {
     Pull {
         scope: String,
     },
+    /// A grant for the download that is asking.
+    Grant,
 }
 
 #[derive(Default)]
@@ -95,7 +103,8 @@ impl Merged {
             play,
             profiles,
             hello,
-            account
+            account,
+            downloads
         );
     }
 }
@@ -141,6 +150,7 @@ pub struct Layer<S: Step> {
     loaded: Vec<Kept>,
     queue: Queue,
     cache: Cache,
+    saved: Saved,
     /// The account everything kept belongs to.
     owner: Option<String>,
     scope: Option<String>,
@@ -163,6 +173,7 @@ impl<S: Step> Layer<S> {
             loaded: Vec::new(),
             queue: Queue::default(),
             cache: Cache::default(),
+            saved: Saved::default(),
             owner: None,
             scope: None,
             pulling: false,
@@ -225,14 +236,19 @@ impl<S: Step> Layer<S> {
     }
 
     fn load(&mut self, out: &mut Merged) {
-        if self.durable {
-            self.phase = Phase::Loading;
-            self.load_from(self.wire, out);
-            if let Some(earlier) = self.wire.earlier() {
-                self.load_from(earlier, out);
-            }
-        } else {
+        if !self.durable {
             self.phase = Phase::Ready;
+            return;
+        }
+        self.phase = Phase::Loading;
+        let saved = String::from(saved::KEY);
+        self.store(StoreOp::Get, saved, None, Own::Saved, out);
+        if self.config.downloads_only {
+            return;
+        }
+        self.load_from(self.wire, out);
+        if let Some(earlier) = self.wire.earlier() {
+            self.load_from(earlier, out);
         }
     }
 
@@ -277,6 +293,10 @@ impl<S: Step> Layer<S> {
                         self.delete(String::from(wire.index_key()), out);
                     }
                 }
+            }
+            (Some(Own::Saved), EventBody::StoreDone { value, .. }) => {
+                let kept = value.and_then(|text| self.wire.read(text.as_bytes()));
+                self.saved.load(kept.unwrap_or_default());
             }
             (Some(_), EventBody::Unsupported) => {
                 self.durable = false;
@@ -327,6 +347,10 @@ impl<S: Step> Layer<S> {
         answers: &mut Vec<Event>,
         out: &mut Merged,
     ) {
+        if self.config.downloads_only {
+            out.effects.push(effect);
+            return;
+        }
         let Effect { id, body } = effect;
         match body {
             EffectBody::Http {
@@ -502,6 +526,8 @@ impl<S: Step> Layer<S> {
         }
         self.scope.clone_from(&session.scope);
         self.pulling = false;
+        self.own.retain(|_, own| !matches!(own, Own::Grant));
+        self.saved.enter(session.scope.as_deref());
         if let Some(scope) = session.scope.clone() {
             if self.queue.has_ops(&scope) {
                 self.queue.flush_now(mono_ms);
@@ -518,9 +544,12 @@ impl<S: Step> Layer<S> {
         self.own.retain(|_, own| {
             !matches!(
                 own,
-                Own::Flush | Own::Pull { .. } | Own::Fetch { scope: Some(_), .. }
+                Own::Flush | Own::Pull { .. } | Own::Grant | Own::Fetch { scope: Some(_), .. }
             )
         });
+        let mut orders = Vec::new();
+        self.saved.clear(&mut orders);
+        self.order(orders, out);
         self.cache.forget_waiting();
         let changed = !queued.is_empty() || !bodies.is_empty();
         for key in queued.into_iter().chain(bodies) {
@@ -532,7 +561,7 @@ impl<S: Step> Layer<S> {
     }
 
     fn pull(&mut self, scope: &str, events: &mut Vec<Event>) {
-        if self.pulling {
+        if self.pulling || self.config.downloads_only {
             return;
         }
         let path = match self.cache.index.cursors.get(scope) {
@@ -576,6 +605,78 @@ impl<S: Step> Layer<S> {
                 },
             },
         })
+    }
+
+    /// Hand the host what to do with its files.
+    fn order(&mut self, orders: Vec<EffectBody>, out: &mut Merged) {
+        for body in orders {
+            let id = self.id();
+            out.effects.push(Effect { id, body });
+        }
+    }
+
+    /// Bring the store, the screens and the server up to date with the list of downloads. With no
+    /// store there is no list to keep, so there are no downloads and no screen is told of any.
+    fn settle_saved(&mut self, input: (u64, u64), out: &mut Merged) {
+        if !self.durable {
+            return;
+        }
+        self.saved.expire(input.0);
+        if let Some((_, ask)) = self
+            .scope
+            .is_some()
+            .then(|| self.saved.next_ask(input.1))
+            .flatten()
+        {
+            let id = self.id();
+            self.own.insert(id.clone(), Own::Grant);
+            let request = Event {
+                id: Some(id),
+                body: EventBody::Action {
+                    action: Action::Request {
+                        method: HttpMethod::Post,
+                        path: String::from("/v1/downloads"),
+                        body: self.wire.write(&ask),
+                    },
+                },
+            };
+            self.pump(input, vec![request], out);
+        }
+        if core::mem::take(&mut self.saved.write)
+            && let Some(body) = self.wire.write::<KeptDownloads>(self.saved.kept())
+        {
+            self.write(String::from(saved::KEY), body, out);
+        }
+        if core::mem::take(&mut self.saved.show) {
+            out.view.downloads = Some(self.saved.view(self.scope.as_deref()));
+        }
+    }
+
+    /// What the server said to a request for a grant. Only words that are about the title take a
+    /// file away: a server in trouble, or one that is switched off, says nothing about it.
+    fn grant_answer(&self, body: &EventBody) -> Answer {
+        let EventBody::HttpDone { status, body, .. } = body else {
+            return Answer::Later(None);
+        };
+        let text = body.as_ref().map_or(&[][..], Body::as_bytes);
+        if (200..300).contains(status) {
+            return self
+                .wire
+                .read::<DownloadGrant>(text)
+                .map_or(Answer::Failed, Answer::Grant);
+        }
+        let error = self.wire.read::<ErrorBody>(text);
+        let retry = error.as_ref().and_then(|error| error.retry_after_s);
+        match problem_of_status(*status, retry).map(|problem| problem.next()) {
+            Some(Next::Wait { after_ms }) => Answer::Later(Some(after_ms)),
+            Some(Next::Stop) => match error.map(|error| error.code) {
+                Some(ErrorCode::NoSource | ErrorCode::NoLongerAvailable | ErrorCode::Refused) => {
+                    Answer::Refused
+                }
+                _ => Answer::Failed,
+            },
+            _ => Answer::Later(None),
+        }
     }
 
     fn answer_waiters(
@@ -865,11 +966,26 @@ impl<S: Step> Layer<S> {
                 }
                 events.push(without_body(event));
             }
+            Some(Own::Grant) => {
+                // After a 401 the core sends it again under this same id.
+                if !refused_token(&event.body) {
+                    self.forget(event.id.as_deref());
+                    let mut orders = Vec::new();
+                    let answer = self.grant_answer(&event.body);
+                    self.saved.answered(mono_ms, answer, &mut orders);
+                    self.order(orders, out);
+                }
+                events.push(without_body(event));
+            }
             Some(_) => {}
             None => match &event.body {
                 EventBody::Action {
+                    action: Action::Download { .. } | Action::DownloadsWifiOnly { .. },
+                }
+                | EventBody::Transfer { .. } => self.take_download(event.body, out),
+                EventBody::Action {
                     action: Action::SignOut { .. } | Action::EnterProfile { .. },
-                } => {
+                } if !self.config.downloads_only => {
                     // The core saves the position before the session or profile moves, so that
                     // save joins the queue and goes in the last batch of this profile.
                     events.push(Event {
@@ -895,6 +1011,7 @@ impl<S: Step> Layer<S> {
                     action: Action::Play { .. },
                 } => {
                     *flush_after = true;
+                    self.saved.cut_wait();
                     events.push(event);
                 }
                 // Focus: a page says visible and a phone says resume.
@@ -902,11 +1019,40 @@ impl<S: Step> Layer<S> {
                     if let Some(scope) = self.scope.clone() {
                         self.pull(&scope, events);
                     }
+                    self.saved.cut_wait();
                     events.push(event);
                 }
                 _ => events.push(event),
             },
         }
+    }
+
+    fn take_download(&mut self, body: EventBody, out: &mut Merged) {
+        let mut orders = Vec::new();
+        match body {
+            EventBody::Transfer { key, state, bytes } => {
+                self.saved.report(key, state, bytes, &mut orders);
+            }
+            EventBody::Action {
+                action: Action::DownloadsWifiOnly { on },
+            } => self.saved.wifi_only(on, &mut orders),
+            EventBody::Action {
+                action:
+                    Action::Download {
+                        op,
+                        title,
+                        episode,
+                        card,
+                    },
+            } => {
+                if let Some(scope) = self.scope.clone().filter(|_| self.durable) {
+                    self.saved
+                        .take(&scope, op, title, episode, card, &mut orders);
+                }
+            }
+            _ => {}
+        }
+        self.order(orders, out);
     }
 
     fn run(&mut self, input: (u64, u64), incoming: Vec<Event>, out: &mut Merged) {
@@ -927,6 +1073,7 @@ impl<S: Step> Layer<S> {
                 }
             }
         }
+        self.settle_saved(input, out);
     }
 }
 
@@ -1010,10 +1157,14 @@ impl<S: Step> Step for Layer<S> {
         if self.phase == Phase::Ready {
             self.run(times, events, &mut out);
         }
-        let wake = match (self.inner_wake, self.queue.next_wake()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let wake = [
+            self.inner_wake,
+            self.queue.next_wake(),
+            self.saved.next_wake(),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         CoreOut {
             contract: WireDate::current(),
             tag: CoreOutTag::default(),

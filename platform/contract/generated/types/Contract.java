@@ -12201,16 +12201,27 @@ public final class Contract {
     /** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
     public static final class LayerConfig implements Wire {
         private final String bootId;
+        private final Boolean downloadsOnly;
         private final long storageBytes;
 
-        public LayerConfig(String bootId, long storageBytes) {
+        public LayerConfig(String bootId, Boolean downloadsOnly, long storageBytes) {
             this.bootId = bootId;
+            this.downloadsOnly = downloadsOnly;
             this.storageBytes = storageBytes;
         }
 
         /** Names this boot. It changes when monotonic time restarts. */
         public String getBootId() {
             return bootId;
+        }
+
+        /** True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer. */
+        public boolean hasDownloadsOnly() {
+            return downloadsOnly != null;
+        }
+
+        public boolean getDownloadsOnly() {
+            return downloadsOnly != null && downloadsOnly;
         }
 
         /** The byte cap from the capability card. 0 means nothing is kept across a restart. */
@@ -12221,10 +12232,12 @@ public final class Contract {
         public static LayerConfig read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.need($fields, "boot_id", "LayerConfig");
-            Object $raw1 = Json.need($fields, "storage_bytes", "LayerConfig");
+            Object $raw1 = Json.at($fields, "downloads_only");
+            Object $raw2 = Json.need($fields, "storage_bytes", "LayerConfig");
             return new LayerConfig(
                     Json.asText($raw0),
-                    Json.asLong($raw1));
+                    $raw1 == null ? null : Boolean.valueOf(Json.asBool($raw1)),
+                    Json.asLong($raw2));
         }
 
         @Override
@@ -12233,6 +12246,10 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "boot_id");
             Json.text($out, bootId);
+            if (downloadsOnly != null) {
+                $count = Json.key($out, $count, "downloads_only");
+                $out.append(downloadsOnly);
+            }
             $count = Json.key($out, $count, "storage_bytes");
             $out.append(storageBytes);
             $out.append('}');
