@@ -63,6 +63,8 @@ const TILE_CACHE_CAPACITY: u64 = 16_384;
 const BYTES_PER_ITEM: usize = 512;
 /// Titles a search screen shows.
 const SEARCH_TITLES: usize = 40;
+/// Titles on the search page before anything is typed.
+const RECOMMENDED_TITLES: usize = 24;
 /// Most notification tiles.
 const NOTIFICATIONS_MAX: usize = 12;
 
@@ -950,9 +952,8 @@ impl Pages {
         ask: &ScreenAsk,
     ) -> Result<SafeScreen, PageError> {
         match ask.screen {
-            ScreenName::Search | ScreenName::Help | ScreenName::Settings => {
-                return Err(PageError::NotFound);
-            }
+            ScreenName::Help | ScreenName::Settings => return Err(PageError::NotFound),
+            ScreenName::Search => return Ok(self.recommended_screen(data, viewer, ask)),
             ScreenName::Games => {
                 if !self.games_enabled() {
                     return Err(PageError::Off("games"));
@@ -1251,6 +1252,60 @@ impl Pages {
         )
     }
 
+    /// The recommended mix: what search offers before anything is typed.
+    fn recommended_keys(
+        data: &DataSet,
+        viewer: &Viewer,
+        ask: &ScreenAsk,
+        limit: usize,
+    ) -> Vec<u32> {
+        let today = server_catalog::taxonomy::month_day(ask.now_ms);
+        let events = crate::personal::events_in_season(&data.taxonomy, &data.vibe, today);
+        crate::suggest::suggest_keys(
+            data,
+            &crate::suggest::SuggestAsk {
+                tier: viewer.tier(),
+                session: if ask.seed.is_empty() { "-" } else { &ask.seed },
+                slot: slot_of(ask.now_ms),
+                today_days: server_catalog::fresh::days_of_ms(ask.now_ms),
+                limit,
+                taste: &ask.personal.taste,
+                seen: &ask.personal.seen,
+                season_events: &events,
+            },
+        )
+    }
+
+    /// The search page before anything is typed: the recommended mix as tiles, in the order the
+    /// suggestions name them. What was typed is answered by `search`.
+    fn recommended_screen(&self, data: &DataSet, viewer: &Viewer, ask: &ScreenAsk) -> SafeScreen {
+        let row = Row {
+            title: String::new(),
+            archetype: String::from("search"),
+            kind: String::new(),
+            items: Vec::new(),
+            meta: None,
+        };
+        let tiles: Vec<SafeTile> = Self::recommended_keys(data, viewer, ask, RECOMMENDED_TITLES)
+            .into_iter()
+            .filter_map(|key| self.tile(data, viewer, &row, key, None, ask))
+            .collect();
+        let sections = if tiles.is_empty() {
+            Vec::new()
+        } else {
+            vec![SafeSection::new(
+                String::from("recommended"),
+                SectionKind::Grid,
+                self.words
+                    .speaking(&ask.language)
+                    .known("search.recommended"),
+                tiles,
+                None,
+            )]
+        };
+        SafeScreen::new(ask.screen, sections, SCREEN_TTL_S, refresh_triggers(), None)
+    }
+
     /// Search suggestions: names that start with what was typed, best first, or the recommended
     /// mix before anything was typed.
     #[must_use]
@@ -1263,21 +1318,7 @@ impl Pages {
     ) -> SafeSuggestions {
         const LIMIT: usize = 12;
         let keys = if query.trim().is_empty() {
-            let today = server_catalog::taxonomy::month_day(ask.now_ms);
-            let events = crate::personal::events_in_season(&data.taxonomy, &data.vibe, today);
-            crate::suggest::suggest_keys(
-                data,
-                &crate::suggest::SuggestAsk {
-                    tier: viewer.tier(),
-                    session: if ask.seed.is_empty() { "-" } else { &ask.seed },
-                    slot: slot_of(ask.now_ms),
-                    today_days: server_catalog::fresh::days_of_ms(ask.now_ms),
-                    limit: LIMIT,
-                    taste: &ask.personal.taste,
-                    seen: &ask.personal.seen,
-                    season_events: &events,
-                },
-            )
+            Self::recommended_keys(data, viewer, ask, LIMIT)
         } else {
             let set = self.facts(data);
             set.search_keys(data, viewer.tier(), query, LIMIT)

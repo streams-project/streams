@@ -338,6 +338,78 @@ async fn s103_suggestions_answer_before_anything_is_typed_and_after() {
 }
 
 #[tokio::test]
+async fn s103_the_search_page_recommends_tiles_before_anything_is_typed() {
+    let server = harness(&[]);
+    let (token, _) = enter(&server, false).await;
+    let page = screen(
+        get("/v1/screens/search")
+            .token(&token)
+            .on(&server.state)
+            .await,
+    );
+    assert_eq!(page.sections.len(), 1);
+    let section = &page.sections[0];
+    assert_eq!(section.id, "recommended");
+    assert_eq!(section.kind, SectionKind::Grid);
+    assert_eq!(
+        section.title.as_deref(),
+        Some("Your Search Recommendations")
+    );
+    // The same mix, in the same order, as the names the suggestions give.
+    let named = get("/v1/search/suggest?q=")
+        .token(&token)
+        .on(&server.state)
+        .await;
+    let named: Vec<&str> = named.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|name| name.as_str())
+        .collect();
+    let shown: Vec<&str> = section.tiles.iter().map(|t| t.name.as_str()).collect();
+    assert!(!named.is_empty());
+    assert!(shown.starts_with(&named), "{shown:?} against {named:?}");
+}
+
+#[tokio::test]
+async fn s103_h35_search_recommendations_are_filtered_for_a_limited_profile() {
+    let server = harness(&[]);
+    let (grown, _) = enter(&server, false).await;
+    let (limited, _) = enter(&server, true).await;
+    let all = all_ids(&screen(
+        get("/v1/screens/search")
+            .token(&grown)
+            .on(&server.state)
+            .await,
+    ));
+    let allowed = all_ids(&screen(
+        get("/v1/screens/search")
+            .token(&limited)
+            .on(&server.state)
+            .await,
+    ));
+    for id in &allowed {
+        let title = get(&format!("/v1/titles/{}", id.replace(':', "/")))
+            .token(&limited)
+            .on(&server.state)
+            .await;
+        assert_eq!(title.status, StatusCode::OK, "{id}");
+    }
+    let mut hidden = 0;
+    for id in &all {
+        let title = get(&format!("/v1/titles/{}", id.replace(':', "/")))
+            .token(&limited)
+            .on(&server.state)
+            .await;
+        if title.status != StatusCode::OK {
+            hidden += 1;
+            assert!(!allowed.contains(id), "{id}");
+        }
+    }
+    assert!(hidden > 0, "the grown-up mix held nothing to hide");
+}
+
+#[tokio::test]
 async fn s105_new_and_popular_has_new_rows_and_charts() {
     let server = harness(&[]);
     let (token, _) = enter(&server, false).await;
