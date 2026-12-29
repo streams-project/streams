@@ -1,5 +1,7 @@
 #include "reading.h"
 
+#include <algorithm>
+
 namespace streams::reading {
 namespace {
 
@@ -109,6 +111,10 @@ std::string tall(const std::optional<std::vector<contract::Image>> &images) {
     return found.empty() ? wide(images) : found;
 }
 
+std::string logo(const std::optional<std::vector<contract::Image>> &images) {
+    return roled(images, contract::ImageRole::logo);
+}
+
 std::string face(const contract::Profile &person, const std::string &server) {
     if (!person.avatar.has_value()) {
         return std::string();
@@ -143,6 +149,17 @@ place::Feed::Card cardOf(const contract::Tile &tile) {
     card.name = tile.name;
     card.tall = tall(tile.images);
     card.wide = wide(tile.images);
+    card.logo = logo(tile.images);
+    if (tile.percent.has_value()) {
+        card.has_percent = true;
+        card.percent = static_cast<int>(
+            std::min<std::int64_t>(std::max<std::int64_t>(*tile.percent, 0), 100));
+    }
+    if (tile.episode.has_value()) {
+        card.has_episode = true;
+        card.season = tile.episode->season;
+        card.episode = tile.episode->episode;
+    }
     if (tile.badges.has_value()) {
         for (const contract::Badge &badge : *tile.badges) {
             place::Feed::Card::Mark mark;
@@ -158,7 +175,8 @@ place::Feed::Card cardOf(const contract::Tile &tile) {
 place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
                    const std::optional<contract::Profile> &person, const std::string &server,
                    const std::vector<contract::Section> &rows,
-                   const std::optional<contract::Tile> &lead, const std::string &empty) {
+                   const std::optional<contract::Tile> &lead, const std::string &empty,
+                   int unread) {
     place::Feed feed;
     for (const contract::NavItem &item : bar) {
         place::Feed::Tab tab;
@@ -170,6 +188,7 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
     if (person.has_value()) {
         feed.has_who = true;
         feed.has_bell = true;
+        feed.unread = std::max(0, unread);
         feed.who.name = person->name;
         feed.who.picture = face(*person, server);
         feed.who.kids = person->kids;
@@ -179,6 +198,8 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
         place::Feed::Row row;
         row.id = section.id;
         row.title = section.title.value_or(std::string());
+        row.kind = section.kind.value;
+        row.cursor = section.cursor.value_or(std::string());
         if (section.tiles.has_value()) {
             for (const contract::Tile &tile : *section.tiles) {
                 row.cards.push_back(cardOf(tile));
@@ -483,6 +504,29 @@ gate::Person personOf(const contract::Profile &profile, const std::string &serve
     return out;
 }
 
+std::vector<gate::FeatureItem> gateTitlesOf(const contract::ProfileGate &gate) {
+    std::vector<gate::FeatureItem> out;
+    out.reserve(gate.titles.size());
+    for (const contract::GateTitle &entry : gate.titles) {
+        gate::FeatureItem item;
+        item.key = entry.tile.title.value;
+        item.name = entry.tile.name;
+        item.backdrop = wide(entry.tile.images);
+        item.logo = logo(entry.tile.images);
+        item.line_kind = entry.line.kind.value;
+        if (entry.line.media.has_value()) {
+            item.media = entry.line.media->value;
+        }
+        item.has_rank = entry.line.rank.has_value();
+        item.rank = entry.line.rank.value_or(0);
+        if (entry.line.date.has_value()) {
+            item.date = entry.line.date->value;
+        }
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+
 std::string noticeKindKey(const contract::NoticeKind &kind) {
     if (kind.value == contract::NoticeKind::coming) {
         return "notification.coming";
@@ -521,6 +565,10 @@ notifications::Notices notificationsOf(const contract::Notifications &answer) {
     return out;
 }
 
+int unreadCountOf(const contract::NotificationCount &count) {
+    return static_cast<int>(std::max<std::int64_t>(0, count.unread));
+}
+
 std::vector<std::string> suggestionsOf(const contract::Suggestions &answer) {
     std::vector<std::string> out;
     for (const std::string &item : answer.items) {
@@ -541,6 +589,94 @@ std::vector<search::GenreItem> genreItemsOf(const std::vector<contract::NavItem>
         if (out.size() >= static_cast<std::size_t>(search::GenresLimit)) {
             break;
         }
+    }
+    return out;
+}
+
+title::Detail detailOf(const contract::TitleDetail &detail) {
+    title::Detail out;
+    out.key = detail.title.value;
+    out.name = detail.name;
+    out.logo = logo(detail.images);
+    out.backdrop = wide(detail.images);
+    out.overview = detail.overview.value_or(std::string());
+    out.year = detail.year.value_or(0);
+    out.runtime_min = detail.runtime_min.value_or(0);
+    if (detail.genres.has_value()) {
+        out.genres = *detail.genres;
+    }
+    if (detail.age.has_value()) {
+        out.age_label = detail.age->label;
+        out.age_tone = detail.age->tone.value;
+    }
+    if (detail.seasons.has_value()) {
+        for (const contract::SeasonSummary &season : *detail.seasons) {
+            out.seasons.push_back(title::Season{season.number, season.episode_count});
+        }
+    }
+    if (detail.more_like_this.has_value()) {
+        for (const contract::Tile &tile : *detail.more_like_this) {
+            out.more.push_back(cardOf(tile));
+        }
+    }
+    out.in_list = detail.in_list.value_or(false);
+    if (detail.rating.has_value()) {
+        out.has_rating = true;
+        if (detail.rating->value == contract::Rating::down) {
+            out.rating = title::Face::Down;
+        } else if (detail.rating->value == contract::Rating::love) {
+            out.rating = title::Face::Love;
+        } else {
+            out.rating = title::Face::Up;
+        }
+    }
+    if (detail.resume.has_value()) {
+        out.has_resume = true;
+        out.resume_position_s = detail.resume->position_s;
+        if (detail.resume->episode.has_value()) {
+            out.resume_episode = true;
+            out.resume_season = detail.resume->episode->season;
+            out.resume_number = detail.resume->episode->episode;
+        }
+    }
+    return out;
+}
+
+std::vector<title::Episode> episodesOf(const contract::Season &season) {
+    std::vector<title::Episode> out;
+    out.reserve(season.episodes.size());
+    for (const contract::Episode &ep : season.episodes) {
+        title::Episode item;
+        item.number = ep.number;
+        item.name = ep.name;
+        item.still = wide(ep.images);
+        item.overview = ep.overview.value_or(std::string());
+        if (ep.percent.has_value()) {
+            item.has_percent = true;
+            item.percent = static_cast<int>(
+                std::min<std::int64_t>(std::max<std::int64_t>(*ep.percent, 0), 100));
+        }
+        item.runtime_min = ep.runtime_min.value_or(0);
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+
+search::Recommended recommendedFromScreen(const contract::Screen &screen) {
+    search::Recommended out;
+    for (const contract::Section &section : screen.sections) {
+        if (section.id != "recommended" || section.kind.value != contract::SectionKind::grid ||
+            !filled(section)) {
+            continue;
+        }
+        out.title = section.title.value_or(std::string());
+        for (const contract::Tile &tile : *section.tiles) {
+            out.cards.push_back(cardOf(tile));
+            if (out.cards.size() >= static_cast<std::size_t>(search::OfferedLimit)) {
+                break;
+            }
+        }
+        break;
     }
     return out;
 }

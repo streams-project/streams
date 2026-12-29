@@ -84,6 +84,17 @@ struct Feed {
         // The picture for a tall place and for a wide one. `shared/Art.kt:19-22`.
         std::string tall;
         std::string wide;
+        // Title wordmark image when present (`ImageRole::logo`), for focused open cards & hero.
+        std::string logo;
+
+        // Whole percent watched (`Tile.percent`, 0..100) for Continue Watching progress bars.
+        bool has_percent = false;
+        int percent = 0;
+
+        // Active episode reference (`Tile.episode`) for Continue Watching metadata.
+        bool has_episode = false;
+        std::int64_t season = 0;
+        std::int64_t episode = 0;
 
         // The marks on this tile, as the contract carries them.
         //
@@ -120,7 +131,16 @@ struct Feed {
         // The row's name, from the server.
         std::string title;
 
+        // `SectionKind`: `row`, `ranked`, `continue`, or `grid`.
+        std::string kind;
+
+        // Pagination cursor for `/v1/more/{cursor}`, or empty when no more tiles follow.
+        std::string cursor;
+
         std::vector<Card> cards;
+
+        bool ranked() const { return kind == "ranked"; }
+        bool isContinue() const { return kind == "continue"; }
 
         // The title keys of this row, in the order it draws them, for `RowMemory`.
         std::vector<std::string> keys() const;
@@ -149,6 +169,9 @@ struct Feed {
 
     // True when signed in so the notifications bell stop appears past the last tab (`Feed.java:47`).
     bool has_bell = false;
+
+    // Unread notification badge count from `/v1/notifications/count`.
+    int unread = 0;
 
     // What a page with nothing at all says, already read from the words. Empty when it has rows.
     std::string empty;

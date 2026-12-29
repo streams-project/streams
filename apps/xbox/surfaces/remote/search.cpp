@@ -249,6 +249,17 @@ std::string utf8TakeFirstCodePoints(const std::string &text, int count) {
     return encodeUtf8(std::vector<std::uint32_t>(cps.begin(), cps.begin() + n));
 }
 
+std::string fillHole(const std::string &pattern, std::string_view hole, const std::string &value) {
+    const std::string token = "{" + std::string(hole) + "}";
+    std::string out = pattern;
+    std::size_t at = 0;
+    while ((at = out.find(token, at)) != std::string::npos) {
+        out.replace(at, token.size(), value);
+        at += value.size();
+    }
+    return out;
+}
+
 } // namespace
 
 // ------------------------------------------------------------------------------- LetterGrid
@@ -491,7 +502,7 @@ std::string trimQuery(const std::string &text) {
 // ----------------------------------------------------------------------------------------- Search
 
 void Search::setNav(const std::vector<Feed::Tab> &tabs, const std::vector<GenreItem> &genres,
-                    const std::string &who_name) {
+                    const std::string &who_name, bool has_bell, int unread) {
     tabs_ = tabs;
     if (genres.size() > static_cast<std::size_t>(GenresLimit)) {
         genres_.assign(genres.begin(), genres.begin() + GenresLimit);
@@ -499,6 +510,14 @@ void Search::setNav(const std::vector<Feed::Tab> &tabs, const std::vector<GenreI
         genres_ = genres;
     }
     who_name_ = who_name;
+    has_bell_ = has_bell;
+    unread_ = std::max(0, unread);
+    if (!has_bell_ && tab_ == Feed::BELL_TAB) {
+        tab_ = Feed::SEARCH_TAB;
+    }
+    if (who_name_.empty() && tab_ == Feed::WHO_TAB) {
+        tab_ = Feed::SEARCH_TAB;
+    }
     if (genre_ >= static_cast<int>(genres_.size())) {
         genre_ = std::max(0, static_cast<int>(genres_.size()) - 1);
     }
@@ -509,6 +528,9 @@ void Search::setText(const std::string &text) {
     if (trimQuery(text).empty()) {
         results_.clear();
         result_ = 0;
+        load_state_ = LoadState::Idle;
+    } else {
+        load_state_ = LoadState::Loading;
     }
 }
 
@@ -533,13 +555,33 @@ int Search::nextSearchGeneration() {
     return search_generation_;
 }
 
-void Search::setOffered(const std::vector<Feed::Card> &tiles) {
+void Search::beginLoading() {
+    if (!trimQuery(text_).empty()) {
+        load_state_ = LoadState::Loading;
+    }
+}
+
+void Search::setRecommended(const Recommended &recommended) {
+    setRecommended(recommended.title, recommended.cards);
+}
+
+void Search::setRecommended(const std::string &title, const std::vector<Feed::Card> &tiles) {
+    recommended_title_ = title;
     if (tiles.size() > static_cast<std::size_t>(OfferedLimit)) {
         offered_.assign(tiles.begin(), tiles.begin() + OfferedLimit);
     } else {
         offered_ = tiles;
     }
     result_ = clampInt(result_, 0, std::max(0, static_cast<int>(shown().size()) - 1));
+    if (shown().empty() && zone_ == Zone::Results) {
+        zone_ = Zone::Letters;
+    }
+}
+
+void Search::clearRecommended() { setRecommended(std::string(), {}); }
+
+void Search::setOffered(const std::vector<Feed::Card> &tiles) {
+    setRecommended(std::string(), tiles);
 }
 
 void Search::landSuggestions(int generation, const std::vector<std::string> &items) {
@@ -567,13 +609,40 @@ void Search::landResults(int generation, const std::vector<Feed::Card> &tiles,
     }
     results_ = tiles;
     result_ = 0;
+    load_state_ = results_.empty() ? LoadState::Empty : LoadState::Ready;
     if (focus_if_letters && !results_.empty() && zone_ == Zone::Letters) {
         zone_ = Zone::Results;
     }
 }
 
+void Search::landFailed(int generation) {
+    if (generation != search_generation_) {
+        return;
+    }
+    results_.clear();
+    result_ = 0;
+    load_state_ = LoadState::Failed;
+    if (zone_ == Zone::Results) {
+        zone_ = Zone::Letters;
+    }
+}
+
 const std::vector<Feed::Card> &Search::shown() const {
     return hasNonBlank(text_) ? results_ : offered_;
+}
+
+std::string Search::heading(const Words &words) const {
+    if (hasNonBlank(text_)) {
+        return text_;
+    }
+    if (!recommended_title_.empty()) {
+        return recommended_title_;
+    }
+    return streams::settings::lookup(words, "search.recommended");
+}
+
+std::string Search::emptyMessage(const Words &words) const {
+    return fillHole(streams::settings::lookup(words, "search.empty"), "query", trimQuery(text_));
 }
 
 LetterKeys Search::letterKeys(const Words &words, bool rtl) const {
@@ -610,6 +679,11 @@ Did Search::press(Word word, const Words &words, bool rtl) {
         case Zone::Top:
             switch (word) {
                 case Word::Left:
+                    if (tab_ == Feed::BELL_TAB) {
+                        tab_ = tabs_.empty() ? Feed::SEARCH_TAB
+                                             : static_cast<int>(tabs_.size()) - 1;
+                        return Did::Moved;
+                    }
                     if (tab_ == 0) {
                         tab_ = Feed::SEARCH_TAB;
                         return Did::Moved;
@@ -618,14 +692,36 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                         tab_ -= 1;
                         return Did::Moved;
                     }
+                    if (tab_ == Feed::SEARCH_TAB && !who_name_.empty()) {
+                        tab_ = Feed::WHO_TAB;
+                        return Did::Moved;
+                    }
                     return Did::Nothing;
                 case Word::Right:
-                    if (tab_ == Feed::SEARCH_TAB && !tabs_.empty()) {
-                        tab_ = 0;
+                    if (tab_ == Feed::WHO_TAB) {
+                        tab_ = Feed::SEARCH_TAB;
                         return Did::Moved;
+                    }
+                    if (tab_ == Feed::SEARCH_TAB) {
+                        if (!tabs_.empty()) {
+                            tab_ = 0;
+                            return Did::Moved;
+                        }
+                        if (has_bell_) {
+                            tab_ = Feed::BELL_TAB;
+                            return Did::Moved;
+                        }
+                        return Did::Nothing;
+                    }
+                    if (tab_ == Feed::BELL_TAB) {
+                        return Did::Nothing;
                     }
                     if (tab_ >= 0 && tab_ + 1 < static_cast<int>(tabs_.size())) {
                         tab_ += 1;
+                        return Did::Moved;
+                    }
+                    if (tab_ >= 0 && tab_ + 1 == static_cast<int>(tabs_.size()) && has_bell_) {
+                        tab_ = Feed::BELL_TAB;
                         return Did::Moved;
                     }
                     return Did::Nothing;
@@ -633,6 +729,12 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                     zone_ = Zone::Letters;
                     return Did::Moved;
                 case Word::Ok:
+                    if (tab_ == Feed::WHO_TAB && !who_name_.empty()) {
+                        return Did::OpenMenu;
+                    }
+                    if (tab_ == Feed::BELL_TAB && has_bell_) {
+                        return Did::OpenNotifications;
+                    }
                     if (tab_ >= 0 && static_cast<std::size_t>(tab_) < tabs_.size()) {
                         target_tab_screen_ = tabs_[static_cast<std::size_t>(tab_)].screen;
                         return Did::GoTab;
@@ -669,6 +771,9 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                         if (trimQuery(text_).empty()) {
                             results_.clear();
                             result_ = 0;
+                            load_state_ = LoadState::Idle;
+                        } else {
+                            load_state_ = LoadState::Loading;
                         }
                         return Did::TextChanged;
                     }
@@ -784,6 +889,7 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                         submitted_query_ = chosen;
                         has_submitted_ = true;
                         text_ = chosen;
+                        load_state_ = LoadState::Loading;
                         return Did::SearchNow;
                     }
                     return Did::Nothing;
@@ -809,9 +915,14 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                 zone_ = Zone::Letters;
                 return Did::Moved;
             }
-            if (word == Word::Up && result_ < PostersAcross && show_sugg) {
-                suggestion_ = clampInt(suggestion_, 0, static_cast<int>(suggestions_.size()) - 1);
-                zone_ = Zone::Suggestions;
+            if (word == Word::Up && result_ < PostersAcross) {
+                if (show_sugg) {
+                    suggestion_ =
+                        clampInt(suggestion_, 0, static_cast<int>(suggestions_.size()) - 1);
+                    zone_ = Zone::Suggestions;
+                } else {
+                    zone_ = Zone::Top;
+                }
                 return Did::Moved;
             }
             const int last = static_cast<int>(cards.size()) - 1;
@@ -836,6 +947,13 @@ std::string Search::saying(const Words &words, bool rtl) const {
             }
             if (tab_ == Feed::WHO_TAB) {
                 return who_name_;
+            }
+            if (tab_ == Feed::BELL_TAB) {
+                if (unread_ > 0) {
+                    return fillHole(streams::settings::lookup(words, "say.notifications_unread"),
+                                    "n", std::to_string(unread_));
+                }
+                return streams::settings::lookup(words, "notifications.title");
             }
             if (tab_ >= 0 && static_cast<std::size_t>(tab_) < tabs_.size()) {
                 return tabs_[static_cast<std::size_t>(tab_)].label;

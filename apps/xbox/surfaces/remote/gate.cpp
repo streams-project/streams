@@ -45,18 +45,125 @@ std::string takeCodePoints(const std::string &text, int max_points) {
     return text.substr(0, at);
 }
 
-std::string fillAge(const std::string &pattern, const std::string &age) {
-    const std::string token = "{age}";
+std::string fillToken(const std::string &pattern, const std::string &token,
+                      const std::string &value) {
     std::string out = pattern;
     std::size_t at = 0;
     while ((at = out.find(token, at)) != std::string::npos) {
-        out.replace(at, token.size(), age);
-        at += age.size();
+        out.replace(at, token.size(), value);
+        at += value.size();
     }
     return out;
 }
 
+std::string fillAge(const std::string &pattern, const std::string &age) {
+    return fillToken(pattern, "{age}", age);
+}
+
 } // namespace
+
+// ------------------------------------------------------------------------------- FeatureItem
+
+std::string FeatureItem::lineText(const streams::settings::Words &words) const {
+    if (line_kind == "ranked" && has_rank && rank > 0) {
+        const bool is_series = media == "tv" || key.rfind("tv:", 0) == 0;
+        const std::string pattern =
+            streams::settings::lookup(words, is_series ? "gate.ranked.series" : "gate.ranked.films");
+        return fillToken(pattern, "{rank}", std::to_string(rank));
+    }
+    if (line_kind == "coming" && !date.empty()) {
+        return fillToken(streams::settings::lookup(words, "gate.coming"), "{date}", date);
+    }
+    if (line_kind == "seasons_coming" && !date.empty()) {
+        return fillToken(streams::settings::lookup(words, "gate.seasons_coming"), "{date}", date);
+    }
+    return std::string();
+}
+
+// ------------------------------------------------------------------------------- ProfileMenu
+
+ProfileMenu::ProfileMenu(const Person &current, const std::vector<Person> &all, bool can_exit) {
+    entries_.push_back(Entry{EntryKind::Switch, current});
+    for (const Person &person : all) {
+        if (person.id != current.id) {
+            entries_.push_back(Entry{EntryKind::Other, person});
+        }
+    }
+    if (!current.kids) {
+        entries_.push_back(Entry{EntryKind::Settings, Person()});
+    }
+    entries_.push_back(Entry{EntryKind::Help, Person()});
+    if (can_exit) {
+        entries_.push_back(Entry{EntryKind::Exit, Person()});
+    }
+}
+
+const ProfileMenu::Entry *ProfileMenu::current() const {
+    if (at_ < 0 || static_cast<std::size_t>(at_) >= entries_.size()) {
+        return nullptr;
+    }
+    return &entries_[static_cast<std::size_t>(at_)];
+}
+
+ProfileMenu::MenuDid ProfileMenu::press(Word word) {
+    has_picked_ = false;
+    switch (word) {
+        case Word::Up:
+            if (at_ > 0) {
+                at_ -= 1;
+                return MenuDid::Moved;
+            }
+            return MenuDid::Nothing;
+        case Word::Down:
+            if (at_ + 1 < static_cast<int>(entries_.size())) {
+                at_ += 1;
+                return MenuDid::Moved;
+            }
+            return MenuDid::Nothing;
+        case Word::Back:
+        case Word::Left:
+            return MenuDid::Went;
+        case Word::Ok: {
+            const Entry *entry = current();
+            if (entry == nullptr) {
+                return MenuDid::Nothing;
+            }
+            switch (entry->kind) {
+                case EntryKind::Switch: return MenuDid::SwitchProfiles;
+                case EntryKind::Other:
+                    has_picked_ = true;
+                    picked_ = entry->person;
+                    return MenuDid::PickProfile;
+                case EntryKind::Settings: return MenuDid::OpenSettings;
+                case EntryKind::Help: return MenuDid::OpenHelp;
+                case EntryKind::Exit: return MenuDid::ExitApp;
+            }
+            return MenuDid::Nothing;
+        }
+        case Word::Right:
+            return MenuDid::Nothing;
+    }
+    return MenuDid::Nothing;
+}
+
+std::string ProfileMenu::saying(const streams::settings::Words &words,
+                                const std::string &brand) const {
+    const Entry *entry = current();
+    if (entry == nullptr) {
+        return std::string();
+    }
+    switch (entry->kind) {
+        case EntryKind::Switch: return streams::settings::lookup(words, "menu.switch");
+        case EntryKind::Other: return entry->person.name;
+        case EntryKind::Settings: return streams::settings::lookup(words, "menu.settings");
+        case EntryKind::Help: return streams::settings::lookup(words, "menu.help");
+        case EntryKind::Exit: {
+            const std::string raw = streams::settings::lookup(words, "menu.exit");
+            return brand.empty() ? raw : fillToken(raw, "{brand}", brand);
+        }
+    }
+    return std::string();
+}
 
 // ------------------------------------------------------------------------------- Pin
 
@@ -436,7 +543,9 @@ Did AddProfile::press(Word word) {
             pending_kids_ = (kids_at_ == 1);
             return Did::CreateProfile;
         case Word::Back:
-            return Did::Went;
+            // Return to Name step with the typed name intact instead of discarding the wizard.
+            step_ = AddStep::Name;
+            return Did::Moved;
         default:
             return Did::Nothing;
     }

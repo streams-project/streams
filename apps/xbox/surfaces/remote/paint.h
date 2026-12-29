@@ -30,6 +30,8 @@
 #define STREAMS_XBOX_PAINT_H
 
 #include <cstdint>
+#include <string_view>
+#include <vector>
 
 namespace streams::paint {
 
@@ -320,6 +322,254 @@ constexpr int RISE_MS = 320;
 float remaining(int elapsedMs);
 
 } // namespace Glide
+
+// ------------------------------------------------------------------ Television layout (1920x1080)
+//
+// Measured off the Netflix television reference (`reference/netflix-on-the-tv.md`) and shared
+// across the television surfaces (Android TV, Apple TV, Roku, Xbox). Every figure is in 1920x1080
+// reference pixels; on Xbox at 200% UWP scale, one reference pixel is one physical pixel and
+// `Ref::dip(n)` is `n / 2.0f`.
+
+namespace TopBar {
+
+constexpr int MID = 68;
+constexpr int HIGH = 64;
+constexpr int FACE = 48;
+constexpr int CARET = 22;
+constexpr int CARET_GAP = 16;
+constexpr int COUNT_HIGH = 32;
+constexpr int SEARCH_X = 539;
+constexpr int TABS_X = 609;
+constexpr int TAB_GAP = 8;
+constexpr int TAB_INSET = 32;
+constexpr int TAB_TYPE = 26;
+constexpr int TAB_LIMIT = 6;
+constexpr int MARK_X = Ref::W - Corner::PAGE_EDGE - HIGH;
+constexpr int BELL_X = MARK_X - TAB_GAP - HIGH;
+
+} // namespace TopBar
+
+namespace Hero {
+
+constexpr int X = Corner::PAGE_EDGE;
+constexpr int Y = 143;
+constexpr int WIDE = Ref::W - 2 * Corner::PAGE_EDGE;
+constexpr int HIGH = 767;
+constexpr int INSET = 30;
+constexpr int FOOT = 34;
+constexpr int COLUMN = 760;
+constexpr int EDGE = 2;
+constexpr int EDGE_SHARE = 28;
+constexpr int SHADE_FROM = 55;
+constexpr int SHADE_STRENGTH = 55;
+constexpr int PILL_HIGH = 84;
+constexpr int PILL_INSET = 46;
+constexpr int PILL_GAP = 16;
+constexpr int MORE_FILL_SHARE = 30;
+
+} // namespace Hero
+
+namespace Row {
+
+constexpr int TILE_WIDE = 311;
+constexpr int TILE_HIGH = 504;
+constexpr int CARD_WIDE = 904;
+constexpr int CARD_HIGH = 508;
+constexpr int GUTTER = 17;
+constexpr int STEP = TILE_WIDE + GUTTER;
+constexpr int CARD_GUTTER = 19;
+constexpr int CARD_X = Corner::PAGE_EDGE;
+constexpr int CARD_Y = 200;
+constexpr int POSTER_Y = 202;
+constexpr int AHEAD_X = CARD_X + CARD_WIDE + CARD_GUTTER;
+constexpr int BEHIND_X = -264;
+constexpr int BEHIND_SHARE = 55;
+constexpr int OUTLINE = 3;
+constexpr int NAME_Y = 146;
+constexpr int FACTS_Y = 728;
+constexpr int STORY_Y = 768;
+constexpr int STORY_WIDE = 990;
+constexpr int STORY_LINES = 2;
+constexpr int NEXT_NAME_UNDER_HERO = 946;
+constexpr int NEXT_TOP_UNDER_HERO = 1001;
+constexpr int NEXT_NAME_UNDER_CARD = 944;
+constexpr int NEXT_TOP_UNDER_CARD = 998;
+constexpr int NEXT_ROW_SHARE = 50;
+// Continue Watching progress track uses the brand accent role (`brand.json` colors.accent), never
+// the signed-out join colour (`Ink::JOIN`).
+constexpr int PROGRESS_HIGH = 8;
+constexpr int PROGRESS_TRACK_SHARE = 30;
+constexpr std::uint32_t PROGRESS_COLOR = Ink::ACCENT;
+constexpr int SLIDE_MS = 240;
+constexpr int FADE_MS = 200;
+
+} // namespace Row
+
+namespace Top10 {
+
+constexpr int GUTTER = 146;
+constexpr int STEP = Row::TILE_WIDE + GUTTER;
+constexpr int LEAD = 194;
+constexpr int RANK_HIGH = 232;
+constexpr int RANK_GAP = 8;
+constexpr int RANK_WIDE = GUTTER - RANK_GAP;
+constexpr int RANK_TOP = Row::CARD_Y;
+constexpr int AHEAD_X = LEAD + Row::CARD_WIDE + GUTTER;
+
+} // namespace Top10
+
+namespace TitlePage {
+
+constexpr int LOGO_X = Corner::PAGE_EDGE;
+constexpr int LOGO_Y = 26;
+constexpr int LOGO_HIGH = 200;
+constexpr int FACTS_Y = 244;
+constexpr int STORY_Y = 300;
+constexpr int REACTION_SIZE = 64;
+constexpr int REACTION_STEP = 90;
+constexpr int MENU_WIDE = 570;
+constexpr int MENU_HIGH = 63;
+
+} // namespace TitlePage
+
+namespace Episodes {
+
+constexpr int STILL_X = 775;
+constexpr int STILL_Y = 138;
+constexpr int STILL_WIDE = 459;
+constexpr int STILL_HIGH = 261;
+constexpr int CARD_STEP = 284;
+constexpr int WORDS_X = 1268;
+constexpr int WORDS_WIDE = 580;
+constexpr int SEASON_Y = 346;
+constexpr int SEASON_WIDE = 546;
+constexpr int SEASON_HIGH = 63;
+
+} // namespace Episodes
+
+namespace Profile {
+
+constexpr int MARK_X = 190;
+constexpr int MARK_Y = 44;
+constexpr int COLUMN_Y = 168;
+constexpr int ROW_GAP = 26;
+constexpr int FACE_LARGE = 194;
+constexpr int FACE_SMALL = 130;
+constexpr int FACE_LARGE_X = 193;
+constexpr int FACE_SMALL_X = 225;
+constexpr int FACE_BORDER = 4;
+constexpr int PENCIL_X = 111;
+constexpr int PENCIL_SIZE = 56;
+constexpr int NAME_X = 420;
+constexpr int FEATURE_X = 480;
+constexpr int MENU_WIDE = 470;
+constexpr int MENU_X = 38;
+constexpr int MENU_Y = 14;
+constexpr int MENU_LINE_HIGH = 84;
+constexpr int MENU_FACE = 60;
+constexpr int MENU_INSET = 12;
+constexpr int MENU_SCRIM_SHARE = 55;
+
+} // namespace Profile
+
+namespace Watch {
+
+constexpr int TOP_X = 120;
+constexpr int TOP_Y = 112;
+constexpr int TOP_SIZE = 72;
+constexpr int TOP_STEP = 124;
+constexpr int TOP_LABEL_Y = 196;
+constexpr int AGE_Y = 252;
+constexpr int LOGO_X = 122;
+constexpr int LOGO_Y = 452;
+constexpr int RATE_Y = 596;
+constexpr int RATE_HIGH = 62;
+constexpr int PLAY_X = 262;
+constexpr int PLAY_Y = 874;
+constexpr int PLAY_SIZE = 78;
+constexpr int BAR_X = 476;
+constexpr int BAR_Y = 910;
+constexpr int BAR_WIDE = 1052;
+constexpr int BAR_HIGH = 6;
+constexpr int STRIP_Y = 958;
+constexpr int STRIP_HIGH = 54;
+
+} // namespace Watch
+
+namespace Door {
+
+constexpr int CARD_X = Corner::PAGE_EDGE;
+constexpr int CARD_Y = 169;
+constexpr int CARD_WIDE = 1542;
+constexpr int CARD_HIGH = 864;
+constexpr int CARD_STEP = 1581;
+constexpr int NEXT_PEEK_X = CARD_X + CARD_STEP;
+constexpr int EDGE = 3;
+
+} // namespace Door
+
+// Maturity rating ticket tones (`AgeInk.kt` / Roku `AGE_INK`). Each pair meets >= 4.5:1 contrast.
+namespace AgeInk {
+
+struct Pair {
+    std::uint32_t fill = 0;
+    std::uint32_t ink = 0;
+
+    bool operator==(const Pair &other) const { return fill == other.fill && ink == other.ink; }
+};
+
+constexpr Pair GREEN{0xFF00A826u, 0xFF0B0B0Cu};
+constexpr Pair YELLOW{0xFFF5A800u, 0xFF0B0B0Cu};
+constexpr Pair ORANGE{0xFFF05A1Au, 0xFF0B0B0Cu};
+constexpr Pair PINK{0xFFEB287Fu, 0xFF0B0B0Cu};
+constexpr Pair RED{0xFFDC1420u, 0xFFFFFFFFu};
+constexpr Pair DARK_RED{0xFF7F1D1Du, 0xFFFFFFFFu};
+constexpr Pair BLUE{0xFF0060CFu, 0xFFFFFFFFu};
+constexpr Pair GREY{0xFF6B6B72u, 0xFFFFFFFFu};
+
+constexpr int TICKET_TYPE = 20;
+constexpr int TICKET_BEFORE = 20;
+constexpr int TICKET_HIGH = 34;
+constexpr int TICKET_MIN_WIDE = 48;
+constexpr int TICKET_BESIDE = 17;
+constexpr int TICKET_CORNER = 2;
+constexpr int TICKET_RIM_SHARE = 55;
+
+Pair ofLabel(std::string_view label);
+Pair ofTone(std::string_view tone, std::string_view label = {});
+
+} // namespace AgeInk
+
+// Mirroring and row tile placement for LTR and RTL (Arabic/Hebrew) layouts on the 1920x1080 canvas.
+namespace Rtl {
+
+constexpr int across(int x, int wide, bool rtl, int frame = Ref::W) {
+    return rtl ? (frame - x - wide) : x;
+}
+
+struct TilePlace {
+    int index = 0;
+    int x = 0;
+    int y = 0;
+    int wide = 0;
+    int high = 0;
+    bool open = false;
+    bool outline = false;
+    int rank = 0;
+    int rank_x = 0;
+    int alpha_share = 100;
+};
+
+// Computes visible tile positions for the pinned row band (standard or Top 10, LTR or RTL).
+// When `row_focused` is false (e.g. focus moved to the top bar on a hero-less page), the open card
+// stays wide so the row does not jump, and `outline` is false so no dual focus ring appears.
+std::vector<TilePlace> rowPlaces(int count, int at, bool rtl, bool ranked,
+                                 bool row_focused = true);
+
+// Computes visible closed-poster positions for the peeking next row below the Hero or open row.
+std::vector<TilePlace> nextRowPlaces(int count, int at, bool rtl, bool ranked, int top_y);
+
+} // namespace Rtl
 
 } // namespace streams::paint
 

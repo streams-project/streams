@@ -309,6 +309,7 @@ public:
 
     std::vector<Fact> facts(const Words &words) const;
     std::string hint(const Words &words) const;
+    std::string signOutAsk(const Words &words) const;
 
     Did press(Word word, const Words &words = Words());
     std::string saying(const Words &words) const;

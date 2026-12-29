@@ -219,9 +219,10 @@ int main(int argc, char **argv) {
     {
         ok(paint::Corner::card() == 21, "a card corner is 14 at 1.5, which rounds to 21");
         ok(paint::Corner::panel() == 36, "a panel corner is 36");
-        ok(paint::Corner::field() == 18, "a field corner is 18");
-        ok(paint::Corner::key() == 12, "a key is two thirds of a field");
-        ok(paint::Corner::chip() == 9, "a chip is half of one");
+        ok(paint::Corner::field() == 24, "a field corner is 16 at 1.5, which rounds to 24");
+        ok(paint::Corner::key() == 16 && paint::Corner::key() == paint::Corner::field() * 2 / 3,
+           "a key is two thirds of a field");
+        ok(paint::Corner::chip() == 9, "a chip is half of chip_radius at TV scale");
         ok(paint::Corner::inside(paint::Corner::panel(), 8) == 28,
            "a corner inside another loses the inset");
         ok(paint::Corner::inside(paint::Corner::field(), 40) == paint::Corner::chip(),
@@ -361,6 +362,97 @@ int main(int argc, char **argv) {
         ok(bothWide - rowWide == 1,
            "within a reference pixel of a row of ten keys, which is what makes them look like one "
            "grid: five columns each, drawn as pills rather than as keys");
+    }
+
+    // --------------------------------------------------- TV layout, Top 10, Episodes, AgeInk, RTL
+    {
+        std::string tv = readWhole(referencePath);
+        const int refTileW = numberAfterPhrase(tv, "| closed tile | **");
+        const int refGutter = numberAfterPhrase(tv, "| gutter | **");
+        const int refPitch = numberAfterPhrase(tv, "| pitch | **");
+        const int refTop10Gutter = numberAfterPhrase(tv, "gutter widened to **");
+        const int refTop10Pitch = numberAfterPhrase(tv, "(pitch **");
+        const int refEpStillW = numberAfterPhrase(tv, "each a **");
+        const int refOutline = numberAfterPhrase(tv, "`#FBFFFA`, ");
+
+        ok(paint::Row::TILE_WIDE == refTileW && paint::Row::GUTTER == refGutter &&
+               paint::Row::STEP == refPitch,
+           "row tile width, gutter, and pitch match reference/netflix-on-the-tv.md exactly");
+        ok(paint::Row::CARD_WIDE >= 904 && paint::Row::CARD_WIDE <= 908 &&
+               paint::Row::CARD_HIGH >= 508 && paint::Row::CARD_HIGH <= 512,
+           "focused open card stays within the 2 px drift budget of 906x510");
+        ok(paint::Row::OUTLINE == refOutline, "row focus outline matches the 3 px TV reference");
+        ok(paint::Row::STORY_WIDE == 990 && paint::Row::STORY_LINES == 2,
+           "row synopsis caps at 990 px and 2 lines as measured on TV");
+        ok(paint::Row::PROGRESS_COLOR == paint::Ink::ACCENT &&
+               paint::Row::PROGRESS_COLOR != paint::Ink::JOIN,
+           "Continue Watching progress uses brand accent role, never signed-out join red");
+
+        ok(paint::Top10::GUTTER == refTop10Gutter && paint::Top10::STEP == refTop10Pitch,
+           "Top 10 gutter (146) and pitch (457) match reference/netflix-on-the-tv.md");
+        ok(paint::Top10::LEAD - paint::Top10::GUTTER == 48 &&
+               paint::Top10::LEAD - paint::Top10::GUTTER + paint::Top10::RANK_WIDE +
+                       paint::Top10::RANK_GAP ==
+                   paint::Top10::LEAD,
+           "Top 10 rank numeral sits cleanly before the open card with its gap intact");
+
+        ok(paint::Episodes::STILL_WIDE == refEpStillW && paint::Episodes::STILL_HIGH == 261 &&
+               paint::Episodes::STILL_X == 775 && paint::Episodes::STILL_Y == 138 &&
+               paint::Episodes::CARD_STEP == 284,
+           "Episodes still box (459x261 at 775,138, step 284) matches the television reference");
+
+        ok(paint::TopBar::MARK_X == 1784 && paint::TopBar::BELL_X == 1712 &&
+               paint::TopBar::SEARCH_X == 539 && paint::TopBar::TABS_X == 609,
+           "TopBar positions align with the shared TV geometry table");
+        ok(paint::Hero::WIDE == 1776 && paint::Hero::HIGH == 767 &&
+               paint::Hero::Y == 143 && paint::Hero::X == paint::Corner::PAGE_EDGE,
+           "Hero box keeps the 72 px margin on both edges");
+        ok(paint::Door::NEXT_PEEK_X == 1653,
+           "Door next card peeks at 1653 (72 + 1581)");
+
+        // Maturity ticket tones: server tone wins, unknown tone falls back to label.
+        ok(paint::AgeInk::ofTone("pink", "18") == paint::AgeInk::PINK,
+           "AgeInk paints server-picked tone directly");
+        ok(paint::AgeInk::ofTone("unknown", "15") == paint::AgeInk::PINK &&
+               paint::AgeInk::ofTone("", "tv-ma") == paint::AgeInk::RED &&
+               paint::AgeInk::ofTone("", "U") == paint::AgeInk::GREEN &&
+               paint::AgeInk::ofTone("", "PG") == paint::AgeInk::YELLOW &&
+               paint::AgeInk::ofTone("", "12A") == paint::AgeInk::ORANGE &&
+               paint::AgeInk::ofTone("", "NC-17") == paint::AgeInk::DARK_RED &&
+               paint::AgeInk::ofTone("", "R18") == paint::AgeInk::BLUE &&
+               paint::AgeInk::ofTone("", "NR") == paint::AgeInk::GREY,
+           "AgeInk falls back across all eight semantic maturity tones by label");
+
+        // LTR and RTL row placement, including Top 10 and unfocused row (no dual focus ring).
+        const auto ltrRow = paint::Rtl::rowPlaces(6, 1, false, false, true);
+        ok(ltrRow.size() == 5 && !ltrRow[0].open && ltrRow[0].x == paint::Row::BEHIND_X &&
+               ltrRow[1].open && ltrRow[1].outline && ltrRow[1].x == 72 &&
+               ltrRow[2].x == 995 && ltrRow[3].x == 1323 && ltrRow[4].x == 1651,
+           "LTR row places behind (-264), open (72), and ahead tiles (995, 1323, 1651)");
+
+        const auto unfocusedRow = paint::Rtl::rowPlaces(6, 0, false, false, false);
+        ok(unfocusedRow.size() == 4 && unfocusedRow[0].open && !unfocusedRow[0].outline,
+           "unfocused row keeps open card wide while dropping the white focus outline");
+
+        const auto rtlRow = paint::Rtl::rowPlaces(6, 0, true, false, true);
+        ok(rtlRow.size() == 4 && rtlRow[0].open &&
+               rtlRow[0].x == paint::Ref::W - 72 - paint::Row::CARD_WIDE &&
+               rtlRow[1].x + paint::Row::TILE_WIDE + paint::Row::CARD_GUTTER == rtlRow[0].x,
+           "RTL row mirrors open card to the right edge and places ahead tiles leftward");
+
+        const auto rtlTop10 = paint::Rtl::rowPlaces(6, 0, true, true, true);
+        ok(rtlTop10.size() == 3 && rtlTop10[0].rank == 1 &&
+               rtlTop10[0].rank_x == rtlTop10[0].x + rtlTop10[0].wide + paint::Top10::RANK_GAP &&
+               rtlTop10[1].rank == 2 &&
+               rtlTop10[1].rank_x + paint::Top10::RANK_WIDE == rtlTop10[0].x,
+           "RTL Top 10 mirrors rank numerals to the start (right) side of each tile without overlap");
+
+        const auto nextUnderHero =
+            paint::Rtl::nextRowPlaces(8, 2, false, false, paint::Row::NEXT_TOP_UNDER_HERO);
+        ok(nextUnderHero.size() == 6 && nextUnderHero[0].index == 2 &&
+               nextUnderHero[0].x == 72 && nextUnderHero[0].y == 1001 &&
+               nextUnderHero[0].alpha_share == paint::Row::NEXT_ROW_SHARE,
+           "nextRowPlaces starts at the row's remembered tile at y=1001 with 50% alpha");
     }
 
     if (failures > 0) {

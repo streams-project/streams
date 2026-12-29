@@ -86,6 +86,66 @@ struct Person {
     std::string avatar;
 };
 
+// One featured backdrop title on the Profile Gate (`ProfileGate` / `GateTitle` / `GateLine`).
+struct FeatureItem {
+    std::string key;
+    std::string name;
+    std::string backdrop;
+    std::string logo;
+    // `GateLineKind`: `"ranked"`, `"coming"`, `"seasons_coming"`, or `"none"`.
+    std::string line_kind;
+    // `TitleKind`: `"film"` or `"tv"` (empty when absent).
+    std::string media;
+    bool has_rank = false;
+    std::int64_t rank = 0;
+    std::string date;
+
+    // Formats the localized feature line (`gate.ranked.films`, `gate.ranked.series`, `gate.coming`,
+    // `gate.seasons_coming`) with all placeholders filled, or empty when `line_kind == "none"`.
+    std::string lineText(const streams::settings::Words &words) const;
+};
+
+// Top-left Profile Menu overlay (`ProfileMenu.kt` / Roku `ProfileMenu.tsx`): floating card over a
+// dimmed browse or search page offering Switch Profiles, other profiles, Settings (hidden for
+// kids), Get Help, and Exit.
+class ProfileMenu {
+public:
+    enum class EntryKind : std::uint8_t { Switch, Other, Settings, Help, Exit };
+
+    struct Entry {
+        EntryKind kind = EntryKind::Switch;
+        Person person;
+    };
+
+    enum class MenuDid : std::uint8_t {
+        Nothing,
+        Moved,
+        Went,
+        SwitchProfiles,
+        PickProfile,
+        OpenSettings,
+        OpenHelp,
+        ExitApp,
+    };
+
+    ProfileMenu(const Person &current, const std::vector<Person> &all, bool can_exit = true);
+
+    const std::vector<Entry> &entries() const { return entries_; }
+    int at() const { return at_; }
+    const Entry *current() const;
+    const Person *picked() const { return has_picked_ ? &picked_ : nullptr; }
+
+    MenuDid press(Word word);
+    std::string saying(const streams::settings::Words &words,
+                       const std::string &brand = std::string()) const;
+
+private:
+    std::vector<Entry> entries_;
+    int at_ = 0;
+    bool has_picked_ = false;
+    Person picked_;
+};
+
 // What a press did. The shell above reads it and acts; nothing here speaks to a server.
 enum class Did : std::uint8_t {
     // The press reached an edge, or the gate is busy. Nothing moved and nothing opened.

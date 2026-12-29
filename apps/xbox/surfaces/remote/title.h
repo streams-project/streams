@@ -88,10 +88,15 @@ struct Season {
     std::int64_t episode_count = 0;
 };
 
-// One episode of the season in hand. `contract::Episode`, cut to what a key map needs.
+// One episode of the season in hand. `contract::Episode`.
 struct Episode {
     std::int64_t number = 0;
     std::string name;
+    std::string still;
+    std::string overview;
+    bool has_percent = false;
+    int percent = 0;
+    std::int64_t runtime_min = 0;
 };
 
 // A title's page, flattened. The twin of `contract::TitleDetail` as the three screens read it.
@@ -100,6 +105,15 @@ struct Detail {
     std::string key;
 
     std::string name;
+    std::string logo;
+    std::string backdrop;
+    std::string overview;
+    std::int64_t year = 0;
+    std::int64_t runtime_min = 0;
+    std::vector<std::string> genres;
+    // Maturity rating ticket from `TitleDetail.age` (`AgeMark { label, tone }`).
+    std::string age_label;
+    std::string age_tone;
 
     // True for a series, which decides what Play does and whether the menu has an Episodes line.
     // `shared/Addresses.kt:17`'s test, the same four characters in every language.

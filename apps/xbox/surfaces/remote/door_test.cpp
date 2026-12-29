@@ -387,6 +387,32 @@ int main() {
            "and the pills give way to the page the viewer came from. Four levels, one press each");
     }
 
+    // --------------------------------------------------------- Phone verification URI & retry
+    {
+        SignIn screen;
+        screen.setPhone(streams::door::PhoneState::Ready, "https://tv.example/activate", "ABCD-1234");
+        ok(screen.verificationUri() == "https://tv.example/activate" &&
+               screen.userCode() == "ABCD-1234" && !screen.canRetryPhone(),
+           "Ready phone state exposes verification_uri and user_code");
+        ok(say(screen, "D") == Asked::Nothing && say(screen, "O") == Asked::Nothing,
+           "Down and OK do nothing while a live phone code is active");
+
+        screen.setPhone(streams::door::PhoneState::Expired, "https://tv.example/activate", "ABCD-1234");
+        ok(screen.canRetryPhone(), "Expired phone state enables Retry");
+        ok(say(screen, "D") == Asked::Moved && screen.retryFocused(),
+           "Down on expired phone state moves focus to the Retry pill");
+        ok(say(screen, "U") == Asked::Moved && !screen.retryFocused(),
+           "Up returns focus to the Phone pill");
+        ok(say(screen, "DO") == Asked::RetryCode &&
+               screen.phoneState() == streams::door::PhoneState::Waiting &&
+               screen.userCode().empty(),
+           "Down then OK requests a fresh device code and resets to Waiting");
+
+        screen.setPhone(streams::door::PhoneState::Denied);
+        ok(say(screen, "O") == Asked::RetryCode,
+           "OK directly on a denied Phone state also requests a fresh device code");
+    }
+
     std::printf("\n%d of %d held\n", checks - failures, checks);
     return failures == 0 ? 0 : 1;
 }

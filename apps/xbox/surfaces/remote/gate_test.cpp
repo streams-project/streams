@@ -342,6 +342,11 @@ int main() {
         ok(gate.adder()->step() == streams::gate::AddProfile::AddStep::Kids &&
                !gate.adder()->previewKids(),
            "Done on a non-blank name advances to the Kids choice");
+        ok(press(gate, "B") == Did::Moved &&
+               gate.adder()->step() == streams::gate::AddProfile::AddStep::Name &&
+               gate.adder()->previewName() == "g",
+           "Back from Kids step returns to Name with typed text intact");
+        press(gate, "O"); // still focused on Done (5,5) -> advances back to Kids
         press(gate, "D");
         ok(gate.adder()->previewKids(), "Down picks the Kids option");
         ok(press(gate, "O") == Did::CreateProfile && gate.adder()->pendingName() == "g" &&
@@ -445,6 +450,87 @@ int main() {
         editorGate.deletedEdit(true, {updated});
         ok(editorGate.step() == Step::Chooser && editorGate.people().size() == 1,
            "deletedEdit returns to Chooser with updated profiles");
+    }
+
+    // --------------------------------------------------------- ProfileMenu & Gate FeatureItem
+    {
+        Person adult = person("p1");
+        adult.name = "Sam";
+        Person kid = person("p2");
+        kid.name = "Kids";
+        kid.kids = true;
+        Person other = person("p3");
+        other.name = "Alex";
+
+        streams::settings::Words book = {
+            {"menu.switch", "Switch Profiles"},
+            {"menu.settings", "Settings"},
+            {"menu.help", "Get Help"},
+            {"menu.exit", "Exit {brand}"},
+            {"gate.ranked.series", "No. {rank} in Series Today"},
+            {"gate.ranked.films", "No. {rank} in Films Today"},
+            {"gate.coming", "Coming on {date}"},
+            {"gate.seasons_coming", "Seasons coming on {date}"},
+        };
+
+        streams::gate::ProfileMenu menu(adult, {adult, kid, other}, true);
+        ok(menu.entries().size() == 6 &&
+               menu.saying(book, "Streams") == "Switch Profiles",
+           "adult ProfileMenu has Switch + 2 others + Settings + Help + Exit");
+        ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::SwitchProfiles,
+           "OK on first ProfileMenu entry opens Switch Profiles");
+        ok(menu.press(Word::Down) == streams::gate::ProfileMenu::MenuDid::Moved &&
+               menu.saying(book, "Streams") == "Kids",
+           "Down moves to first other profile");
+        ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::PickProfile &&
+               menu.picked() != nullptr && menu.picked()->id == "p2",
+           "OK on another profile picks it");
+        menu.press(Word::Down); // Alex
+        menu.press(Word::Down); // Settings
+        ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::OpenSettings,
+           "adult ProfileMenu exposes Settings");
+        menu.press(Word::Down); // Help
+        ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::OpenHelp,
+           "Help opens Get Help");
+        menu.press(Word::Down); // Exit
+        const std::string exitLabel = menu.saying(book, "Streams");
+        ok(exitLabel == "Exit Streams" && exitLabel.find('{') == std::string::npos &&
+               menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::ExitApp,
+           "Exit fills {brand} and triggers ExitApp");
+        ok(menu.press(Word::Left) == streams::gate::ProfileMenu::MenuDid::Went &&
+               menu.press(Word::Back) == streams::gate::ProfileMenu::MenuDid::Went,
+           "Left and Back dismiss ProfileMenu");
+
+        streams::gate::ProfileMenu kidsMenu(kid, {adult, kid}, false);
+        bool kidsHasSettings = false;
+        bool kidsHasExit = false;
+        for (const auto &entry : kidsMenu.entries()) {
+            if (entry.kind == streams::gate::ProfileMenu::EntryKind::Settings) {
+                kidsHasSettings = true;
+            }
+            if (entry.kind == streams::gate::ProfileMenu::EntryKind::Exit) {
+                kidsHasExit = true;
+            }
+        }
+        ok(!kidsHasSettings && !kidsHasExit && kidsMenu.entries().size() == 3,
+           "kids ProfileMenu hides Settings and respects can_exit=false");
+
+        streams::gate::FeatureItem rankedSeries;
+        rankedSeries.key = "tv:2003";
+        rankedSeries.line_kind = "ranked";
+        rankedSeries.media = "tv";
+        rankedSeries.has_rank = true;
+        rankedSeries.rank = 5;
+        const std::string rankedText = rankedSeries.lineText(book);
+        ok(rankedText == "No. 5 in Series Today" && rankedText.find('{') == std::string::npos,
+           "FeatureItem fills {rank} for ranked series with zero raw placeholders");
+
+        streams::gate::FeatureItem coming;
+        coming.key = "movie:2001";
+        coming.line_kind = "coming";
+        coming.date = "2026-11-20";
+        ok(coming.lineText(book) == "Coming on 2026-11-20",
+           "FeatureItem fills {date} for coming titles");
     }
 
     std::printf("\n%d of %d held\n", checks - failures, checks);

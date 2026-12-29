@@ -48,6 +48,7 @@
 #include "place.h"
 #include "search.h"
 #include "settings.h"
+#include "title.h"
 #include "watch.h"
 
 namespace streams::reading {
@@ -75,11 +76,11 @@ std::vector<contract::Section> rowsOn(const std::string &current,
 std::optional<contract::Tile> heroOn(const std::string &current,
                                      const std::vector<contract::Section> &answer);
 
-// The picture for a wide place, and for a tall one. `shared/Art.kt:19-22`: backdrop, then still,
-// then poster for a wide place; poster first for a tall one, and a wide one's answer behind it.
+// The picture for a wide place, a tall one, and a title logo (`shared/Art.kt:19-22`).
 // Empty when there is no picture at all.
 std::string wide(const std::optional<std::vector<contract::Image>> &images);
 std::string tall(const std::optional<std::vector<contract::Image>> &images);
+std::string logo(const std::optional<std::vector<contract::Image>> &images);
 
 // A profile's picture, made absolute against the server. `shared/Face.kt:35`: a path on the server
 // or a whole address, and anything else is no picture. Done here, once, so nothing below this file
@@ -102,7 +103,8 @@ place::Feed::Card cardOf(const contract::Tile &tile);
 place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
                    const std::optional<contract::Profile> &person, const std::string &server,
                    const std::vector<contract::Section> &rows,
-                   const std::optional<contract::Tile> &lead, const std::string &empty);
+                   const std::optional<contract::Tile> &lead, const std::string &empty,
+                   int unread = 0);
 
 // One `contract::TimeWindow`, flattened into `watch::Window`.
 watch::Window windowOf(const contract::TimeWindow &window);
@@ -137,17 +139,24 @@ std::vector<settings::Device> devicesOf(const std::vector<contract::DeviceSessio
 settings::AccountInfo accountOf(const contract::Account &account);
 settings::Preferences preferencesOf(const contract::ProfileSettings &settings);
 
-// `contract::AvatarSets` and `contract::Profile`, flattened for `streams::gate`.
+// `contract::AvatarSets`, `contract::Profile`, and `contract::ProfileGate` flattened for `gate`.
 std::vector<gate::AvatarRow> avatarSetsOf(const contract::AvatarSets &sets);
 gate::Person personOf(const contract::Profile &profile, const std::string &server);
+std::vector<gate::FeatureItem> gateTitlesOf(const contract::ProfileGate &gate);
 
-// `contract::Notifications` flattened for `streams::notifications` (`Notices.java:122-177`).
+// `contract::Notifications` and `contract::NotificationCount` flattened for `notifications`.
 std::string noticeKindKey(const contract::NoticeKind &kind);
 notifications::Notices notificationsOf(const contract::Notifications &answer);
+int unreadCountOf(const contract::NotificationCount &count);
 
-// `contract::Suggestions` and genre nav items flattened for `streams::search`.
+// `contract::TitleDetail` and `contract::Season` flattened for `streams::title`.
+title::Detail detailOf(const contract::TitleDetail &detail);
+std::vector<title::Episode> episodesOf(const contract::Season &season);
+
+// `contract::Suggestions`, genre nav items, and `GET /v1/screens/search` flattened for `search`.
 std::vector<std::string> suggestionsOf(const contract::Suggestions &answer);
 std::vector<search::GenreItem> genreItemsOf(const std::vector<contract::NavItem> &nav);
+search::Recommended recommendedFromScreen(const contract::Screen &screen);
 
 } // namespace streams::reading
 

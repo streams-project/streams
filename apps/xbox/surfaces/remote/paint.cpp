@@ -1,7 +1,10 @@
 #include "paint.h"
 #include "brand_shape.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string>
 
 namespace streams::paint {
 
@@ -150,5 +153,188 @@ float remaining(int elapsedMs) {
 }
 
 } // namespace Glide
+
+namespace AgeInk {
+
+namespace {
+
+std::string normalizeLabel(std::string_view raw) {
+    std::size_t from = 0;
+    while (from < raw.size() && std::isspace(static_cast<unsigned char>(raw[from]))) {
+        from += 1;
+    }
+    std::size_t to = raw.size();
+    while (to > from && std::isspace(static_cast<unsigned char>(raw[to - 1]))) {
+        to -= 1;
+    }
+    std::string out;
+    out.reserve(to - from);
+    for (std::size_t i = from; i < to; ++i) {
+        out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(raw[i]))));
+    }
+    return out;
+}
+
+} // namespace
+
+Pair ofLabel(std::string_view label) {
+    const std::string key = normalizeLabel(label);
+    if (key == "U" || key == "G" || key == "TV-Y" || key == "TV-G" || key == "ALL") {
+        return GREEN;
+    }
+    if (key == "PG" || key == "TV-PG" || key == "TV-Y7" || key == "TV-Y7-FV" || key == "8+") {
+        return YELLOW;
+    }
+    if (key == "12" || key == "12A" || key == "PG-13" || key == "TV-14" || key == "12+") {
+        return ORANGE;
+    }
+    if (key == "15" || key == "15+") {
+        return PINK;
+    }
+    if (key == "18" || key == "R" || key == "TV-MA" || key == "16+" || key == "18+") {
+        return RED;
+    }
+    if (key == "NC-17") {
+        return DARK_RED;
+    }
+    if (key == "R18") {
+        return BLUE;
+    }
+    return GREY;
+}
+
+Pair ofTone(std::string_view tone, std::string_view label) {
+    if (tone == "green") {
+        return GREEN;
+    }
+    if (tone == "yellow") {
+        return YELLOW;
+    }
+    if (tone == "orange") {
+        return ORANGE;
+    }
+    if (tone == "pink") {
+        return PINK;
+    }
+    if (tone == "red") {
+        return RED;
+    }
+    if (tone == "dark_red") {
+        return DARK_RED;
+    }
+    if (tone == "blue") {
+        return BLUE;
+    }
+    if (tone == "grey") {
+        return GREY;
+    }
+    return ofLabel(label);
+}
+
+} // namespace AgeInk
+
+namespace Rtl {
+
+std::vector<TilePlace> rowPlaces(int count, int at, bool rtl, bool ranked, bool row_focused) {
+    std::vector<TilePlace> out;
+    if (count <= 0) {
+        return out;
+    }
+    const int focus = std::min(std::max(at, 0), count - 1);
+    const int lead = ranked ? Top10::LEAD : Row::CARD_X;
+    const int ahead_start = ranked ? Top10::AHEAD_X : Row::AHEAD_X;
+    const int step = ranked ? Top10::STEP : Row::STEP;
+
+    if (focus > 0) {
+        const int behind_x = ranked ? (lead - Top10::STEP) : Row::BEHIND_X;
+        TilePlace behind;
+        behind.index = focus - 1;
+        behind.x = across(behind_x, Row::TILE_WIDE, rtl);
+        behind.y = Row::POSTER_Y;
+        behind.wide = Row::TILE_WIDE;
+        behind.high = Row::TILE_HIGH;
+        behind.open = false;
+        behind.outline = false;
+        behind.alpha_share = Row::BEHIND_SHARE;
+        if (ranked) {
+            behind.rank = focus;
+            behind.rank_x = across(behind_x - Top10::GUTTER, Top10::RANK_WIDE, rtl);
+        }
+        out.push_back(behind);
+    }
+
+    {
+        TilePlace open;
+        open.index = focus;
+        open.x = across(lead, Row::CARD_WIDE, rtl);
+        open.y = Row::CARD_Y;
+        open.wide = Row::CARD_WIDE;
+        open.high = Row::CARD_HIGH;
+        open.open = true;
+        open.outline = row_focused;
+        open.alpha_share = 100;
+        if (ranked) {
+            open.rank = focus + 1;
+            open.rank_x = across(lead - Top10::GUTTER, Top10::RANK_WIDE, rtl);
+        }
+        out.push_back(open);
+    }
+
+    for (int i = focus + 1; i < count; ++i) {
+        const int x_ltr = ahead_start + (i - focus - 1) * step;
+        if (x_ltr >= Ref::W) {
+            break;
+        }
+        TilePlace tile;
+        tile.index = i;
+        tile.x = across(x_ltr, Row::TILE_WIDE, rtl);
+        tile.y = Row::POSTER_Y;
+        tile.wide = Row::TILE_WIDE;
+        tile.high = Row::TILE_HIGH;
+        tile.open = false;
+        tile.outline = false;
+        tile.alpha_share = 100;
+        if (ranked) {
+            tile.rank = i + 1;
+            tile.rank_x = across(x_ltr - Top10::GUTTER, Top10::RANK_WIDE, rtl);
+        }
+        out.push_back(tile);
+    }
+
+    return out;
+}
+
+std::vector<TilePlace> nextRowPlaces(int count, int at, bool rtl, bool ranked, int top_y) {
+    std::vector<TilePlace> out;
+    if (count <= 0) {
+        return out;
+    }
+    const int start = std::min(std::max(at, 0), count - 1);
+    const int lead = ranked ? Top10::LEAD : Row::CARD_X;
+    const int step = ranked ? Top10::STEP : Row::STEP;
+    for (int i = start; i < count; ++i) {
+        const int x_ltr = lead + (i - start) * step;
+        if (x_ltr >= Ref::W) {
+            break;
+        }
+        TilePlace tile;
+        tile.index = i;
+        tile.x = across(x_ltr, Row::TILE_WIDE, rtl);
+        tile.y = top_y;
+        tile.wide = Row::TILE_WIDE;
+        tile.high = Row::TILE_HIGH;
+        tile.open = false;
+        tile.outline = false;
+        tile.alpha_share = Row::NEXT_ROW_SHARE;
+        if (ranked) {
+            tile.rank = i + 1;
+            tile.rank_x = across(x_ltr - Top10::GUTTER, Top10::RANK_WIDE, rtl);
+        }
+        out.push_back(tile);
+    }
+    return out;
+}
+
+} // namespace Rtl
 
 } // namespace streams::paint
