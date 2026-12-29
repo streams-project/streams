@@ -191,9 +191,9 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                     Icon(
                         painter = painterResource(R.drawable.icon_back),
                         contentDescription = null,
+                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
                         modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
+                            .size(24.dp),
                         tint = Color.White,
                     )
                 }

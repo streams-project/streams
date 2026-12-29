@@ -894,9 +894,9 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     Icon(
                         painterResource(R.drawable.icon_back),
                         null,
+                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
                         Modifier
-                            .size(24.dp)
-                            .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
+                            .size(24.dp),
                         tint = Color.White,
                     )
                 }
