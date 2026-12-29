@@ -97,7 +97,7 @@ fn path_of(id: &str, rest: &str) -> String {
 
 /// The picture a profile wears, or its letter where the picture cannot be had.
 #[component]
-fn Wears(#[prop(into)] profile: Signal<Option<Profile>>) -> impl IntoView {
+pub(super) fn Wears(#[prop(into)] profile: Signal<Option<Profile>>) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let failed = RwSignal::new(None::<String>);
     let picture = move || {

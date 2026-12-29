@@ -63,6 +63,9 @@ pub enum Ink {
     JoinText,
     /// The middle grey of a quiet button over a picture, seen through. The web's `--over-picture`.
     Quiet,
+    /// The two colours a viewer can ask for in a subtitle that are not the brand's.
+    Yellow,
+    Black,
 }
 
 impl Ink {
@@ -80,6 +83,8 @@ impl Ink {
             Self::Join => "join",
             Self::JoinText => "join_text",
             Self::Quiet => "over_picture",
+            Self::Yellow => "subtitle_yellow",
+            Self::Black => "subtitle_black",
         }
     }
 }
@@ -216,6 +221,19 @@ pub enum Glyph {
     ThumbUp,
     /// Two thumbs up.
     Love,
+    Mail,
+    /// A television or a monitor.
+    Screen,
+    /// A face, for the people of an account.
+    Smile,
+    /// The next episode.
+    Next,
+    /// Something that plays on its own.
+    Preview,
+    Star,
+    History,
+    /// Over to another account.
+    Transfer,
 }
 
 /// The drawings the phone, the television and the Mac use, one file each.
@@ -257,6 +275,39 @@ impl Glyph {
             Self::ThumbDown => drawn!("icon_thumb_down"),
             Self::ThumbUp => drawn!("icon_thumb_up"),
             Self::Love => drawn!("icon_love"),
+            Self::Lock => drawn!("icon_locked"),
+            Self::Smile => drawn!("icon_face"),
+            // The web's own drawings (`icons.rs`), which the shared set does not have.
+            Self::Device => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6h18V4H4a2 2 0 0 0-2 2v11H0v3h14v-3H4V6Zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1Zm-1 9h-4v-7h4v7Z"/></svg>"#
+            }
+            Self::Globe => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.93 6h-2.95a15.7 15.7 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.92 8ZM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96ZM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26Zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A8 8 0 0 1 5.08 16Zm2.95-8H5.08a8 8 0 0 1 4.33-3.56A15.7 15.7 0 0 0 8.03 8ZM12 19.96A14 14 0 0 1 10.09 16h3.82A14 14 0 0 1 12 19.96ZM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.6 14.6 0 0 1 0 4Zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56ZM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38Z"/></svg>"#
+            }
+            Self::Mail => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M20 4H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8l8 5 8-5v10Zm-8-7L4 6h16l-8 5Z"/></svg>"#
+            }
+            Self::Screen => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M21 3H3a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Z"/></svg>"#
+            }
+            Self::Next => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M6 18l8.5-6L6 6v12Zm2-8.14L11.03 12 8 14.14V9.86ZM16 6h2v12h-2V6Z"/></svg>"#
+            }
+            Self::Preview => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M10 16.5l6-4.5-6-4.5v9ZM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"/></svg>"#
+            }
+            Self::Star => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24ZM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4Z"/></svg>"#
+            }
+            Self::History => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3Zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12Z"/></svg>"#
+            }
+            Self::Transfer => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z"/></svg>"#
+            }
+            Self::ChevronRight => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z"/></svg>"#
+            }
             // The web's own cross (`icons.rs`, `CROSS`): the shared set has none.
             // Its own way down (`DOWN`) too.
             Self::ChevronDown => {
@@ -445,6 +496,7 @@ pub enum Field {
     StepUpPassword,
     StepUpCode,
     ProfileName,
+    TransferEmail,
 }
 
 impl Field {

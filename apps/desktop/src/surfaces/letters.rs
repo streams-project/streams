@@ -104,6 +104,23 @@ pub(super) fn wide_of(words: &str, size: f64, weight: u16) -> f64 {
     words.chars().map(|c| letter(c, weight)).sum::<f64>() * size
 }
 
+/// How many lines these words take in a column this wide, broken between words as a painter breaks
+/// them.
+pub(super) fn lines_of(words: &str, size: f64, weight: u16, wide: f64) -> f64 {
+    let space = wide_of(" ", size, weight);
+    let (mut lines, mut used) = (1.0, 0.0);
+    for word in words.split_whitespace() {
+        let word = wide_of(word, size, weight);
+        if used > 0.0 && used + space + word > wide {
+            lines += 1.0;
+            used = word;
+        } else {
+            used += if used > 0.0 { space + word } else { word };
+        }
+    }
+    lines
+}
+
 /// How wide a digit is in a mark whose digits are all as wide as each other, at 800, in ems.
 const EVEN: f64 = 0.6452;
 

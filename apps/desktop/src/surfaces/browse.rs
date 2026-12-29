@@ -292,7 +292,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     let icon_s = BAR_DISC;
     let icon_y = (sizes::BAR_HIGH - icon_s) / 2.0;
     let mut brand_x = margin;
-    if bare {
+    // The account pages and Help have a way back of their own, over the menu.
+    if bare && screen_now == Some(ScreenName::Search) {
         bar_icon_button(
             scene,
             Rect::new(margin, icon_y, icon_s, icon_s),
@@ -1217,9 +1218,8 @@ fn page(surface: &Surface, scene: &mut Scene) {
     let screen_name = surface.page_behind().and_then(|r| r.screen);
     if screen_name == Some(ScreenName::Settings) {
         settings::draw(surface, scene);
-        if !surface.step_up_open {
-            bar(surface, scene);
-        }
+        bar(surface, scene);
+        settings::draw_over(surface, scene);
         return;
     }
     if screen_name == Some(ScreenName::Notifications) {

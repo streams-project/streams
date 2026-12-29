@@ -1007,6 +1007,35 @@ fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Keep these words as a file of this name in the viewer's own Downloads folder, beside and never
+/// over one that is there. False where it could not be written.
+#[must_use]
+pub fn save_file(name: &str, text: &str) -> bool {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    home.is_some_and(|home| save_file_in(&Path::new(&home).join("Downloads"), name, text))
+}
+
+fn save_file_in(folder: &Path, name: &str, text: &str) -> bool {
+    use std::io::Write as _;
+    let (stem, end) = name.rsplit_once('.').unwrap_or((name, "txt"));
+    if fs::create_dir_all(folder).is_err() {
+        return false;
+    }
+    for copy in 1..100 {
+        let file = if copy == 1 {
+            folder.join(format!("{stem}.{end}"))
+        } else {
+            folder.join(format!("{stem}-{copy}.{end}"))
+        };
+        match fs::File::create_new(&file) {
+            Ok(mut out) => return out.write_all(text.as_bytes()).is_ok(),
+            Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
 fn current_time_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -48,6 +48,16 @@ impl Way {
     }
 }
 
+/// What the page of faces opens on when another page sent the viewer to it. Leaving what was opened
+/// goes back to that page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    /// This profile's own settings.
+    Profile(String),
+    /// The card for a new profile.
+    Add,
+}
+
 #[component]
 pub fn Logo() -> impl IntoView {
     let shared = expect_context::<Shared>();
@@ -951,6 +961,23 @@ pub fn Profiles() -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_kids = RwSignal::new(false);
     let trouble = RwSignal::new(None::<&'static str>);
+    let sent_here = match expect_context::<RwSignal<Option<Arrival>>>()
+        .try_update_untracked(Option::take)
+        .flatten()
+    {
+        Some(Arrival::Profile(id)) => {
+            managing.set(true);
+            opened.set(Some(id));
+            true
+        }
+        Some(Arrival::Add) => {
+            managing.set(true);
+            adding.set(true);
+            put_on(PROFILE_NAME);
+            true
+        }
+        None => false,
+    };
     let active_is_kids = Memo::new(move |_| {
         let active_id = shared
             .session
@@ -992,6 +1019,9 @@ pub fn Profiles() -> impl IntoView {
     };
     let card_open = move || adding.get() || pin_for.with(Option::is_some);
     let close_card = move || {
+        if sent_here && adding.get_untracked() {
+            crate::ports::address::back();
+        }
         adding.set(false);
         pin_for.set(None);
         pin.set(String::new());
@@ -1047,9 +1077,8 @@ pub fn Profiles() -> impl IntoView {
             if (200..300).contains(&status) {
                 new_name.set(String::new());
                 new_kids.set(false);
-                adding.set(false);
-                trouble.set(None);
                 refresh_profiles();
+                close_card();
             } else {
                 trouble.set(Some("problem-failed"));
             }
@@ -1057,7 +1086,9 @@ pub fn Profiles() -> impl IntoView {
     };
     // Back at the pencils, with the keyboard on the profile that was open.
     let leave = Callback::new(move |()| {
-        if let Some(id) = opened.get_untracked() {
+        if sent_here {
+            crate::ports::address::back();
+        } else if let Some(id) = opened.get_untracked() {
             opened.set(None);
             put_on(&face_id(&id));
         }

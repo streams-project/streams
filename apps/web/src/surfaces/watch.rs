@@ -452,7 +452,7 @@ fn TracksPanel(
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum CaptionSize {
+pub(super) enum CaptionSize {
     Small,
     #[default]
     Medium,
@@ -468,7 +468,7 @@ impl CaptionSize {
         }
     }
 
-    const fn css(self) -> &'static str {
+    pub(super) const fn css(self) -> &'static str {
         match self {
             Self::Small => "80%",
             Self::Medium => "100%",
@@ -476,7 +476,7 @@ impl CaptionSize {
         }
     }
 
-    const fn label(self) -> &'static str {
+    pub(super) const fn label(self) -> &'static str {
         match self {
             Self::Small => "settings.size_small",
             Self::Medium => "settings.size_medium",
@@ -494,7 +494,7 @@ impl CaptionSize {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum CaptionColor {
+pub(super) enum CaptionColor {
     #[default]
     White,
     Yellow,
@@ -508,11 +508,11 @@ impl CaptionColor {
         }
     }
 
-    const fn css(self) -> &'static str {
+    pub(super) const fn css(self) -> &'static str {
         self.wire()
     }
 
-    const fn label(self) -> &'static str {
+    pub(super) const fn label(self) -> &'static str {
         match self {
             Self::White => "settings.color_white",
             Self::Yellow => "settings.color_yellow",
@@ -521,14 +521,15 @@ impl CaptionColor {
 
     fn parse(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "#ffff00" | "yellow" => Self::Yellow,
+            // The second is what the Apple apps kept.
+            "#ffff00" | "#ffd54f" | "yellow" => Self::Yellow,
             _ => Self::White,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum CaptionBg {
+pub(super) enum CaptionBg {
     #[default]
     None,
     Black,
@@ -542,14 +543,14 @@ impl CaptionBg {
         }
     }
 
-    const fn css(self) -> &'static str {
+    pub(super) const fn css(self) -> &'static str {
         match self {
             Self::None => "transparent",
             Self::Black => "rgb(0 0 0 / 90%)",
         }
     }
 
-    const fn label(self) -> &'static str {
+    pub(super) const fn label(self) -> &'static str {
         match self {
             Self::None => "settings.bg_none",
             Self::Black => "settings.bg_black",
@@ -565,14 +566,14 @@ impl CaptionBg {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct CaptionStyle {
-    size: CaptionSize,
-    color: CaptionColor,
-    background: CaptionBg,
+pub(super) struct CaptionStyle {
+    pub(super) size: CaptionSize,
+    pub(super) color: CaptionColor,
+    pub(super) background: CaptionBg,
 }
 
 impl CaptionStyle {
-    fn from_map(map: &BTreeMap<String, String>) -> Self {
+    pub(super) fn from_map(map: &BTreeMap<String, String>) -> Self {
         Self {
             size: map
                 .get("size")
@@ -586,7 +587,7 @@ impl CaptionStyle {
         }
     }
 
-    fn to_setting_json(self) -> String {
+    pub(super) fn to_setting_json(self) -> String {
         format!(
             r#"{{"size":"{}","color":"{}","background":"{}"}}"#,
             self.size.wire(),

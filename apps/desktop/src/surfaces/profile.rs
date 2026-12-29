@@ -27,7 +27,7 @@ const LIMITS_PREFIX: &str = "surface.profile.limits:";
 const SAVE_PREFIX: &str = "surface.profile.save:";
 const CONFIRM_PREFIX: &str = "surface.profile.confirm:";
 const PIN_PREFIX: &str = "surface.profile.pin:";
-const LANGUAGES_ID: &str = "surface.languages";
+pub(super) const LANGUAGES_ID: &str = "surface.languages";
 
 /// The reference's own column, and where the arrow stands clear of it.
 const COLUMN: f64 = 690.0;
@@ -326,11 +326,11 @@ impl Surface {
     pub(super) fn profile_answered(&mut self, reply: &Reply) -> Option<Vec<Ask>> {
         let ok = (200..300).contains(&reply.status);
         if reply.request == LANGUAGES_ID {
-            if ok
-                && let Some(open) = &mut self.opened
-                && let Some(list) = WIRE.read::<LanguageList>(&reply.body)
-            {
-                open.languages = list.languages;
+            if let Some(list) = WIRE.read::<LanguageList>(&reply.body).filter(|_| ok) {
+                self.held.languages.clone_from(&list.languages);
+                if let Some(open) = &mut self.opened {
+                    open.languages = list.languages;
+                }
             }
             return Some(Vec::new());
         }
@@ -532,10 +532,10 @@ fn page(surface: &Surface, scene: &mut Scene, down: f64) -> f64 {
                         End::Nothing
                     };
                     let ask = LocalMove::SpeakProfile(language.code.clone());
-                    Row::new(language.name.clone(), end, Some(Ask::Local(ask)))
+                    Row::new(language.name.clone(), end, Some(Ask::Local(ask))).pick()
                 })
                 .collect();
-            group(scene, x, wide, &mut y, rows);
+            group(surface, scene, x, wide, &mut y, rows);
             y
         }
         Page::Password | Page::Pin | Page::PinAgain => {
@@ -563,9 +563,9 @@ fn all(
         End::Onward,
         to(Page::Password),
     )
-    .glyph(Glyph::Lock)
-    .roomy();
+    .glyph(Glyph::Lock);
     group(
+        surface,
         scene,
         x,
         wide,
@@ -573,8 +573,7 @@ fn all(
         vec![
             Row::new(profile.name.clone(), End::Onward, to(Page::Edit))
                 .under(surface.text("profile.settings.edit"))
-                .face(gate::letter(&profile.name), gate::wears(place, profile))
-                .roomy(),
+                .face(gate::letter(&profile.name), gate::wears(place, profile)),
             if locked {
                 lock
             } else {
@@ -595,8 +594,7 @@ fn all(
             to(Page::Language),
         )
         .under(spoken.unwrap_or_else(|| surface.text("profile.language.help")))
-        .glyph(Glyph::Globe)
-        .roomy(),
+        .glyph(Glyph::Globe),
     ];
     if let Some((name, help)) = open
         .limit
@@ -606,11 +604,10 @@ fn all(
         rows.push(
             Row::new(name, End::Nothing, None)
                 .under(help)
-                .glyph(Glyph::Person)
-                .roomy(),
+                .glyph(Glyph::Person),
         );
     }
-    group(scene, x, wide, &mut y, rows);
+    group(surface, scene, x, wide, &mut y, rows);
     // The first profile of an account stays with it, so it has no such button.
     if surface.can_delete(profile) {
         let words = surface.text("profile.delete");

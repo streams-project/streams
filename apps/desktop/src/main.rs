@@ -138,11 +138,13 @@ func dayWords(_ day: String, lang: String) -> String? {
     read.locale = Locale(identifier: "en_US_POSIX")
     read.timeZone = TimeZone(identifier: "UTC")
     read.dateFormat = "yyyy-MM-dd"
-    guard let date = read.date(from: day) else { return nil }
+    // A moment, in milliseconds, is the day it was where the viewer is.
+    let moment = Double(day).map { Date(timeIntervalSince1970: $0 / 1000) }
+    guard let date = moment ?? read.date(from: day) else { return nil }
     let write = DateFormatter()
     write.locale = Locale(identifier: lang)
     write.calendar = Calendar(identifier: .gregorian)
-    write.timeZone = read.timeZone
+    write.timeZone = moment == nil ? read.timeZone : .current
     write.setLocalizedDateFormatFromTemplate("dMMMyyyy")
     return write.string(from: date)
 }
@@ -1450,7 +1452,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         case "glyph":
             if let svg = part.drawing, let img = drawn(svg, part.color) {
                 let s = min(rect.width, rect.height)
-                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave")
+                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave" || part.glyph == "chevron_right")
                 drawUpright(img, in: NSRect(x: rect.midX - s * 0.5, y: rect.midY - s * 0.5, width: s, height: s), alpha: alpha, mirrored: turned)
             } else if let g = part.glyph {
                 drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
@@ -1763,6 +1765,9 @@ impl Palette {
         let lockup_url = file_url("lockup-on-dark.svg");
         // Not the brand's: the grey the web's `--over-picture` is, for a button over a picture.
         colors.insert(Ink::Quiet.role().to_owned(), "#808080".to_owned());
+        // Nor these: what a viewer can ask a subtitle to be, as the server keeps it.
+        colors.insert(Ink::Yellow.role().to_owned(), "#ffff00".to_owned());
+        colors.insert(Ink::Black.role().to_owned(), "#000000".to_owned());
         let default_avatars = assets_dir
             .as_deref()
             .map(load_avatar_urls)
@@ -1962,6 +1967,14 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::ThumbDown => "thumb_down",
         Glyph::ThumbUp => "thumb_up",
         Glyph::Love => "love",
+        Glyph::Mail => "mail",
+        Glyph::Screen => "screen",
+        Glyph::Smile => "smile",
+        Glyph::Next => "next",
+        Glyph::Preview => "preview",
+        Glyph::Star => "star",
+        Glyph::History => "history",
+        Glyph::Transfer => "transfer",
         Glyph::Subtitles => "subtitles",
     }
 }
@@ -2884,6 +2897,9 @@ fn dispatch(
                 if let Some(sink) = downloads {
                     surface.set_downloads(map_saved(sink.adapter.list(&scope)));
                 }
+            }
+            Ask::SaveFile { name, text } => {
+                surface.file_saved(desktop::adapters::downloads::save_file(&name, &text));
             }
             Ask::Page { .. } | Ask::Local(_) => {}
         }

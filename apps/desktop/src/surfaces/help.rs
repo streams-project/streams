@@ -33,7 +33,7 @@ fn links(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, articles: &[HelpLink
             .under(link.summary.clone().unwrap_or_default().trim().to_owned())
         })
         .collect();
-    settings::group(scene, x, wide, y, rows);
+    settings::group(surface, scene, x, wide, y, rows);
 }
 
 /// The name of a part of the page.
@@ -345,7 +345,7 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
                     Row::new(policy.title.clone(), End::Onward, Some(open))
                 })
                 .collect();
-            settings::group(scene, col_x, col_wide, &mut y, rows);
+            settings::group(surface, scene, col_x, col_wide, &mut y, rows);
         }
     } else if !surface.help_loaded {
         scene.add(Part::words(
@@ -378,7 +378,7 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
         ),
         None => Row::new(surface.text("help.contact.none"), End::Nothing, None),
     };
-    settings::group(scene, col_x, col_wide, &mut y, vec![check, contact]);
+    settings::group(surface, scene, col_x, col_wide, &mut y, vec![check, contact]);
     y
 }
 

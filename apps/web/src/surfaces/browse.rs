@@ -449,8 +449,10 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
     }
 }
 
+/// The bar of a page. `bare` is for one with a list of its own down the side: it keeps the way home
+/// and the viewer, and leaves the places to go, the search and the bell.
 #[component]
-fn Top() -> impl IntoView {
+pub(super) fn Top(#[prop(optional)] bare: bool) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let scrolled = RwSignal::new(false);
     on_window(leptos::ev::scroll, move |_| {
@@ -474,6 +476,7 @@ fn Top() -> impl IntoView {
             <Logo/>
             // The menu is a list of links to pages, which is what a reader is told it is, and the
             // page in view is marked with `aria-current` as well as by its fill.
+            {(!bare).then(|| view! {
             <nav aria-label=move || label_text(shared, "nav.home")>
                 {move || shared.nav.get().into_iter().map(|item| {
                     let address = address_of(&item);
@@ -495,7 +498,9 @@ fn Top() -> impl IntoView {
                     }
                 }).collect_view()}
             </nav>
+            })}
             <div class="top-end">
+                {(!bare).then(|| view! {
                 <button
                     class="top-mark"
                     aria-label=move || label_text(shared, "nav.search")
@@ -504,9 +509,10 @@ fn Top() -> impl IntoView {
                 >
                     {icons::icon(icons::SEARCH)}
                 </button>
+                })}
                 // Signing in is the Door's, which nobody passes signed out where accounts are asked
                 // for. Everything else about the viewer is in the menu.
-                {move || signed_in.get().then(|| view! { <Bell/> })}
+                {move || (!bare && signed_in.get()).then(|| view! { <Bell/> })}
                 <AccountMenu signed_in=signed_in/>
             </div>
         </header>

@@ -1,7 +1,14 @@
-//! Account, playback, language, viewing history, and device settings.
+//! The account pages: a list of places down the side, and the one that is open beside it.
+//!
+//! The reference keeps each on an address of its own (`/account/security`, `/account/devices`). The
+//! core has one address for all of ours, so the place is the part of it after the `#`, which the
+//! browser's own Back walks through and a reload keeps.
+//!
+//! The desktop window (`apps/desktop/src/surfaces/settings.rs`) and the Mac (`MacSettings.swift`)
+//! draw the same pages number for number. Change the style sheet first, then those two.
 
 use contract::account::{
-    CodeSend, Confirm, DeviceList, DeviceSession, Profile, ProfileSettings, ProfileUpdate,
+    Account, CodeSend, Confirm, DeviceList, DeviceSession, Profile, ProfileSettings, ProfileUpdate,
 };
 use contract::address as route_address;
 use contract::command::{Command, SettingKey};
@@ -9,9 +16,11 @@ use contract::core_msg::{Action, HttpMethod, SessionState, SessionView};
 use contract::error::{ErrorBody, ErrorCode};
 use contract::hello::{Language, LanguageList};
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
 
-use super::{brand_name, focus, icons, label_text, on_window, privacy};
+use super::browse::Top;
+use super::door::{Arrival, Field, put_on};
+use super::watch::{CaptionBg, CaptionColor, CaptionSize, CaptionStyle};
+use super::{brand_name, focus, icons, label_text, on_window, privacy, profile};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -42,9 +51,12 @@ fn normalize_step_up_code(raw: &str) -> String {
         .to_ascii_uppercase()
 }
 
-/// The name every session opened by this app gives itself: the app's code, and not a name a viewer
-/// would know a device by.
+/// The name every session opened by this app gives itself.
 const APP: &str = "web";
+
+/// The names a session has when it was opened by a password: the app's code, and not a name a viewer
+/// would know a device by.
+const CODES: [&str; 5] = [APP, "apple", "desktop", "android", "tv"];
 
 /// The browser and the system it says it runs on, as `Firefox · Windows`. All of these are proper
 /// names and are written the same in every language. `None` when it names no browser known here.
@@ -91,7 +103,7 @@ fn device_label(name: &str, word: &str, brand: &str) -> String {
     [name, word, brand]
         .into_iter()
         .map(str::trim)
-        .find(|said| !said.is_empty())
+        .find(|said| !said.is_empty() && !CODES.contains(said))
         .unwrap_or_default()
         .to_owned()
 }
@@ -111,28 +123,37 @@ fn last_seen(at_ms: u64, lang: &str) -> Option<String> {
     Some(day.to_locale_date_string(lang, &shape).into())
 }
 
-/// The groups of this page, in the order it draws them.
+/// The places of these pages, in the order the menu lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Account,
     Devices,
+    Profiles,
     Playback,
     Languages,
+    Subtitles,
     Privacy,
 }
 
 impl Part {
-    /// The groups a viewer has. A kids profile has no account and no devices, and a visitor has
+    /// The places a viewer has. A kids profile has no account and no devices, and a visitor has
     /// only the language.
-    fn shown(signed_in: bool, kids: bool) -> Vec<Self> {
+    fn shown(signed_in: bool, kids: bool) -> &'static [Self] {
         match (signed_in, kids) {
-            (false, _) => vec![Self::Languages],
-            (true, true) => vec![Self::Playback, Self::Languages, Self::Privacy],
-            (true, false) => vec![
-                Self::Account,
-                Self::Devices,
+            (false, _) => &[Self::Languages],
+            (true, true) => &[
                 Self::Playback,
                 Self::Languages,
+                Self::Subtitles,
+                Self::Privacy,
+            ],
+            (true, false) => &[
+                Self::Account,
+                Self::Devices,
+                Self::Profiles,
+                Self::Playback,
+                Self::Languages,
+                Self::Subtitles,
                 Self::Privacy,
             ],
         }
@@ -142,57 +163,61 @@ impl Part {
         match self {
             Self::Account => "settings.account",
             Self::Devices => "settings.devices",
+            Self::Profiles => "profiles.manage",
             Self::Playback => "settings.playback",
             Self::Languages => "settings.languages",
+            Self::Subtitles => "settings.subtitles",
             Self::Privacy => privacy::PRIVACY,
         }
     }
 
-    /// The id of the group's heading, which names the group and is where the menu goes.
-    const fn head(self) -> &'static str {
+    const fn mark(self) -> &'static str {
         match self {
-            Self::Account => "settings-account-head",
-            Self::Devices => "settings-devices-head",
-            Self::Playback => "settings-playback-head",
-            Self::Languages => "settings-lang-head",
-            Self::Privacy => "settings-privacy-head",
+            Self::Account => icons::PERSON,
+            Self::Devices => icons::DEVICES,
+            Self::Profiles => icons::FACE,
+            Self::Playback => icons::PREVIEW,
+            Self::Languages => icons::GLOBE,
+            Self::Subtitles => icons::SUBTITLES,
+            Self::Privacy => icons::LOCK,
         }
     }
 
-    fn heading(self) -> Option<web_sys::HtmlElement> {
-        host::window()
-            .document()?
-            .get_element_by_id(self.head())?
-            .dyn_into()
-            .ok()
-    }
-
-    fn show(self) {
-        if let Some(heading) = self.heading() {
-            heading.scroll_into_view();
+    /// The word that stands for this place in the address.
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Account => "account",
+            Self::Devices => "devices",
+            Self::Profiles => "profiles",
+            Self::Playback => "playback",
+            Self::Languages => "languages",
+            Self::Subtitles => "subtitles",
+            Self::Privacy => "privacy",
         }
     }
 }
 
-/// Which group the page is scrolled to: the last whose heading has passed `line`, else the first.
-/// `tops` are the headings' places down the page, in the order drawn.
-///
-/// At the end of the page the last groups cannot reach the line, so there it is the group the viewer
-/// `asked` the menu for, else the last.
-fn part_at(tops: &[(Part, f64)], line: f64, at_end: bool, asked: Option<Part>) -> Option<Part> {
-    if at_end {
-        return asked.or_else(|| tops.last().map(|(part, _)| *part));
-    }
-    tops.iter()
-        .rev()
-        .find(|(_, top)| *top <= line)
-        .or_else(|| tops.first())
-        .map(|(part, _)| *part)
+/// The place an address names, where this viewer has it, else the first they have.
+fn part_at(word: &str, shown: &[Part]) -> Part {
+    shown
+        .iter()
+        .find(|part| part.word() == word)
+        .or_else(|| shown.first())
+        .copied()
+        .unwrap_or(Part::Languages)
 }
 
-/// How far under the top of the window a heading counts as reached: the page's own bar and a
-/// little over.
-const REACHED_PX: f64 = 120.0;
+/// How large the words of the sample are drawn, in pixels.
+const fn sample_size(size: CaptionSize) -> u32 {
+    match size {
+        CaptionSize::Small => 18,
+        CaptionSize::Medium => 24,
+        CaptionSize::Large => 32,
+    }
+}
+
+/// The id of the open place's heading, which names the page and takes the keyboard when it changes.
+const HEAD: &str = "settings-head";
 
 /// A row that is one control: its mark, its words, and where it leads.
 #[component]
@@ -224,6 +249,25 @@ pub(super) fn PressRow(
     }
 }
 
+/// A row that says one thing about the account and changes nothing.
+#[component]
+fn FactRow(
+    mark: &'static str,
+    label: &'static str,
+    #[prop(into)] value: Signal<String>,
+) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    view! {
+        <div class="settings-row">
+            {icons::icon(mark)}
+            <span class="settings-row-text">
+                <span class="settings-name">{move || label_text(shared, label)}</span>
+                <span class="settings-help"><bdi>{value}</bdi></span>
+            </span>
+        </div>
+    }
+}
+
 /// A row that is one switch. The whole row answers, so a thumb need not find the switch.
 #[component]
 fn SwitchRow(
@@ -250,9 +294,56 @@ fn SwitchRow(
     }
 }
 
+/// A row that is a few answers side by side, one of them chosen.
+#[component]
+pub(super) fn ChoiceRow<T>(
+    id: &'static str,
+    mark: &'static str,
+    label: &'static str,
+    #[prop(optional)] help: Option<&'static str>,
+    /// Each answer and the label of its words.
+    answers: Vec<(T, &'static str)>,
+    /// The one chosen, or none while nobody has said.
+    #[prop(into)]
+    chosen: Signal<Option<T>>,
+    on_choose: Callback<T>,
+) -> impl IntoView
+where
+    T: Copy + PartialEq + Send + Sync + 'static,
+{
+    let shared = expect_context::<Shared>();
+    view! {
+        <div class="settings-row settings-row-choice">
+            {icons::icon(mark)}
+            <div class="settings-row-text">
+                <span class="settings-name" id=id>{move || label_text(shared, label)}</span>
+                {help.map(|key| view! {
+                    <span class="settings-help">{move || label_text(shared, key)}</span>
+                })}
+            </div>
+            <div class="settings-choice" role="radiogroup" aria-labelledby=id>
+                {answers.into_iter().map(|(value, key)| view! {
+                    <button
+                        type="button"
+                        role="radio"
+                        class:chosen=move || chosen.get() == Some(value)
+                        aria-checked=move || if chosen.get() == Some(value) { "true" } else { "false" }
+                        on:click=move |_| on_choose.run(value)
+                    >
+                        {move || label_text(shared, key)}
+                    </button>
+                }).collect_view()}
+            </div>
+        </div>
+    }
+}
+
+/// The question before something, in the place it was asked from. `grave` is for what cannot be
+/// taken back.
 #[component]
 pub(super) fn ConfirmRow(
     prompt_key: &'static str,
+    #[prop(optional)] grave: bool,
     on_confirm: Callback<()>,
     on_cancel: Callback<()>,
 ) -> impl IntoView {
@@ -261,10 +352,10 @@ pub(super) fn ConfirmRow(
         <div class="settings-confirm" role="group" aria-label=move || label_text(shared, prompt_key)>
             <p class="settings-confirm-text">{move || label_text(shared, prompt_key)}</p>
             <div class="row-of-buttons">
-                <button class="solid" type="button" on:click=move |_| on_confirm.run(())>
+                <button class="solid" class:grave=grave type="button" on:click=move |_| on_confirm.run(())>
                     {move || label_text(shared, "common.done")}
                 </button>
-                <button class="glass" type="button" on:click=move |_| on_cancel.run(())>
+                <button class="quiet" type="button" on:click=move |_| on_cancel.run(())>
                     {move || label_text(shared, "common.cancel")}
                 </button>
             </div>
@@ -280,7 +371,10 @@ pub fn Settings() -> impl IntoView {
     let autoplay_previews = RwSignal::new(true);
     let languages = RwSignal::new(Vec::<Language>::new());
     let devices = RwSignal::new(Vec::<DeviceSession>::new());
+    let devices_read = RwSignal::new(false);
     let devices_error = RwSignal::new(false);
+    let account = RwSignal::new(None::<Account>);
+    let caption = RwSignal::new(CaptionStyle::default());
     let confirm_history = RwSignal::new(false);
     let history_cleared = RwSignal::new(false);
     let confirm_sign_out_all = RwSignal::new(false);
@@ -294,7 +388,6 @@ pub fn Settings() -> impl IntoView {
     let step_up_use_code = RwSignal::new(false);
     let step_up_error = RwSignal::new(false);
     let step_up_retry = RwSignal::new(None::<String>);
-    let devices_loaded_for = RwSignal::new(None::<String>);
     // A request of the privacy card that the identity dialog let through, for the card to send
     // again (`privacy::PrivacyRows`).
     let privacy_confirmed = RwSignal::new(None::<String>);
@@ -304,14 +397,12 @@ pub fn Settings() -> impl IntoView {
         step_up_open.set(true);
     });
 
-    let at_part = RwSignal::new(Part::Languages);
-    let asked = StoredValue::new(None::<Part>);
-    let signed_in = move || {
+    let signed_in = Memo::new(move |_| {
         shared.session.with(|s| {
             s.as_ref()
                 .is_some_and(|session| session.state == SessionState::SignedIn)
         })
-    };
+    });
     let is_kids = Memo::new(move |_| {
         shared.session.with(|s| {
             shared
@@ -319,36 +410,29 @@ pub fn Settings() -> impl IntoView {
                 .with(|profiles| active_profile_is_kids(s.as_ref(), profiles))
         })
     });
-    let mark_part = move || {
-        let window = host::window();
-        let y = window.scroll_y().unwrap_or(0.0);
-        let tops: Vec<(Part, f64)> = Part::shown(signed_in(), is_kids.get_untracked())
-            .into_iter()
-            .filter_map(|part| Some((part, f64::from(part.heading()?.offset_top()))))
-            .collect();
-        let tall = window
-            .document()
-            .and_then(|page| page.document_element())
-            .map_or(f64::MAX, |page| f64::from(page.scroll_height()));
-        let shown = window
-            .inner_height()
-            .ok()
-            .and_then(|high| high.as_f64())
-            .unwrap_or(0.0);
-        // A page part of a pixel short of its end is at its end.
-        let at_end = y + shown >= tall - 2.0;
-        if !at_end {
-            asked.set_value(None);
+    let named = RwSignal::new(address::fragment());
+    // The browser's own Back and Forward change the word and nothing else.
+    on_window(leptos::ev::hashchange, move |_| named.set(address::fragment()));
+    let part = Memo::new(move |_| {
+        named.with(|word| part_at(word, Part::shown(signed_in.get(), is_kids.get())))
+    });
+    let open = move |next: Part| {
+        if part.get_untracked() != next {
+            address::set_fragment(next.word());
+            named.set(next.word().to_owned());
         }
-        if let Some(part) = part_at(&tops, y + REACHED_PX, at_end, asked.get_value()) {
-            at_part.set(part);
-        }
+        host::window().scroll_to_with_x_and_y(0.0, 0.0);
+        put_on(HEAD);
     };
-    on_window(leptos::ev::scroll, move |_| mark_part());
+    // A question asked on one place is not still open when the viewer comes back to it.
     Effect::new(move |_| {
-        if let Some(first) = Part::shown(signed_in(), is_kids.get()).first() {
-            at_part.set(*first);
-        }
+        part.track();
+        confirm_history.set(false);
+        history_cleared.set(false);
+        confirm_sign_out_all.set(false);
+        confirm_delete_account.set(false);
+        confirm_remove_others.set(false);
+        confirm_device.set(None);
     });
     let account_email = move || {
         shared
@@ -385,6 +469,7 @@ pub fn Settings() -> impl IntoView {
                     && let Some(list) = host::read::<DeviceList>(&bytes)
                 {
                     devices_error.set(false);
+                    devices_read.set(true);
                     devices.set(list.devices);
                 } else if is_step_up_403(status, &bytes) {
                     step_up_error.set(false);
@@ -539,7 +624,7 @@ pub fn Settings() -> impl IntoView {
                 }
             },
         );
-        if signed_in() {
+        if signed_in.get_untracked() {
             host::ask(
                 HttpMethod::Get,
                 "/v1/profiles/me/settings",
@@ -550,29 +635,28 @@ pub fn Settings() -> impl IntoView {
                     {
                         autoplay_next.set(settings.autoplay_next);
                         autoplay_previews.set(settings.autoplay_previews);
+                        caption.set(CaptionStyle::from_map(&settings.subtitle_style));
                     }
                 },
             );
         }
+        if signed_in.get_untracked() && !is_kids.get_untracked() {
+            host::ask(HttpMethod::Get, "/v1/account", None, move |status, bytes| {
+                if (200..300).contains(&status) {
+                    account.set(host::read::<Account>(&bytes));
+                }
+            });
+        }
     });
+    // Asked for when the place is opened and not before: the server may want a password first, and
+    // nobody is asked for one to change a language.
     Effect::new(move |_| {
-        let profile = shared
-            .session
-            .with(|s| s.as_ref().and_then(|session| session.profile.clone()));
-        let kids = is_kids.get();
-        if !signed_in() || kids {
-            devices.set(Vec::new());
-            devices_loaded_for.set(None);
-            if kids {
-                step_up_open.set(false);
-            }
-            return;
+        if part.get() == Part::Devices && !devices_read.get_untracked() {
+            fetch_devices();
         }
-        if devices_loaded_for.get_untracked() == profile && profile.is_some() {
-            return;
+        if is_kids.get() {
+            step_up_open.set(false);
         }
-        devices_loaded_for.set(profile);
-        fetch_devices();
     });
 
     let toggle_next = move |()| {
@@ -595,427 +679,528 @@ pub fn Settings() -> impl IntoView {
             },
         });
     };
-    let change_language = move |event: leptos::ev::Event| {
-        let code = event_target_value(&event);
-        if code.is_empty() {
+    let speak = move |code: String| {
+        if busy_lang.get_untracked() || shared.lang.with_untracked(|now| *now == code) {
             return;
         }
-        busy_lang.set(true);
         host::choose_language(shared, &code);
-        if let Some(profile_id) = active_profile_id() {
-            let body = host::write(&ProfileUpdate {
-                name: None,
-                kids: None,
-                avatar: None,
-                language: Some(code.clone()),
-            });
-            let path = format!("/v1/profiles/{profile_id}");
-            host::ask(HttpMethod::Patch, &path, body, move |_, _| {
-                busy_lang.set(false);
-            });
-            shared.profiles.update(|list| {
-                if let Some(profile) = list.iter_mut().find(|p| p.id == profile_id) {
-                    profile.language = Some(code);
-                }
-            });
-        } else {
+        let Some(profile_id) = active_profile_id() else {
+            return;
+        };
+        busy_lang.set(true);
+        let body = host::write(&ProfileUpdate {
+            name: None,
+            kids: None,
+            avatar: None,
+            language: Some(code.clone()),
+        });
+        let path = format!("/v1/profiles/{profile_id}");
+        host::ask(HttpMethod::Patch, &path, body, move |_, _| {
             busy_lang.set(false);
+        });
+        shared.profiles.update(|list| {
+            if let Some(profile) = list.iter_mut().find(|p| p.id == profile_id) {
+                profile.language = Some(code);
+            }
+        });
+    };
+    let change_caption = move |change: fn(&mut CaptionStyle, usize), to: usize| {
+        caption.update(|style| change(style, to));
+        host::act(Action::Command {
+            command: Command::Setting {
+                key: SettingKey::SubtitleStyle,
+                value: caption.get_untracked().to_setting_json(),
+            },
+        });
+    };
+    let shut_step_up = move || {
+        step_up_open.set(false);
+        step_up_password.set(String::new());
+        step_up_code.set(String::new());
+        step_up_use_code.set(false);
+        step_up_error.set(false);
+    };
+
+    let account_page = move || {
+        let name = Signal::derive(move || {
+            account.with(|held| {
+                held.as_ref()
+                    .map(|held| format!("{} {}", held.first_name, held.last_name))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            })
+        });
+        let email = Signal::derive(account_email);
+        view! {
+            <div class="settings-card">
+                {move || (!name.with(String::is_empty)).then(|| view! {
+                    <FactRow mark=icons::PERSON label="settings.account_name" value=name/>
+                })}
+                <FactRow mark=icons::MAIL label="settings.account_email" value=email/>
+            </div>
+            <h2>{move || label_text(shared, "settings.title")}</h2>
+            <div class="settings-card">
+                <PressRow
+                    mark=icons::SCREEN
+                    label="settings.pair_tv"
+                    on_press=Callback::new(move |()| host::go(route_address::ACTIVATE))
+                />
+                {[Part::Devices, Part::Profiles, Part::Privacy].into_iter().map(|to| view! {
+                    <PressRow
+                        mark=to.mark()
+                        label=to.label()
+                        on_press=Callback::new(move |()| open(to))
+                    />
+                }).collect_view()}
+            </div>
+            {move || if confirm_delete_account.get() {
+                view! {
+                    <div class="settings-card settings-last">
+                        <ConfirmRow
+                            prompt_key="settings.delete_account.ask"
+                            grave=true
+                            on_confirm=Callback::new(move |()| {
+                                confirm_delete_account.set(false);
+                                delete_account_now();
+                            })
+                            on_cancel=Callback::new(move |()| confirm_delete_account.set(false))
+                        />
+                    </div>
+                }.into_any()
+            } else {
+                view! {
+                    <button
+                        class="settings-grave settings-last"
+                        type="button"
+                        on:click=move |_| confirm_delete_account.set(true)
+                    >
+                        {move || label_text(shared, "settings.delete_account")}
+                    </button>
+                }.into_any()
+            }}
+        }
+    };
+
+    let device_row = move |device: DeviceSession| {
+        let id = StoredValue::new(device.id.clone());
+        let current = device.current;
+        // This browser can say what it is. Another session has only what it was opened with.
+        let here = (current && device.name == APP)
+            .then(|| host::window().navigator().user_agent().ok())
+            .flatten()
+            .and_then(|agent| browser_name(&agent));
+        let name = device_label(
+            here.as_deref().unwrap_or(&device.name),
+            &label_text(shared, "help.device"),
+            &brand_name(shared),
+        );
+        let seen = shared
+            .lang
+            .with(|lang| last_seen(device.last_seen_ms, lang));
+        let asking = move || confirm_device.with(|asked| asked.as_ref() == Some(&id.get_value()));
+        view! {
+            <li>
+                {move || if asking() {
+                    view! {
+                        <ConfirmRow
+                            prompt_key="settings.device_remove.ask"
+                            on_confirm=Callback::new(move |()| {
+                                confirm_device.set(None);
+                                remove_device_now(id.get_value());
+                            })
+                            on_cancel=Callback::new(move |()| confirm_device.set(None))
+                        />
+                    }.into_any()
+                } else {
+                    view! {
+                        <div class="settings-row">
+                            {icons::icon(icons::DEVICES)}
+                            <div class="settings-row-text">
+                                <span class="settings-name"><bdi>{name.clone()}</bdi></span>
+                                {seen.clone().map(|day| view! { <span class="settings-help">{day}</span> })}
+                            </div>
+                            {if current {
+                                view! {
+                                    <span class="settings-tick" role="img" aria-label=label_text(shared, "say.chosen")>
+                                        {icons::icon(icons::CHECK)}
+                                    </span>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <button
+                                        class="settings-small"
+                                        type="button"
+                                        on:click=move |_| confirm_device.set(Some(id.get_value()))
+                                    >
+                                        {label_text(shared, "settings.device_remove")}
+                                    </button>
+                                }.into_any()
+                            }}
+                        </div>
+                    }.into_any()
+                }}
+            </li>
+        }
+    };
+    let devices_page = move || {
+        view! {
+            {move || devices_error.get().then(|| view! {
+                <p class="settings-note" role="alert">{label_text(shared, "problem-failed")}</p>
+            })}
+            {move || (!devices_read.get() && !devices_error.get()).then(|| view! {
+                <p class="settings-note" role="status">{label_text(shared, "say.loading")}</p>
+            })}
+            {move || (!devices.with(Vec::is_empty)).then(|| view! {
+                <ul class="settings-card settings-list">
+                    {move || devices.get().into_iter().map(device_row).collect_view()}
+                </ul>
+            })}
+            <div class="settings-card settings-more">
+                <PressRow
+                    mark=icons::SCREEN
+                    label="settings.pair_tv"
+                    on_press=Callback::new(move |()| host::go(route_address::ACTIVATE))
+                />
+                {move || devices.with(|list| list.iter().any(|d| !d.current)).then(|| {
+                    if confirm_remove_others.get() {
+                        view! {
+                            <ConfirmRow
+                                prompt_key="settings.devices_sign_out_others.ask"
+                                on_confirm=Callback::new(move |()| {
+                                    confirm_remove_others.set(false);
+                                    remove_others_now();
+                                })
+                                on_cancel=Callback::new(move |()| confirm_remove_others.set(false))
+                            />
+                        }.into_any()
+                    } else {
+                        view! {
+                            <PressRow
+                                mark=icons::LEAVE
+                                label="settings.devices_sign_out_others"
+                                on_press=Callback::new(move |()| confirm_remove_others.set(true))
+                            />
+                        }.into_any()
+                    }
+                })}
+                {move || if confirm_sign_out_all.get() {
+                    view! {
+                        <ConfirmRow
+                            prompt_key="settings.sign_out_everywhere.ask"
+                            on_confirm=Callback::new(move |()| {
+                                confirm_sign_out_all.set(false);
+                                host::act(Action::SignOut { everywhere: true });
+                            })
+                            on_cancel=Callback::new(move |()| confirm_sign_out_all.set(false))
+                        />
+                    }.into_any()
+                } else {
+                    view! {
+                        <PressRow
+                            mark=icons::LEAVE
+                            label="settings.sign_out_everywhere"
+                            on_press=Callback::new(move |()| confirm_sign_out_all.set(true))
+                        />
+                    }.into_any()
+                }}
+            </div>
+        }
+    };
+
+    let to_faces = move |arrival: Arrival| {
+        expect_context::<RwSignal<Option<Arrival>>>().set(Some(arrival));
+        host::go(route_address::PROFILES);
+    };
+    let profiles_page = move || {
+        let can_add = move || {
+            let most = shared.hello.with(|hello| {
+                hello
+                    .as_ref()
+                    .map_or(5, |hello| hello.limits.profiles_max as usize)
+            });
+            shared.profiles.with(Vec::len) < most
+        };
+        view! {
+            <div class="settings-card">
+                {move || shared.profiles.get().into_iter().map(|one| {
+                    let id = StoredValue::new(one.id.clone());
+                    let on = shared.session.with(|session| {
+                        session.as_ref().and_then(|s| s.profile.as_ref()) == Some(&one.id)
+                    });
+                    let (kids, locked) = (one.kids, one.has_pin);
+                    let name = one.name.clone();
+                    view! {
+                        <button
+                            class="settings-row settings-press"
+                            type="button"
+                            on:click=move |_| to_faces(Arrival::Profile(id.get_value()))
+                        >
+                            <profile::Wears profile=Signal::stored(Some(one))/>
+                            <span class="settings-row-text">
+                                <span class="settings-name">
+                                    <bdi>{name}</bdi>
+                                    {locked.then(|| icons::icon(icons::LOCK))}
+                                </span>
+                                {kids.then(|| view! {
+                                    <span class="settings-help">{label_text(shared, "profile.age.kids")}</span>
+                                })}
+                            </span>
+                            {on.then(|| view! {
+                                <span class="settings-tick" role="img" aria-label=label_text(shared, "say.chosen")>
+                                    {icons::icon(icons::CHECK)}
+                                </span>
+                            })}
+                            {icons::turning(icons::ONWARD)}
+                        </button>
+                    }
+                }).collect_view()}
+                {move || can_add().then(|| view! {
+                    <div class="settings-add">
+                        <button class="quiet" type="button" on:click=move |_| to_faces(Arrival::Add)>
+                            {move || label_text(shared, "profile.add")}
+                        </button>
+                        <p>{move || label_text(shared, "profile.add.help")}</p>
+                    </div>
+                })}
+            </div>
+        }
+    };
+
+    let playback_page = move || {
+        view! {
+            <div class="settings-card">
+                <SwitchRow
+                    mark=icons::NEXT
+                    label="settings.autoplay_next"
+                    on=autoplay_next
+                    on_press=Callback::new(toggle_next)
+                />
+                <SwitchRow
+                    mark=icons::PREVIEW
+                    label="settings.autoplay_previews"
+                    on=autoplay_previews
+                    on_press=Callback::new(toggle_previews)
+                />
+            </div>
+        }
+    };
+
+    let languages_page = move || {
+        view! {
+            <div class="settings-card" role="radiogroup" aria-labelledby=HEAD>
+                {move || languages.get().into_iter().map(|one| {
+                    let code = StoredValue::new(one.code);
+                    let on = move || shared.lang.with(|now| code.with_value(|code| now == code));
+                    view! {
+                        <button
+                            class="settings-row settings-press settings-pick"
+                            type="button"
+                            role="radio"
+                            aria-checked=move || if on() { "true" } else { "false" }
+                            on:click=move |_| speak(code.get_value())
+                        >
+                            <span class="settings-row-text">
+                                <span class="settings-name"><bdi>{one.name}</bdi></span>
+                            </span>
+                            {move || on().then(|| icons::icon(icons::CHECK))}
+                        </button>
+                    }
+                }).collect_view()}
+            </div>
+        }
+    };
+
+    let subtitles_page = move || {
+        let sizes = [CaptionSize::Small, CaptionSize::Medium, CaptionSize::Large];
+        let colors = [CaptionColor::White, CaptionColor::Yellow];
+        let grounds = [CaptionBg::None, CaptionBg::Black];
+        view! {
+            <div class="settings-sample">
+                <span style=move || {
+                    let style = caption.get();
+                    format!(
+                        "font-size:{}px;color:{};background:{}",
+                        sample_size(style.size),
+                        style.color.css(),
+                        style.background.css()
+                    )
+                }>
+                    {move || label_text(shared, "settings.subtitle_preview")}
+                </span>
+            </div>
+            <div class="settings-card settings-more">
+                <ChoiceRow
+                    id="settings-caption-size"
+                    mark=icons::SUBTITLES
+                    label="settings.subtitle_size"
+                    answers=sizes.into_iter().enumerate().map(|(at, one)| (at, one.label())).collect()
+                    chosen=Signal::derive(move || sizes.iter().position(|one| *one == caption.get().size))
+                    on_choose=Callback::new(move |at| change_caption(|style, at| {
+                        style.size = [CaptionSize::Small, CaptionSize::Medium, CaptionSize::Large][at];
+                    }, at))
+                />
+                <ChoiceRow
+                    id="settings-caption-color"
+                    mark=icons::EDIT
+                    label="settings.subtitle_color"
+                    answers=colors.into_iter().enumerate().map(|(at, one)| (at, one.label())).collect()
+                    chosen=Signal::derive(move || colors.iter().position(|one| *one == caption.get().color))
+                    on_choose=Callback::new(move |at| change_caption(|style, at| {
+                        style.color = [CaptionColor::White, CaptionColor::Yellow][at];
+                    }, at))
+                />
+                <ChoiceRow
+                    id="settings-caption-ground"
+                    mark=icons::SCREEN
+                    label="settings.subtitle_background"
+                    answers=grounds.into_iter().enumerate().map(|(at, one)| (at, one.label())).collect()
+                    chosen=Signal::derive(move || grounds.iter().position(|one| *one == caption.get().background))
+                    on_choose=Callback::new(move |at| change_caption(|style, at| {
+                        style.background = [CaptionBg::None, CaptionBg::Black][at];
+                    }, at))
+                />
+            </div>
+        }
+    };
+
+    let privacy_page = move || {
+        view! {
+            <div class="settings-card settings-privacy">
+                <privacy::PrivacyRows
+                    kids=is_kids
+                    step_up=privacy_step_up
+                    confirmed=privacy_confirmed
+                />
+                {move || if confirm_history.get() {
+                    view! {
+                        <ConfirmRow
+                            prompt_key="settings.clear_history.ask"
+                            on_confirm=Callback::new(move |()| {
+                                confirm_history.set(false);
+                                history_cleared.set(true);
+                                host::act(Action::Command { command: Command::ClearHistory });
+                            })
+                            on_cancel=Callback::new(move |()| confirm_history.set(false))
+                        />
+                    }.into_any()
+                } else {
+                    view! {
+                        <PressRow
+                            mark=icons::HISTORY
+                            label="settings.clear_history"
+                            on_press=Callback::new(move |()| {
+                                history_cleared.set(false);
+                                confirm_history.set(true);
+                            })
+                        />
+                    }.into_any()
+                }}
+                {move || history_cleared.get().then(|| view! {
+                    <p class="settings-note" role="status">{label_text(shared, "settings.cleared")}</p>
+                })}
+            </div>
+        }
+    };
+
+    let step_up = move || {
+        let dialog = NodeRef::<leptos::html::Div>::new();
+        focus::trap_modal(dialog);
+        view! {
+            <div class="gate-card settings-stepup-over">
+            <div
+                class="profile-form"
+                node_ref=dialog
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="settings-stepup-head"
+            >
+                <h2 id="settings-stepup-head">{move || label_text(shared, "settings.confirm_identity")}</h2>
+                <form novalidate on:submit=submit_step_up>
+                    {move || if step_up_use_code.get() {
+                        view! { <Field id="settings-stepup-code" label="signin.code" fills="one-time-code" capitals=true value=step_up_code/> }
+                    } else {
+                        view! { <Field id="settings-stepup-password" label="signin.password" kind="password" fills="current-password" value=step_up_password/> }
+                    }}
+                    {move || step_up_error.get().then(|| view! {
+                        <p class="door-trouble" role="alert">
+                            {icons::icon(icons::ALERT)}
+                            <span>{move || label_text(shared, if step_up_use_code.get() { "error.code" } else { "error.sign_in" })}</span>
+                        </p>
+                    })}
+                    <div class="row-of-buttons">
+                        <button class="solid" type="submit">
+                            {move || label_text(shared, "common.done")}
+                        </button>
+                        <button class="glass" type="button" on:click=move |_| shut_step_up()>
+                            {move || label_text(shared, "common.cancel")}
+                        </button>
+                    </div>
+                    {move || if step_up_use_code.get() {
+                        view! {
+                            <button
+                                class="settings-other-way"
+                                type="button"
+                                on:click=move |_| {
+                                    step_up_use_code.set(false);
+                                    step_up_code.set(String::new());
+                                    step_up_error.set(false);
+                                }
+                            >
+                                {move || label_text(shared, "signin.use_password")}
+                            </button>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <button class="settings-other-way" type="button" on:click=send_step_up_code>
+                                {move || label_text(shared, "signin.use_code")}
+                            </button>
+                        }.into_any()
+                    }}
+                </form>
+            </div>
+            </div>
         }
     };
 
     view! {
-        <div class="sheet settings-page">
-            <header class="sheet-top">
-                <button
-                    class="sheet-back"
-                    aria-label=move || label_text(shared, "common.back")
-                    on:click=move |_| address::back()
-                >
-                    {icons::turning(icons::BACK)}
-                </button>
-                <h1>{move || label_text(shared, "settings.title")}</h1>
-            </header>
+        <div class="page settings-page">
+            <Top bare=true/>
             <div class="settings-frame">
-                // The groups by name, beside them on a wide window. A narrow one shows the groups
-                // alone, where the page is short enough to thumb through.
                 <nav class="settings-menu" aria-label=move || label_text(shared, "settings.title")>
-                    {move || Part::shown(signed_in(), is_kids.get()).into_iter().map(|part| view! {
-                        <button
-                            class="settings-menu-item"
-                            type="button"
-                            aria-current=move || (at_part.get() == part).then_some("true")
-                            on:click=move |_| {
-                                part.show();
-                                // The scroll is reported after this, and reads what was asked for.
-                                asked.set_value(Some(part));
-                                at_part.set(part);
-                            }
-                        >
-                            {move || label_text(shared, part.label())}
-                        </button>
+                    <button class="settings-back" type="button" on:click=move |_| host::go(route_address::HOME)>
+                        {icons::turning(icons::BACK)}
+                        <span>{move || label_text(shared, "common.back")}</span>
+                    </button>
+                    {move || Part::shown(signed_in.get(), is_kids.get()).iter().map(|place| {
+                        let place = *place;
+                        view! {
+                            <button
+                                class="settings-menu-item"
+                                type="button"
+                                aria-current=move || (part.get() == place).then_some("page")
+                                on:click=move |_| open(place)
+                            >
+                                {icons::icon(place.mark())}
+                                <span>{move || label_text(shared, place.label())}</span>
+                            </button>
+                        }
                     }).collect_view()}
                 </nav>
-            <main class="settings-body">
-                {move || step_up_open.get().then(|| {
-                    let dialog = NodeRef::<leptos::html::Div>::new();
-                    focus::trap_modal(dialog);
-                    view! {
-                        <div class="settings-stepup-scrim">
-                        <div
-                            class="settings-stepup"
-                            node_ref=dialog
-                            role="dialog"
-                            aria-modal="true"
-                            aria-labelledby="settings-stepup-head"
-                        >
-                            <h2 id="settings-stepup-head">{move || label_text(shared, "settings.confirm_identity")}</h2>
-                            <form on:submit=submit_step_up>
-                                {move || if step_up_use_code.get() {
-                                    view! {
-                                        <p class="field">
-                                            <label class="field-name" for="settings-stepup-code">
-                                                {move || label_text(shared, "signin.code")}
-                                            </label>
-                                            <input
-                                                id="settings-stepup-code"
-                                                type="text"
-                                                inputmode="numeric"
-                                                autocomplete="one-time-code"
-                                                required
-                                                bind:value=step_up_code
-                                            />
-                                        </p>
-                                    }.into_any()
-                                } else {
-                                    view! {
-                                        <p class="field">
-                                            <label class="field-name" for="settings-stepup-password">
-                                                {move || label_text(shared, "signin.password")}
-                                            </label>
-                                            <input
-                                                id="settings-stepup-password"
-                                                type="password"
-                                                autocomplete="current-password"
-                                                required
-                                                bind:value=step_up_password
-                                            />
-                                        </p>
-                                    }.into_any()
-                                }}
-                                {move || step_up_error.get().then(|| view! {
-                                    <p class="trouble" role="alert">{move || label_text(shared, "problem-failed")}</p>
-                                })}
-                                <div class="row-of-buttons">
-                                    <button class="solid" type="submit">
-                                        {move || label_text(shared, "common.done")}
-                                    </button>
-                                    <button
-                                        class="glass"
-                                        type="button"
-                                        on:click=move |_| {
-                                            step_up_open.set(false);
-                                            step_up_password.set(String::new());
-                                            step_up_code.set(String::new());
-                                            step_up_use_code.set(false);
-                                            step_up_error.set(false);
-                                        }
-                                    >
-                                        {move || label_text(shared, "common.cancel")}
-                                    </button>
-                                </div>
-                                <div class="door-links">
-                                    {move || if step_up_use_code.get() {
-                                        view! {
-                                            <button
-                                                class="plain"
-                                                type="button"
-                                                on:click=move |_| {
-                                                    step_up_use_code.set(false);
-                                                    step_up_code.set(String::new());
-                                                    step_up_error.set(false);
-                                                }
-                                            >
-                                                {move || label_text(shared, "signin.password")}
-                                            </button>
-                                        }.into_any()
-                                    } else {
-                                        view! {
-                                            <button class="plain" type="button" on:click=send_step_up_code>
-                                                {move || label_text(shared, "signin.code.send")}
-                                            </button>
-                                        }.into_any()
-                                    }}
-                                </div>
-                            </form>
-                        </div>
-                        </div>
-                    }
-                })}
-                {move || (signed_in() && !is_kids.get()).then(|| view! {
-                    <section class="settings-group" aria-labelledby=Part::Account.head()>
-                        <h2 id=Part::Account.head()>{move || label_text(shared, Part::Account.label())}</h2>
-                        <div class="settings-card">
-                            <div class="settings-row">
-                                {icons::icon(icons::MAIL)}
-                                <div class="settings-row-text">
-                                    <span class="settings-name">{move || label_text(shared, "settings.account_email")}</span>
-                                    <span class="settings-help settings-value">{account_email}</span>
-                                </div>
-                            </div>
-                            <PressRow
-                                mark=icons::SCREEN
-                                label="settings.pair_tv"
-                                on_press=Callback::new(move |()| host::go(route_address::ACTIVATE))
-                            />
-                        </div>
-                    </section>
-
-                    <section class="settings-group" aria-labelledby=Part::Devices.head()>
-                        <h2 id=Part::Devices.head()>{move || label_text(shared, Part::Devices.label())}</h2>
-                        <div class="settings-card">
-                            {move || devices_error.get().then(|| view! {
-                                <p class="settings-note" role="status">{label_text(shared, "problem-failed")}</p>
-                            })}
-                            {move || (!devices.with(Vec::is_empty)).then(|| view! {
-                            <ul class="settings-devices">
-                                {move || devices.get().into_iter().map(|device| {
-                                    let id = device.id.clone();
-                                    let id_confirm = id.clone();
-                                    let id_ask = id.clone();
-                                    let current = device.current;
-                                    // This browser can say what it is. Another session has only what
-                                    // it was opened with.
-                                    let here = (current && device.name == APP)
-                                        .then(|| host::window().navigator().user_agent().ok())
-                                        .flatten()
-                                        .and_then(|agent| browser_name(&agent));
-                                    let name = device_label(
-                                        here.as_deref().unwrap_or(&device.name),
-                                        &label_text(shared, "help.device"),
-                                        &brand_name(shared),
-                                    );
-                                    let seen = shared.lang.with(|lang| last_seen(device.last_seen_ms, lang));
-                                    let asking = move || confirm_device.get().as_deref() == Some(id_confirm.as_str());
-                                    view! {
-                                        <li class="settings-row settings-device">
-                                            {icons::icon(icons::DEVICES)}
-                                            <div class="settings-row-text">
-                                                <span class="settings-name">
-                                                    {name}
-                                                    {current.then(|| view! {
-                                                        <span class="chip chip-now">{label_text(shared, "settings.device_current")}</span>
-                                                    })}
-                                                </span>
-                                                {seen.map(|day| view! { <span class="settings-help">{day}</span> })}
-                                            </div>
-                                            {move || if current {
-                                                ().into_any()
-                                            } else if asking() {
-                                                let id_del = id.clone();
-                                                view! {
-                                                    <ConfirmRow
-                                                        prompt_key="settings.device_remove.ask"
-                                                        on_confirm=Callback::new(move |()| {
-                                                            confirm_device.set(None);
-                                                            remove_device_now(id_del.clone());
-                                                        })
-                                                        on_cancel=Callback::new(move |()| confirm_device.set(None))
-                                                    />
-                                                }.into_any()
-                                            } else {
-                                                let id_open = id_ask.clone();
-                                                view! {
-                                                    <button
-                                                        class="settings-small"
-                                                        type="button"
-                                                        on:click=move |_| confirm_device.set(Some(id_open.clone()))
-                                                    >
-                                                        {label_text(shared, "settings.device_remove")}
-                                                    </button>
-                                                }.into_any()
-                                            }}
-                                        </li>
-                                    }
-                                }).collect_view()}
-                            </ul>
-                            })}
-                            {move || (devices.with(|list| list.iter().any(|d| !d.current))).then(|| {
-                                if confirm_remove_others.get() {
-                                    view! {
-                                        <ConfirmRow
-                                            prompt_key="settings.devices_sign_out_others.ask"
-                                            on_confirm=Callback::new(move |()| {
-                                                confirm_remove_others.set(false);
-                                                remove_others_now();
-                                            })
-                                            on_cancel=Callback::new(move |()| confirm_remove_others.set(false))
-                                        />
-                                    }.into_any()
-                                } else {
-                                    view! {
-                                        <PressRow
-                                            mark=icons::LEAVE
-                                            label="settings.devices_sign_out_others"
-                                            on_press=Callback::new(move |()| confirm_remove_others.set(true))
-                                        />
-                                    }.into_any()
-                                }
-                            })}
-                            {move || if confirm_sign_out_all.get() {
-                                view! {
-                                    <ConfirmRow
-                                        prompt_key="settings.sign_out_everywhere.ask"
-                                        on_confirm=Callback::new(move |()| {
-                                            confirm_sign_out_all.set(false);
-                                            host::act(Action::SignOut { everywhere: true });
-                                        })
-                                        on_cancel=Callback::new(move |()| confirm_sign_out_all.set(false))
-                                    />
-                                }.into_any()
-                            } else {
-                                view! {
-                                    <PressRow
-                                        mark=icons::LEAVE
-                                        label="settings.sign_out_everywhere"
-                                        on_press=Callback::new(move |()| confirm_sign_out_all.set(true))
-                                    />
-                                }.into_any()
-                            }}
-                        </div>
-                    </section>
-                })}
-
-                {move || signed_in().then(|| view! {
-                    <section class="settings-group" aria-labelledby=Part::Playback.head()>
-                        <h2 id=Part::Playback.head()>{move || label_text(shared, Part::Playback.label())}</h2>
-                        <div class="settings-card">
-                            <SwitchRow
-                                mark=icons::NEXT
-                                label="settings.autoplay_next"
-                                on=autoplay_next
-                                on_press=Callback::new(toggle_next)
-                            />
-                            <SwitchRow
-                                mark=icons::PREVIEW
-                                label="settings.autoplay_previews"
-                                on=autoplay_previews
-                                on_press=Callback::new(toggle_previews)
-                            />
-                        </div>
-                    </section>
-                })}
-
-                <section class="settings-group" aria-labelledby=Part::Languages.head()>
-                    <h2 id=Part::Languages.head()>{move || label_text(shared, Part::Languages.label())}</h2>
-                    <div class="settings-card">
-                    <div class="settings-row">
-                        {icons::icon(icons::GLOBE)}
-                        <label class="settings-row-text settings-name" for="settings-language-select">
-                            {move || label_text(shared, "help.language")}
-                        </label>
-                        <span class="pick">
-                        <select
-                            id="settings-language-select"
-                            aria-label=move || label_text(shared, "help.language")
-                            disabled=move || busy_lang.get()
-                            prop:value=move || {
-                                languages.track();
-                                shared.lang.get()
-                            }
-                            on:change=change_language
-                        >
-                            {move || {
-                                let list = languages.get();
-                                let current = shared.lang.get();
-                                if list.is_empty() {
-                                    let label = super::words::readable_language(&current, &current);
-                                    return view! {
-                                        <option value=current selected=true>{label}</option>
-                                    }.into_any();
-                                }
-                                list.into_iter().map(|lang| {
-                                    let is_selected = lang.code == current;
-                                    view! {
-                                        <option value=lang.code selected=is_selected>{lang.name}</option>
-                                    }
-                                }).collect_view().into_any()
-                            }}
-                        </select>
-                        {icons::icon(icons::CARET)}
-                        </span>
-                    </div>
-                    </div>
-                </section>
-
-                {move || signed_in().then(|| view! {
-                    <section class="settings-group settings-privacy" aria-labelledby=Part::Privacy.head()>
-                        <h2 id=Part::Privacy.head()>{move || label_text(shared, Part::Privacy.label())}</h2>
-                        <div class="settings-card">
-                            {move || if confirm_history.get() {
-                                view! {
-                                    <ConfirmRow
-                                        prompt_key="settings.clear_history.ask"
-                                        on_confirm=Callback::new(move |()| {
-                                            confirm_history.set(false);
-                                            history_cleared.set(true);
-                                            host::act(Action::Command { command: Command::ClearHistory });
-                                        })
-                                        on_cancel=Callback::new(move |()| confirm_history.set(false))
-                                    />
-                                }.into_any()
-                            } else {
-                                view! {
-                                    <PressRow
-                                        mark=icons::HISTORY
-                                        label="settings.clear_history"
-                                        on_press=Callback::new(move |()| {
-                                            history_cleared.set(false);
-                                            confirm_history.set(true);
-                                        })
-                                    />
-                                }.into_any()
-                            }}
-                            {move || history_cleared.get().then(|| view! {
-                                <p class="settings-note" role="status">{label_text(shared, "settings.cleared")}</p>
-                            })}
-                            <privacy::PrivacyRows
-                                kids=is_kids
-                                step_up=privacy_step_up
-                                confirmed=privacy_confirmed
-                            />
-                        </div>
-                    </section>
-                })}
-                {move || (signed_in() && !is_kids.get()).then(|| view! {
-                    <div class="settings-end">
-                        {move || if confirm_delete_account.get() {
-                            view! {
-                                <div class="settings-card">
-                                    <ConfirmRow
-                                        prompt_key="settings.delete_account.ask"
-                                        on_confirm=Callback::new(move |()| {
-                                            confirm_delete_account.set(false);
-                                            delete_account_now();
-                                        })
-                                        on_cancel=Callback::new(move |()| confirm_delete_account.set(false))
-                                    />
-                                </div>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <button
-                                    class="settings-delete"
-                                    type="button"
-                                    on:click=move |_| confirm_delete_account.set(true)
-                                >
-                                    {move || label_text(shared, "settings.delete_account")}
-                                </button>
-                            }.into_any()
-                        }}
-                    </div>
-                })}
-            </main>
+                <main class="settings-body">
+                    <h1 id=HEAD tabindex="-1">{move || label_text(shared, part.get().label())}</h1>
+                    {move || match part.get() {
+                        Part::Account => account_page().into_any(),
+                        Part::Devices => devices_page().into_any(),
+                        Part::Profiles => profiles_page().into_any(),
+                        Part::Playback => playback_page().into_any(),
+                        Part::Languages => languages_page().into_any(),
+                        Part::Subtitles => subtitles_page().into_any(),
+                        Part::Privacy => privacy_page().into_any(),
+                    }}
+                </main>
             </div>
+            {move || step_up_open.get().then(step_up)}
         </div>
     }
 }
@@ -1035,6 +1220,7 @@ mod tests {
             "problem-failed",
             "settings.account",
             "settings.account_email",
+            "settings.account_name",
             "settings.autoplay_next",
             "settings.autoplay_previews",
             "settings.clear_history",
@@ -1043,7 +1229,6 @@ mod tests {
             "settings.confirm_identity",
             "settings.delete_account",
             "settings.delete_account.ask",
-            "settings.device_current",
             "settings.device_remove",
             "settings.device_remove.ask",
             "settings.devices",
@@ -1051,7 +1236,23 @@ mod tests {
             "settings.devices_sign_out_others.ask",
             "settings.history",
             "settings.languages",
-            "help.language",
+            "profile.add",
+            "profile.age.kids",
+            "profiles.manage",
+            "say.chosen",
+            "say.loading",
+            "settings.bg_black",
+            "settings.bg_none",
+            "settings.color_white",
+            "settings.color_yellow",
+            "settings.size_large",
+            "settings.size_medium",
+            "settings.size_small",
+            "settings.subtitle_background",
+            "settings.subtitle_color",
+            "settings.subtitle_preview",
+            "settings.subtitle_size",
+            "settings.subtitles",
             "settings.off",
             "settings.on",
             "settings.pair_tv",
@@ -1068,28 +1269,25 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_marks_the_group_the_page_is_scrolled_to() {
+    fn an_address_opens_its_place_and_only_for_a_viewer_who_has_it() {
         use super::{Part, part_at};
 
-        let tops = [
-            (Part::Account, 100.0),
-            (Part::Devices, 400.0),
-            (Part::Privacy, 900.0),
-        ];
-        assert_eq!(part_at(&tops, 0.0, false, None), Some(Part::Account));
-        assert_eq!(part_at(&tops, 399.0, false, None), Some(Part::Account));
-        assert_eq!(part_at(&tops, 400.0, false, None), Some(Part::Devices));
-        assert_eq!(part_at(&tops, 5000.0, false, None), Some(Part::Privacy));
-        assert_eq!(part_at(&[], 0.0, false, None), None);
-        assert_eq!(part_at(&tops, 450.0, true, None), Some(Part::Privacy));
-        assert_eq!(
-            part_at(&tops, 450.0, true, Some(Part::Devices)),
-            Some(Part::Devices)
-        );
-        // An account and its devices are not a kids profile's, and a visitor has neither.
-        assert!(!Part::shown(true, true).contains(&Part::Account));
-        assert!(!Part::shown(true, true).contains(&Part::Devices));
+        let adult = Part::shown(true, false);
+        for part in adult {
+            assert_eq!(part_at(part.word(), adult), *part);
+        }
+        assert_eq!(part_at("", adult), Part::Account);
+        assert_eq!(part_at("nowhere", adult), Part::Account);
+        // An account, its devices and its profiles are not a kids profile's, whatever is typed.
+        let kids = Part::shown(true, true);
+        for word in ["account", "devices", "profiles"] {
+            assert_eq!(part_at(word, kids), Part::Playback);
+        }
         assert_eq!(Part::shown(false, false), [Part::Languages]);
+        assert_eq!(
+            part_at("devices", Part::shown(false, false)),
+            Part::Languages
+        );
     }
 
     #[test]
@@ -1130,6 +1328,8 @@ mod tests {
         assert_eq!(device_label(" Living Room ", "Device", "B"), "Living Room");
         assert_eq!(device_label("", "Device", "B"), "Device");
         assert_eq!(device_label("  \t", "Device", "B"), "Device");
+        // An app's code is not a name.
+        assert_eq!(device_label("web", "Device", "B"), "Device");
         // The words can still be on their way when the list arrives.
         assert_eq!(device_label("", "", "B"), "B");
     }
