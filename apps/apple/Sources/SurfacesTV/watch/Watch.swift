@@ -179,16 +179,17 @@ struct Bar: View {
                 .frame(width: 78.ref, height: 78.ref)
                 .overlay(Icon(playing ? "icon_pause" : "icon_play", 48, tint: on ? Back : .white))
                 .offset(x: 262.ref, y: 874.ref)
-            Text(clock(at)).brand(30).foregroundStyle(.white)
-                .frame(width: 100.ref, alignment: .trailing)
-                .offset(x: 360.ref, y: 894.ref)
+            // Wide enough for an hour and more (1:23:05) on one line, as Watch.kt draws it.
+            Text(clock(at)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize()
+                .frame(width: 120.ref, alignment: .trailing)
+                .offset(x: 344.ref, y: 894.ref)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.4))
                 Capsule().fill(Accent).frame(width: (1052 * done).ref)
             }
             .frame(width: 1052.ref, height: 6.ref)
             .offset(x: 476.ref, y: 910.ref)
-            Text(clock(seen.lengthMs)).brand(30).foregroundStyle(.white).offset(x: 1548.ref, y: 894.ref)
+            Text(clock(seen.lengthMs)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize().offset(x: 1548.ref, y: 894.ref)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .says(seen.say(playing ? "say.pause" : "common.play"), on: on)
@@ -425,7 +426,17 @@ public struct Watch: View {
                 .padding(.top, 96.ref)
                 .padding(.trailing, 124.ref)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                if paused { RatePills(focus: zone == .rate ? rate : -1, chosen: rated, seen: seen) }
+                if paused {
+                    // The show's logo above the rating pills while paused, as Android TV draws it
+                    // (Watch.kt: a 440 x 120 box at 122, 446, the logo on its bottom left).
+                    if let logoUrl = detail?.images.first(where: { $0.role == .logo })?.url {
+                        Logo(pictures: shell.pictures, url: logoUrl, width: 440, height: 120, says: detail?.name ?? "")
+                            .frame(width: 440.ref, height: 120.ref, alignment: .bottomLeading)
+                            .offset(x: 122.ref, y: 446.ref)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    RatePills(focus: zone == .rate ? rate : -1, chosen: rated, seen: seen)
+                }
                 Bar(seen: seen, at: aim ?? seen.positionMs, playing: !paused, on: zone == .bar)
                 TrackStrip(
                     choices: choices, focus: zone == .tracks ? track : -1,
