@@ -226,7 +226,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   function languageName(code: string | undefined): string {
     if (!code || code === "off") return say(words(), KEY.settingsOff);
     const hit = languages().find((l) => l.code === code);
-    return hit?.native ?? hit?.name ?? code;
+    return hit?.name ?? code;
   }
 
   function cycleLanguage(field: "audio_language" | "subtitle_language"): void {

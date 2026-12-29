@@ -625,8 +625,6 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   const BAR_Y = 890;
   const titleName = (): string => seen().detail?.name ?? "";
   const titleMark = (): string | null => logo(seen().detail?.images);
-  const ageMark = () => play()?.age_card;
-  const ageReasons = (): string => (ageMark()?.reasons ?? []).join(" · ");
 
   return (
     <group ref={ref}>
@@ -732,13 +730,23 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
       {/* Age rating card window (`Watch.kt:533`, positioned below top controls when overlay is visible) */}
       <Show when={!failed() && ageText() !== ""}>
         {(() => {
-          const ratingLabel = () => ageMark()?.label ?? ageText();
-          const reasons = () => ageReasons();
+          const parsed = () => {
+            const raw = ageText().trim();
+            const split = raw.split(/\s*[·|]\s*/);
+            return {
+              label: split[0] ?? raw,
+              reasons: split.slice(1).join(" · "),
+            };
+          };
+          const ratingLabel = () => parsed().label;
+          const reasons = () => parsed().reasons;
           const cardY = () => (shown() && !panelOpen() && !asking() ? 252 : 96);
           const ticketW = () => ageTicketWide(ratingLabel(), scale());
           const reasonsW = () => (reasons() !== "" ? Math.min(540, textWide(reasons(), 24) + 28) : 0);
           const boxW = () => 32 + ticketW() + (reasons() !== "" ? 18 + reasonsW() : 0);
           const tone = (): string => {
+            const detailAge = seen().detail?.age;
+            if (detailAge !== undefined && detailAge.label === ratingLabel()) return detailAge.tone;
             const ink = ageInkOfLabel(ratingLabel());
             if (ink.fill === "0x00a826ff") return "green";
             if (ink.fill === "0xf5a800ff") return "yellow";

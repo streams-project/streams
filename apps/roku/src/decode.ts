@@ -33,6 +33,7 @@ import {
   ScreenSchema,
   SeasonSchema,
   SuggestionsSchema,
+  TileSchema,
   TitleDetailSchema,
 } from "../wire/contract/v1/screen_pb";
 import { HelloSchema, LanguageListSchema, StringsSchema } from "../wire/contract/v1/hello_pb";
@@ -99,6 +100,7 @@ import type {
   SubtitleBody,
   SubtitleList,
   Suggestions,
+  Tile,
   TitleDetail,
 } from "./contract";
 import { ensureUtf8 } from "./utf8";
@@ -308,6 +310,8 @@ export const decodeNotificationCount = (bytes: Uint8Array): NotificationCount =>
   convert(NotificationCountSchema, bytes) as NotificationCount;
 export const decodeSuggestions = (bytes: Uint8Array): Suggestions =>
   convert(SuggestionsSchema, bytes) as Suggestions;
+export const decodeTile = (bytes: Uint8Array): Tile =>
+  convert(TileSchema, bytes) as Tile;
 export const decodeDeviceList = (bytes: Uint8Array): DeviceList =>
   convert(DeviceListSchema, bytes) as DeviceList;
 export const decodeLanguageList = (bytes: Uint8Array): LanguageList =>
