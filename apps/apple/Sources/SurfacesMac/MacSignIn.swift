@@ -39,17 +39,25 @@ struct MacSignInView: SwiftUI.View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 Wash()
+                let margin = macPageMargin(for: geo.size.width)
                 if page == .phone {
-                    MacPhoneSignIn(shell: shell, seen: seen, compact: geo.size.height < 700) { open(.password) }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.top, 20)
+                    VStack(spacing: 0) {
+                        MacPhoneSignIn(shell: shell, seen: seen, compact: geo.size.height < 700) { open(.password) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        MacDoorFoot(shell: shell, seen: seen, margin: margin)
+                    }
+                    .padding(.top, macChromeHeight)
                 } else {
                     ScrollView {
-                        column
-                            .frame(width: MacEntrance.column)
-                            .padding(.top, min(148, max(76, geo.size.height * 0.165)))
-                            .padding(.bottom, 28)
-                            .frame(maxWidth: .infinity)
+                        VStack(spacing: 0) {
+                            column
+                                .frame(width: MacEntrance.column)
+                                .padding(.top, MacEntrance.top(geo.size.height))
+                                .padding(.bottom, MacEntrance.under)
+                            Spacer(minLength: 0)
+                            MacDoorFoot(shell: shell, seen: seen, margin: margin)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
                     }
                     // A bar at the side would push the column off the middle of the window.
                     .scrollIndicators(.never)
@@ -88,8 +96,8 @@ struct MacSignInView: SwiftUI.View {
         or
         MacPill(word: say("signin.use_code"), quiet: true, busy: working(.sendCode), waiting: sending, act: sendCode)
         centred(MacWordButton(word: say("signin.forgot"), weight: 500) { open(.recover) })
-        MacWordButton(lead: say("signin.new_here"), word: say("door.join")) { open(.signUp) }.padding(.top, 30)
-        MacWordButton(word: say("signin.with_phone"), icon: "iphone") { open(.phone) }.padding(.top, 12)
+        MacWordButton(lead: say("signin.new_here"), word: say("door.join")) { open(.signUp) }.padding(.top, 28)
+        MacWordButton(word: say("signin.with_phone"), icon: .phone) { open(.phone) }.padding(.top, 8)
     }
 
     @ViewBuilder private var codePage: some SwiftUI.View {
@@ -98,7 +106,7 @@ struct MacSignInView: SwiftUI.View {
         boxes(submit: signInWithCode).padding(.top, 26)
         trouble
         MacPill(word: say("door.sign_in"), busy: working(.signInCode), waiting: sending, act: signInWithCode)
-            .padding(.top, 26)
+            .padding(.top, wrong == nil ? 26 : 20)
         or
         MacPill(word: say("signin.use_password"), quiet: true) { open(.password) }
         resend(.sendCode, act: sendCode)
@@ -117,7 +125,7 @@ struct MacSignInView: SwiftUI.View {
         trouble
         MacPill(word: say("door.join"), busy: working(.signUp), waiting: sending, act: signUp).padding(.top, 20)
         MacWordButton(lead: say("signin.have_account"), word: say("door.sign_in")) { open(.password) }
-            .padding(.top, 30)
+            .padding(.top, 28)
     }
 
     @ViewBuilder private var recoverPage: some SwiftUI.View {
@@ -130,7 +138,7 @@ struct MacSignInView: SwiftUI.View {
         or
         MacPill(word: say("recover.back"), quiet: true) { open(.password) }
         Text(say("recover.tv"))
-            .brand(15)
+            .line(15, high: 22)
             .foregroundStyle(Muted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 30)
@@ -153,18 +161,12 @@ struct MacSignInView: SwiftUI.View {
     private func say(_ key: String) -> String { macFallbackWord(seen, key, "") }
 
     private func heading(_ key: String) -> some SwiftUI.View {
-        Text(say(key))
-            .brand(34, 700)
-            .tracking(-0.85)
-            .foregroundStyle(.white)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
+        MacEntranceHeading(words: say(key))
     }
 
     private func lead(_ key: String) -> some SwiftUI.View {
         Text(say(key))
-            .brand(16)
-            .lineSpacing(4)
+            .line(16, high: 24)
             .foregroundStyle(Muted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 8)
@@ -180,7 +182,7 @@ struct MacSignInView: SwiftUI.View {
         return (Text(halves[0]).brand(16).foregroundColor(Muted)
             + Text("\u{2068}\(address)\u{2069}").brand(16, 600).foregroundColor(.white)
             + Text(halves.dropFirst().joined()).brand(16).foregroundColor(Muted))
-            .lineSpacing(4)
+            .line(16, high: 24)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 8)
     }
@@ -202,14 +204,15 @@ struct MacSignInView: SwiftUI.View {
 
     private var passwordHint: some SwiftUI.View {
         Text(say("signup.password.hint").fill("n", seen.limits.passwordMin))
-            .brand(14)
+            .line(14, high: 20)
             .foregroundStyle(Muted)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 10)
     }
 
     private var or: some SwiftUI.View {
         Text(say("signin.or"))
-            .brand(15)
+            .line(15, high: 20)
             .foregroundStyle(Muted)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
@@ -226,8 +229,8 @@ struct MacSignInView: SwiftUI.View {
             if left > 0 {
                 centred(
                     Text(say("signin.code.resend_in").fill("time", macClock(Int64(left) * 1000)))
-                        .brand(16, 500)
                         .monospacedDigit()
+                        .line(16, 500, high: 24)
                         .foregroundStyle(Muted)
                 )
             } else {
@@ -236,10 +239,13 @@ struct MacSignInView: SwiftUI.View {
         }
     }
 
+    /// What the core said about the last thing this page asked for, when it was no.
+    private var wrong: String? {
+        seen.account?.state == .failed && seen.notices > heard ? seen.macNotice : nil
+    }
+
     @ViewBuilder private var trouble: some SwiftUI.View {
-        if seen.account?.state == .failed, seen.notices > heard, let words = seen.macNotice {
-            MacTrouble(words: words)
-        }
+        if let wrong { MacTrouble(words: wrong) }
     }
 
     // MARK: What the core is asked
@@ -339,16 +345,15 @@ struct MacSignInView: SwiftUI.View {
 /// What went wrong, beside the lines it is about.
 struct MacTrouble: SwiftUI.View {
     let words: String
+    /// The room over it, where what it stands under leaves none.
+    var over: CGFloat = 14
 
     var body: some SwiftUI.View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Join)
-                .accessibilityHidden(true)
-            Text(words).brand(15, 500).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 8) {
+            MacDrawn(drawing: .alert, size: 18, tint: Join).padding(.top, 2)
+            Text(words).line(15, 500, high: 22).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, 14)
+        .padding(.top, over)
     }
 }
 
@@ -370,14 +375,14 @@ private struct MacPhoneSignIn: SwiftUI.View {
         let side: CGFloat = compact ? 232 : 296
         VStack(spacing: 0) {
             Text(macFallbackWord(seen, "signin.with_phone", ""))
-                .brand(44, 700)
-                .tracking(-1.1)
+                .tracking(44 * MacEntrance.close)
+                .line(44, 700, high: 54)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 64) {
                 Group {
                     if let link {
-                        QrCode(text: link, air: 28, corner: Corner.card)
+                        QrCode(text: link, air: 24, corner: Corner.card)
                     } else {
                         RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
                             .fill(Color.white.opacity(0.08))
@@ -389,22 +394,19 @@ private struct MacPhoneSignIn: SwiftUI.View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text(macFallbackWord(seen, "signin.phone.lead", ""))
-                        .brand(19)
-                        .lineSpacing(5)
+                        .line(19, high: 28)
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
                     if let code {
                         Text(inHalves(code))
-                            .brand(52, 700)
-                            .tracking(3.1)
+                            .line(52, 700, high: 62)
                             .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
+                            .fixedSize()
                             .environment(\.layoutDirection, .leftToRight)
                             .padding(.top, 26)
                     } else {
                         Text(macFallbackWord(seen, device?.state == .off ? "signin.off" : stopped ? "error.code" : "signin.getting", ""))
-                            .brand(24, 600)
+                            .line(24, high: 32)
                             .foregroundStyle(.white)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 26)
@@ -413,7 +415,7 @@ private struct MacPhoneSignIn: SwiftUI.View {
                         MacWordButton(word: macFallbackWord(seen, "problem.retry", "Try again"), act: ask).padding(.top, 18)
                     } else {
                         Text(macFallbackWord(seen, "signin.phone.mac", ""))
-                            .brand(16)
+                            .line(16, high: 24)
                             .foregroundStyle(Muted)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 18)
@@ -428,5 +430,89 @@ private struct MacPhoneSignIn: SwiftUI.View {
         }
         .onAppear(perform: ask)
         .onDisappear { shell.act(.deviceSignInStop(ActionDeviceSignInStop())) }
+    }
+}
+
+/// Answering a device that shows a code: this account may sign it in, or it may not.
+struct MacActivateView: SwiftUI.View {
+    let shell: Shell
+    let seen: Seen
+
+    @State private var code = ""
+    @State private var heard = 0
+    @FocusState private var focus: MacEntry?
+
+    private func stands(_ step: AccountStep, _ state: AccountStepState) -> Bool {
+        seen.account?.step == step && seen.account?.state == state
+    }
+
+    var body: some SwiftUI.View {
+        let sending = seen.account?.state == .sending
+        let done = stands(.approveDevice, .done) || stands(.denyDevice, .done)
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                Wash()
+                VStack(spacing: 0) {
+                    asking(sending: sending, done: done)
+                        .frame(width: MacEntrance.column)
+                        .padding(.top, MacEntrance.top(geo.size.height))
+                    Spacer(minLength: 0)
+                    MacDoorFoot(shell: shell, seen: seen, margin: macPageMargin(for: geo.size.width))
+                }
+                MacEntranceBar(brand: seen.brand, rtl: seen.rtl,
+                               back: (macFallbackWord(seen, "common.back", "Back"), { shell.back() })) { EmptyView() }
+            }
+        }
+        .onAppear {
+            heard = seen.notices
+            focus = .code
+            if code.isEmpty, let carried = seen.route.flatMap({ $0.hasCode ? $0.code : nil }) {
+                code = inHalves(carried)
+            }
+        }
+    }
+
+    private func asking(sending: Bool, done: Bool) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 0) {
+            MacEntranceHeading(words: macFallbackWord(seen, "settings.pair_tv", "Sign in on TV"))
+            if done {
+                Text(macFallbackWord(seen, "common.done", "Done"))
+                    .line(16, high: 24)
+                    .foregroundStyle(Muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                MacPill(word: macFallbackWord(seen, "nav.home", "Home")) { shell.go(Address.home) }
+                    .padding(.top, 20)
+            } else {
+                Text(macFallbackWord(seen, "signin.step2", "Confirm this code on your phone or tablet"))
+                    .line(16, high: 24)
+                    .foregroundStyle(Muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                MacEntryField(
+                    label: macFallbackWord(seen, "signin.code", "Verification code"),
+                    text: $code, entry: .code, focus: $focus
+                ) { answer(.approveDevice(ActionApproveDevice(userCode: code))) }
+                    .padding(.top, 26)
+                if seen.account?.state == .failed, seen.notices > heard, let trouble = seen.macNotice {
+                    MacTrouble(words: trouble)
+                }
+                MacPill(word: macFallbackWord(seen, "common.done", "Done"),
+                        busy: stands(.approveDevice, .sending), waiting: sending) {
+                    answer(.approveDevice(ActionApproveDevice(userCode: code)))
+                }
+                .padding(.top, 20)
+                MacPill(word: macFallbackWord(seen, "common.cancel", "Cancel"), quiet: true,
+                        busy: stands(.denyDevice, .sending), waiting: sending) {
+                    answer(.denyDevice(ActionDenyDevice(userCode: code)))
+                }
+                .padding(.top, 12)
+            }
+        }
+    }
+
+    private func answer(_ action: Action) {
+        heard = seen.notices
+        shell.act(action)
     }
 }

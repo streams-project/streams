@@ -23,6 +23,7 @@
 //! adapter and no address of its own.
 
 mod browse;
+mod captions;
 mod cards;
 mod door;
 mod downloads;
@@ -32,6 +33,7 @@ mod letters;
 mod notifications;
 mod peek;
 mod profile;
+mod report;
 pub mod scene;
 mod search;
 mod settings;
@@ -64,11 +66,13 @@ use contract::screen::{Nav, NavItem, PublicTitles, Screen, ScreenName, Season, T
 use contract::{EpisodeRef, TitleKey};
 
 use crate::host::{Turn, WIRE};
+pub use captions::Caption;
 pub use downloads::{DownloadItem, DownloadStatus};
+pub use report::ReportMove;
 pub use scene::Ticket;
 pub use scene::{Corner, Glyph, Ink, Letters, Mark, Part, Rect, ScrimDir, Touch};
 use scene::{Field, Scene};
-pub use settings::{ConfirmAction, SettingsTab, StepUpRetry};
+pub use settings::{ConfirmAction, SettingsMove, SettingsTab, StepUpRetry};
 pub use sizes::Window;
 
 /// The words a screen has before any server has answered.
@@ -155,6 +159,8 @@ pub enum LocalMove {
     ToggleSpeedPanel,
     DismissNotice,
     ToggleSeasonMenu,
+    /// The languages at the foot of the door's pages.
+    ToggleDoorLanguages,
     SelectSeason(u32),
     CancelPin,
     /// Turn choosing a profile into changing one, and back.
@@ -180,6 +186,7 @@ pub enum LocalMove {
     Rate,
     /// Shut the title and go back to what it was opened from.
     CloseTitle,
+    Report(ReportMove),
     CloseProfile,
     SaveProfile,
     AskDeleteProfile,
@@ -198,9 +205,12 @@ pub enum LocalMove {
     OpenHelpArticle(String),
     OpenHelpPolicy(String),
     HelpBack,
+    /// Open the folded part of the article at this place in it, or shut it.
+    HelpFold(usize),
     ClearHelpSearch,
     CheckNetwork,
     SettingsTab(SettingsTab),
+    Settings(SettingsMove),
     AskConfirm(ConfirmAction),
     ConfirmProceed,
     ConfirmCancel,
@@ -273,6 +283,9 @@ pub enum Ask {
         title: TitleKey,
         episode: Option<EpisodeRef>,
     },
+    /// Keep these words as a file of this name where the viewer's downloads are, and say whether
+    /// that worked ([`Surface::file_saved`]).
+    SaveFile { name: String, text: String },
     /// Refresh the list of verified downloads for `scope` from local storage.
     RefreshDownloads { scope: String },
 }
@@ -295,6 +308,9 @@ pub struct Surface {
     detail_season: Option<Season>,
     detail_season_num: Option<u32>,
     detail_season_menu_open: bool,
+    door_languages_open: bool,
+    /// The card that says something is wrong with a title.
+    report: Option<report::Open>,
     loaded_season: Option<(TitleKey, u32)>,
     /// What the server says about a title that a page shows only as a name: the hero's synopsis and
     /// age mark, and a download's artwork. Neither a tile nor a saved file carries them.
@@ -359,6 +375,10 @@ pub struct Surface {
     help_policy: Option<HelpPolicy>,
     help_results: Option<HelpResults>,
     help_net_status: Option<String>,
+    /// Which folded parts of the article in view are open.
+    help_open: BTreeSet<usize>,
+    /// The page that was asked for could not be read.
+    help_missing: bool,
     /// Account Settings hierarchy, Devices, & Step-Up auth state.
     settings_tab: SettingsTab,
     devices: Vec<DeviceSession>,
@@ -368,6 +388,7 @@ pub struct Surface {
     step_up_use_code: bool,
     step_up_error: bool,
     step_up_retry: Option<StepUpRetry>,
+    held: settings::Held,
     /// What is typed in each field. A secret field's text is here and never in a scene.
     typed: BTreeMap<Field, String>,
     caret: Option<Field>,
@@ -437,6 +458,8 @@ impl Surface {
             detail_season: None,
             detail_season_num: None,
             detail_season_menu_open: false,
+            door_languages_open: false,
+            report: None,
             loaded_season: None,
             facts: BTreeMap::new(),
             facts_asked: BTreeSet::new(),
@@ -487,7 +510,9 @@ impl Surface {
             help_policy: None,
             help_results: None,
             help_net_status: None,
-            settings_tab: SettingsTab::Overview,
+            help_open: BTreeSet::new(),
+            help_missing: false,
+            settings_tab: SettingsTab::Account,
             devices: Vec::new(),
             devices_loaded: false,
             confirm_action: None,
@@ -495,6 +520,7 @@ impl Surface {
             step_up_use_code: false,
             step_up_error: false,
             step_up_retry: None,
+            held: settings::Held::default(),
             typed: BTreeMap::new(),
             caret: None,
             focus: None,
@@ -711,7 +737,7 @@ impl Surface {
     }
 
     /// The address of what is open now, and how far down it is.
-    fn place(&self) -> (String, f64) {
+    pub(super) fn place(&self) -> (String, f64) {
         let Some(route) = self.route.as_ref() else {
             return (contract::address::HOME.to_owned(), 0.0);
         };
@@ -792,8 +818,17 @@ impl Surface {
                 self.downloads_open = false;
                 return Vec::new();
             }
+            if self.report.take().is_some() {
+                self.focus = None;
+                return Vec::new();
+            }
             if self.detail_season_menu_open {
                 self.detail_season_menu_open = false;
+                return Vec::new();
+            }
+            if self.door_languages_open {
+                self.door_languages_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self
@@ -1028,7 +1063,11 @@ impl Surface {
             }
         }
         for reply in &turn.replies {
-            if let Some(asks) = self.profile_answered(reply) {
+            if let Some(asks) = self
+                .profile_answered(reply)
+                .or_else(|| self.settings_answered(reply))
+                .or_else(|| self.report_answered(reply))
+            {
                 out_asks.extend(asks);
             } else if reply.request == WORDS
                 && (200..300).contains(&reply.status)
@@ -1250,16 +1289,24 @@ impl Surface {
                 {
                     self.help_policy = None;
                     self.help_article = Some(article);
-                    self.down = 0.0;
+                    self.help_missing = false;
+                } else {
+                    self.help_missing = true;
                 }
+                self.help_open.clear();
+                self.down = 0.0;
             } else if reply.request == HELP_POLICY_ID {
                 if (200..300).contains(&reply.status)
                     && let Some(policy) = WIRE.read::<HelpPolicy>(&reply.body)
                 {
                     self.help_article = None;
                     self.help_policy = Some(policy);
-                    self.down = 0.0;
+                    self.help_missing = false;
+                } else {
+                    self.help_missing = true;
                 }
+                self.help_open.clear();
+                self.down = 0.0;
             } else if reply.request == HELP_SEARCH_ID {
                 if (200..300).contains(&reply.status)
                     && let Some(found) = WIRE.read::<HelpResults>(&reply.body)
@@ -1283,12 +1330,14 @@ impl Surface {
                     && let Some(list) = WIRE.read::<DeviceList>(&reply.body)
                 {
                     self.devices_loaded = true;
+                    self.devices_failed(false);
                     self.devices = list.devices;
                 } else if is_step_up_403(reply.status, &reply.body) {
                     self.devices_loaded = false;
                     self.open_step_up(StepUpRetry::LoadDevices);
                 } else if reply.status != 401 {
-                    self.devices_loaded = false;
+                    // Asked for again when the place is opened again, and not on every turn.
+                    self.devices_failed(true);
                     self.notice = Some(refusal_notice(reply.status, &reply.body, FAILED));
                 }
             } else if reply.request == DEVICES_REMOVE_OTHERS_ID
@@ -1323,6 +1372,7 @@ impl Surface {
             } else if matches!(reply.request.as_str(), PROFILE_ADD_ID | PROFILE_DELETE_ID) {
                 if (200..300).contains(&reply.status) {
                     self.close_profile();
+                    out_asks.extend(self.back_from_faces());
                     out_asks.push(Ask::Read {
                         id: PROFILES_ID.to_owned(),
                         path: "/v1/profiles".to_owned(),
@@ -1353,7 +1403,7 @@ impl Surface {
                     self.caret = None;
                     self.forget_secrets();
                     if let Some(retry) = self.step_up_retry.take() {
-                        out_asks.push(self.retry_ask(retry));
+                        out_asks.extend(self.retry_asks(retry));
                     }
                 } else {
                     self.step_up_error = true;
@@ -1370,6 +1420,7 @@ impl Surface {
                 path: "/v1/public/trending".to_owned(),
             });
         }
+        out_asks.extend(self.ask_door_languages());
         out_asks.extend(self.stop_phone());
 
         // Keep profile-scoped offline downloads, settings, & notifications strictly isolated.
@@ -1385,12 +1436,15 @@ impl Surface {
             self.profile_menu_open = false;
             self.devices.clear();
             self.devices_loaded = false;
-            self.settings_tab = SettingsTab::Overview;
+            self.settings_tab = SettingsTab::Account;
             self.confirm_action = None;
             self.step_up_open = false;
             self.step_up_error = false;
             self.step_up_use_code = false;
             self.step_up_retry = None;
+            let arrival = self.held.arrival.take();
+            self.held = settings::Held::default();
+            self.held.arrival = arrival;
             self.forget_secrets();
             self.notifications.clear();
             self.notifications_loaded = false;
@@ -1448,6 +1502,12 @@ impl Surface {
                 id: HELP_HOME_ID.to_owned(),
                 path: format!("/v1/help?lang={}", url_encode(&self.lang)),
             });
+        }
+        if active_screen == Some(ScreenName::Settings) && !self.gate {
+            out_asks.extend(self.settings_opened());
+        }
+        if self.face() == Face::Gate {
+            out_asks.extend(self.arrive_at_faces());
         }
         if active_screen == Some(ScreenName::Settings)
             && self.settings_tab == SettingsTab::Devices
@@ -1574,12 +1634,16 @@ impl Surface {
                 self.help_article = None;
                 self.help_policy = None;
                 self.help_results = None;
+                self.help_missing = false;
+                self.help_net_status = None;
+                self.typed.remove(&Field::HelpSearch);
                 if self.help_unavailable {
                     self.help_loaded = false;
                     self.help_unavailable = false;
                 }
             }
             if route.screen != Some(ScreenName::Settings) {
+                self.settings_left();
                 self.confirm_action = None;
                 self.step_up_open = false;
                 self.step_up_error = false;
@@ -1589,10 +1653,16 @@ impl Surface {
                 self.tracks_panel_open = false;
                 self.speed_panel_open = false;
             }
+            // Settings opens on its first place, unless a profile was opened from another.
+            if route.screen != Some(ScreenName::Settings) && route.target != Target::Profiles {
+                self.settings_tab = SettingsTab::Account;
+            }
             self.forget_secrets();
             self.leave_managing();
             self.profile_menu_open = false;
             self.detail_season_menu_open = false;
+            self.door_languages_open = false;
+            self.report = None;
             self.downloads_open = false;
             let was_title = self.on_a_title();
             let back_to = self.returning.take();
@@ -1636,6 +1706,7 @@ impl Surface {
                 self.step_up_retry = None;
             } else {
                 self.locked = None;
+                self.held.came_from = None;
             }
             self.leave_managing();
         }
@@ -1943,6 +2014,11 @@ impl Surface {
                 self.detail_season_menu_open = !self.detail_season_menu_open;
                 Vec::new()
             }
+            Ask::Local(LocalMove::ToggleDoorLanguages) => {
+                self.door_languages_open = !self.door_languages_open;
+                self.focus = None;
+                Vec::new()
+            }
             Ask::Local(LocalMove::SelectSeason(num)) => {
                 self.detail_season_menu_open = false;
                 self.detail_season_num = Some(num);
@@ -1969,7 +2045,7 @@ impl Surface {
                 self.locked = None;
                 self.caret = None;
                 self.forget_secrets();
-                Vec::new()
+                self.back_from_faces()
             }
             Ask::Local(LocalMove::ManageProfiles) => {
                 let managing = !self.managing;
@@ -1987,6 +2063,9 @@ impl Surface {
             }
             Ask::Local(LocalMove::ProfileUp) => {
                 self.profile_up();
+                if self.opened.is_none() {
+                    return self.back_from_faces();
+                }
                 Vec::new()
             }
             Ask::Local(LocalMove::WearPicture(picture)) => {
@@ -2008,7 +2087,8 @@ impl Surface {
             }
             Ask::Local(LocalMove::CloseProfile) => {
                 self.close_profile();
-                Vec::new()
+                self.notice = None;
+                self.back_from_faces()
             }
             Ask::Local(LocalMove::SaveProfile) if self.opened.is_some() => self.save_profile(),
             Ask::Local(LocalMove::SaveProfile) => {
@@ -2112,6 +2192,7 @@ impl Surface {
                 }))
             }
             Ask::Local(LocalMove::Speak(code)) => {
+                self.door_languages_open = false;
                 self.lang.clone_from(&code);
                 self.help_loaded = false;
                 self.help_unavailable = false;
@@ -2252,13 +2333,21 @@ impl Surface {
                 ),
             }],
             Ask::Local(LocalMove::HelpBack) => {
-                if self.help_article.is_some() || self.help_policy.is_some() {
+                if self.help_missing || self.help_article.is_some() || self.help_policy.is_some() {
                     self.help_article = None;
                     self.help_policy = None;
+                    self.help_missing = false;
                 } else {
                     self.help_results = None;
+                    self.typed.remove(&Field::HelpSearch);
                 }
                 self.down = 0.0;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::HelpFold(at)) => {
+                if !self.help_open.remove(&at) {
+                    self.help_open.insert(at);
+                }
                 Vec::new()
             }
             Ask::Local(LocalMove::ClearHelpSearch) => {
@@ -2273,9 +2362,13 @@ impl Surface {
                     path: "/v1/hello".to_owned(),
                 }]
             }
+            Ask::Local(LocalMove::Settings(what)) => self.settings_does(what),
+            Ask::Local(LocalMove::Report(what)) => self.report_does(what),
             Ask::Local(LocalMove::SettingsTab(tab)) => {
                 self.settings_tab = tab;
                 self.confirm_action = None;
+                self.focus = None;
+                self.settings_turned();
                 self.down = 0.0;
                 if tab == SettingsTab::Devices
                     && !self.devices_loaded
@@ -2302,7 +2395,9 @@ impl Surface {
                     return Vec::new();
                 };
                 match action {
+                    ConfirmAction::Transfer => self.transfer_ask(),
                     ConfirmAction::ClearHistory => {
+                        self.history_cleared();
                         vec![Ask::Act(Action::Command {
                             command: Command::ClearHistory,
                         })]
@@ -2533,6 +2628,14 @@ impl Surface {
                 if self
                     .route
                     .as_ref()
+                    .is_some_and(|r| r.screen == Some(ScreenName::Settings)) =>
+            {
+                self.settings_submit()
+            }
+            Face::Browse
+                if self
+                    .route
+                    .as_ref()
                     .is_some_and(|r| r.screen == Some(ScreenName::Help)) =>
             {
                 Some(self.help_search_ask())
@@ -2568,12 +2671,14 @@ impl Surface {
         self.caret = Some(Field::StepUpPassword);
     }
 
-    fn retry_ask(&self, retry: StepUpRetry) -> Ask {
-        match retry {
+    fn retry_asks(&mut self, retry: StepUpRetry) -> Vec<Ask> {
+        vec![match retry {
             StepUpRetry::LoadDevices => Ask::Read {
                 id: DEVICES_LIST_ID.to_owned(),
                 path: "/v1/devices".to_owned(),
             },
+            StepUpRetry::Export => return self.settings_does(SettingsMove::Export),
+            StepUpRetry::Transfer => return self.transfer_ask(),
             StepUpRetry::DeleteAccount => Ask::Request {
                 id: ACCOUNT_DELETE_ID.to_owned(),
                 method: HttpMethod::Delete,
@@ -2592,7 +2697,7 @@ impl Surface {
                 path: format!("/v1/devices?id={}", url_encode(&id)),
                 body: None,
             },
-        }
+        }]
     }
 
     /// Turn to another page of signing in. What was typed for the last one goes, and the address
@@ -2751,7 +2856,7 @@ impl Surface {
         match self.face() {
             Face::SignIn => self.sign_in_mode != SignInMode::Phone,
             Face::Activate => true,
-            Face::Gate => self.opened.is_some(),
+            Face::Gate => self.opened.is_some() || self.adding,
             _ => false,
         }
     }
@@ -2883,14 +2988,6 @@ impl Surface {
         self.maybe_text(label).unwrap_or_default()
     }
 
-    /// A label the strings file does not carry yet: the server's words where it has them, the given
-    /// ones where the viewer reads English, and nothing in any other language, so no screen mixes
-    /// English into it. Each use is a string waiting to be added to `strings/en.json`.
-    fn words_or(&self, label: &str, english: &str) -> Option<String> {
-        self.maybe_text(label)
-            .or_else(|| (self.lang == "en").then(|| english.to_owned()))
-    }
-
     /// A label's words with one `{name}` filled in, or nothing where this server has no such
     /// label.
     ///
@@ -3012,6 +3109,14 @@ fn url_encode(raw: &str) -> String {
         }
     }
     out
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 fn is_step_up_403(status: u32, body: &[u8]) -> bool {

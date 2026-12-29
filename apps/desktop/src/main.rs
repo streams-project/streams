@@ -66,6 +66,8 @@ struct PartDTO: Decodable, Equatable {
     let day: String?
     let ticket: TicketDTO?
     let loud: String?
+    let marked: [[Int]]?
+    let spaced: Double?
     let turn: Double?
     let across: Int?
     let dark: String?
@@ -138,11 +140,13 @@ func dayWords(_ day: String, lang: String) -> String? {
     read.locale = Locale(identifier: "en_US_POSIX")
     read.timeZone = TimeZone(identifier: "UTC")
     read.dateFormat = "yyyy-MM-dd"
-    guard let date = read.date(from: day) else { return nil }
+    // A moment, in milliseconds, is the day it was where the viewer is.
+    let moment = Double(day).map { Date(timeIntervalSince1970: $0 / 1000) }
+    guard let date = moment ?? read.date(from: day) else { return nil }
     let write = DateFormatter()
     write.locale = Locale(identifier: lang)
     write.calendar = Calendar(identifier: .gregorian)
-    write.timeZone = read.timeZone
+    write.timeZone = moment == nil ? read.timeZone : .current
     write.setLocalizedDateFormatFromTemplate("dMMMyyyy")
     return write.string(from: date)
 }
@@ -700,17 +704,24 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     ctx.restoreGraphicsState()
 }
 
-func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, underline: Bool = false) {
+/// How the light over the pages of signing in falls off, as the web's `--wash` has it.
+let washStops: [(at: CGFloat, strength: CGFloat)] = [
+    (0, 1), (0.38, 0.476), (0.68, 0.119), (0.88, 0), (1, 0),
+]
+
+func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, marked: [[Int]] = [], markedColor: NSColor = .white, spaced: CGFloat = 0, underline: Bool = false) {
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
     let font = brandFont(size, weight)
     let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-    let attrs: [NSAttributedString.Key: Any] = [
+    var attrs: [NSAttributedString.Key: Any] = [
         .font: font,
         ink: color.cgColor,
         .writingDirection: [(rtl ? NSWritingDirection.rightToLeft : .leftToRight).rawValue | NSWritingDirectionFormatType.embedding.rawValue],
         .paragraphStyle: para
     ]
+    // On top of the typeface's own pairs. A room of nothing, said out loud, would take those away.
+    if spaced != 0 { attrs[NSAttributedString.Key(kCTTrackingAttributeName as String)] = size * spaced }
     func written() -> NSAttributedString {
         let out = NSMutableAttributedString(string: str, attributes: attrs)
         var whole = NSRange(location: 0, length: out.length)
@@ -719,6 +730,15 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
             if at.location != NSNotFound {
                 out.addAttributes([.font: brandFont(size, 600), ink: loudColor.cgColor], range: at)
                 whole = at
+            }
+        }
+        // A place in the words, how many of them, and whether they lead somewhere.
+        for stretch in marked where stretch.count == 3 && stretch[0] + stretch[1] <= out.length {
+            let at = NSRange(location: stretch[0], length: stretch[1])
+            if stretch[2] == 1 {
+                out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, ink: markedColor.cgColor], range: at)
+            } else {
+                out.addAttributes([.font: brandFont(size, 600), ink: markedColor.cgColor], range: at)
             }
         }
         if underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
@@ -1415,8 +1435,12 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             let toA = CGFloat(part.toAlpha ?? 0.0) * alpha
             // Eased at both ends: a straight ramp stops dead, and the eye reads the stop as an edge.
             let steps = 6
-            let stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
-            let inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
+            var stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
+            var inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
+            if part.scrimDir == "glow" {
+                stops = washStops.map { $0.at }
+                inks = washStops.map { nsColor(part.color, alpha: fromA * $0.strength) }
+            }
             if let grad = NSGradient(colors: inks, atLocations: stops, colorSpace: .sRGB) {
                 ctx.saveGraphicsState()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
@@ -1450,7 +1474,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         case "glyph":
             if let svg = part.drawing, let img = drawn(svg, part.color) {
                 let s = min(rect.width, rect.height)
-                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave")
+                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave" || part.glyph == "chevron_right")
                 drawUpright(img, in: NSRect(x: rect.midX - s * 0.5, y: rect.midY - s * 0.5, width: s, height: s), alpha: alpha, mirrored: turned)
             } else if let g = part.glyph {
                 drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
@@ -1504,7 +1528,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), underline: index == hovered && part.still != true)
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":
             if let across = part.across, across > 0, let dark = part.dark {
@@ -1771,6 +1795,9 @@ impl Palette {
         let lockup_url = file_url("lockup-on-dark.svg");
         // Not the brand's: the grey the web's `--over-picture` is, for a button over a picture.
         colors.insert(Ink::Quiet.role().to_owned(), "#808080".to_owned());
+        // Nor these: what a viewer can ask a subtitle to be, as the server keeps it.
+        colors.insert(Ink::Yellow.role().to_owned(), "#ffff00".to_owned());
+        colors.insert(Ink::Black.role().to_owned(), "#000000".to_owned());
         let default_avatars = assets_dir
             .as_deref()
             .map(load_avatar_urls)
@@ -1963,6 +1990,7 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::Refresh => "refresh",
         Glyph::ChevronDown => "chevron_down",
         Glyph::Caret => "caret",
+        Glyph::CaretUp => "caret_up",
         Glyph::Leave => "leave",
         Glyph::Edit => "edit",
         Glyph::Globe => "globe",
@@ -1975,6 +2003,15 @@ fn glyph_name(kind: Glyph) -> &'static str {
         Glyph::ThumbDown => "thumb_down",
         Glyph::ThumbUp => "thumb_up",
         Glyph::Love => "love",
+        Glyph::Mail => "mail",
+        Glyph::Screen => "screen",
+        Glyph::Smile => "smile",
+        Glyph::Next => "next",
+        Glyph::Preview => "preview",
+        Glyph::Star => "star",
+        Glyph::History => "history",
+        Glyph::Transfer => "transfer",
+        Glyph::Flag => "flag",
         Glyph::Subtitles => "subtitles",
     }
 }
@@ -2150,11 +2187,21 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     ScrimDir::RightToLeft => ("100%", "0%", "0%", "0%"),
                     ScrimDir::Glow | ScrimDir::Middle => ("", "", "", ""),
                 };
-                // The same ease the native painter draws, so neither end of a scrim is an edge.
-                let stops: String = (0..=8_u32)
-                    .map(|step| {
-                        let at = f64::from(step) / 8.0;
-                        let ease = 0.5 + 0.5 * (std::f64::consts::PI * at).cos();
+                // The same ease the native painter draws, so neither end of a scrim is an edge, and
+                // for the light over the pages of signing in the stops it has there.
+                let falls: Vec<(f64, f64)> = if *dir == ScrimDir::Glow {
+                    vec![(0.0, 1.0), (0.38, 0.476), (0.68, 0.119), (0.88, 0.0)]
+                } else {
+                    (0..=8_u32)
+                        .map(|step| {
+                            let at = f64::from(step) / 8.0;
+                            (at, 0.5 + 0.5 * (std::f64::consts::PI * at).cos())
+                        })
+                        .collect()
+                };
+                let stops: String = falls
+                    .into_iter()
+                    .map(|(at, ease)| {
                         format!(
                             r#"<stop offset="{:.1}%" stop-color="{fill}" stop-opacity="{:.3}"/>"#,
                             at * 100.0,
@@ -2553,6 +2600,8 @@ fn scene_to_painter_json(
                     day,
                     ticket,
                     loud,
+                    marked,
+                    spaced,
                     ..
                 } => serde_json::json!({
                     "kind": "words",
@@ -2570,6 +2619,11 @@ fn scene_to_painter_json(
                     "leading": leading,
                     "day": day,
                     "loud": loud,
+                    "spaced": spaced,
+                    "marked": marked
+                        .iter()
+                        .map(|stretch| [stretch.from, stretch.long, usize::from(stretch.link)])
+                        .collect::<Vec<_>>(),
                     "ticket": ticket.as_ref().map(ticket_json),
                     "align": match align {
                         Align::Start => "start",
@@ -2897,6 +2951,9 @@ fn dispatch(
                 if let Some(sink) = downloads {
                     surface.set_downloads(map_saved(sink.adapter.list(&scope)));
                 }
+            }
+            Ask::SaveFile { name, text } => {
+                surface.file_saved(desktop::save_file(&name, &text));
             }
             Ask::Page { .. } | Ask::Local(_) => {}
         }

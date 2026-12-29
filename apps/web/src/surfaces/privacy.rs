@@ -18,7 +18,9 @@ use contract::core_msg::HttpMethod;
 use contract::error::{ErrorBody, ErrorCode};
 use leptos::prelude::*;
 
-use super::settings::{ConfirmRow, PressRow};
+use super::door::Field;
+use super::profile::Wears;
+use super::settings::{ChoiceRow, ConfirmRow, PressRow};
 use super::{icons, label_text, maybe_text};
 use crate::host;
 use crate::ports::files;
@@ -362,26 +364,15 @@ pub fn PrivacyRows(
 
     view! {
                 {move || consent_shown().then(|| view! {
-                    <div class="settings-row settings-row-choice">
-                        {icons::icon(icons::STAR)}
-                        <div class="settings-row-text">
-                            <span class="settings-name" id="settings-personal-label">{move || label_text(shared, PERSONAL)}</span>
-                            <span class="settings-help">{move || label_text(shared, PERSONAL_HELP)}</span>
-                        </div>
-                        <div class="settings-choice" role="radiogroup" aria-labelledby="settings-personal-label">
-                            {[(true, "settings.on"), (false, "settings.off")].into_iter().map(|(value, key)| view! {
-                                <button
-                                    type="button"
-                                    role="radio"
-                                    class:chosen=move || consent.get() == Some(value)
-                                    aria-checked=move || if consent.get() == Some(value) { "true" } else { "false" }
-                                    on:click=move |_| set_consent(value)
-                                >
-                                    {move || label_text(shared, key)}
-                                </button>
-                            }).collect_view()}
-                        </div>
-                    </div>
+                    <ChoiceRow
+                        id="settings-personal-label"
+                        mark=icons::STAR
+                        label=PERSONAL
+                        help=PERSONAL_HELP
+                        answers=vec![(true, "settings.on"), (false, "settings.off")]
+                        chosen=consent
+                        on_choose=Callback::new(set_consent)
+                    />
                     {move || consent_trouble.get().map(|label| view! {
                         <p class="trouble" role="alert">{refusal_text(shared, &label)}</p>
                     })}
@@ -431,48 +422,33 @@ pub fn PrivacyRows(
                             </div>
                         }.into_any()
                     }}
-                    {move || moved.get().then(|| view! {
-                        <p class="settings-note" role="status">{label_text(shared, TRANSFER_DONE)}</p>
-                    })}
                     {move || match moving.get() {
                         Moving::Closed => ().into_any(),
                         Moving::Form => view! {
-                            <form class="settings-form" on:submit=submit_move>
-                                <p class="field">
-                                    <label class="field-name" for="settings-transfer-profile">
-                                        {move || label_text(shared, "profiles.choose")}
-                                    </label>
-                                    <select
-                                        id="settings-transfer-profile"
-                                        prop:value=selected_from
-                                        on:change=move |event| move_from.set(event_target_value(&event))
-                                    >
-                                        {move || {
-                                            let list = candidates.get();
-                                            let chosen_id =
-                                                resolved_transfer_source(&move_from.get(), &list);
-                                            list.into_iter()
-                                                .map(|profile| {
-                                                    let chosen = chosen_id == profile.id;
-                                                    view! { <option value=profile.id selected=chosen>{profile.name}</option> }
-                                                })
-                                                .collect_view()
-                                        }}
-                                    </select>
+                            <form class="settings-form" novalidate on:submit=submit_move>
+                                <p id="settings-transfer-who" class="settings-form-name">
+                                    {move || label_text(shared, "profiles.choose")}
                                 </p>
-                                <p class="field">
-                                    <label class="field-name" for="settings-transfer-email">
-                                        {move || label_text(shared, TRANSFER_EMAIL)}
-                                    </label>
-                                    <input
-                                        id="settings-transfer-email"
-                                        type="email"
-                                        inputmode="email"
-                                        autocomplete="off"
-                                        required
-                                        bind:value=move_to
-                                    />
-                                </p>
+                                <div class="settings-faces" role="radiogroup" aria-labelledby="settings-transfer-who">
+                                    {move || candidates.get().into_iter().map(|profile| {
+                                        let id = StoredValue::new(profile.id.clone());
+                                        let on = move || id.with_value(|id| selected_from() == *id);
+                                        view! {
+                                            <button
+                                                class="settings-pick-face"
+                                                type="button"
+                                                role="radio"
+                                                aria-checked=move || if on() { "true" } else { "false" }
+                                                on:click=move |_| move_from.set(id.get_value())
+                                            >
+                                                <Wears profile=Signal::stored(Some(profile.clone()))/>
+                                                <span><bdi>{profile.name}</bdi></span>
+                                                {move || on().then(|| icons::icon(icons::CHECK))}
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                                <Field id="settings-transfer-email" label=TRANSFER_EMAIL kind="email" value=move_to/>
                                 {move || move_trouble.get().map(|label| view! {
                                     <p class="trouble" role="alert">{refusal_text(shared, &label)}</p>
                                 })}
@@ -481,7 +457,7 @@ pub fn PrivacyRows(
                                         {move || label_text(shared, "common.next")}
                                     </button>
                                     <button
-                                        class="glass"
+                                        class="quiet"
                                         type="button"
                                         on:click=move |_| {
                                             move_trouble.set(None);
@@ -501,6 +477,9 @@ pub fn PrivacyRows(
                             />
                         }.into_any(),
                     }}
+                })}
+                {move || moved.get().then(|| view! {
+                    <p class="settings-note" role="status">{label_text(shared, TRANSFER_DONE)}</p>
                 })}
     }
 }

@@ -63,6 +63,9 @@ pub enum Ink {
     JoinText,
     /// The middle grey of a quiet button over a picture, seen through. The web's `--over-picture`.
     Quiet,
+    /// The two colours a viewer can ask for in a subtitle that are not the brand's.
+    Yellow,
+    Black,
 }
 
 impl Ink {
@@ -80,6 +83,8 @@ impl Ink {
             Self::Join => "join",
             Self::JoinText => "join_text",
             Self::Quiet => "over_picture",
+            Self::Yellow => "subtitle_yellow",
+            Self::Black => "subtitle_black",
         }
     }
 }
@@ -205,6 +210,7 @@ pub enum Glyph {
     ChevronDown,
     /// The small solid arrow beside the viewer's picture.
     Caret,
+    CaretUp,
     /// Out of the account.
     Leave,
     Edit,
@@ -221,6 +227,21 @@ pub enum Glyph {
     ThumbUp,
     /// Two thumbs up.
     Love,
+    Mail,
+    /// A television or a monitor.
+    Screen,
+    /// A face, for the people of an account.
+    Smile,
+    /// The next episode.
+    Next,
+    /// Something that plays on its own.
+    Preview,
+    Star,
+    History,
+    /// Over to another account.
+    Transfer,
+    /// Something is wrong here.
+    Flag,
 }
 
 /// The drawings the phone, the television and the Mac use, one file each.
@@ -261,12 +282,64 @@ impl Glyph {
             Self::Muted => drawn!("icon_muted"),
             Self::Subtitles => drawn!("icon_subtitles"),
             Self::Caret => drawn!("icon_caret_down"),
+            // The same turned over, for what it opened.
+            Self::CaretUp => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="m12 8 6 6H6z"/></svg>"#
+            }
             Self::Leave => drawn!("icon_leave"),
             Self::Edit => drawn!("icon_pencil"),
             Self::Person => drawn!("icon_person"),
             Self::ThumbDown => drawn!("icon_thumb_down"),
             Self::ThumbUp => drawn!("icon_thumb_up"),
             Self::Love => drawn!("icon_love"),
+            Self::Lock => drawn!("icon_locked"),
+            Self::Smile => drawn!("icon_face"),
+            // The web's own drawings (`icons.rs`), which the shared set does not have.
+            Self::Device => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6h18V4H4a2 2 0 0 0-2 2v11H0v3h14v-3H4V6Zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1Zm-1 9h-4v-7h4v7Z"/></svg>"#
+            }
+            Self::Globe => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.93 6h-2.95a15.7 15.7 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.92 8ZM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96ZM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26Zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A8 8 0 0 1 5.08 16Zm2.95-8H5.08a8 8 0 0 1 4.33-3.56A15.7 15.7 0 0 0 8.03 8ZM12 19.96A14 14 0 0 1 10.09 16h3.82A14 14 0 0 1 12 19.96ZM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.6 14.6 0 0 1 0 4Zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56ZM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38Z"/></svg>"#
+            }
+            Self::Mail => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M20 4H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V8l8 5 8-5v10Zm-8-7L4 6h16l-8 5Z"/></svg>"#
+            }
+            Self::Screen => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M21 3H3a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Z"/></svg>"#
+            }
+            Self::Next => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M6 18l8.5-6L6 6v12Zm2-8.14L11.03 12 8 14.14V9.86ZM16 6h2v12h-2V6Z"/></svg>"#
+            }
+            Self::Preview => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M10 16.5l6-4.5-6-4.5v9ZM12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"/></svg>"#
+            }
+            Self::Star => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24ZM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4Z"/></svg>"#
+            }
+            Self::History => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3Zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12Z"/></svg>"#
+            }
+            Self::Transfer => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z"/></svg>"#
+            }
+            Self::Flag => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M5 21V4h9.2l.4 2H20v10h-6.2l-.4-2H7v7H5Zm2-9h8.05l.4 2H18V8h-5.05l-.4-2H7v6Z"/></svg>"#
+            }
+            Self::Eye => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 6a9.77 9.77 0 0 1 8.82 5.5 9.77 9.77 0 0 1-17.64 0A9.77 9.77 0 0 1 12 6Zm0-2C7 4 2.73 7.11 1 11.5 2.73 15.89 7 19 12 19s9.27-3.11 11-7.5C21.27 7.11 17 4 12 4Zm0 5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Zm0-2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z"/></svg>"#
+            }
+            Self::EyeOff => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 6a9.77 9.77 0 0 1 8.82 5.5 9.65 9.65 0 0 1-2.41 3.12l1.41 1.41A11.8 11.8 0 0 0 23 11.5C21.27 7.11 17 4 12 4c-1.27 0-2.49.2-3.64.57l1.65 1.65A9.6 9.6 0 0 1 12 6Zm-1.07 1.14L13 9.21c.57.25 1.03.71 1.28 1.28l2.07 2.07c.08-.34.14-.7.14-1.07A4.5 4.5 0 0 0 10.93 7.14ZM2.01 3.87l2.68 2.68A11.74 11.74 0 0 0 1 11.5C2.73 15.89 7 19 12 19c1.52 0 2.98-.29 4.32-.82l3.42 3.42 1.41-1.41L3.42 2.45 2.01 3.87Zm7.5 7.5 2.61 2.61a2.5 2.5 0 0 1-2.61-2.61Zm-3.4-3.4 1.75 1.75a4.5 4.5 0 0 0 5.91 5.91l.98.98c-.88.24-1.8.38-2.75.38a9.77 9.77 0 0 1-8.82-5.5 9.9 9.9 0 0 1 2.93-3.52Z"/></svg>"#
+            }
+            Self::Alert => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z"/></svg>"#
+            }
+            Self::Phone => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm0 2v16h8V4H8Zm2.5 13h3v1.5h-3V17Z"/></svg>"#
+            }
+            Self::ChevronRight => {
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z"/></svg>"#
+            }
             // The web's own cross (`icons.rs`, `CROSS`): the shared set has none.
             // Its own way down (`DOWN`) too.
             Self::ChevronDown => {
@@ -365,6 +438,15 @@ fn tone_of_label(label: &str) -> AgeTone {
     }
 }
 
+/// Some of the words of a part, counted as a painter counts them: in UTF-16 units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stretch {
+    pub from: usize,
+    pub long: usize,
+    /// It leads somewhere, so it is underlined. Any other is heavier.
+    pub link: bool,
+}
+
 /// The one thing a part draws.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
@@ -397,6 +479,10 @@ pub enum Mark {
         ticket: Option<Ticket>,
         /// The stretch of the words that stands out: heavier, and in the text ink.
         loud: Option<String>,
+        /// Stretches that are heavier, or lead somewhere and are underlined.
+        marked: Vec<Stretch>,
+        /// Room between the letters, in ems. Below nothing draws them together.
+        spaced: f64,
     },
     /// A numeral that starts at its box's start and is written on its foot: a line of this part's ink
     /// round the page's own ground.
@@ -455,6 +541,7 @@ pub enum Field {
     StepUpPassword,
     StepUpCode,
     ProfileName,
+    TransferEmail,
 }
 
 impl Field {
@@ -600,6 +687,8 @@ impl Part {
                 day: None,
                 ticket: None,
                 loud: None,
+                marked: Vec::new(),
+                spaced: 0.0,
             },
             touch: None,
             says: String::new(),
@@ -671,6 +760,24 @@ impl Part {
     pub fn loud(mut self, stretch: impl Into<String>) -> Self {
         if let Mark::Words { loud, .. } = &mut self.mark {
             *loud = Some(stretch.into());
+        }
+        self
+    }
+
+    /// The same words, with this much room between the letters, in ems.
+    #[must_use]
+    pub fn spaced(mut self, ems: f64) -> Self {
+        if let Mark::Words { spaced, .. } = &mut self.mark {
+            *spaced = ems;
+        }
+        self
+    }
+
+    /// The same words, with these stretches of them heavier or underlined.
+    #[must_use]
+    pub fn marked(mut self, stretches: Vec<Stretch>) -> Self {
+        if let Mark::Words { marked, .. } = &mut self.mark {
+            *marked = stretches;
         }
         self
     }

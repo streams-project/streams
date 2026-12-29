@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use super::age::AgeTicket;
-use super::door::Logo;
+use super::door::{Arrival, Logo};
 use super::glow::Glow;
 use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
@@ -260,47 +260,68 @@ fn Bell() -> impl IntoView {
     }
 }
 
-/// One line of the menu under the viewer's picture.
+/// One line of the menu under the viewer's picture, under the faces of the other profiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuItem {
     Switch,
+    Manage,
+    Transfer,
     Settings,
     Help,
     SignOut,
 }
 
 impl MenuItem {
-    /// The lines a viewer has. A visitor has no profile to switch and nothing to sign out of, and
-    /// still reaches the settings and the help from here.
-    const fn shown(signed_in: bool) -> &'static [Self] {
-        if signed_in {
-            &[Self::Switch, Self::Settings, Self::Help, Self::SignOut]
-        } else {
-            &[Self::Settings, Self::Help]
+    /// The lines a viewer has. A visitor has no profiles and nothing to sign out of. A child has the
+    /// way to another profile and none to the account.
+    const fn shown(signed_in: bool, kids: bool) -> &'static [Self] {
+        match (signed_in, kids) {
+            (false, _) => &[Self::Settings, Self::Help],
+            (true, true) => &[Self::Switch, Self::Help, Self::SignOut],
+            (true, false) => &[
+                Self::Manage,
+                Self::Transfer,
+                Self::Settings,
+                Self::Help,
+                Self::SignOut,
+            ],
         }
     }
 
     const fn label(self) -> &'static str {
         match self {
             Self::Switch => "menu.switch",
+            Self::Manage => "profiles.manage",
+            Self::Transfer => super::privacy::TRANSFER,
             Self::Settings => "menu.settings",
             Self::Help => "menu.help",
             Self::SignOut => "menu.sign_out",
         }
     }
 
-    const fn mark(self) -> &'static str {
-        match self {
+    /// The way out has no picture, as it is no place to go.
+    const fn mark(self) -> Option<&'static str> {
+        Some(match self {
             Self::Switch => icons::PERSON,
+            Self::Manage => icons::EDIT,
+            Self::Transfer => icons::TRANSFER,
             Self::Settings => icons::GEAR,
             Self::Help => icons::HELP,
-            Self::SignOut => icons::LEAVE,
-        }
+            Self::SignOut => return None,
+        })
     }
 
-    fn open(self) {
+    fn open(self, sent: RwSignal<Option<Arrival>>) {
         match self {
             Self::Switch => host::go(address::PROFILES),
+            Self::Manage => {
+                sent.set(Some(Arrival::Manage));
+                host::go(address::PROFILES);
+            }
+            Self::Transfer => {
+                sent.set(Some(Arrival::Transfer));
+                host::go(address::SETTINGS);
+            }
             Self::Settings => host::go(address::SETTINGS),
             Self::Help => host::go(address::HELP),
             Self::SignOut => host::act(Action::SignOut { everywhere: false }),
@@ -346,6 +367,7 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
     let whole = NodeRef::<leptos::html::Div>::new();
     let trigger = NodeRef::<leptos::html::Button>::new();
     let list = NodeRef::<leptos::html::Div>::new();
+    let sent = expect_context::<RwSignal<Option<Arrival>>>();
     let active_profile = Memo::new(move |_| {
         let id = shared
             .session
@@ -426,31 +448,90 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
                     node_ref=list
                     aria-label=move || label_text(shared, "say.more_options")
                 >
-                    {move || MenuItem::shown(signed_in.get()).iter().map(|item| {
-                        let item = *item;
+                    {move || {
+                        let now = active_profile.get();
+                        let kids = now.as_ref().is_some_and(|(_, profile)| profile.kids);
+                        let active = now.map(|(_, profile)| profile.id);
+                        let everyone = shared.profiles.get();
+                        let may_move = !super::privacy::transferable(&everyone).is_empty();
+                        // A child changes profile on the page of faces, as on the website.
+                        let others: Vec<_> = everyone
+                            .into_iter()
+                            .enumerate()
+                            .filter(|(_, one)| {
+                                signed_in.get() && !kids && active.as_ref().is_some_and(|id| *id != one.id)
+                            })
+                            .collect();
+                        let faces = (!others.is_empty()).then(|| view! {
+                            <div class="top-menu-part" role="presentation">
+                                {others.into_iter().map(|(place, one)| {
+                                    let (id, locked) = (one.id.clone(), one.has_pin);
+                                    let name = one.name.clone();
+                                    let says = if locked {
+                                        filled(shared, "say.profile_locked", "name", &name)
+                                            .unwrap_or_else(|| name.clone())
+                                    } else {
+                                        name.clone()
+                                    };
+                                    view! {
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            aria-label=says
+                                            on:click=move |_| {
+                                                open.set(false);
+                                                if locked {
+                                                    sent.set(Some(Arrival::Enter(id.clone())));
+                                                    host::go(address::PROFILES);
+                                                } else {
+                                                    host::act(Action::EnterProfile {
+                                                        profile: id.clone(),
+                                                        pin: None,
+                                                    });
+                                                }
+                                            }
+                                        >
+                                            {face(shared, Some((place, one)))}
+                                            <bdi>{name}</bdi>
+                                        </button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        });
+                        let lines = MenuItem::shown(signed_in.get(), kids)
+                            .iter()
+                            .copied()
+                            .filter(|item| may_move || *item != MenuItem::Transfer)
+                            .map(|item| view! {
+                                <button
+                                    class:top-menu-last=item == MenuItem::SignOut
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        open.set(false);
+                                        item.open(sent);
+                                    }
+                                >
+                                    {item.mark().map(icons::icon)}
+                                    <span>{move || label_text(shared, item.label())}</span>
+                                </button>
+                            })
+                            .collect_view();
                         view! {
-                            <button
-                                class:top-menu-last=item == MenuItem::SignOut
-                                type="button"
-                                role="menuitem"
-                                on:click=move |_| {
-                                    open.set(false);
-                                    item.open();
-                                }
-                            >
-                                {icons::icon(item.mark())}
-                                <span>{move || label_text(shared, item.label())}</span>
-                            </button>
+                            {faces}
+                            <div class="top-menu-part" role="presentation">{lines}</div>
                         }
-                    }).collect_view()}
+                    }}
                 </div>
             })}
         </div>
     }
 }
 
+/// The bar of a page. `bare` is for one with a list of its own down the side: it keeps the way home
+/// and the viewer, and leaves the places to go, the search and the bell.
 #[component]
-pub(super) fn Top() -> impl IntoView {
+pub(super) fn Top(#[prop(optional)] bare: bool) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let scrolled = RwSignal::new(false);
     on_window(leptos::ev::scroll, move |_| {
@@ -474,6 +555,7 @@ pub(super) fn Top() -> impl IntoView {
             <Logo/>
             // The menu is a list of links to pages, which is what a reader is told it is, and the
             // page in view is marked with `aria-current` as well as by its fill.
+            {(!bare).then(|| view! {
             <nav aria-label=move || label_text(shared, "nav.home")>
                 {move || shared.nav.get().into_iter().map(|item| {
                     let address = address_of(&item);
@@ -495,7 +577,9 @@ pub(super) fn Top() -> impl IntoView {
                     }
                 }).collect_view()}
             </nav>
+            })}
             <div class="top-end">
+                {(!bare).then(|| view! {
                 <button
                     class="top-mark"
                     aria-label=move || label_text(shared, "nav.search")
@@ -504,9 +588,10 @@ pub(super) fn Top() -> impl IntoView {
                 >
                     {icons::icon(icons::SEARCH)}
                 </button>
+                })}
                 // Signing in is the Door's, which nobody passes signed out where accounts are asked
                 // for. Everything else about the viewer is in the menu.
-                {move || signed_in.get().then(|| view! { <Bell/> })}
+                {move || (!bare && signed_in.get()).then(|| view! { <Bell/> })}
                 <AccountMenu signed_in=signed_in/>
             </div>
         </header>
@@ -1416,25 +1501,32 @@ mod tests {
     const PHONE_PAGING: &str =
         "apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Paging.kt";
 
-    /// The bar holds the search, the bell and the picture, and the rest is in the picture's menu:
-    /// a member has all four lines there and a visitor keeps the two that need no account.
+    /// The bar holds the search, the bell and the picture, and the rest is in the picture's menu. A
+    /// child has no way to the account there, and a visitor keeps the two that need none.
     #[test]
     fn the_account_s_links_are_in_the_menu_and_not_across_the_bar() {
         use super::MenuItem;
-        assert_eq!(
-            MenuItem::shown(true)
+        let labels = |signed_in: bool, kids: bool| -> Vec<&str> {
+            MenuItem::shown(signed_in, kids)
                 .iter()
                 .map(|item| item.label())
-                .collect::<Vec<_>>(),
-            ["menu.switch", "menu.settings", "menu.help", "menu.sign_out"]
+                .collect()
+        };
+        assert_eq!(
+            labels(true, false),
+            [
+                "profiles.manage",
+                "settings.transfer",
+                "menu.settings",
+                "menu.help",
+                "menu.sign_out"
+            ]
         );
         assert_eq!(
-            MenuItem::shown(false)
-                .iter()
-                .map(|item| item.label())
-                .collect::<Vec<_>>(),
-            ["menu.settings", "menu.help"]
+            labels(true, true),
+            ["menu.switch", "menu.help", "menu.sign_out"]
         );
+        assert_eq!(labels(false, false), ["menu.settings", "menu.help"]);
         let code = source("apps/web/src/surfaces/browse.rs");
         let bar = code
             .split_once("fn Top(")
@@ -1768,11 +1860,14 @@ mod tests {
             "mine.empty",
             "nav.home",
             "nav.search",
+            "profiles.manage",
             "row.continue.remove",
             "say.more_options",
+            "say.profile_locked",
             "say.ranked",
             "say.see_all",
             "say.watched",
+            super::super::privacy::TRANSFER,
             super::NOTHING_FOUND,
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");

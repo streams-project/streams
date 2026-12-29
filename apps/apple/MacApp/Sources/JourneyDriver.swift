@@ -99,6 +99,17 @@ enum MacJourneyDriver {
             // The one pointer here is `point`'s. The page also asks where the one on the screen is, so the
             // window stands where that one hardly ever goes: all but a strip of it past the screen's side.
             if let screen = window.screen { window.setFrameOrigin(NSPoint(x: screen.frame.maxX - 40, y: window.frame.minY)) }
+            // Signed in first when an account is given, and in the profile that is named.
+            if let email, let password {
+                _ = await waitUntil(timeout: 12) { host.seen.route?.target == .start }
+                host.act(.signIn(ActionSignIn(email: email, password: password)))
+                _ = await waitUntil(timeout: 12) { host.seen.route?.target == .profiles && !host.seen.profiles.isEmpty }
+                if let name = value(for: "--journey-profile", in: CommandLine.arguments),
+                   let profile = host.seen.profiles.first(where: { $0.name == name }) {
+                    host.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
+                    _ = await waitUntil(timeout: 12) { host.seen.route?.target == .home }
+                }
+            }
             for place in (value(for: "--journey-look", in: CommandLine.arguments) ?? "home=/").split(separator: ",") {
                 // A place is `name=/address`, and may go on with `;scroll:Y`, `;click:X:Y`, `;point:X:Y` and `;type:words`.
                 let part = place.split(separator: "=", maxSplits: 1).map(String.init)
@@ -115,6 +126,7 @@ enum MacJourneyDriver {
                     if word[0] == "type" { (window.firstResponder as? NSTextView)?.insertText(word[1], replacementRange: NSRange(location: NSNotFound, length: 0)) }
                     if word[0] == "click" { click(window, x: at[0], fromTop: at[1]) }
                     if word[0] == "point" { point(window, x: at[0], fromTop: at[1]) }
+                    if word[0] == "tab" { sendKey(window: window, chars: "\t", keyCode: 48, modifiers: []) }
                     await settle(1)
                 }
                 capture(window, to: outDir.appendingPathComponent("\(part[0]).png"), log: log)

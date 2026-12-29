@@ -18,16 +18,25 @@ struct MacTitleView: SwiftUI.View {
     @State private var rating: Rating?
     @State private var timedOut = false
     @State private var hovered: String?
+    /// The title the viewer is saying something is wrong with.
+    @State private var reporting: TitleKey?
 
     var body: some SwiftUI.View {
         ZStack(alignment: .top) {
             Back.ignoresSafeArea()
-            if let detail = seen.detail, macShows(detail.title, seen) {
-                page(detail)
-            } else {
-                waiting
+            Group {
+                if let detail = seen.detail, macShows(detail.title, seen) {
+                    page(detail)
+                } else {
+                    waiting
+                }
+                chrome
             }
-            chrome
+            .disabled(reporting != nil)
+            .accessibilityHidden(reporting != nil)
+            if let reporting {
+                MacReportCard(shell: shell, seen: seen, title: reporting) { self.reporting = nil }
+            }
         }
     }
 
@@ -126,6 +135,10 @@ struct MacTitleView: SwiftUI.View {
                         }
                         .frame(width: column, alignment: .leading)
                         .padding(.bottom, 22)
+
+                        if MacTroubleKind.offered(seen) {
+                            flag(detail).frame(width: column, alignment: .trailing).padding(.bottom, 24)
+                        }
                     }
                     .frame(height: high)
 
@@ -226,6 +239,18 @@ struct MacTitleView: SwiftUI.View {
         }
         // What comes up over a disc is over the lettering too.
         .zIndex(1)
+    }
+
+    /// Across from the row: something is wrong with this title.
+    private func flag(_ detail: TitleDetail) -> some SwiftUI.View {
+        Button { reporting = detail.title } label: {
+            MacDrawn(drawing: .flag, size: 22).modifier(MacDisc(on: false, hovered: hovered == "report"))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover("report", $0) }
+        .says(seen.say(MacTroubleKind.heading))
+        .help(seen.say(MacTroubleKind.heading))
+        .accessibilityIdentifier("title.report")
     }
 
     /// The hero's own button.

@@ -48,6 +48,22 @@ impl Way {
     }
 }
 
+/// What a page opens on when another page sent the viewer to it. Leaving a card or a profile's
+/// settings that were opened this way goes back to that page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    /// The faces, with this profile's own settings open.
+    Profile(String),
+    /// The faces, with the card for a new profile.
+    Add,
+    /// The faces, with this profile's lock asking for its PIN.
+    Enter(String),
+    /// The faces, to be changed and not to be watched with.
+    Manage,
+    /// Settings, at the place that moves a profile to another account.
+    Transfer,
+}
+
 #[component]
 pub fn Logo() -> impl IntoView {
     let shared = expect_context::<Shared>();
@@ -64,6 +80,7 @@ const NEW_PASSWORD: &str = "recovery-password";
 const NAME: &str = "join-name";
 const CODE: &str = "signin-code";
 const DEVICE_CODE: &str = "activate-code";
+const GATE_HEAD: &str = "gate-head";
 
 /// Put the keyboard on a line once the page that holds it is drawn.
 pub(super) fn put_on(id: &str) {
@@ -943,6 +960,9 @@ pub fn Profiles() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let gate = NodeRef::<leptos::html::Div>::new();
     focus::trap_modal(gate);
+    // The faces are still on their way, so the keyboard waits on the question before them. The first
+    // Tab from there is the first face.
+    put_on(GATE_HEAD);
     let pin_for = RwSignal::new(None::<String>);
     let pin = RwSignal::new(String::new());
     let managing = RwSignal::new(false);
@@ -951,6 +971,32 @@ pub fn Profiles() -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_kids = RwSignal::new(false);
     let trouble = RwSignal::new(None::<&'static str>);
+    let sent_here = match expect_context::<RwSignal<Option<Arrival>>>()
+        .try_update_untracked(Option::take)
+        .flatten()
+    {
+        Some(Arrival::Profile(id)) => {
+            managing.set(true);
+            opened.set(Some(id));
+            true
+        }
+        Some(Arrival::Add) => {
+            managing.set(true);
+            adding.set(true);
+            put_on(PROFILE_NAME);
+            true
+        }
+        Some(Arrival::Enter(id)) => {
+            pin_for.set(Some(id));
+            put_on(PIN);
+            true
+        }
+        Some(Arrival::Manage) => {
+            managing.set(true);
+            false
+        }
+        Some(Arrival::Transfer) | None => false,
+    };
     let active_is_kids = Memo::new(move |_| {
         let active_id = shared
             .session
@@ -991,7 +1037,11 @@ pub fn Profiles() -> impl IntoView {
         shared.profiles.with(Vec::len) < max
     };
     let card_open = move || adding.get() || pin_for.with(Option::is_some);
+    let card_up = move || adding.get_untracked() || pin_for.with_untracked(Option::is_some);
     let close_card = move || {
+        if sent_here && card_up() {
+            crate::ports::address::back();
+        }
         adding.set(false);
         pin_for.set(None);
         pin.set(String::new());
@@ -1047,9 +1097,8 @@ pub fn Profiles() -> impl IntoView {
             if (200..300).contains(&status) {
                 new_name.set(String::new());
                 new_kids.set(false);
-                adding.set(false);
-                trouble.set(None);
                 refresh_profiles();
+                close_card();
             } else {
                 trouble.set(Some("problem-failed"));
             }
@@ -1057,7 +1106,9 @@ pub fn Profiles() -> impl IntoView {
     };
     // Back at the pencils, with the keyboard on the profile that was open.
     let leave = Callback::new(move |()| {
-        if let Some(id) = opened.get_untracked() {
+        if sent_here {
+            crate::ports::address::back();
+        } else if let Some(id) = opened.get_untracked() {
             opened.set(None);
             put_on(&face_id(&id));
         }
@@ -1065,14 +1116,17 @@ pub fn Profiles() -> impl IntoView {
     let said = move || {
         trouble.get().map(|key| {
             view! {
-                <p class="trouble" role="alert">{label_text(shared, key)}</p>
+                <p class="door-trouble" role="alert">
+                    {icons::icon(icons::ALERT)}
+                    <span>{label_text(shared, key)}</span>
+                </p>
             }
         })
     };
     // The faces go while a profile's page is open, so nothing behind it can be pressed or read.
     let faces = move || {
         view! {
-            <h1>{move || label_text(shared, if managing.get() { "profiles.manage" } else { "profiles.who" })}</h1>
+            <h1 id=GATE_HEAD tabindex="-1">{move || label_text(shared, if managing.get() { "profiles.manage" } else { "profiles.who" })}</h1>
             <div class="people" inert=card_open>
                 {move || shared.profiles.get().into_iter().enumerate().map(|(place, profile)| {
                     let chosen = profile.clone();

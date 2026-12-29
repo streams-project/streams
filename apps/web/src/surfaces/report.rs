@@ -15,7 +15,7 @@ use contract::core_msg::{HttpMethod, PlayView};
 use contract::play::Report;
 use leptos::prelude::*;
 
-use super::{focus, label_text};
+use super::{focus, icons, label_text};
 use crate::host;
 use crate::state::Shared;
 
@@ -171,27 +171,39 @@ pub fn ReportDialog(
             </div>
             {move || if sent.get() {
                 view! {
-                    <p class="settings-note" role="status">{label_text(shared, SENT)}</p>
+                    <p class="report-sent" role="status">{label_text(shared, SENT)}</p>
+                    <div class="row-of-buttons">
+                        <button class="solid" type="button" on:click=move |_| open.set(false)>
+                            {label_text(shared, "common.done")}
+                        </button>
+                    </div>
                 }.into_any()
             } else {
                 view! {
                     <form class="report-form" on:submit=send>
-                        <div class="report-kinds" role="radiogroup" aria-labelledby="watch-report-head">
+                        <div class="settings-card" role="radiogroup" aria-labelledby="watch-report-head">
                             {Trouble::ALL.into_iter().map(|kind| view! {
                                 <button
                                     type="button"
                                     role="radio"
-                                    class="report-kind"
-                                    class:chosen=move || chosen.get() == kind
+                                    class="settings-row settings-press settings-pick"
                                     aria-checked=move || if chosen.get() == kind { "true" } else { "false" }
                                     on:click=move |_| chosen.set(kind)
                                 >
-                                    {move || label_text(shared, kind.label())}
+                                    <span class="settings-row-text">
+                                        <span class="settings-name">{move || label_text(shared, kind.label())}</span>
+                                    </span>
+                                    {move || (chosen.get() == kind).then(|| view! {
+                                        <span class="settings-tick" aria-hidden="true">{icons::icon(icons::CHECK)}</span>
+                                    })}
                                 </button>
                             }).collect_view()}
                         </div>
                         {move || trouble.get().then(|| view! {
-                            <p class="trouble" role="alert">{label_text(shared, "problem-failed")}</p>
+                            <p class="door-trouble" role="alert">
+                                {icons::icon(icons::ALERT)}
+                                <span>{label_text(shared, "problem-failed")}</span>
+                            </p>
                         })}
                         <div class="row-of-buttons">
                             <button

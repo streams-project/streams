@@ -1,27 +1,275 @@
-//! Help Centre screen (`/help`): topics, search, articles, policies, contact info, and network check.
+//! Help: the centre's list of articles, one article, one policy, and what a search found.
+//!
+//! These are the web's own pages (`apps/web/src/surfaces/help.rs`, and `.help-frame` in its style
+//! sheet), number for number, in the account pages' cards (`settings.rs`).
 
+use contract::address;
 use contract::help::{HelpBlockKind, HelpLine, HelpLink, HelpSection};
 
-use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, Touch};
-use super::settings::{self, End, Row};
+use super::letters::wide_of;
+use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, Stretch, Touch};
+use super::settings::{self, End, GAP, Item, LINE, Row, SOFT};
 use super::{Ask, LocalMove, Surface, sizes};
 
-fn join_line(line: &HelpLine) -> String {
-    line.runs
-        .iter()
-        .map(|run| run.text.as_str())
-        .collect::<Vec<_>>()
-        .join("")
-}
+/// The most the column is, what is between two parts of it, and what is under the last.
+const COLUMN: f64 = 880.0;
+const BETWEEN: f64 = 24.0;
+/// The words of an article: size, line, and how strong they are.
+const WORDS: (f64, f64) = (16.0, 26.0);
+const STRONG: f64 = 0.85;
+/// What keeps the words of a list from the edge its marks stand at.
+const INDENT: f64 = 28.0;
 
 /// How far the page can be scrolled: what drawing it comes to.
 pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     let mut scene = Scene::new(surface.face(), window);
-    body(surface, &mut scene) + surface.down + 2.0 * sizes::ROW_GAP
+    body(surface, &mut scene) + surface.down + settings::FOOT
+}
+
+/// The page an address written in the help text leads to. `None` for one outside Help, which stays
+/// as words here: this window has no way to open a browser.
+fn led_to(link: &str) -> Option<Ask> {
+    let rest = link.strip_prefix(address::HELP)?;
+    let to = match rest.trim_matches('/').split_once('/') {
+        Some(("article", slug)) => LocalMove::OpenHelpArticle(slug.to_owned()),
+        Some(("legal", id)) => LocalMove::OpenHelpPolicy(id.to_owned()),
+        Some(_) => return None,
+        None => LocalMove::HelpBack,
+    };
+    Some(Ask::Local(to))
+}
+
+/// One line of an article, as a part draws it.
+struct Written {
+    words: String,
+    marked: Vec<Stretch>,
+    /// Where its first link leads, and the words of that link.
+    leads: Option<(Ask, String)>,
+}
+
+fn written(line: &HelpLine) -> Written {
+    let mut out = Written {
+        words: String::new(),
+        marked: Vec::new(),
+        leads: None,
+    };
+    for run in &line.runs {
+        let from = out.words.encode_utf16().count();
+        let long = run.text.encode_utf16().count();
+        let to = run.link.as_deref().and_then(led_to);
+        if to.is_some() || run.bold {
+            out.marked.push(Stretch {
+                from,
+                long,
+                link: to.is_some(),
+            });
+        }
+        if let (None, Some(ask)) = (&out.leads, to) {
+            out.leads = Some((ask, run.text.clone()));
+        }
+        out.words.push_str(&run.text);
+    }
+    out
+}
+
+/// How many lines these words take, with the heavier of them counted as what they are.
+fn lines(line: &Written, size: f64, weight: u16, wide: f64) -> f64 {
+    let (mut at, mut count, mut along, mut word) = (0, 1.0, 0.0, 0.0);
+    let space = wide_of(" ", size, weight);
+    let mut close = |along: &mut f64, word: &mut f64| {
+        if *word == 0.0 {
+            return;
+        }
+        if *along > 0.0 && *along + space + *word > wide {
+            count += 1.0;
+            *along = *word;
+        } else {
+            *along += *word + if *along > 0.0 { space } else { 0.0 };
+        }
+        *word = 0.0;
+    };
+    let mut letter = [0; 4];
+    for c in line.words.chars() {
+        if c.is_whitespace() {
+            close(&mut along, &mut word);
+        } else {
+            let heavy = line
+                .marked
+                .iter()
+                .any(|mark| !mark.link && (mark.from..mark.from + mark.long).contains(&at));
+            word += wide_of(
+                c.encode_utf8(&mut letter),
+                size,
+                if heavy { 600 } else { weight },
+            );
+        }
+        at += c.len_utf16();
+    }
+    close(&mut along, &mut word);
+    count
+}
+
+/// One line of an article, wrapped. Returns how high it is.
+fn line_at(
+    scene: &mut Scene,
+    at: Rect,
+    line: &HelpLine,
+    (size, high): (f64, f64),
+    weight: u16,
+    alpha: f64,
+) -> f64 {
+    let line = written(line);
+    let tall = high * lines(&line, size, weight, at.wide);
+    let mut part = Part::words(
+        Rect::new(at.x, at.y, at.wide, tall),
+        Ink::Text,
+        line.words,
+        size,
+        weight,
+    )
+    .leading(high)
+    .marked(line.marked)
+    .opacity(alpha);
+    if let Some((ask, words)) = line.leads {
+        part = part.touched(Touch::Does(ask)).saying(words);
+    }
+    scene.add(part);
+    tall
+}
+
+/// The words of one part of a page, from the top of `at`. Returns how high they are.
+fn text(
+    surface: &Surface,
+    scene: &mut Scene,
+    at: Rect,
+    title: Option<&str>,
+    section: &HelpSection,
+) -> f64 {
+    let mut y = at.y;
+    if let Some(title) = title.filter(|title| !title.is_empty()) {
+        y += 8.0;
+        let words = Rect::new(at.x, y, at.wide, 0.0);
+        y += settings::wrapped(scene, words, title.to_owned(), (20.0, 28.0, 600), 1.0) + GAP;
+    }
+    for block in &section.blocks {
+        let filled: Vec<&HelpLine> = block
+            .lines
+            .iter()
+            .filter(|line| line.runs.iter().any(|run| !run.text.trim().is_empty()))
+            .collect();
+        if filled.is_empty() {
+            continue;
+        }
+        let full = |y: f64| Rect::new(at.x, y, at.wide, 0.0);
+        match block.kind {
+            HelpBlockKind::Heading => {
+                for line in filled {
+                    y += 8.0;
+                    y += line_at(scene, full(y), line, (18.0, 27.0), 600, 1.0) + GAP;
+                }
+            }
+            HelpBlockKind::Steps | HelpBlockKind::List => {
+                for (place, line) in filled.into_iter().enumerate() {
+                    let mark = if block.kind == HelpBlockKind::Steps {
+                        surface.in_digits(&format!("{}.", place + 1))
+                    } else {
+                        "•".to_owned()
+                    };
+                    scene.add(
+                        Part::words(
+                            Rect::new(at.x, y, INDENT, WORDS.1),
+                            Ink::Text,
+                            mark,
+                            WORDS.0,
+                            400,
+                        )
+                        .leading(WORDS.1)
+                        .opacity(STRONG),
+                    );
+                    let words = Rect::new(at.x + INDENT, y, at.wide - INDENT, 0.0);
+                    y += line_at(scene, words, line, WORDS, 400, STRONG) + 8.0;
+                }
+                y += GAP - 8.0;
+            }
+            HelpBlockKind::Note => {
+                let (frame, top) = (scene.parts.len(), y);
+                scene.add(outline(full(y)));
+                let side = settings::inset(scene);
+                y += GAP;
+                for line in filled {
+                    let words = Rect::new(at.x + side, y, at.wide - 2.0 * side, 0.0);
+                    y += line_at(scene, words, line, settings::UNDER, 400, STRONG) + 8.0;
+                }
+                y += GAP - 8.0;
+                scene.parts[frame] = outline(Rect::new(at.x, top, at.wide, y - top));
+                y += GAP;
+            }
+            _ => {
+                for line in filled {
+                    y += line_at(scene, full(y), line, WORDS, 400, STRONG) + GAP;
+                }
+            }
+        }
+    }
+    (y - at.y - GAP).max(0.0)
+}
+
+fn outline(at: Rect) -> Part {
+    Part::plate(at, Ink::Background, Corner::Card)
+        .opacity(0.0)
+        .border(Ink::Quiet, LINE, 1.0)
+}
+
+/// The parts of a page one after the other. Folded ones that follow each other share a card.
+fn sections(
+    surface: &Surface,
+    scene: &mut Scene,
+    x: f64,
+    wide: f64,
+    y: &mut f64,
+    all: &[HelpSection],
+) {
+    let mut at = 0;
+    while let Some(section) = all.get(at) {
+        if !section.folded {
+            *y += BETWEEN;
+            let column = Rect::new(x, *y, wide, 0.0);
+            *y += text(surface, scene, column, section.title.as_deref(), section);
+            at += 1;
+            continue;
+        }
+        let mut items: Vec<Item<'_>> = Vec::new();
+        while let Some(section) = all.get(at).filter(|section| section.folded) {
+            let open = surface.help_open.contains(&at);
+            let row = Row::new(
+                section.title.clone().unwrap_or_default(),
+                End::Fold(open),
+                Some(Ask::Local(LocalMove::HelpFold(at))),
+            );
+            items.push(row.into());
+            if open {
+                items.push(Item::Opened(Box::new(move |scene, at| {
+                    let side = settings::inset(scene);
+                    let inside = Rect::new(at.x + side, at.y, at.wide - 2.0 * side, 0.0);
+                    text(surface, scene, inside, None, section) + BETWEEN
+                })));
+            }
+            at += 1;
+        }
+        *y += 32.0;
+        settings::card(surface, scene, x, wide, y, items);
+    }
 }
 
 /// Articles that belong together, on one card.
-fn links(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, articles: &[HelpLink]) {
+fn links(
+    surface: &Surface,
+    scene: &mut Scene,
+    x: f64,
+    wide: f64,
+    y: &mut f64,
+    articles: &[HelpLink],
+) {
     let rows = articles
         .iter()
         .map(|link| {
@@ -31,150 +279,80 @@ fn links(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, articles: &[HelpLink
                 Some(Ask::Local(LocalMove::OpenHelpArticle(link.slug.clone()))),
             )
             .under(link.summary.clone().unwrap_or_default().trim().to_owned())
+            .into()
         })
         .collect();
-    settings::group(scene, x, wide, y, rows);
+    settings::card(surface, scene, x, wide, y, rows);
+}
+
+/// One quiet line where a list would be.
+fn said(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, words: String) {
+    let at = Rect::new(x, *y + 8.0, wide, 0.0);
+    *y += settings::wrapped(scene, at, words, (16.0, 24.0, 400), SOFT) + 16.0;
 }
 
 /// The name of a part of the page.
 fn heading(scene: &mut Scene, x: f64, wide: f64, y: &mut f64, words: String) {
-    scene.add(Part::words(Rect::new(x, *y, wide, 28.0), Ink::Text, words, 20.0, 600).displayed());
-    *y += 40.0;
-}
-
-fn draw_sections(
-    scene: &mut Scene,
-    col_x: f64,
-    col_wide: f64,
-    y: &mut f64,
-    sections: &[HelpSection],
-) {
-    for section in sections {
-        if let Some(title) = section.title.as_deref().filter(|s| !s.is_empty()) {
-            scene.add(
-                Part::words(
-                    Rect::new(col_x, *y, col_wide, 26.0),
-                    Ink::Text,
-                    title,
-                    18.0,
-                    600,
-                )
-                .displayed(),
-            );
-            *y += 32.0;
-        }
-        for block in &section.blocks {
-            let is_note = block.kind == HelpBlockKind::Note;
-            let note_start_idx = scene.parts.len();
-            let note_top = *y;
-            if is_note {
-                *y += 10.0;
-            }
-            for (idx, line) in block.lines.iter().enumerate() {
-                let raw = join_line(line);
-                if raw.trim().is_empty() {
-                    continue;
-                }
-                let text = match block.kind {
-                    HelpBlockKind::Steps => format!("{}. {raw}", idx + 1),
-                    HelpBlockKind::List => format!("•  {raw}"),
-                    _ => raw,
-                };
-                let (font_size, weight, ink) = match block.kind {
-                    HelpBlockKind::Heading => (16.0, 600, Ink::Text),
-                    HelpBlockKind::Note => (14.0, 400, Ink::Muted),
-                    _ => (14.5, 400, Ink::Text),
-                };
-                let est_lines = ((text.chars().count() as f64)
-                    / ((col_wide - 32.0) / 8.2).max(24.0))
-                .ceil()
-                .max(1.0);
-                let line_h = (est_lines * 21.0).max(22.0);
-                let x = if is_note { col_x + 16.0 } else { col_x };
-                let w = if is_note {
-                    (col_wide - 32.0).max(40.0)
-                } else {
-                    col_wide
-                };
-                scene.add(Part::words(
-                    Rect::new(x, *y, w, line_h),
-                    ink,
-                    text,
-                    font_size,
-                    weight,
-                ));
-                *y += line_h + 8.0;
-            }
-            if is_note && *y > note_top + 10.0 {
-                let note_rect = Rect::new(col_x, note_top, col_wide, (*y - note_top) + 4.0);
-                scene.parts.insert(
-                    note_start_idx,
-                    Part::plate(note_rect, Ink::Raised, Corner::Field)
-                        .opacity(0.42)
-                        .border(Ink::Accent, 0.45, 1.0),
-                );
-                *y += 10.0;
-            }
-            *y += 6.0;
-        }
-        *y += 10.0;
-    }
+    *y += 32.0;
+    let at = Rect::new(x, *y, wide, 0.0);
+    *y += settings::wrapped(scene, at, words, (18.0, 27.0, 400), settings::HEADING) + 16.0;
 }
 
 /// One box to ask in: a glass, what is typed, and a quiet button at its end.
-fn search(surface: &Surface, scene: &mut Scene, at: Rect) -> f64 {
+fn search(surface: &Surface, scene: &mut Scene, at: Rect) {
     let words = surface.text("nav.search");
     let here = surface.caret == Some(Field::HelpSearch);
+    let (ink, alpha, line) = if here {
+        (Ink::Text, 1.0, 2.0)
+    } else {
+        (Ink::Quiet, LINE, 1.0)
+    };
     scene.add(
-        Part::plate(at, Ink::Raised, Corner::Field)
-            .border(
-                Ink::Text,
-                if here { 0.60 } else { 0.10 },
-                if here { 1.5 } else { 1.0 },
-            )
+        Part::plate(at, Ink::Background, Corner::Field)
+            .opacity(0.0)
+            .border(ink, alpha, line)
             .touched(Touch::Field(Field::HelpSearch))
             .saying(words.clone()),
     );
     scene.add(Part::glyph(
-        Rect::new(at.x + 18.0, at.y + (at.high - 20.0) / 2.0, 20.0, 20.0),
-        if here { Ink::Text } else { Ink::Muted },
+        Rect::new(at.x + 16.0, at.y + 16.0, 24.0, 24.0),
+        Ink::Text,
         Glyph::Search,
     ));
-    let button_w = (words.chars().count() as f64 * 8.4 + 36.0).clamp(84.0, 160.0);
+    let button_wide = settings::small_wide(&words);
     let button = Rect::new(
-        at.right() - 8.0 - button_w,
-        at.y + 8.0,
-        button_w,
-        at.high - 16.0,
+        at.right() - 10.0 - button_wide,
+        at.y + 10.0,
+        button_wide,
+        36.0,
     );
     let typed = surface.text_in(Field::HelpSearch).to_owned();
     let inside = Rect::new(
-        at.x + 50.0,
-        at.y + (at.high - 22.0) / 2.0,
-        (button.x - 12.0 - at.x - 50.0).max(20.0),
-        22.0,
+        at.x + 56.0,
+        at.y + 15.0,
+        (button.x - 12.0 - at.x - 56.0).max(20.0),
+        26.0,
     );
     if !typed.is_empty() {
-        scene.add(Part::words(inside, Ink::Text, typed.clone(), 16.0, 400));
+        scene.add(Part::words(inside, Ink::Text, typed.clone(), 17.0, 400));
     } else if !here {
-        scene.add(Part::words(inside, Ink::Muted, words.clone(), 16.0, 400));
+        scene.add(Part::words(inside, Ink::Muted, words.clone(), 17.0, 400));
     }
     if here {
         let mut caret = Part::plate(inside, Ink::Text, Corner::Square);
         caret.mark = Mark::Caret {
             after: typed,
-            size: 16.0,
+            size: 17.0,
         };
         scene.add(caret);
     }
     scene.add(
-        Part::plate(button, Ink::Text, Corner::Button)
-            .opacity(0.14)
+        Part::plate(button, Ink::Quiet, Corner::Button)
+            .opacity(LINE)
             .touched(Touch::Does(surface.help_search_ask()))
             .saying(words.clone()),
     );
-    scene.add(Part::words(button, Ink::Text, words, 14.5, 600).middle());
-    at.high
+    scene.add(Part::words(button, Ink::Text, words, 14.0, 500).middle());
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
@@ -183,203 +361,165 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
 /// Everything on the page. Returns where it ends.
 fn body(surface: &Surface, scene: &mut Scene) -> f64 {
-    let wide = scene.window.wide;
-    let margin = sizes::margin(wide);
-    let col_wide = sizes::content(wide).min(880.0);
-    let col_x = ((wide - col_wide) / 2.0).max(margin);
-    let mut y = sizes::BAR_HIGH + 28.0 - surface.down;
+    let wide = sizes::content(scene.window.wide).min(COLUMN);
+    let x = (scene.window.wide - wide) / 2.0;
+    let mut y = settings::TOP - surface.down;
 
-    let in_subpage = surface.help_article.is_some()
+    // A page goes back to the list it was opened from, what was found goes back to the whole list,
+    // and the whole list goes back to where the viewer came from.
+    let inside = surface.help_missing
+        || surface.help_article.is_some()
         || surface.help_policy.is_some()
         || surface.help_results.is_some();
-    // The way back to Help's first page. The bar's own leaves Help.
-    let mut title_x = col_x;
-    if in_subpage {
-        let back = Rect::new(col_x, y, 40.0, 40.0);
-        scene.add(
-            Part::plate(back, Ink::Raised, Corner::Button)
-                .opacity(0.85)
-                .touched(Touch::Does(Ask::Local(LocalMove::HelpBack)))
-                .saying(surface.text("help.back")),
-        );
-        scene.add(Part::glyph(
-            Rect::new(back.x + 10.0, back.y + 10.0, 20.0, 20.0),
-            Ink::Text,
-            Glyph::Back,
-        ));
-        title_x += 56.0;
-    }
+    let words = surface.text("common.back");
+    let back = Rect::new(x - 12.0, y, 60.0 + wide_of(&words, 14.0, 500), 40.0);
+    let (says, ask) = if inside {
+        (surface.text("help.back"), LocalMove::HelpBack)
+    } else {
+        (words.clone(), LocalMove::LeavePage)
+    };
     scene.add(
-        Part::words(
-            Rect::new(title_x, y, (col_x + col_wide - title_x).max(80.0), 40.0),
-            Ink::Text,
-            surface.text("help.centre"),
-            30.0,
-            700,
-        )
-        .displayed(),
+        Part::plate(back, Ink::Text, Corner::Field)
+            .opacity(0.0)
+            .touched(Touch::Does(Ask::Local(ask)))
+            .saying(says),
     );
-    y += 52.0;
-
-    scene.add(Part::words(
-        Rect::new(col_x, y, col_wide, 22.0),
-        Ink::Muted,
-        surface.text("help.intro"),
-        15.0,
-        400,
+    scene.add(Part::glyph(
+        Rect::new(x, y + 8.0, 24.0, 24.0),
+        Ink::Text,
+        Glyph::Back,
     ));
-    y += 34.0;
+    scene.add(Part::words(
+        Rect::new(x + 36.0, y, back.right() - x - 36.0, 40.0),
+        Ink::Text,
+        words,
+        14.0,
+        500,
+    ));
+    y += 40.0 + 16.0;
 
-    y += search(surface, scene, Rect::new(col_x, y, col_wide, 56.0)) + 32.0;
+    let title = match (&surface.help_article, &surface.help_policy) {
+        _ if surface.help_missing => surface.text("help.centre"),
+        (Some(article), _) => article.title.clone(),
+        (None, Some(policy)) => policy.title.clone(),
+        (None, None) => surface.text("help.centre"),
+    };
+    y += settings::heading(scene, Rect::new(x, y, wide, 0.0), y, title);
+    let intro = |scene: &mut Scene, y: &mut f64, words: String| {
+        let at = Rect::new(x, *y, wide, 0.0);
+        *y += settings::wrapped(scene, at, words, (16.0, 24.0, 400), SOFT);
+    };
 
-    // Article view.
+    if surface.help_missing {
+        said(scene, x, wide, &mut y, surface.text("error.not_found"));
+        return y;
+    }
     if let Some(article) = &surface.help_article {
-        scene.add(
-            Part::words(
-                Rect::new(col_x, y, col_wide, 30.0),
-                Ink::Text,
-                article.title.clone(),
-                22.0,
-                600,
-            )
-            .displayed(),
-        );
-        y += 40.0;
-        draw_sections(scene, col_x, col_wide, &mut y, &article.sections);
+        sections(surface, scene, x, wide, &mut y, &article.sections);
         if !article.related.is_empty() {
-            y += 12.0;
-            links(scene, col_x, col_wide, &mut y, &article.related);
+            y += 32.0;
+            links(surface, scene, x, wide, &mut y, &article.related);
         }
         return y;
     }
-
-    // Policy view.
     if let Some(policy) = &surface.help_policy {
-        scene.add(
-            Part::words(
-                Rect::new(col_x, y, col_wide, 30.0),
-                Ink::Text,
-                policy.title.clone(),
-                22.0,
-                600,
-            )
-            .displayed(),
-        );
-        y += 36.0;
         if let Some(updated) = &policy.updated {
-            scene.add(Part::words(
-                Rect::new(col_x, y, col_wide, 20.0),
-                Ink::Muted,
-                updated.clone(),
-                13.0,
-                400,
-            ));
-            y += 28.0;
+            intro(scene, &mut y, updated.clone());
         }
-        draw_sections(scene, col_x, col_wide, &mut y, &policy.sections);
+        sections(surface, scene, x, wide, &mut y, &policy.sections);
         return y;
     }
 
-    // Search results (if any) — dedicated result list cleanly separated from Help Home.
+    intro(scene, &mut y, surface.text("help.intro"));
+    y += BETWEEN;
+    search(surface, scene, Rect::new(x, y, wide, 56.0));
+    y += 56.0 + BETWEEN;
+    list(surface, scene, x, wide, &mut y);
+    y += 32.0;
+    tools(surface, scene, x, wide, &mut y);
+    y
+}
+
+/// What a search found, or every article there is.
+fn list(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
     if let Some(results) = &surface.help_results {
         if results.articles.is_empty() {
-            let empty_card = Rect::new(col_x, y, col_wide, 72.0);
-            scene.add(Part::plate(empty_card, Ink::Surface, Corner::Card).border(
-                Ink::Text,
-                0.08,
-                1.0,
-            ));
-            scene.add(Part::words(
-                Rect::new(
-                    empty_card.x + 18.0,
-                    empty_card.y + 24.0,
-                    empty_card.wide - 36.0,
-                    24.0,
-                ),
-                Ink::Muted,
-                surface.text("error.not_found"),
-                14.5,
-                400,
-            ));
+            said(scene, x, wide, y, surface.text("error.not_found"));
         } else {
-            links(scene, col_x, col_wide, &mut y, &results.articles);
+            links(surface, scene, x, wide, y, &results.articles);
         }
-        return y;
+        return;
     }
-
     if surface.help_unavailable {
-        let card = Rect::new(col_x, y, col_wide, 72.0);
-        scene.add(Part::plate(card, Ink::Surface, Corner::Card).border(Ink::Text, 0.08, 1.0));
-        scene.add(Part::words(
-            Rect::new(card.x + 18.0, card.y + 24.0, card.wide - 36.0, 24.0),
-            Ink::Muted,
-            surface.text("help.off"),
-            15.0,
-            500,
-        ));
-        y += 90.0;
-    } else if let Some(home) = &surface.help_home {
-        links(scene, col_x, col_wide, &mut y, &home.popular);
-        for topic in &home.topics {
-            heading(scene, col_x, col_wide, &mut y, topic.title.clone());
-            for group in &topic.groups {
-                if !group.title.is_empty() {
-                    settings::section(scene, col_x, col_wide, &mut y, group.title.clone());
-                }
-                links(scene, col_x, col_wide, &mut y, &group.articles);
-            }
-        }
-        if !home.policies.is_empty() {
-            heading(
-                scene,
-                col_x,
-                col_wide,
-                &mut y,
-                surface.text("help.policies"),
-            );
-            let rows = home
-                .policies
-                .iter()
-                .map(|policy| {
-                    let open = Ask::Local(LocalMove::OpenHelpPolicy(policy.id.clone()));
-                    Row::new(policy.title.clone(), End::Onward, Some(open))
-                })
-                .collect();
-            settings::group(scene, col_x, col_wide, &mut y, rows);
-        }
-    } else if !surface.help_loaded {
-        scene.add(Part::words(
-            Rect::new(col_x, y, col_wide, 24.0),
-            Ink::Muted,
-            surface.text("say.loading"),
-            15.0,
-            400,
-        ));
-        y += 36.0;
+        said(scene, x, wide, y, surface.text("help.off"));
+        return;
     }
+    let Some(home) = &surface.help_home else {
+        said(scene, x, wide, y, surface.text("say.loading"));
+        return;
+    };
+    links(surface, scene, x, wide, y, &home.popular);
+    for topic in &home.topics {
+        heading(scene, x, wide, y, topic.title.clone());
+        for (place, group) in topic.groups.iter().enumerate() {
+            if place > 0 {
+                *y += BETWEEN;
+            }
+            if !group.title.is_empty() {
+                let at = Rect::new(x, *y, wide, 0.0);
+                let name = (14.0, 21.0, 500);
+                *y += settings::wrapped(scene, at, group.title.clone(), name, SOFT) + 12.0;
+            }
+            links(surface, scene, x, wide, y, &group.articles);
+        }
+    }
+    if !home.policies.is_empty() {
+        heading(scene, x, wide, y, surface.text("help.policies"));
+        let rows = home
+            .policies
+            .iter()
+            .map(|policy| {
+                let open = Ask::Local(LocalMove::OpenHelpPolicy(policy.id.clone()));
+                Row::new(policy.title.clone(), End::Onward, Some(open)).into()
+            })
+            .collect();
+        settings::card(surface, scene, x, wide, y, rows);
+    }
+}
 
-    // The connection, and who to write to.
+/// The connection, and who to write to.
+fn tools(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64) {
     let check = Row::new(
         surface.text("help.check"),
         End::Onward,
         Some(Ask::Local(LocalMove::CheckNetwork)),
     )
-    .under(surface.help_net_status.clone().unwrap_or_default());
+    .under(
+        surface
+            .help_net_status
+            .clone()
+            .unwrap_or_else(|| surface.text("help.check.hint")),
+    )
+    .glyph(Glyph::Globe);
     let email = surface
         .hello
         .as_ref()
         .map(|hello| hello.brand.support_email.trim())
         .filter(|email| !email.is_empty());
-    let contact = match email {
-        Some(email) => Row::new(
-            surface.text("help.contact.hint"),
-            End::Value(email.to_owned()),
-            None,
-        ),
-        None => Row::new(surface.text("help.contact.none"), End::Nothing, None),
-    };
-    settings::group(scene, col_x, col_wide, &mut y, vec![check, contact]);
-    y
+    let contact = Row::new(surface.text("help.contact"), End::Nothing, None)
+        .under(match email {
+            Some(email) => format!("{} {email}", surface.text("help.contact.hint")),
+            None => surface.text("help.contact.none"),
+        })
+        .glyph(Glyph::Mail);
+    settings::card(
+        surface,
+        scene,
+        x,
+        wide,
+        y,
+        vec![check.into(), contact.into()],
+    );
 }
 
 #[cfg(test)]
@@ -584,12 +724,15 @@ mod tests {
     fn every_label_help_names_is_in_the_strings_file() {
         let book = english();
         for key in [
+            "common.back",
             "help.back",
             "error.not_found",
             "help.centre",
             "help.check",
             "help.check.fail",
+            "help.check.hint",
             "help.check.ok",
+            "help.contact",
             "help.contact.hint",
             "help.contact.none",
             "help.intro",
@@ -600,5 +743,104 @@ mod tests {
         ] {
             assert!(book.contains_key(key), "missing {key} in strings/en.json");
         }
+    }
+
+    /// The style sheet is the one place these are decided.
+    #[test]
+    fn the_column_is_the_web_s_own() {
+        let sheet = super::super::reading::source("apps/web/style.css");
+        for line in [
+            ".help-frame { width: min(100% - 2 * var(--edge), 880px); margin-inline: auto; padding-top: 104px;",
+            ".help-text { display: grid; gap: 16px; margin-top: 24px;",
+            "& li { display: grid; grid-template-columns: 28px minmax(0, 1fr); }",
+            "& input { width: 100%; height: 56px; padding: 0 56px;",
+        ] {
+            assert!(sheet.contains(line), "the web no longer says {line}");
+        }
+        assert!((super::COLUMN - 880.0).abs() < 0.01);
+        assert!((super::INDENT - 28.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn an_article_marks_its_words_follows_its_links_and_opens_what_is_folded() {
+        let window = Window::new(1440.0, 900.0);
+        let (mut surface, _) = open_help();
+        let mut turn = Turn::default();
+        let policy_link = format!("{}/legal/privacy", contract::address::HELP);
+        let article_json = format!(
+            r#"{{
+                    "slug": "a",
+                    "title": "An article",
+                    "sections": [
+                        {{"folded": false, "blocks": [
+                            {{"kind": "paragraph", "lines": [{{"runs": [
+                                {{"text": "Choose "}}, {{"text": "Save", "bold": true}},
+                                {{"text": ". See "}}, {{"text": "the policy", "link": "{policy_link}"}}
+                            ]}}]}},
+                            {{"kind": "steps", "lines": [{{"runs": [{{"text": "First"}}]}}, {{"runs": [{{"text": "Second"}}]}}]}}
+                        ]}},
+                        {{"title": "It did not work", "folded": true, "blocks": [
+                            {{"kind": "paragraph", "lines": [{{"runs": [{{"text": "Try again."}}]}}]}}
+                        ]}}
+                    ]
+                }}"#
+        );
+        turn.replies.push(Reply {
+            request: "surface.help.article".to_owned(),
+            status: 200,
+            elapsed_ms: 8,
+            body: on_the_wire::<HelpArticle>(&article_json),
+        });
+        let _ = surface.apply(&turn);
+        let scene = surface.draw(window);
+        assert!(scene.says("Choose Save. See the policy"));
+        assert!(scene.says("2."));
+        let marks = scene
+            .parts
+            .iter()
+            .find_map(|part| match &part.mark {
+                super::Mark::Words { text, marked, .. } if text.starts_with("Choose") => {
+                    Some(marked.clone())
+                }
+                _ => None,
+            })
+            .expect("the paragraph");
+        assert_eq!(
+            marks
+                .iter()
+                .map(|mark| (mark.from, mark.long, mark.link))
+                .collect::<Vec<_>>(),
+            [(7, 4, false), (17, 10, true)]
+        );
+
+        assert!(!scene.says("Try again."), "a folded part starts shut");
+        let _ = surface.press(window, "It did not work");
+        assert!(surface.draw(window).says("Try again."));
+        let _ = surface.press(window, "It did not work");
+        assert!(!surface.draw(window).says("Try again."));
+
+        let asks = surface.press(window, "the policy");
+        assert!(asks.iter().any(|ask| matches!(
+            ask,
+            Ask::Read { path, .. } if path == "/v1/help/policies/privacy?lang=en"
+        )));
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_says_so_and_leads_back() {
+        let book = english();
+        let window = Window::new(1280.0, 800.0);
+        let (mut surface, _) = open_help();
+        let mut turn = Turn::default();
+        turn.replies.push(Reply {
+            request: "surface.help.policy".to_owned(),
+            status: 404,
+            elapsed_ms: 4,
+            body: Vec::new(),
+        });
+        let _ = surface.apply(&turn);
+        assert!(surface.draw(window).says(&book["error.not_found"]));
+        let _ = surface.press(window, &book["help.back"]);
+        assert!(!surface.draw(window).says(&book["error.not_found"]));
     }
 }

@@ -221,6 +221,7 @@ pub fn App() -> impl IntoView {
     let shared = Shared::new();
     provide_context(shared);
     provide_context(door::Way::new());
+    provide_context(RwSignal::new(None::<door::Arrival>));
     door::read_faces(shared);
     Effect::new(move |_| host::start(shared));
     let is_ops = Memo::new(move |_| shared.path.with(|path| port_address::is_ops_path(path)));

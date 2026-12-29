@@ -46,6 +46,23 @@ pub fn current() -> String {
     format!("{path}{query}")
 }
 
+/// The word after the `#`, which names a place on a page the core has one address for.
+pub fn fragment() -> String {
+    let raw = window().location().hash().unwrap_or_default();
+    raw.trim_start_matches('#').to_owned()
+}
+
+/// Open another place of the page in view, as a step the browser's own Back walks through.
+pub fn set_fragment(word: &str) {
+    if let Ok(history) = window().history() {
+        let _ = history.push_state_with_url(
+            &wasm_bindgen::JsValue::NULL,
+            "",
+            Some(&format!("{}#{word}", current())),
+        );
+    }
+}
+
 /// One step back, as the viewer's own back button would.
 pub fn back() {
     if let Ok(history) = window().history() {
