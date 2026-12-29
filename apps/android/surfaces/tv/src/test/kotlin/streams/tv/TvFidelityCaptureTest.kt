@@ -13,12 +13,19 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -133,6 +140,31 @@ class TvFidelityCaptureTest {
         val named = System.getProperty("streams.captureDir")?.takeIf { it.isNotBlank() }
         val dir = if (named != null) File(named) else File(repoRoot(), ".tmp/evidence-tv")
         return dir.apply { mkdirs() }
+    }
+
+    /** Same root wrapper as `Television.kt:52-76`: Brand + TelevisionType + direction, scale, and digits. */
+    @Composable
+    private fun TvFrame(seen: Seen, content: @Composable () -> Unit) {
+        Brand {
+            ProvideTextStyle(TelevisionType) {
+                Box(Modifier.fillMaxSize().background(Back)) {
+                    val way = if (seen.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                    Speaking.digits = seen.words["language.digits"] ?: "latn"
+                    Speaking.code = seen.language.ifEmpty { "en" }
+                    val scale = seen.words["language.text_scale"]?.toFloatOrNull()?.coerceIn(0.8f, 1.4f) ?: 1f
+                    val density = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides way,
+                        LocalDensity provides Density(density.density, density.fontScale * scale),
+                        LocalTextStyle provides LocalTextStyle.current.merge(
+                            TextStyle(textDirection = if (seen.rtl) TextDirection.Rtl else TextDirection.Ltr),
+                        ),
+                    ) {
+                        content()
+                    }
+                }
+            }
+        }
     }
 
     private fun save(name: String) {
@@ -403,7 +435,7 @@ class TvFidelityCaptureTest {
         )
         val watching = Watching(seen)
         val shell = ArtShell(watching, bitmaps, rowArt, posterA, makeMark())
-        compose.setContent { Brand { Browse(shell, seen) } }
+        compose.setContent { TvFrame(seen) { Browse(shell, seen) } }
         settle()
         watching.answerLatestWhere(
             200,
@@ -477,7 +509,7 @@ class TvFidelityCaptureTest {
         )
         val watching = Watching(seen)
         val shell = ArtShell(watching, bitmaps, rowArt, posterA, makeMark())
-        compose.setContent { Brand { Browse(shell, seen) } }
+        compose.setContent { TvFrame(seen) { Browse(shell, seen) } }
         settle()
         watching.answerLatestWhere(
             200,
@@ -508,7 +540,7 @@ class TvFidelityCaptureTest {
             route = route(Target.TARGET_TITLE, title = detail.title),
         )
         val shell = Watching(seen)
-        compose.setContent { Brand { Box(Modifier.fillMaxSize().background(Back)) { TitlePage(shell, seen) } } }
+        compose.setContent { TvFrame(seen) { TitlePage(shell, seen) } }
         settle()
         save("07-title-page-1920x1080.png")
 
@@ -570,7 +602,7 @@ class TvFidelityCaptureTest {
                     },
                 ),
             ).build().toByteArray()
-        compose.setContent { Brand { Box(Modifier.fillMaxSize().background(Back)) { Search(shell, seen, state) } } }
+        compose.setContent { TvFrame(seen) { Search(shell, seen, state) } }
         settle()
         compose.runOnIdle {
             shell.answerWhere(200, homeOffers) { it == "/v1/screens/search" }
@@ -609,7 +641,7 @@ class TvFidelityCaptureTest {
         )
         val pShell = Watching(profilesSeen)
         val slot = mutableStateOf<@androidx.compose.runtime.Composable () -> Unit>({
-            Brand { Box(Modifier.fillMaxSize().background(Back)) { Profiles(pShell, profilesSeen, fromInside = false) } }
+            TvFrame(profilesSeen) { Profiles(pShell, profilesSeen, fromInside = false) }
         })
         compose.setContent { slot.value() }
         settle()
@@ -636,7 +668,7 @@ class TvFidelityCaptureTest {
                 .setVerificationUriComplete("https://streams.example/tv2?code=ABCD-1234")
                 .build(),
         )
-        compose.runOnIdle { slot.value = { Brand { SignIn(Watching(signInSeen), signInSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(signInSeen) { SignIn(Watching(signInSeen), signInSeen) } } }
         settle()
         save("13-sign-in-code-1920x1080.png")
 
@@ -650,7 +682,7 @@ class TvFidelityCaptureTest {
             route = route(Target.TARGET_SCREEN, ScreenName.SCREEN_NAME_HELP),
         )
         val hShell = Watching(helpSeen)
-        compose.runOnIdle { slot.value = { Brand { GetHelp(hShell, helpSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(helpSeen) { GetHelp(hShell, helpSeen) } } }
         settle()
         compose.runOnIdle {
             hShell.answerLatestWhere(
@@ -672,7 +704,7 @@ class TvFidelityCaptureTest {
             route = route(Target.TARGET_SCREEN, ScreenName.SCREEN_NAME_SERIES),
             unreadNotifications = 1,
         )
-        compose.runOnIdle { slot.value = { Brand { Waiting(Watching(waitSeen), waitSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(waitSeen) { Waiting(Watching(waitSeen), waitSeen) } } }
         settle()
         save("15-loading-waiting-1920x1080.png")
 
@@ -687,13 +719,13 @@ class TvFidelityCaptureTest {
             screen = Screen.newBuilder().setName(ScreenName.SCREEN_NAME_MINE).setTtlS(60).build(),
             route = route(Target.TARGET_SCREEN, ScreenName.SCREEN_NAME_MINE),
         )
-        compose.runOnIdle { slot.value = { Brand { Browse(Watching(emptySeen), emptySeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(emptySeen) { Browse(Watching(emptySeen), emptySeen) } } }
         settle()
         save("16-empty-my-streams-1920x1080.png")
 
         // Error (Lost)
         val lostSeen = Seen(words = enBook, language = "en", server = "https://streams.example")
-        compose.runOnIdle { slot.value = { Brand { Lost(Watching(lostSeen), lostSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(lostSeen) { Lost(Watching(lostSeen), lostSeen) } } }
         settle()
         save("17-error-lost-1920x1080.png")
     }
@@ -730,11 +762,7 @@ class TvFidelityCaptureTest {
         val watching = Watching(arSeen)
         val shell = ArtShell(watching, bitmaps, heroArt, posterA, makeMark())
         val slot = mutableStateOf<@androidx.compose.runtime.Composable () -> Unit>({
-            Brand {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Browse(shell, arSeen)
-                }
-            }
+            TvFrame(arSeen) { Browse(shell, arSeen) }
         })
         compose.setContent { slot.value() }
         settle()
@@ -781,7 +809,7 @@ class TvFidelityCaptureTest {
         Speaking.code = "en"
         val nWatch = Watching(noticesSeen)
         val nShell = ArtShell(nWatch, bitmaps, heroArt, posterA, makeMark())
-        compose.runOnIdle { slot.value = { Brand { NoticesPage(nShell, noticesSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(noticesSeen) { NoticesPage(nShell, noticesSeen) } } }
         settle()
         compose.runOnIdle {
             nWatch.answerLatestWhere(
@@ -825,7 +853,7 @@ class TvFidelityCaptureTest {
             audio = listOf(Track.newBuilder().setId("a1").setLabel("English").setLang("en").setSelected(true).build()),
             text = listOf(Track.newBuilder().setId("t1").setLabel("English").setLang("en").setSelected(true).build()),
         )
-        compose.runOnIdle { slot.value = { Brand { Watch(Watching(watchSeen), watchSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(watchSeen) { Watch(Watching(watchSeen), watchSeen) } } }
         settle()
         save("20-watch-paused-1920x1080.png")
 
@@ -836,7 +864,7 @@ class TvFidelityCaptureTest {
         val panelState = TrackPanelState().apply { show(rtlTrackSeen) }
         compose.runOnIdle {
             slot.value = {
-                Brand {
+                TvFrame(rtlTrackSeen) {
                     TrackPanel(panelState, rtlTrackSeen, emptyList())
                 }
             }
@@ -854,7 +882,7 @@ class TvFidelityCaptureTest {
             active = "p1",
             route = route(Target.TARGET_SCREEN, ScreenName.SCREEN_NAME_SETTINGS),
         )
-        compose.runOnIdle { slot.value = { Brand { Settings(Watching(settingsSeen), settingsSeen) } } }
+        compose.runOnIdle { slot.value = { TvFrame(settingsSeen) { Settings(Watching(settingsSeen), settingsSeen) } } }
         settle()
         save("22-settings-1920x1080.png")
     }
