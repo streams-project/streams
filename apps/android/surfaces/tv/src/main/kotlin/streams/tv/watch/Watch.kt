@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
+import coil3.compose.AsyncImage
 import streams.ports.ActionCommand
 import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
@@ -58,6 +61,7 @@ import streams.ports.ActionStop
 import streams.ports.ActionUnpause
 import contract.Address
 import streams.ports.CommandRate
+import contract.v1.ImageRole
 import contract.v1.PlayState
 import contract.v1.ProfileSettings
 import contract.v1.Rating
@@ -239,18 +243,36 @@ private fun Bar(seen: Seen, at: Long, playing: Boolean, on: Boolean, live: Boole
             Text(words["player.live"].orEmpty(), color = Color.White, fontSize = 24.refType, fontWeight = FontWeight.ExtraBold)
         }
     } else {
-        Text(clock(at), Modifier.offset(360.ref, 894.ref).width(100.ref), fontSize = 30.refType, textAlign = TextAlign.End)
+        Text(
+            clock(at),
+            Modifier.offset(344.ref, 894.ref).width(120.ref),
+            fontSize = 30.refType,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
+    val barX = if (live) 492 else 476
+    val barW = if (live) 1036 else 1052
     Box(
         Modifier
-            .offset(if (live) 492.ref else 476.ref, 910.ref)
-            .size(if (live) 1036.ref else 1052.ref, 6.ref)
+            .offset(barX.ref, 910.ref)
+            .size(barW.ref, 6.ref)
             .background(if (live) Join else Color.White.copy(alpha = 0.4f), CircleShape)
             .says(barSaid),
     ) {
         if (!live) {
             Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(Accent, CircleShape))
         }
+    }
+    if (!live && on) {
+        val knobX = (barX + (barW * done) - 10f).coerceIn(barX.toFloat(), (barX + barW - 20).toFloat())
+        Box(
+            Modifier
+                .offset(knobX.toInt().ref, 903.ref)
+                .size(20.ref)
+                .background(Color.White, CircleShape),
+        )
     }
     if (live) {
         if (at > 0L) {
@@ -578,10 +600,30 @@ fun Watch(shell: Shell, seen: Seen) {
             Column(Modifier.align(Alignment.TopEnd).padding(top = 96.ref, end = 124.ref), horizontalAlignment = Alignment.End) {
                 Text(detail?.name.orEmpty(), fontSize = 34.refType, fontWeight = FontWeight.Bold)
                 episode?.let {
-                    Text("S${it.season}: E${it.episode}", fontSize = 30.refType, color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        "S${number(it.season)}: E${number(it.episode)}",
+                        fontSize = 30.refType,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
                 }
             }
-            if (paused) RatePills(if (zone == Reach.RATE) rate else -1, rated, words)
+            if (paused) {
+                val logo = detail?.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
+                var logoFailed by remember(logo) { mutableStateOf(false) }
+                if (logo != null && !logoFailed) {
+                    Box(Modifier.offset(122.ref, 446.ref).size(440.ref, 120.ref), contentAlignment = Alignment.BottomStart) {
+                        AsyncImage(
+                            logo,
+                            null,
+                            Modifier.sizeIn(maxWidth = 440.ref, maxHeight = 120.ref),
+                            alignment = Alignment.BottomStart,
+                            contentScale = ContentScale.Fit,
+                            onError = { logoFailed = true },
+                        )
+                    }
+                }
+                RatePills(if (zone == Reach.RATE) rate else -1, rated, words)
+            }
             Bar(seen, aim ?: seen.positionMs, !paused, zone == Reach.BAR, live, words)
             TrackStrip(choices, if (zone == Reach.TRACKS) track else -1)
         }

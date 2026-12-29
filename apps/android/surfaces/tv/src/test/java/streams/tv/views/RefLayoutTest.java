@@ -166,6 +166,30 @@ public class RefLayoutTest {
                 Ref.px(poster, 1f), RefLayout.leftOf(poster, 311, 156, 960, false, 1f));
     }
 
+    /**
+     * A nested {@link RefLayout} narrower than the full 1920 canvas (such as the hero card, the
+     * focused tile, or a poster) must mirror inside its own width rather than shifting by
+     * {@code Ref.W - parentWidth}.
+     */
+    @Test
+    public void mirroring_a_nested_layout_mirrors_inside_its_own_width() {
+        for (float density : new float[] {1f, 1.5f, 2f}) {
+            int heroW = Ref.px(Ref.W - 2 * margin, density);
+            assertEquals("a full-bleed child inside the hero stays at x=0 when mirrored",
+                    0, RefLayout.leftOf(0, Ref.W - 2 * margin, heroW, heroW, true, density));
+
+            int openW = Ref.px(904, density);
+            assertEquals("an inset child inside the open card mirrors to the opposite edge",
+                    openW - Ref.px(24 + 360, density),
+                    RefLayout.leftOf(24, 360, Ref.px(360, density), openW, true, density));
+
+            int whoW = Ref.px(48 + 8 + 22, density);
+            assertEquals("the profile face inside the bar's profile pill sits at the right in RTL",
+                    whoW - Ref.px(48, density),
+                    RefLayout.leftOf(0, 48, Ref.px(48, density), whoW, true, density));
+        }
+    }
+
     /** A measured child is given its measured size, and a wrapping one is not. */
     @Test
     public void a_measured_child_is_the_size_it_was_measured_at() {

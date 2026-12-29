@@ -1,6 +1,7 @@
 package streams.tv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -8,10 +9,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,13 +33,22 @@ private const val STRIP_Y = 958
 /** The row under the bar. */
 @Composable
 fun TrackStrip(choices: List<Choice>, focus: Int) {
-    Row(Modifier.offset(STRIP_X.ref, STRIP_Y.ref)) {
-        choices.forEachIndexed { index, choice ->
+    val listState = rememberLazyListState()
+    LaunchedEffect(focus, choices.size) {
+        if (focus in choices.indices) {
+            listState.animateScrollToItem(focus)
+        }
+    }
+    LazyRow(
+        state = listState,
+        modifier = Modifier.offset(STRIP_X.ref, STRIP_Y.ref).width((1920 - STRIP_X - PAGE_EDGE).ref),
+        horizontalArrangement = Arrangement.spacedBy(14.ref),
+    ) {
+        itemsIndexed(choices) { index, choice ->
             val on = index == focus
             val ink = if (on) Back else Color.White
             Row(
                 Modifier
-                    .padding(end = 14.ref)
                     .height(54.ref)
                     .background(if (on) Color.White else Color.White.copy(alpha = 0.16f), CircleShape)
                     .padding(horizontal = 24.ref)
@@ -48,7 +62,7 @@ fun TrackStrip(choices: List<Choice>, focus: Int) {
                     Icon(painterResource(R.drawable.icon_check), null, Modifier.size(26.ref), tint = ink)
                     Spacer(Modifier.width(10.ref))
                 }
-                Text(choice.word, color = ink, fontSize = 24.refType, fontWeight = FontWeight.SemiBold)
+                Text(choice.word, color = ink, fontSize = 24.refType, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }

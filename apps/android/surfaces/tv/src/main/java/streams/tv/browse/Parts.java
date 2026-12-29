@@ -53,9 +53,61 @@ final class Parts {
      * text and not a silent stop, which is what note 210's wave 2 check reads for.
      */
     static LinearLayout badges(Context context, String[] said) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        return badges(context, said, false);
+    }
+
+    /**
+     * Horizontal {@link LinearLayout} that lays out its children right-to-left when {@code mirrored}
+     * is true, regardless of whether the host manifest declares {@code android:supportsRtl="true"}.
+     */
+    static class RtlRow extends LinearLayout {
+        private boolean mirrored;
+
+        RtlRow(Context context) {
+            super(context);
+            setOrientation(HORIZONTAL);
+        }
+
+        void setMirrored(boolean rtl) {
+            if (mirrored != rtl) {
+                mirrored = rtl;
+                requestLayout();
+            }
+        }
+
+        boolean isMirrored() {
+            return mirrored;
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            if (!mirrored) {
+                super.onLayout(changed, l, t, r, b);
+                return;
+            }
+            int x = (r - l) - getPaddingRight();
+            int top = getPaddingTop();
+            int innerH = (b - t) - top - getPaddingBottom();
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) {
+                    continue;
+                }
+                LayoutParams lp = (LayoutParams) child.getLayoutParams();
+                int cw = child.getMeasuredWidth();
+                int ch = child.getMeasuredHeight();
+                x -= lp.rightMargin + cw;
+                int cy = top + (innerH - ch) / 2;
+                child.layout(x, cy, x + cw, cy + ch);
+                x -= lp.leftMargin;
+            }
+        }
+    }
+
+    static LinearLayout badges(Context context, String[] said, boolean rtl) {
+        RtlRow row = new RtlRow(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMirrored(rtl);
         for (int at = 0; at < said.length; at++) {
             if (said[at] == null || said[at].isEmpty()) {
                 continue;
@@ -72,6 +124,10 @@ final class Parts {
             // not before the first, so it goes on the start of every badge but the first.
             if (row.getChildCount() > 0) {
                 spot.leftMargin = Ref.px(context, 8);
+                if (rtl) {
+                    spot.leftMargin = 0;
+                    spot.rightMargin = Ref.px(context, 8);
+                }
             }
             row.addView(chip, spot);
         }
@@ -84,10 +140,19 @@ final class Parts {
      * forms and the digits belong to {@code shared/Theme.kt} and are not restated here.
      */
     static LinearLayout facts(Context context, Feed.Story told) {
+        return facts(context, told, null, false);
+    }
+
+    static LinearLayout facts(Context context, Feed.Story told, String prefix, boolean rtl) {
         String[] said = told.facts;
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        RtlRow row = new RtlRow(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMirrored(rtl);
+        if (prefix != null && !prefix.isEmpty()) {
+            TextView lead = Type.line(context, 24, Type.BOLD, Color.WHITE);
+            lead.setText(prefix);
+            row.addView(lead);
+        }
         for (int at = 0; at < said.length; at++) {
             if (said[at] == null || said[at].isEmpty()) {
                 continue;
@@ -110,7 +175,11 @@ final class Parts {
             LinearLayout.LayoutParams spot = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             if (row.getChildCount() > 0) {
-                spot.setMarginStart(Ref.px(context, AgeLabel.BEFORE));
+                if (rtl) {
+                    spot.rightMargin = Ref.px(context, AgeLabel.BEFORE);
+                } else {
+                    spot.leftMargin = Ref.px(context, AgeLabel.BEFORE);
+                }
             }
             row.addView(AgeLabel.of(context, told.age, told.ageInk), spot);
         }
@@ -126,14 +195,13 @@ final class Parts {
      * the Streamer on 2026-11-11, a {@code Pill("")} on black with every word around it missing --
      * so this returns a view whose visibility follows its words, set in {@link Pill#words}.
      */
-    static final class Pill extends LinearLayout implements Words.Bound {
+    static final class Pill extends RtlRow implements Words.Bound {
         private final WordText word;
         private final ImageView mark;
         private boolean on;
 
         Pill(Context context, String key, Drawable icon) {
             super(context);
-            setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(Ref.px(context, 46), 0, Ref.px(context, 46), 0);
             if (icon != null) {
@@ -156,13 +224,28 @@ final class Parts {
         /** The two readings of {@code Pill.kt:41-42}, which is the whole of its focus. */
         void lit(boolean on) {
             this.on = on;
-            setBackground(Round.pill(getContext(), 84, on ? Color.WHITE : Ink.white(16)));
+            setBackground(Round.pill(getContext(), 84, on ? Color.WHITE : Ink.white(24)));
             int ink = on ? Ink.BACK : Color.WHITE;
             word.setTextColor(ink);
             if (mark != null) {
                 mark.setColorFilter(ink);
             }
             Says.onto(this, Says.saysItsWords(on));
+        }
+
+        void mirror(boolean rtl) {
+            setMirrored(rtl);
+            if (mark != null) {
+                LayoutParams spot = (LayoutParams) mark.getLayoutParams();
+                if (rtl) {
+                    spot.rightMargin = 0;
+                    spot.leftMargin = Ref.px(getContext(), 12);
+                } else {
+                    spot.leftMargin = 0;
+                    spot.rightMargin = Ref.px(getContext(), 12);
+                }
+                mark.setLayoutParams(spot);
+            }
         }
 
         boolean lit() {

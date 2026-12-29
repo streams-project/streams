@@ -116,8 +116,13 @@ fun EditMenu(
         MenuLine(words.say("profile.delete")),
         MenuLine(words.say("common.cancel")),
     )
+    val here = if (asking) {
+        askLines.getOrNull(askAt)?.word.orEmpty()
+    } else {
+        lines.getOrNull(at)?.second?.word ?: words.say("common.done")
+    }
     Box(
-        Modifier.fillMaxSize().remote(@DontMemoize { word ->
+        Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
             if (asking) {
                 when (word) {
                     Word.UP -> if (askAt > 0) askAt -= 1
@@ -170,7 +175,8 @@ fun EditName(words: Map<String, String>, person: Profile, server: String, refuse
     val keys = remember { KeyboardState(person.name) }
     val cancel = words.say("common.cancel")
     val done = words.say("common.done")
-    Box(Modifier.fillMaxSize().remote { word -> keys.press(word, cancel, done, finish) }) {
+    val here = sayBoth(words.say("profile.edit"), keys.text.ifBlank { words.say("profile.name.help") })
+    Box(Modifier.fillMaxSize().background(Back).remote(here) { word -> keys.press(word, cancel, done, finish) }) {
         PageHead(words.say("profile.edit"), words.say("profile.name.help"))
         Keyboard(keys, cancel, done, Modifier.offset(SUB_EDGE.ref, 302.ref))
         ProfileCard(
@@ -197,8 +203,9 @@ fun EditIcon(
     finish: (String?) -> Unit,
 ) {
     val focus = remember { PictureFocus() }
+    val here = sayBoth(words.say("profile.edit"), rows.getOrNull(focus.row)?.label)
     Box(
-        Modifier.fillMaxSize().remote { word ->
+        Modifier.fillMaxSize().background(Back).remote(here) { word ->
             when (word) {
                 Word.OK -> finish(focus.chosen(rows))
                 Word.BACK -> finish(null)
@@ -219,8 +226,9 @@ fun EditLanguage(words: Map<String, String>, list: List<Language>, current: Stri
     val ticked = list.indexOfFirst { it.code == current }.coerceAtLeast(0)
     var at by remember { mutableStateOf(ticked) }
     val cancelAt = list.size
+    val here = list.getOrNull(at)?.name ?: words.say("common.cancel")
     Box(
-        Modifier.fillMaxSize().remote { word ->
+        Modifier.fillMaxSize().background(Back).remote(here) { word ->
             when (word) {
                 Word.UP -> when {
                     at == cancelAt -> at = minOf(GRID_LINES, list.size) - 1

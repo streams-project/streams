@@ -6,9 +6,11 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Before;
@@ -331,5 +333,32 @@ public class NoticesHeardTest {
                 screen.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,
                         KeyEvent.KEYCODE_VOLUME_UP)));
         assertEquals(null, Word.of(KeyEvent.KEYCODE_VOLUME_UP));
+    }
+
+    /** The page head draws its title in white, and each notice line requests its still picture. */
+    @Test
+    public void page_head_is_white_and_notice_lines_fetch_their_stills() {
+        List<String> fetched = new ArrayList<String>();
+        Art.Source recorder = new Art.Source() {
+            @Override
+            public Art.Stop fetch(String url, int wide, int high, Art.Done done) {
+                fetched.add(url);
+                return new Art.Stop() {
+                    @Override
+                    public void stop() {
+                    }
+                };
+            }
+        };
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        NoticesView view = new NoticesView(activity, recorder);
+        view.show(new Spot(Notices.NOTHING), new Notices(List.of(
+                new Notices.Notice("n1", "movie:1", "Lantern Hill", "http://box/still1.png",
+                        "notification.coming", "2026-12-01", true)), "", false));
+        assertEquals(List.of("http://box/still1.png"), fetched);
+
+        PageHead head = (PageHead) view.getChildAt(0);
+        TextView title = (TextView) head.getChildAt(0);
+        assertEquals(Color.WHITE, title.getCurrentTextColor());
     }
 }

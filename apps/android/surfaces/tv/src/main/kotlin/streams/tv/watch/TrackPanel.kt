@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,11 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import contract.v1.Track
 import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionSelectAudio
@@ -289,44 +292,48 @@ private fun TrackColumn(
                         isKept -> Accent.copy(alpha = 0.22f)
                         else -> Color.Transparent
                     }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(ROW_HIGH.ref)
-                            .clip(CircleShape)
-                            .background(rowBg, CircleShape)
-                            .then(
-                                if (isKept && !on) {
-                                    Modifier.border(2.ref, Accent.copy(alpha = 0.55f), CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(horizontal = 24.ref)
-                            .saysItsWords(on),
-                        verticalAlignment = Alignment.CenterVertically,
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                     ) {
-                        Box(Modifier.size(28.ref), contentAlignment = Alignment.Center) {
-                            if (isKept) {
-                                Icon(
-                                    painterResource(R.drawable.icon_check),
-                                    null,
-                                    Modifier.size(24.ref),
-                                    tint = if (on) Back else Accent,
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(ROW_HIGH.ref)
+                                .clip(CircleShape)
+                                .background(rowBg, CircleShape)
+                                .then(
+                                    if (isKept && !on) {
+                                        Modifier.border(2.ref, Accent.copy(alpha = 0.55f), CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
                                 )
+                                .padding(horizontal = 24.ref)
+                                .saysItsWords(on),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(28.ref), contentAlignment = Alignment.Center) {
+                                if (isKept) {
+                                    Icon(
+                                        painterResource(R.drawable.icon_check),
+                                        null,
+                                        Modifier.size(24.ref),
+                                        tint = if (on) Back else Accent,
+                                    )
+                                }
                             }
+                            Spacer(Modifier.width(14.ref))
+                            Text(
+                                text = label,
+                                color = ink,
+                                fontSize = 28.refType,
+                                fontWeight = if (on || isKept) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = LocalTextStyle.current.merge(TextStyle(textDirection = TextDirection.Content)),
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                        Spacer(Modifier.width(14.ref))
-                        Text(
-                            text = label,
-                            color = ink,
-                            fontSize = 28.refType,
-                            fontWeight = if (on || isKept) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = LocalTextStyle.current.merge(TextStyle(textDirection = TextDirection.Content)),
-                            modifier = Modifier.weight(1f),
-                        )
                     }
                 }
             }

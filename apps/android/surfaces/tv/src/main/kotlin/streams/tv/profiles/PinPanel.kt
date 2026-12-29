@@ -32,6 +32,7 @@ import streams.ports.Shell
 import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.Raised
+import streams.shared.number
 import streams.shared.ref
 import streams.shared.refType
 
@@ -48,7 +49,7 @@ fun PinBoxes(digits: List<Int>, at: Int) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    digit.toString(),
+                    number(digit),
                     color = if (on) Back else Color.White,
                     fontSize = 48.refType,
                     fontWeight = FontWeight.Bold,
@@ -91,8 +92,10 @@ fun PinPanel(
         }
     }
 
+    val prompt = seen.words["profile.pin.enter"].orEmpty()
+    val here = sayBoth(person.name, number(digits[at]))
     Column(
-        Modifier.fillMaxSize().padding(top = 200.ref).remote(@DontMemoize { word ->
+        Modifier.fillMaxSize().background(Back).padding(top = 180.ref).remote(here, @DontMemoize { word ->
             when (word) {
                 // Left past the first digit goes back, as Back does.
                 Word.LEFT -> if (at > 0) at -= 1 else leave()
@@ -115,7 +118,11 @@ fun PinPanel(
         Face(person, FACE_LARGE, seen.server, Modifier.size(FACE_LARGE.ref))
         Spacer(Modifier.height(24.ref))
         Text(person.name, fontSize = 56.refType, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(40.ref))
+        if (prompt.isNotEmpty()) {
+            Spacer(Modifier.height(14.ref))
+            Text(prompt, color = Muted, fontSize = 30.refType)
+        }
+        Spacer(Modifier.height(36.ref))
         PinBoxes(digits, at)
         if (refused) {
             Spacer(Modifier.height(28.ref))

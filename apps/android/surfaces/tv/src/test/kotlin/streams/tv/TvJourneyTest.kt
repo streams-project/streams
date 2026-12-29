@@ -728,4 +728,69 @@ class TvJourneyTest {
         ok()
         assertEquals(listOf(ActionPause), shell.acted)
     }
+
+    @Test
+    fun `help centre does not flash unavailable while loading and shows it only on failure`() {
+        val seen = Seen(words = book, language = "en", server = "http://box")
+        val shell = Watching(seen)
+        compose.setContent { HelpCentre(shell, seen) { } }
+        compose.waitForIdle()
+
+        assertTrue(
+            "HelpCentre must not flash help.off while /v1/help is still pending",
+            heard().none { it.label == book["help.off"] },
+        )
+
+        compose.runOnIdle { shell.answer(500, byteArrayOf()) }
+        compose.waitForIdle()
+        assertTrue(
+            "HelpCentre must show help.off after /v1/help fails",
+            heard().any { it.label == book["help.off"] },
+        )
+    }
+
+    @Test
+    fun `sign in shows verification url and auto sign in note, and remote mode shows recover hint`() {
+        val seen = Seen(
+            words = book,
+            language = "en",
+            server = "http://box",
+            device = contract.v1.DeviceSignInView.newBuilder()
+                .setState(contract.v1.DeviceSignInState.DEVICE_SIGN_IN_STATE_WAITING)
+                .setUserCode("ABCD-1234")
+                .setVerificationUri("https://streams.example/tv2")
+                .build(),
+        )
+        val shell = Watching(seen)
+        compose.setContent { SignIn(shell, seen) }
+        compose.waitForIdle()
+
+        val phoneLabels = heard().map { it.label }
+        assertTrue("expected verificationUri on phone sign-in", "https://streams.example/tv2" in phoneLabels)
+        assertTrue("expected signin.phone.tv note on phone sign-in", book["signin.phone.tv"] in phoneLabels)
+
+        right()
+        val remoteLabels = heard().map { it.label }
+        assertTrue("expected recover.tv hint on remote sign-in", book["recover.tv"] in remoteLabels)
+    }
+
+    @Test
+    fun `profiles screen announces focused profile and displays kids badge and pin prompt`() {
+        val kids = Profile.newBuilder().setId("p-kids").setName("Mina").setKids(true).setHasPin(false).build()
+        val locked = Profile.newBuilder().setId("p-lock").setName("Sam").setKids(false).setHasPin(true).build()
+        val seen = Seen(words = book, language = "en", server = "http://box", profiles = listOf(kids, locked))
+        val shell = Watching(seen)
+        compose.setContent { Profiles(shell, seen, fromInside = false) }
+        compose.waitForIdle()
+
+        val gateLabels = heard().map { it.label }
+        assertTrue("expected kids badge on kids profile face", gateLabels.any { it.equals(book["profile.badge.kids"], ignoreCase = true) })
+        assertEquals("Mina", heard().firstOrNull { it.focusable }?.label)
+
+        // Move to locked profile and open PIN panel
+        down()
+        ok()
+        val pinLabels = heard().map { it.label }
+        assertTrue("expected profile.pin.enter prompt on PinPanel", book["profile.pin.enter"] in pinLabels)
+    }
 }

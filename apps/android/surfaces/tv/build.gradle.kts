@@ -29,6 +29,9 @@ android {
                 System.getProperty("streams.captureFidelity")?.let { capture ->
                     it.systemProperty("streams.captureFidelity", capture)
                 }
+                System.getProperty("streams.captureDir")?.let { dir ->
+                    it.systemProperty("streams.captureDir", dir)
+                }
             }
         }
     }

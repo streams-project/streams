@@ -96,18 +96,39 @@ public final class Feed {
         /** And for a wide one: {@code wide(tile.images)}, {@code shared/Art.kt:19}. */
         public final String wide;
 
+        /** The title's name drawn as a picture, for an open card or hero, or empty. */
+        public final String logo;
+
         /**
          * What the badges on this tile say, already translated and counted by the seam.
          * {@code parts/Badge.kt:23-30} is where the two kinds become words.
          */
         public final String[] badges;
 
+        /** Whole percent watched (0-100), or 0 when not in progress. */
+        public final int percent;
+
+        /** Resume season number when in progress on a series, or 0. */
+        public final int season;
+
+        /** Resume episode number when in progress on a series, or 0. */
+        public final int episode;
+
         public Card(String key, String name, String tall, String wide, String[] badges) {
+            this(key, name, tall, wide, "", badges, 0, 0, 0);
+        }
+
+        public Card(String key, String name, String tall, String wide, String logo,
+                String[] badges, int percent, int season, int episode) {
             this.key = key == null ? "" : key;
             this.name = name == null ? "" : name;
             this.tall = tall == null ? "" : tall;
             this.wide = wide == null ? "" : wide;
+            this.logo = logo == null ? "" : logo;
             this.badges = badges == null ? new String[0] : badges;
+            this.percent = Math.max(0, Math.min(100, percent));
+            this.season = Math.max(0, season);
+            this.episode = Math.max(0, episode);
         }
 
         /**
@@ -128,18 +149,40 @@ public final class Feed {
 
     /** One row of titles. */
     public static final class Row {
+        /** The visual kind of row, mapped from the contract's {@code SectionKind}. */
+        public enum Kind {
+            STANDARD,
+            RANKED,
+            CONTINUE
+        }
+
         /** The section's own id, which is the key a row's place is kept under. */
         public final String id;
 
         /** The row's name, from the server. */
         public final String title;
 
+        public final Kind kind;
+
         public final List<Card> cards;
 
         public Row(String id, String title, List<Card> cards) {
+            this(id, title, Kind.STANDARD, cards);
+        }
+
+        public Row(String id, String title, Kind kind, List<Card> cards) {
             this.id = id == null ? "" : id;
             this.title = title == null ? "" : title;
+            this.kind = kind == null ? Kind.STANDARD : kind;
             this.cards = cards == null ? Collections.<Card>emptyList() : cards;
+        }
+
+        public boolean isRanked() {
+            return kind == Kind.RANKED;
+        }
+
+        public boolean isContinue() {
+            return kind == Kind.CONTINUE;
         }
 
         /** The title keys of this row, in the order it draws them, for {@code RowMemory}. */

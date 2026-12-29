@@ -74,7 +74,7 @@ private fun Reading(title: String, sections: List<HelpSection>, leave: () -> Uni
         return true
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(@DontMemoize { press(it) })) {
+    Box(Modifier.fillMaxSize().background(Back).remote(title, @DontMemoize { press(it) })) {
         Column(
             Modifier
                 .wrapContentHeight(Alignment.Top, unbounded = true)
@@ -118,13 +118,20 @@ private fun entries(home: HelpHome, topic: Int, policiesWord: String): List<Entr
     }
 }
 
+private sealed interface HelpLoad
+private data object HelpLoading : HelpLoad
+private data class HelpReady(val home: HelpHome) : HelpLoad
+private data object HelpUnavailable : HelpLoad
+
 /** Topics on the left and their articles on the right. The words come from the server. */
 @Composable
 fun HelpCentre(shell: Shell, seen: Seen, leave: () -> Unit) {
     val words = seen.words
-    val home by produceState<HelpHome?>(null, seen.language) {
-        value = shell.read("/v1/help${seen.query()}", HelpHome::parseFrom)
+    val loaded by produceState<HelpLoad>(HelpLoading, seen.language) {
+        val fetched = shell.read("/v1/help${seen.query()}", HelpHome::parseFrom)
+        value = if (fetched != null) HelpReady(fetched) else HelpUnavailable
     }
+    val home = (loaded as? HelpReady)?.home
     var open by remember { mutableStateOf<Open?>(null) }
     var topic by remember { mutableIntStateOf(0) }
     var right by remember { mutableStateOf(false) }
@@ -175,16 +182,21 @@ fun HelpCentre(shell: Shell, seen: Seen, leave: () -> Unit) {
         return true
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(@DontMemoize { press(it) })) {
+    val here = when (loaded) {
+        HelpLoading -> words["help.centre"].orEmpty()
+        HelpUnavailable -> words["help.off"].orEmpty()
+        is HelpReady -> if (right) list.getOrNull(at)?.word.orEmpty() else topics.getOrNull(topic)?.word.orEmpty()
+    }
+    Box(Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { press(it) })) {
         PageHead(words["help.centre"].orEmpty(), words["help.intro"].orEmpty())
-        if (home == null) {
+        if (loaded is HelpUnavailable) {
             Text(
                 words["help.off"].orEmpty(),
                 Modifier.align(Alignment.Center),
                 fontSize = 32.refType,
                 color = Muted,
             )
-        } else {
+        } else if (home != null) {
             Menu(topics, if (right) -1 else topic, Modifier.offset((SUB_EDGE - MENU_WORDS).ref, FIRST_LINE.ref), width = 480, kept = topic)
             Box(Modifier.offset(700.ref, FIRST_LINE.ref).size(1100.ref, (SCREEN - FIRST_LINE - 60).ref).clipToBounds()) {
                 Column(

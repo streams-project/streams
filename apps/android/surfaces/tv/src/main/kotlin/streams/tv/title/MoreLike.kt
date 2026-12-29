@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
 
@@ -39,7 +40,7 @@ internal fun MoreLike(
     BackHandler(onBack = leave)
     val here = tiles.getOrNull(at)?.name ?: seen.words["title.more_like"]
     Box(
-        Modifier.fillMaxSize().background(Color.Black).remote(here.orEmpty()) { word ->
+        Modifier.fillMaxSize().background(Back).remote(here.orEmpty()) { word ->
             when (word) {
                 Word.OK -> tiles.getOrNull(at)?.let {
                     memory?.moreAt = at
@@ -59,7 +60,7 @@ internal fun MoreLike(
             true
         },
     ) {
-        PosterGrid(tiles, at, 566, 232)
+        PosterGrid(tiles, at, 566, 232, words = seen.words)
         // The facts follow the name, however many lines it takes.
         Column(Modifier.offset(PAGE_EDGE.ref, 70.ref).width(440.ref), verticalArrangement = Arrangement.spacedBy(20.ref)) {
             Text(

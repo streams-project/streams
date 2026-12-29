@@ -108,7 +108,7 @@ final class BarView extends RefLayout implements Words.Bound {
     private final ImageView caret;
     private final View search;
     private final ImageView glass;
-    private final LinearLayout tabs;
+    private final Parts.RtlRow tabs;
     private final List<TextView> labels = new ArrayList<>();
     private final View bell;
     private final ImageView chime;
@@ -126,8 +126,8 @@ final class BarView extends RefLayout implements Words.Bound {
         caret.setImageDrawable(context.getDrawable(R.drawable.icon_caret_down));
         caret.setColorFilter(Color.WHITE);
         Says.onto(caret, Says.decoration());
-        who.addView(caret, RefLayout.at(FACE, (FACE - 22) / 2, 22, 22));
-        addView(who, RefLayout.at(Round.PAGE_EDGE, BAR_MID - FACE / 2, FACE + 22, FACE));
+        who.addView(caret, RefLayout.at(FACE + 8, (FACE - 22) / 2, 22, 22));
+        addView(who, RefLayout.at(Round.PAGE_EDGE, BAR_MID - FACE / 2, FACE + 8 + 22, FACE));
 
         search = new View(context);
         glass = new ImageView(context);
@@ -137,8 +137,7 @@ final class BarView extends RefLayout implements Words.Bound {
         addView(glass, RefLayout.at(SEARCH_X + (BAR_HIGH - 34) / 2,
                 BAR_MID - BAR_HIGH / 2 + (BAR_HIGH - 34) / 2, 34, 34));
 
-        tabs = new LinearLayout(context);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs = new Parts.RtlRow(context);
         addView(tabs, RefLayout.at(TABS_X, BAR_MID - BAR_HIGH / 2, RefLayout.WRAP, BAR_HIGH));
 
         // The bell, built exactly as search above it is: a round plate the remote stops on, a
@@ -209,11 +208,17 @@ final class BarView extends RefLayout implements Words.Bound {
             LinearLayout.LayoutParams spot = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, Ref.px(getContext(), BAR_HIGH));
             if (!labels.isEmpty()) {
-                spot.leftMargin = Ref.px(getContext(), TAB_GAP);
+                int gapPx = Ref.px(getContext(), TAB_GAP);
+                if (isMirrored()) {
+                    spot.rightMargin = gapPx;
+                } else {
+                    spot.leftMargin = gapPx;
+                }
             }
             tabs.addView(label, spot);
             labels.add(label);
         }
+        int tabPad = Ref.px(getContext(), feed.tabs.size() >= TABS ? 22 : 32);
         for (int at = 0; at < labels.size(); at++) {
             TextView label = labels.get(at);
             Feed.Tab tab = feed.tab(at);
@@ -221,6 +226,7 @@ final class BarView extends RefLayout implements Words.Bound {
             if (tab == null) {
                 continue;
             }
+            label.setPadding(tabPad, 0, tabPad, 0);
             boolean on = at == focus;
             boolean here = at == feed.active;
             label.setText(tab.label);
@@ -233,6 +239,39 @@ final class BarView extends RefLayout implements Words.Bound {
         }
 
         mark.show(feed.server.isEmpty() ? "" : feed.server + "/mark.svg", BAR_HIGH, BAR_HIGH);
+    }
+
+    /** Mirrors the bar and its nested profile and tab rows so RTL runs in reading order. */
+    void mirror(boolean rtl) {
+        setMirrored(rtl);
+        who.setMirrored(rtl);
+        tabs.setMirrored(rtl);
+        int gapPx = Ref.px(getContext(), TAB_GAP);
+        for (int at = 1; at < labels.size(); at++) {
+            TextView label = labels.get(at);
+            LinearLayout.LayoutParams spot = (LinearLayout.LayoutParams) label.getLayoutParams();
+            spot.leftMargin = rtl ? 0 : gapPx;
+            spot.rightMargin = rtl ? gapPx : 0;
+            label.setLayoutParams(spot);
+        }
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        int maxTabsWidth = Ref.px(this, BELL_X - TABS_X - TAB_GAP);
+        if (tabs.getMeasuredWidth() > maxTabsWidth && maxTabsWidth > 0) {
+            int tightPad = Ref.px(getContext(), 16);
+            for (int at = 0; at < labels.size(); at++) {
+                TextView label = labels.get(at);
+                if (label.getVisibility() == VISIBLE) {
+                    label.setPadding(tightPad, 0, tightPad, 0);
+                }
+            }
+            tabs.measure(
+                    MeasureSpec.makeMeasureSpec(maxTabsWidth, MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(Ref.px(this, BAR_HIGH), MeasureSpec.EXACTLY));
+        }
     }
 
     /**

@@ -120,7 +120,7 @@ private enum class Stop { HOME, TAB, TOP_SIGN_IN, HELP, SIGN_IN, JOIN, WATCH }
 private const val CARD_STEP = 1581
 
 /** The page margin: the lockup, the top row and the card all start here, and Sign In ends this far from the right. */
-private const val EDGE = 72
+private const val EDGE = PAGE_EDGE
 private const val CARD_TOP = 169
 
 /** The top row's centre line and height: the lockup, the home circle, the tab and Sign In share both. */
@@ -364,8 +364,16 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
         return true
     }
 
+    val here = when (at) {
+        Stop.HOME -> words["nav.home"]
+        Stop.TAB -> words["door.trending"]
+        Stop.TOP_SIGN_IN, Stop.SIGN_IN -> words["door.sign_in"]
+        Stop.HELP -> words["door.help"]
+        Stop.JOIN -> words["door.join"]
+        Stop.WATCH -> sayBoth(words["door.watch"], titles.getOrNull(page - 1)?.name)
+    }.orEmpty()
     val shape = shapeOf(Round.panel)
-    Box(Modifier.fillMaxSize().background(Back).drawBehind { if (way < 0f) scale(-1f, 1f) { glow() } else glow() }.remote(@DontMemoize { press(it) })) {
+    Box(Modifier.fillMaxSize().background(Back).drawBehind { if (way < 0f) scale(-1f, 1f) { glow() } else glow() }.remote(here, @DontMemoize { press(it) })) {
         if (row < 1f) BrandLockup(LOCKUP_HIGH, Modifier.offset(EDGE.ref, (ROW_MID - LOCKUP_HIGH.toInt() / 2).ref).alpha(1 - row))
         if (row > 0f) {
             Row(Modifier.offset(EDGE.ref, (ROW_MID - ROW_HIGH / 2).ref).alpha(row), verticalAlignment = Alignment.CenterVertically) {

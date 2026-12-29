@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +21,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -96,7 +99,9 @@ private fun OneRow(row: PictureRow, index: Int, focus: PictureFocus, server: Str
 fun PictureRows(rows: List<PictureRow>, focus: PictureFocus, server: String) {
     val step = with(LocalDensity.current) { DOWN.ref.toPx() }
     val moved by animateFloatAsState(focus.row.toFloat(), tween(MOVE_MS, easing = Glide), label = "down")
-    Box(Modifier.offset(0.ref, FIRST_Y.ref).graphicsLayer { translationY = -moved * step }) {
-        rows.forEachIndexed { index, row -> OneRow(row, index, focus, server) }
+    Box(Modifier.offset(0.ref, FIRST_Y.ref).fillMaxWidth().height((1080 - FIRST_Y).ref).clipToBounds()) {
+        Box(Modifier.graphicsLayer { translationY = -moved * step }) {
+            rows.forEachIndexed { index, row -> OneRow(row, index, focus, server) }
+        }
     }
 }

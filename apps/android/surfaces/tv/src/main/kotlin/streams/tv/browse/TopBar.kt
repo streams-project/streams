@@ -2,6 +2,7 @@ package streams.tv
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -82,7 +83,7 @@ fun TopBar(
     val whoOn = focus == WHO_TAB
     val searchHere = active == SEARCH_TAB
     Box(Modifier.offset(PAGE_EDGE.ref, (BAR_MID - FACE / 2).ref).says(person?.name, whoOn)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.ref)) {
             Face(person, FACE, server, if (whoOn) Modifier.size(FACE.ref).border(3.ref, Color.White, Round.face) else Modifier.size(FACE.ref))
             Icon(painterResource(R.drawable.icon_caret_down), null, Modifier.size(22.ref), tint = Color.White)
         }

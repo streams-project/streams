@@ -32,7 +32,9 @@ import contract.v1.ProfileList
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.Back
 import streams.shared.Muted
+import streams.shared.number
 import streams.shared.ref
 import streams.shared.refType
 
@@ -102,8 +104,9 @@ fun EditLock(
             val cancel = words["common.cancel"].orEmpty()
             val next = words["common.next"].orEmpty()
             val titleKey = if (person.hasPin) "profile.lock.remove" else "profile.lock"
+            val here = sayBoth(words[titleKey], words["profile.lock.password.help"])
             Box(
-                Modifier.fillMaxSize().remote(@DontMemoize { word ->
+                Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
                     keys.press(word, cancel, next) { chosen ->
                         when {
                             chosen == null -> {
@@ -139,8 +142,9 @@ fun EditLock(
             val digits = remember(step, count) { mutableStateListOf(*Array(count) { 0 }) }
             var at by remember(step) { mutableIntStateOf(0) }
             val helpKey = if (step == LockStep.FIRST) "profile.lock.pin.help" else "profile.lock.confirm.help"
+            val here = sayBoth(words[helpKey], number(digits[at]))
             Box(
-                Modifier.fillMaxSize().remote(@DontMemoize { word ->
+                Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
                     when (word) {
                         Word.LEFT -> if (at > 0) at -= 1
                         Word.RIGHT -> if (at < count - 1) at += 1

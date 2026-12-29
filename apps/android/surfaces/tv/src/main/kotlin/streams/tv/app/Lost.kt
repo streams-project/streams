@@ -87,7 +87,7 @@ fun Lost(shell: Shell, seen: Seen) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Back)
             .remote(saying) { word ->
                 if (word == Word.OK) {
                     shell.retry()

@@ -1,6 +1,8 @@
 package streams.tv.parts;
 
 import android.content.Context;
+import android.graphics.Color;
+import streams.shared.Ink;
 import streams.shared.Type;
 import streams.shared.WordText;
 import streams.tv.views.Ref;
@@ -41,8 +43,10 @@ public final class PageHead extends RefLayout {
         super(context);
         title = WordText.of(context, titleKey, TITLE_TYPE);
         title.setTypeface(Type.face(context, Type.BOLD));
+        title.setTextColor(Color.WHITE);
         addView(title, RefLayout.at(Round.SUB_EDGE, TITLE_AT));
         help = WordText.of(context, helpKey, HELP_TYPE);
+        help.setTextColor(Ink.MUTED);
         addView(help, RefLayout.at(Round.SUB_EDGE, HELP_AT));
     }
 

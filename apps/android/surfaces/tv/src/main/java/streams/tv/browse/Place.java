@@ -2,6 +2,7 @@ package streams.tv.browse;
 
 import streams.shared.RowMemory;
 import streams.shared.Says;
+import streams.shared.ThemeKt;
 import streams.shared.Words;
 import streams.tv.views.Word;
 
@@ -370,9 +371,35 @@ public final class Place {
             return words.of(button == 1 ? "common.more_info" : "common.play");
         }
         Feed.Row found = feed.row(row);
-        Feed.Card card = found == null ? null : found.at(column());
-        return Says.sayBoth(card == null ? null : card.name, found == null ? null : found.title);
+        int col = column();
+        Feed.Card card = found == null ? null : found.at(col);
+        String cardWord = card == null ? null : card.name;
+        if (found != null && card != null) {
+            if (found.isRanked()) {
+                String ranked = words.of("say.ranked");
+                if (!ranked.isEmpty()) {
+                    cardWord = ThemeKt.fill(ThemeKt.fill(ranked, "title", card.name), "rank", col + 1);
+                }
+            } else if (found.isContinue() && card.percent > 0) {
+                String watched = words.of("say.watched");
+                if (!watched.isEmpty()) {
+                    cardWord = ThemeKt.fill(ThemeKt.fill(watched, "title", card.name), "percent", card.percent);
+                }
+            }
+        }
+        return Says.sayBoth(cardWord, found == null ? null : found.title);
     }
+
+    /** Whether the focused row is within {@code TILE_REACH} of its end and should page horizontally. */
+    public boolean wantsMoreTiles() {
+        if (where != Where.ROW) {
+            return false;
+        }
+        Feed.Row found = feed.row(row);
+        return found != null && !found.cards.isEmpty() && column() >= found.cards.size() - 1 - TILE_REACH;
+    }
+
+    public static final int TILE_REACH = 5;
 
     /**
      * Whether the page should read its next rows now: the focus is within {@code REACH} of the last

@@ -94,7 +94,10 @@ public class RefLayout extends ViewGroup {
             return Ref.px(refX, density);
         }
         if (refW != WRAP) {
-            return Ref.px(Ref.W - refX - refW, density);
+            if (parentWidth == Ref.px(Ref.W, density)) {
+                return Ref.px(Ref.W - refX - refW, density);
+            }
+            return parentWidth - Ref.px(refX + refW, density);
         }
         return parentWidth - Ref.px(refX, density) - childWidth;
     }

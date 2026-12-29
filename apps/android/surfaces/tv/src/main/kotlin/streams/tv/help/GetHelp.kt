@@ -36,7 +36,9 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.Back
 import streams.shared.Muted
+import streams.shared.R
 import streams.shared.ref
 import streams.shared.refType
 
@@ -162,10 +164,10 @@ fun GetHelp(shell: Shell, seen: Seen) {
     } else {
         words[line.word].orEmpty()
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(here, @DontMemoize { press(it) })) {
+    Box(Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { press(it) })) {
         Text(words["menu.help"].orEmpty(), Modifier.offset(SUB_EDGE.ref, 60.ref), fontSize = 44.refType, fontWeight = FontWeight.Bold)
         Menu(
-            lines.map { MenuLine(words[it.word].orEmpty()) },
+            lines.map { MenuLine(words[it.word].orEmpty(), if (it == Line.BACK) R.drawable.icon_back else null) },
             if (asking) -1 else at,
             Modifier.offset((SUB_EDGE - MENU_WORDS).ref, 136.ref),
             width = 560,
@@ -201,7 +203,16 @@ fun GetHelp(shell: Shell, seen: Seen) {
                 Line.SIGN_OUT -> {
                     Hint(words["help.sign_out.hint"].orEmpty())
                     if (asking) {
-                        Row(Modifier.padding(top = 36.ref), horizontalArrangement = Arrangement.spacedBy(20.ref)) {
+                        val askWord = words["menu.sign_out.ask"].orEmpty()
+                        if (askWord.isNotEmpty()) {
+                            Text(
+                                askWord,
+                                Modifier.padding(top = 28.ref).width(900.ref),
+                                fontSize = 34.refType,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Row(Modifier.padding(top = 28.ref), horizontalArrangement = Arrangement.spacedBy(20.ref)) {
                             Pill(words["menu.sign_out"].orEmpty(), answer == 0)
                             Pill(words["common.cancel"].orEmpty(), answer == 1)
                         }

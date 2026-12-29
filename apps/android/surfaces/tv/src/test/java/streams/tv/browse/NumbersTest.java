@@ -249,6 +249,28 @@ public class NumbersTest {
 
     // --- every remaining number of note 210 section 6 that belongs to this page ------------------
 
+    /**
+     * Top 10 row geometry, derived from {@code 04-top10-row-1920x1080.jpg}: 146 px gutter leaves
+     * room for each giant outlined rank numeral tucked 24 px behind its tile's start edge.
+     */
+    @Test
+    public void the_top10_row_geometry_is_derived_from_tile_and_rank_widths() {
+        assertEquals(146, RowsView.TOP10_GUTTER);
+        assertEquals("Top 10 pitch is closed tile plus Top 10 gutter",
+                Cards.Poster.WIDE + RowsView.TOP10_GUTTER, RowsView.TOP10_STEP);
+        assertEquals(457, RowsView.TOP10_STEP);
+        assertEquals("Rank shift equals rank box width minus tile overlap",
+                Cards.Rank.WIDE - Cards.Rank.OVERLAP, RowsView.TOP10_RANK_OFFSET);
+        assertEquals(122, RowsView.TOP10_RANK_OFFSET);
+        assertEquals("Focused Top 10 card starts at margin plus rank offset",
+                Round.PAGE_EDGE + RowsView.TOP10_RANK_OFFSET, RowsView.TOP10_CARD_X);
+        assertEquals(194, RowsView.TOP10_CARD_X);
+        assertEquals("First closed Top 10 tile clears the open card by the Top 10 gutter",
+                RowsView.TOP10_CARD_X + Cards.Open.WIDE + RowsView.TOP10_GUTTER,
+                RowsView.Open.TOP10_AHEAD_X);
+        assertEquals(1244, RowsView.Open.TOP10_AHEAD_X);
+    }
+
     /** The four row constants beside the pitch. {@code Rows.kt:45-48}. */
     @Test
     public void the_row_constants_came_across() {

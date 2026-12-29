@@ -8,6 +8,7 @@ import android.view.animation.PathInterpolator;
 import android.widget.TextView;
 import streams.shared.Ink;
 import streams.shared.Says;
+import streams.shared.ThemeKt;
 import streams.shared.Type;
 import streams.tv.views.Ref;
 import streams.tv.views.RefLayout;
@@ -32,6 +33,18 @@ import streams.tv.views.Round;
 final class RowsView {
     /** The tile pitch: the tile plus the gutter beside it. {@code tv/browse/Rows.kt:44}. */
     static final int STEP = 328;
+
+    /** Top 10 row gutter between posters, leaving room for the outlined rank numeral. */
+    static final int TOP10_GUTTER = 146;
+
+    /** Top 10 pitch: closed tile plus Top 10 gutter (311 + 146 = 457). */
+    static final int TOP10_STEP = Cards.Poster.WIDE + TOP10_GUTTER;
+
+    /** How far each Top 10 tile shifts from the numeral's start edge (146 - 24 = 122). */
+    static final int TOP10_RANK_OFFSET = Cards.Rank.WIDE - Cards.Rank.OVERLAP;
+
+    /** Where the focused card (and facts/synopsis) starts in a Top 10 row (72 + 122 = 194). */
+    static final int TOP10_CARD_X = Round.PAGE_EDGE + TOP10_RANK_OFFSET;
 
     /** How many posters past the open card a row holds. {@code tv/browse/Rows.kt:45}. */
     static final int AHEAD = 5;
@@ -68,8 +81,14 @@ final class RowsView {
         /** Where the first poster beside the open card starts. {@code tv/browse/Rows.kt:137}. */
         static final int AHEAD_X = Round.PAGE_EDGE + Cards.Open.WIDE + 19;
 
+        /** First closed poster beside the open card on a Top 10 row (194 + 904 + 146 = 1244). */
+        static final int TOP10_AHEAD_X = TOP10_CARD_X + Cards.Open.WIDE + TOP10_GUTTER;
+
         /** Where the poster the viewer came from peeks in. {@code tv/browse/Rows.kt:132}. */
         static final int BEHIND_X = -264;
+
+        /** Peeking poster position on a Top 10 row. */
+        static final int TOP10_BEHIND_X = TOP10_CARD_X - TOP10_STEP;
 
         /** The band the posters of this row sit in. {@code tv/browse/Rows.kt:132} and {@code :137}. */
         static final int POSTER_Y = 202;
@@ -78,12 +97,17 @@ final class RowsView {
         static final int CARD_Y = 200;
 
         private final TextView title;
+        private final Cards.Rank behindRank;
         private final Cards.Poster behind;
+        private final Cards.Rank[] aheadRank = new Cards.Rank[AHEAD];
         private final Cards.Poster[] ahead = new Cards.Poster[AHEAD];
+        private final Cards.Rank openRank;
         private final Cards.Open card;
         private final TextView story;
         private View facts;
         private Feed.Story lastTold;
+        private String lastPrefix = "";
+        private boolean lastMirrored;
 
         /** Where the row's posters are now, in tiles. The thing {@code animateFloatAsState} held. */
         private float moved;
@@ -96,30 +120,46 @@ final class RowsView {
             title = Type.line(context, 32, Type.BOLD, Color.WHITE);
             addView(title, RefLayout.at(Round.PAGE_EDGE, 146));
 
+            behindRank = new Cards.Rank(context);
+            behindRank.setAlpha(0.55f);
+            behindRank.setVisibility(GONE);
+            addView(behindRank, RefLayout.at(TOP10_BEHIND_X - TOP10_RANK_OFFSET, POSTER_Y,
+                    Cards.Rank.WIDE, Cards.Rank.HIGH));
+
             behind = new Cards.Poster(context, pictures);
             // `.alpha(0.55f)` at `Rows.kt:132`: the tile the viewer came from is dim.
             behind.setAlpha(0.55f);
             addView(behind, RefLayout.at(BEHIND_X, POSTER_Y, Cards.Poster.WIDE, Cards.Poster.HIGH));
 
             for (int slot = 0; slot < AHEAD; slot++) {
+                aheadRank[slot] = new Cards.Rank(context);
+                aheadRank[slot].setVisibility(GONE);
+                addView(aheadRank[slot], RefLayout.at(TOP10_AHEAD_X - TOP10_RANK_OFFSET, POSTER_Y,
+                        Cards.Rank.WIDE, Cards.Rank.HIGH));
+
                 ahead[slot] = new Cards.Poster(context, pictures);
                 addView(ahead[slot],
                         RefLayout.at(AHEAD_X, POSTER_Y, Cards.Poster.WIDE, Cards.Poster.HIGH));
             }
 
+            openRank = new Cards.Rank(context);
+            openRank.setVisibility(GONE);
+            addView(openRank, RefLayout.at(TOP10_CARD_X - TOP10_RANK_OFFSET, CARD_Y,
+                    Cards.Rank.WIDE, Cards.Rank.HIGH));
+
             card = new Cards.Open(context, pictures);
             addView(card, RefLayout.at(Round.PAGE_EDGE, CARD_Y, Cards.Open.WIDE, Cards.Open.HIGH));
 
             // `Rows.kt:143` and `:146`: the facts at 728 and the story at 768, both on the page
-            // margin, both faded in together when the detail arrives (`:142`). They are two
-            // children at two measured coordinates rather than one box holding both, so each
-            // number stays the literal it is on the line it came from -- a wrapper at 728 would
-            // turn 768 into an offset of 40 and the second measurement would be gone from the
-            // source. The two alphas are only ever written by `tell`, which is the single writer
-            // rule note 210 names as the mitigation for a missed redraw.
-            story = Type.story(context, 30, 39, 3, Ink.white(80));
+            // margin (shifted to TOP10_CARD_X on Top 10 rows), both faded in together when the
+            // detail arrives (`:142`). Capped to 2 lines and 990 ref px per tv-geometry-1920x1080.
+            story = Type.story(context, 30, 39, 2, Ink.white(80));
             story.setAlpha(0f);
-            addView(story, RefLayout.at(Round.PAGE_EDGE, 768, 1000, RefLayout.WRAP));
+            addView(story, RefLayout.at(Round.PAGE_EDGE, 768, 990, RefLayout.WRAP));
+        }
+
+        void show(Feed.Row row, int at, boolean slide) {
+            show(row, at, slide, true);
         }
 
         /**
@@ -128,18 +168,39 @@ final class RowsView {
          * @param slide true to animate the posters to their new places, which is a move along the
          *              row, and false to arrive with them already there, which is a row the page has
          *              just risen to
+         * @param focused false when the remote is in the top bar on a hero-less page
          */
-        void show(Feed.Row row, int at, boolean slide) {
+        void show(Feed.Row row, int at, boolean slide, boolean focused) {
             this.row = row;
             this.at = at;
+            boolean ranked = row != null && row.isRanked();
+            int cardX = ranked ? TOP10_CARD_X : Round.PAGE_EDGE;
+            int aheadX = ranked ? TOP10_AHEAD_X : AHEAD_X;
+            int behindX = ranked ? TOP10_BEHIND_X : BEHIND_X;
+
             title.setText(row == null ? "" : row.title);
             Says.onto(title, Says.means(row == null ? "" : row.title));
-            card.show(row == null ? null : row.at(at), slide, SLIDE_MS);
+            moveX(card, cardX);
+            moveX(story, cardX);
+            if (facts != null) {
+                moveX(facts, cardX);
+            }
+            card.show(row == null ? null : row.at(at), slide, SLIDE_MS, focused);
+
+            openRank.setVisibility(ranked && row.at(at) != null ? VISIBLE : GONE);
+            if (ranked) {
+                openRank.show(at + 1);
+            }
 
             boolean hasBehind = at > 0 && row != null;
             behind.setVisibility(hasBehind ? VISIBLE : GONE);
+            behindRank.setVisibility(hasBehind && ranked ? VISIBLE : GONE);
             if (hasBehind) {
+                moveX(behind, behindX);
                 behind.show(row.at(at - 1));
+                if (ranked) {
+                    behindRank.show(at);
+                }
             }
 
             int last = row == null ? -1 : row.cards.size() - 1;
@@ -147,8 +208,13 @@ final class RowsView {
                 int index = at + 1 + slot;
                 boolean has = row != null && index <= Math.min(at + AHEAD, last);
                 ahead[slot].setVisibility(has ? VISIBLE : GONE);
+                aheadRank[slot].setVisibility(has && ranked ? VISIBLE : GONE);
                 if (has) {
+                    moveX(ahead[slot], aheadX);
                     ahead[slot].show(row.at(index));
+                    if (ranked) {
+                        aheadRank[slot].show(index + 1);
+                    }
                 }
             }
 
@@ -159,6 +225,7 @@ final class RowsView {
                 moved = at;
                 place();
             }
+            requestLayout();
         }
 
         /** What is known about the open title, faded in as {@code Rows.kt:124} and {@code :142} do. */
@@ -169,22 +236,73 @@ final class RowsView {
                     facts = null;
                 }
                 lastTold = null;
+                lastPrefix = "";
                 fade(0f);
                 story.setText("");
                 return;
             }
-            if (!told.sameLine(lastTold)) {
+            String prefix = episodePrefix();
+            if (!told.sameLine(lastTold) || !prefix.equals(lastPrefix) || lastMirrored != isMirrored()) {
                 lastTold = told;
-                if (facts != null) {
-                    removeView(facts);
-                    facts = null;
-                }
-                facts = Parts.facts(getContext(), told);
-                facts.setAlpha(0f);
-                addView(facts, RefLayout.at(Round.PAGE_EDGE, 728));
+                lastPrefix = prefix;
+                lastMirrored = isMirrored();
+                rebuildFacts();
+            } else if (facts != null) {
+                moveX(facts, row != null && row.isRanked() ? TOP10_CARD_X : Round.PAGE_EDGE);
             }
             story.setText(told.overview);
             fade(1f);
+        }
+
+        private String episodePrefix() {
+            Feed.Card active = row == null ? null : row.at(at);
+            if (active == null || active.episode <= 0) {
+                return "";
+            }
+            if (active.season > 0) {
+                return "S" + ThemeKt.number(Integer.valueOf(active.season))
+                        + ": E" + ThemeKt.number(Integer.valueOf(active.episode));
+            }
+            return "E" + ThemeKt.number(Integer.valueOf(active.episode));
+        }
+
+        private void rebuildFacts() {
+            if (facts != null) {
+                removeView(facts);
+                facts = null;
+            }
+            if (lastTold != null) {
+                facts = Parts.facts(getContext(), lastTold, lastPrefix, isMirrored());
+                facts.setAlpha(story.getAlpha());
+                int x = row != null && row.isRanked() ? TOP10_CARD_X : Round.PAGE_EDGE;
+                addView(facts, RefLayout.at(x, 728));
+            }
+        }
+
+        void mirror(boolean rtl) {
+            setMirrored(rtl);
+            int dir = rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR;
+            title.setLayoutDirection(dir);
+            story.setLayoutDirection(dir);
+            card.mirror(rtl);
+            behind.mirror(rtl);
+            openRank.mirror(rtl);
+            behindRank.mirror(rtl);
+            for (int slot = 0; slot < AHEAD; slot++) {
+                ahead[slot].mirror(rtl);
+                aheadRank[slot].mirror(rtl);
+            }
+            if (lastMirrored != rtl) {
+                lastMirrored = rtl;
+                rebuildFacts();
+            }
+        }
+
+        private static void moveX(View child, int refX) {
+            RefLayout.Params spot = (RefLayout.Params) child.getLayoutParams();
+            if (spot.refX != refX) {
+                spot.refX = refX;
+            }
         }
 
         /** Both halves of what is told, moved together, which is {@code Rows.kt:142}'s one alpha. */
@@ -243,10 +361,13 @@ final class RowsView {
          * there is no second reading of a layout direction.
          */
         private void place() {
-            float step = Ref.px(this, STEP) * (isMirrored() ? -1 : 1);
+            int pitch = row != null && row.isRanked() ? TOP10_STEP : STEP;
+            float step = Ref.px(this, pitch) * (isMirrored() ? -1 : 1);
             for (int slot = 0; slot < AHEAD; slot++) {
                 int index = at + 1 + slot;
-                ahead[slot].setTranslationX((index - 1 - moved) * step);
+                float dx = (index - 1 - moved) * step;
+                ahead[slot].setTranslationX(dx);
+                aheadRank[slot].setTranslationX(dx);
             }
         }
 
@@ -279,7 +400,9 @@ final class RowsView {
         static final int HIGH_NAME_Y = 946;
 
         private final TextView title;
+        private final Cards.Rank behindRank;
         private final Cards.Poster behind;
+        private final Cards.Rank[] ranks = new Cards.Rank[NEXT_POSTERS];
         private final Cards.Poster[] posters = new Cards.Poster[NEXT_POSTERS];
 
         Next(Context context, Art.Source pictures) {
@@ -288,10 +411,19 @@ final class RowsView {
             setAlpha(0.5f);
             title = Type.line(context, 32, Type.BOLD, Color.WHITE);
             addView(title, RefLayout.at(Round.PAGE_EDGE, LOW_NAME_Y));
+            behindRank = new Cards.Rank(context);
+            behindRank.setVisibility(GONE);
+            addView(behindRank, RefLayout.at(TOP10_CARD_X - TOP10_STEP - TOP10_RANK_OFFSET, LOW_Y,
+                    Cards.Rank.WIDE, Cards.Rank.HIGH));
             behind = new Cards.Poster(context, pictures);
             addView(behind, RefLayout.at(Round.PAGE_EDGE - STEP, LOW_Y,
                     Cards.Poster.WIDE, Cards.Poster.HIGH));
             for (int slot = 0; slot < NEXT_POSTERS; slot++) {
+                ranks[slot] = new Cards.Rank(context);
+                ranks[slot].setVisibility(GONE);
+                addView(ranks[slot], RefLayout.at(
+                        TOP10_CARD_X + slot * TOP10_STEP - TOP10_RANK_OFFSET, LOW_Y,
+                        Cards.Rank.WIDE, Cards.Rank.HIGH));
                 posters[slot] = new Cards.Poster(context, pictures);
                 addView(posters[slot], RefLayout.at(Round.PAGE_EDGE + slot * STEP, LOW_Y,
                         Cards.Poster.WIDE, Cards.Poster.HIGH));
@@ -304,25 +436,49 @@ final class RowsView {
                 return;
             }
             setVisibility(VISIBLE);
+            boolean ranked = row.isRanked();
             title.setText(row.title);
             Says.onto(title, Says.means(row.title));
             int top = high ? HIGH_Y : LOW_Y;
             move(title, Round.PAGE_EDGE, high ? HIGH_NAME_Y : LOW_NAME_Y);
             boolean hasBehind = at > 0;
             behind.setVisibility(hasBehind ? VISIBLE : GONE);
+            behindRank.setVisibility(hasBehind && ranked ? VISIBLE : GONE);
             if (hasBehind) {
                 behind.show(row.at(at - 1));
-                move(behind, Round.PAGE_EDGE - STEP, top);
+                int bx = ranked ? TOP10_CARD_X - TOP10_STEP : Round.PAGE_EDGE - STEP;
+                move(behind, bx, top);
+                if (ranked) {
+                    behindRank.show(at);
+                    move(behindRank, bx - TOP10_RANK_OFFSET, top);
+                }
             }
             for (int slot = 0; slot < NEXT_POSTERS; slot++) {
                 Feed.Card card = row.at(at + slot);
                 posters[slot].setVisibility(card == null ? GONE : VISIBLE);
+                ranks[slot].setVisibility(card != null && ranked ? VISIBLE : GONE);
                 if (card != null) {
                     posters[slot].show(card);
-                    move(posters[slot], Round.PAGE_EDGE + slot * STEP, top);
+                    int px = ranked ? TOP10_CARD_X + slot * TOP10_STEP : Round.PAGE_EDGE + slot * STEP;
+                    move(posters[slot], px, top);
+                    if (ranked) {
+                        ranks[slot].show(at + 1 + slot);
+                        move(ranks[slot], px - TOP10_RANK_OFFSET, top);
+                    }
                 }
             }
             requestLayout();
+        }
+
+        void mirror(boolean rtl) {
+            setMirrored(rtl);
+            title.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            behind.mirror(rtl);
+            behindRank.mirror(rtl);
+            for (int slot = 0; slot < NEXT_POSTERS; slot++) {
+                posters[slot].mirror(rtl);
+                ranks[slot].mirror(rtl);
+            }
         }
 
         private void move(View child, int refX, int refY) {

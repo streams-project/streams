@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -34,7 +35,7 @@ private const val GROW_MS = 200
 
 /** One profile in the column. The one in focus grows in place, with its name and the pencil. */
 @Composable
-fun ProfileRow(person: Profile, on: Boolean, pencil: Boolean, server: String) {
+fun ProfileRow(person: Profile, on: Boolean, pencil: Boolean, server: String, words: Map<String, String> = emptyMap()) {
     val time = tween<androidx.compose.ui.unit.Dp>(GROW_MS, easing = Glide)
     val size by animateDpAsState((if (on) FACE_LARGE else FACE_SMALL).ref, time, label = "size")
     val left by animateDpAsState((if (on) 193 else 225).ref, time, label = "left")
@@ -55,6 +56,27 @@ fun ProfileRow(person: Profile, on: Boolean, pencil: Boolean, server: String) {
         }
         Box(Modifier.offset(left, 0.ref).size(size)) {
             Face(person, if (on) FACE_LARGE else FACE_SMALL, server, Modifier.size(size))
+            if (person.kids) {
+                val badge = words["profile.badge.kids"].orEmpty()
+                if (badge.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.ref)
+                            .background(Color.Black.copy(alpha = 0.72f), shapeOf(Round.chip))
+                            .padding(horizontal = 8.ref, vertical = 2.ref),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            badge.uppercase(),
+                            color = Color.White,
+                            fontSize = (if (on) 18 else 14).refType,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
             if (on && !pencil) {
                 Box(Modifier.size(size).border(4.ref, Color.White, Round.face))
             }
