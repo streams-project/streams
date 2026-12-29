@@ -13,7 +13,7 @@ struct MoreLike: View {
     var body: some View {
         let tiles = data.moreLikeThis ?? []
         ZStack(alignment: .topLeading) {
-            Color.black
+            Back
             PosterGrid(pictures: shell.pictures, tiles: tiles, focus: at, left: 566, top: 232, words: seen.words)
             // The facts follow the name, however many lines it takes.
             VStack(alignment: .leading, spacing: 20.ref) {

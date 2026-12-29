@@ -22,7 +22,7 @@ public struct Television: View {
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
         return ZStack {
-            Color.black
+            Back
             // Under the opening the first screen is built and loading, and drawn once the first stage is over.
             screens(seen)
                 .opacity(opening.shown || opening.opened ? 1 : 0)
@@ -37,6 +37,7 @@ public struct Television: View {
         .onChange(of: seen.route?.target) { _, target in
             if let target, ![.wait, .profiles, .start, .signIn].contains(target) { inside = true }
         }
+        .onChange(of: seen.active) { _, _ in search = SearchState() }
     }
 
     @ViewBuilder
@@ -70,7 +71,7 @@ public struct Television: View {
                     UpgradeProblem(seen: seen)
                 case .home, .kidsHome, .screen:
                     BrowseOrProblem(shell: shell, seen: seen)
-                        .id("\(seen.route.flatMap { $0.hasScreen ? $0.screen : nil }?.word ?? "home") \(seen.route?.genre ?? "")")
+                        .id("\(seen.active ?? "") \(seen.route?.target.rawValue ?? 0) \(seen.route?.screen.word ?? "") \(seen.route?.genre ?? "")")
                 case .wait:
                     Color.clear
                 default:

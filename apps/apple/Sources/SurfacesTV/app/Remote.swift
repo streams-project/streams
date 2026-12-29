@@ -30,7 +30,7 @@ public struct RemoteReceiver: UIViewRepresentable {
         let view = RemoteUIView()
         view.handler = press
         view.on = on && !covered
-        view.says(says)
+        view.says(view.on ? says : "")
         return view
     }
 
@@ -39,7 +39,7 @@ public struct RemoteReceiver: UIViewRepresentable {
         view.handler = press
         // Under the opening a screen keeps its place but takes no keys, and takes them back after.
         view.on = on && !covered
-        view.says(says)
+        view.says(view.on ? says : "")
     }
 }
 

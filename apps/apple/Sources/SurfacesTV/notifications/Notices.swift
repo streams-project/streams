@@ -104,7 +104,7 @@ public struct Notices: View {
         let bare = spot.feed.items.isEmpty
 
         return ZStack(alignment: .topLeading) {
-            Color.black
+            Back
             // The count is the one thing about this screen that is not on a line of it, and
             // `say.notifications_unread` is the words this project already had for it: the phone
             // says them on the bell it has and the television had no caller for them at all.

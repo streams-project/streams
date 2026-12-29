@@ -29,7 +29,7 @@ private struct ProblemView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Back
             VStack(spacing: 0) {
                 // What went wrong, then what to do about it. The heading is a heading so a reader
                 // can jump to it; the line under it is read as it stands.
@@ -123,7 +123,7 @@ public struct BrowseOrProblem: View {
     public var body: some View {
         let hasScreen = screenHere(seen)
 
-        if timedOut && !hasScreen {
+        if (seen.offline || timedOut) && !hasScreen {
             let line = seen.notice.map { $0.isEmpty ? (seen.words["problem.offline.help"] ?? "") : $0 }
                 ?? (seen.words["problem.offline.help"] ?? "")
             ProblemView(
@@ -140,7 +140,8 @@ public struct BrowseOrProblem: View {
             Browse(shell: shell, seen: seen)
                 .task(id: "\(seen.route?.target.hashValue ?? 0)-\(hasScreen)-\(attempts)") {
                     if !hasScreen {
-                        try? await Task.sleep(nanoseconds: offlineWaitS)
+                        do { try await Task.sleep(nanoseconds: offlineWaitS) }
+                        catch { return }
                         timedOut = true
                     } else {
                         timedOut = false
