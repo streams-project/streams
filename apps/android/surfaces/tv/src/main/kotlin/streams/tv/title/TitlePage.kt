@@ -4,6 +4,7 @@ import streams.shared.Art
 import streams.shared.wide
 import streams.shared.isSeries
 import streams.shared.fill
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,7 +95,12 @@ private fun playWord(data: TitleDetail, words: Map<String, String>): String {
 
 @Composable
 fun TitlePage(shell: Shell, seen: Seen) {
-    val data = seen.detail?.takeIf { it.title == seen.route?.title } ?: return
+    val data = seen.detail?.takeIf { it.title == seen.route?.title }
+    if (data == null) {
+        BackHandler { shell.back() }
+        Box(Modifier.fillMaxSize().background(Back))
+        return
+    }
     // Keep the page, menu line and sub-screen focus across Watch round-trips for this profile and title.
     val pages = LocalPages.current
     val memoryKey = "${seen.active} title ${data.title.text}"
@@ -269,7 +275,7 @@ private fun Summary(
             fontSize = 28.refType,
             lineHeight = 38.refType,
             color = Color.White.copy(alpha = 0.85f),
-            maxLines = 4,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             style = storyStyle(),
         )

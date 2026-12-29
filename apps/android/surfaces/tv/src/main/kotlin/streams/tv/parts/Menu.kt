@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
@@ -65,9 +68,12 @@ fun Menu(lines: List<MenuLine>, focus: Int, modifier: Modifier = Modifier, width
                 }
                 Text(
                     line.word,
-                    Modifier.align(Alignment.CenterStart).offset(wordsAt.ref),
+                    Modifier.align(Alignment.CenterStart).padding(start = wordsAt.ref, end = 24.ref),
                     color = ink,
                     fontSize = 30.refType,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

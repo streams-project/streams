@@ -9,16 +9,20 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,30 +38,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
 import contract.Address
 import contract.v1.Episode
+import contract.v1.ImageRole
 import contract.v1.Season
 import contract.v1.SeasonSummary
 import contract.v1.TitleDetail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
+import streams.shared.Accent
+import streams.shared.AgeTicket
 import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.Raised
 import streams.shared.ref
 import streams.shared.refType
+import streams.tv.parts.AgeLabel
 
-private const val CARD_X = 776
-private const val CARD_Y = 140
+private const val CARD_X = 775
+private const val CARD_Y = 138
+private const val CARD_WIDE = 459
+private const val CARD_HIGH = 261
 private const val CARD_STEP = 284
-private const val WORDS_X = 1268
+private const val WORDS_X = 1271
+private const val SEASON_HIGH = 62
 private const val MOVE_MS = 240
 private const val NEAR = 4
 
@@ -66,20 +80,32 @@ private val CardFoot = Brush.verticalGradient(0.5f to Color.Transparent, 1f to C
 @Composable
 private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: String, on: Boolean, modifier: Modifier) {
     val shape = shapeOf(Round.card)
-    Box(modifier.fillMaxWidth().height(256.ref).saysItsWords(on)) {
-        Box(Modifier.offset(CARD_X.ref, 0.ref).size(456.ref, 256.ref).clip(shape).background(Raised)) {
+    val percent = if (episode.hasPercent()) episode.percent.coerceIn(0, 100) else 0
+    Box(modifier.fillMaxWidth().height(CARD_HIGH.ref).saysItsWords(on)) {
+        Box(Modifier.offset(CARD_X.ref, 0.ref).size(CARD_WIDE.ref, CARD_HIGH.ref).clip(shape).background(Raised)) {
             // The still is the episode that is named and described beside it.
-            Art(wide(episode.imagesList), Modifier.fillMaxSize().decoration(), 456.ref, 256.ref)
+            Art(wide(episode.imagesList), Modifier.fillMaxSize().decoration(), CARD_WIDE.ref, CARD_HIGH.ref)
             Box(Modifier.fillMaxSize().background(CardFoot).decoration())
             Text(
                 label,
-                Modifier.align(Alignment.BottomStart).padding(start = 20.ref, bottom = 14.ref),
+                Modifier.align(Alignment.BottomStart).padding(start = 20.ref, bottom = if (percent > 0) 20.ref else 14.ref),
                 fontSize = 24.refType,
                 fontWeight = FontWeight.Medium,
             )
+            if (percent > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(6.ref)
+                        .background(Color.White.copy(alpha = 0.28f)),
+                ) {
+                    Box(Modifier.fillMaxWidth(percent / 100f).fillMaxHeight().background(Accent))
+                }
+            }
             if (on) Box(Modifier.fillMaxSize().border(4.ref, Color.White, shape))
         }
-        Column(Modifier.offset(WORDS_X.ref, 44.ref).width(590.ref)) {
+        Column(Modifier.offset(WORDS_X.ref, 44.ref).width(580.ref)) {
             Text(episode.name, fontSize = 30.refType, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 episode.overview.orEmpty(),
@@ -233,6 +259,9 @@ internal fun Episodes(
     }
     val step = with(LocalDensity.current) { CARD_STEP.ref.toPx() }
     val moved by animateFloatAsState(card.toFloat(), tween(MOVE_MS, easing = Glide), label = "cards")
+    val seasonFocus = if (inList) line else chosen
+    val seasonStep = with(LocalDensity.current) { SEASON_HIGH.ref.toPx() }
+    val seasonMoved by animateFloatAsState(maxOf(0, seasonFocus - 8).toFloat(), tween(MOVE_MS, easing = Glide), label = "seasons")
 
     BackHandler(onBack = leave)
 
@@ -287,36 +316,82 @@ internal fun Episodes(
         episodes.getOrNull(card)?.name
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).remote(here.orEmpty(), @DontMemoize { press(it) })) {
-        // The facts follow the name, however many lines it takes; the seasons keep their place.
+    val logo = data.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
+    var logoFailed by remember(logo) { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize().background(Back).remote(here.orEmpty(), @DontMemoize { press(it) })) {
+        // Subtle atmospheric wash from the title backdrop behind the two columns (05-episodes-screen).
+        wide(data.imagesList)?.let { backdrop ->
+            Art(backdrop, Modifier.fillMaxSize(), 1920.ref, 1080.ref)
+            Box(Modifier.fillMaxSize().background(Back.copy(alpha = 0.86f)))
+        }
+        // The facts follow the logo or name; the seasons keep their place at y 346.
         Column(Modifier.offset(PAGE_EDGE.ref, 70.ref).width(640.ref), verticalArrangement = Arrangement.spacedBy(20.ref)) {
-            Text(
-                data.name,
-                fontSize = 56.refType,
-                lineHeight = 62.refType,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = storyStyle(),
-            )
+            if (logo != null && !logoFailed) {
+                Box(Modifier.size(480.ref, 130.ref), contentAlignment = Alignment.BottomStart) {
+                    AsyncImage(
+                        logo,
+                        data.name,
+                        Modifier.sizeIn(maxWidth = 480.ref, maxHeight = 130.ref),
+                        alignment = Alignment.BottomStart,
+                        contentScale = ContentScale.Fit,
+                        onError = { logoFailed = true },
+                    )
+                }
+            } else {
+                Text(
+                    data.name,
+                    fontSize = 56.refType,
+                    lineHeight = 62.refType,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = storyStyle(),
+                )
+            }
             Facts(data, words)
         }
-        Column(Modifier.offset(PAGE_EDGE.ref, 346.ref)) {
-            seasons.forEachIndexed { index, season ->
-                SeasonLine(words, season, index == chosen, inList && index == line)
+        Box(Modifier.offset(PAGE_EDGE.ref, 346.ref).size(546.ref, (1080 - 346 - 48).ref).clipToBounds()) {
+            Column(
+                Modifier
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                    .graphicsLayer { translationY = -seasonMoved * seasonStep },
+            ) {
+                seasons.forEachIndexed { index, season ->
+                    SeasonLine(words, season, index == chosen, inList && index == line)
+                }
             }
         }
-        Box(Modifier.offset(0.ref, CARD_Y.ref).graphicsLayer { translationY = -moved * step }) {
-            episodes.forEachIndexed { index, episode ->
-                if (index in card - 1..card + NEAR) {
-                    key(episode.number) {
-                        EpisodeCard(
-                            words,
-                            episode,
-                            words["title.episode"].orEmpty().fill("n", episode.number),
-                            !inList && index == card,
-                            Modifier.offset(0.ref, (index * CARD_STEP).ref),
-                        )
+        seasons.getOrNull(chosen)?.let { activeSeason ->
+            Row(
+                Modifier.offset(CARD_X.ref, 72.ref),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.ref),
+            ) {
+                Text(
+                    words["title.season.number"].orEmpty().fill("n", activeSeason.number),
+                    fontSize = 32.refType,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+                ageOf(data, words)?.let {
+                    AgeTicket(it.label, it.colours, AgeLabel.TYPE.refType, unit = 1.ref)
+                }
+            }
+        }
+        Box(Modifier.offset(0.ref, CARD_Y.ref).fillMaxWidth().height((1080 - CARD_Y).ref).clipToBounds()) {
+            Box(Modifier.graphicsLayer { translationY = -moved * step }) {
+                episodes.forEachIndexed { index, episode ->
+                    if (index in card - 1..card + NEAR) {
+                        key(episode.number) {
+                            EpisodeCard(
+                                words,
+                                episode,
+                                words["title.episode"].orEmpty().fill("n", episode.number),
+                                !inList && index == card,
+                                Modifier.offset(0.ref, (index * CARD_STEP).ref),
+                            )
+                        }
                     }
                 }
             }
