@@ -66,13 +66,28 @@ class SearchTest {
             ))
             .build().toByteArray()
 
+    private fun recommendedBody(vararg names: String, title: String = words.getValue("search.recommended")): ByteArray = Screen.newBuilder()
+        .setName(ScreenName.SCREEN_NAME_SEARCH)
+        .setTtlS(60)
+        .addSections(
+            Section.newBuilder()
+                .setId("recommended")
+                .setKind(SectionKind.SECTION_KIND_GRID)
+                .setTitle(title)
+                .addAllTiles(names.mapIndexed { index, name ->
+                    Tile.newBuilder().setName(name).setTitle(requireNotNull(titleKey("movie:${index + 1}"))).build()
+                })
+                .build(),
+        )
+        .build().toByteArray()
+
     private fun answerBlankSetup(shell: Showing, vararg recommended: String) {
-        shell.answerWhere(200, screenBody("Home Offer One", "Home Offer Two")) { it == "/v1/screens/home" }
+        shell.answerWhere(200, recommendedBody("Home Offer One", "Home Offer Two")) { it == "/v1/screens/search" }
         shell.answerWhere(200, suggestBody(*recommended)) { it == "/v1/search/suggest?q=" }
     }
 
     @Test
-    fun `blank query loads home fallback titles and immediate suggest mix`() {
+    fun `blank query loads recommended titles from search screen and never falls back to home`() {
         val seen = searchSeen()
         val shell = Showing(seen)
         val state = SearchState()
@@ -80,7 +95,8 @@ class SearchTest {
         compose.setContent { Brand { SearchScreen(shell, seen, state) } }
         compose.mainClock.advanceTimeByFrame()
 
-        assertTrue("expected /v1/screens/home in ${shell.asks}", "/v1/screens/home" in shell.asks)
+        assertTrue("expected /v1/screens/search in ${shell.asks}", "/v1/screens/search" in shell.asks)
+        assertFalse("must never borrow /v1/screens/home: ${shell.asks}", "/v1/screens/home" in shell.asks)
         assertTrue("expected /v1/search/suggest?q= in ${shell.asks}", "/v1/search/suggest?q=" in shell.asks)
         answerBlankSetup(shell, "Lantern Hill", "The Long Quiet")
         compose.mainClock.advanceTimeByFrame()
@@ -93,6 +109,24 @@ class SearchTest {
 
         compose.onNodeWithContentDescription("Home Offer One").performClick()
         assertEquals(listOf(titleAddress(requireNotNull(titleKey("movie:1")))), shell.went)
+    }
+
+    @Test
+    fun `search screen handles 404 on recommended endpoint without falling back to home`() {
+        val seen = searchSeen()
+        val shell = Showing(seen)
+        val state = SearchState()
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Brand { SearchScreen(shell, seen, state) } }
+        compose.mainClock.advanceTimeByFrame()
+
+        shell.answerWhere(404, ByteArray(0)) { it == "/v1/screens/search" }
+        shell.answerWhere(200, suggestBody()) { it == "/v1/search/suggest?q=" }
+        compose.mainClock.advanceTimeByFrame()
+
+        assertTrue(state.offered.isEmpty())
+        assertFalse("/v1/screens/home" in shell.asks)
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
     }
 
     @Test
@@ -251,7 +285,7 @@ class SearchTest {
         val shell = Showing(seen)
         compose.setContent { Root(shell, tv = false) }
         compose.waitForIdle()
-        assertTrue("/v1/screens/home" in shell.asks)
+        assertTrue("/v1/screens/search" in shell.asks)
         assertTrue("/v1/search/suggest?q=" in shell.asks)
         assertTrue(compose.onAllNodesWithText(words.getValue("nav.search")).fetchSemanticsNodes().isNotEmpty())
     }

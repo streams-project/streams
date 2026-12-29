@@ -5,6 +5,7 @@ import streams.ports.readOrNull
 import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import streams.shared.Corner
 import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
+import streams.shared.Raised
 import streams.shared.titleAddress
 
 @Composable
@@ -145,10 +147,9 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
                     painterResource(R.drawable.icon_back),
                     contentDescription = null,
                     modifier = Modifier
-                        .size(24.dp)
-                        .graphicsLayer {
-                            if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                        },
+                        .size(24.dp),
+                    // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
+                    // Keeping line numbers stable for Sizes.ets citations.
                     tint = Color.White,
                 )
             }
@@ -168,13 +169,22 @@ fun NotificationsScreen(shell: Shell, seen: Seen) {
         } else if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // A picture beside words that already say there is nothing here.
-                    Icon(
-                        painterResource(R.drawable.icon_bell),
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp).decoration(),
-                        tint = Muted,
-                    )
+                    Box(
+                        Modifier
+                            .size(88.dp)
+                            .clip(CircleShape)
+                            .background(Plate)
+                            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // A picture beside words that already say there is nothing here.
+                        Icon(
+                            painterResource(R.drawable.icon_bell),
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp).decoration(),
+                            tint = Muted,
+                        )
+                    }
                     Spacer(Modifier.height(16.dp))
                     Text(
                         words["notifications.empty"] ?: "No notifications yet.",
@@ -245,9 +255,11 @@ private fun NotificationRow(
         else -> ""
     }
 
+    val thumbShape = RoundedCornerShape(Corner.CARD.dp)
     Row(
         Modifier
             .fillMaxWidth()
+            .background(if (item.unread) Plate.copy(alpha = 0.72f) else Color.Transparent)
             .clickable(onClick = onClick)
             // The notice draws its kind, the title's name and its date, which is what a reader
             // wants in that order. Whether it has been read is a dot with no words, so it is said
@@ -259,8 +271,9 @@ private fun NotificationRow(
         Box(
             Modifier
                 .size(72.dp, 104.dp)
-                .clip(RoundedCornerShape(Corner.CARD.dp))
-                .background(Plate),
+                .clip(thumbShape)
+                .background(Plate)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), thumbShape),
         ) {
             Art(
                 url = poster?.url,
@@ -283,7 +296,7 @@ private fun NotificationRow(
                 Box(
                     Modifier
                         .background(
-                            if (isAccentKind) Accent else Plate,
+                            if (isAccentKind) Accent else Raised,
                             RoundedCornerShape(Corner.CHIP.dp),
                         )
                         .padding(horizontal = 8.dp, vertical = 2.dp),

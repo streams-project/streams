@@ -104,7 +104,7 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
                 target == Target.TARGET_ACTIVATE -> ActivateScreen(shell, seen)
                 target == Target.TARGET_PROFILES -> Gate(shell, seen)
-                target == Target.TARGET_TITLE -> Title(shell, seen, tv = false)
+                target == Target.TARGET_TITLE -> Title(shell, seen, tv = false, openDownloads = openDownloads)
                 target == Target.TARGET_WATCH -> Watch(shell, seen, tv)
                 target == Target.TARGET_NOT_FOUND -> ProblemScreen(
                     heading = seen.words["problem.not_found"].orEmpty(),
@@ -118,10 +118,12 @@ fun Root(shell: Shell, tv: Boolean) {
                     action = null,
                     onAction = null,
                 )
+                target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NEW ->
+                    NewPopularScreen(shell, seen, openDownloads)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NOTIFICATIONS ->
                     NotificationsScreen(shell, seen)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SEARCH ->
-                    SearchScreen(shell, seen, search)
+                    SearchScreen(shell, seen, search, openDownloads)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_MINE ->
                     MineScreen(shell, seen, openDownloads)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SETTINGS ->

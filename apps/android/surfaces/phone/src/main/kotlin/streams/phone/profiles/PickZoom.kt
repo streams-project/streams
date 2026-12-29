@@ -2,7 +2,6 @@ package streams.phone.profiles
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,7 +21,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.v1.Profile
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import streams.shared.Face
 import kotlin.math.roundToInt
 
@@ -48,15 +49,21 @@ fun PickZoom(
     val targetCenterY = with(density) { (screenHeight * 0.44f).toPx() }
 
     LaunchedEffect(profile) {
-        // Phase 1: Grow to 176 dp and move to center
-        sizeAnim.animateTo(
-            targetValue = 176f,
-            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-        )
-        yCenterAnim.animateTo(
-            targetValue = targetCenterY,
-            animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
-        )
+        // Phase 1: Grow to 176 dp and lift to center concurrently (400 ms total).
+        coroutineScope {
+            launch {
+                sizeAnim.animateTo(
+                    targetValue = 176f,
+                    animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+                )
+            }
+            launch {
+                yCenterAnim.animateTo(
+                    targetValue = targetCenterY,
+                    animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+                )
+            }
+        }
 
         // Phase 2: Hold at full size
         delay(400)

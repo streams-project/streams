@@ -79,9 +79,9 @@ fun TopBar(
                 Icon(
                     painterResource(R.drawable.icon_back),
                     null,
-                    Modifier.size(24.dp).graphicsLayer {
-                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                    },
+                    // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
+                    // Keeping line numbers stable for Sizes.ets citations.
+                    Modifier.size(24.dp),
                     tint = Color.White,
                 )
             } else {

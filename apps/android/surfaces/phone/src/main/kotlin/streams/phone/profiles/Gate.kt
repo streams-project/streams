@@ -246,15 +246,26 @@ fun Gate(shell: Shell, seen: Seen) {
                     }
 
                     !compactTallPortrait -> {
-                        val artHeight = (screenHeight * 0.36f).coerceIn(160.dp, 360.dp)
+                        val isPortraitTablet = screenWidth >= 600.dp
+                        val artHeight = if (isPortraitTablet) {
+                            (screenHeight * 0.48f).coerceIn(280.dp, 600.dp)
+                        } else {
+                            (screenHeight * 0.36f).coerceIn(160.dp, 360.dp)
+                        }
                         val sheetHeightPx = with(density) { (screenHeight - artHeight).coerceAtLeast(240.dp).toPx() }
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxWidth().height(artHeight)) {
+                        val scaledRadius = if (isPortraitTablet) {
+                            (1465f * (screenWidth.value / 411f) * (screenWidth.value / 411f)).dp
+                        } else {
+                            1465.dp
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                            // Extend art slightly behind the curved sheet top to avoid any horizontal seam.
+                            Box(Modifier.fillMaxWidth().height(artHeight + 20.dp)) {
                                 GateArtArea(
                                     artUrl = artUrl,
                                     tint = tintState,
                                     zoomScale = zoomAnim.value,
-                                    height = artHeight,
+                                    height = artHeight + 20.dp,
                                 )
                                 Crossfade(
                                     targetState = activeTitle,
@@ -263,16 +274,17 @@ fun Gate(shell: Shell, seen: Seen) {
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .padding(bottom = 16.dp),
+                                        .padding(bottom = if (isPortraitTablet) 36.dp else 28.dp),
                                 ) { title ->
                                     GateTitleBlock(title = title, seen = seen)
                                 }
                             }
                             Box(
                                 Modifier
-                                    .weight(1f)
                                     .fillMaxWidth()
-                                    .clip(ArcSheetShape(sagDp = 15.2.dp, radiusDp = 1465.dp))
+                                    .height((screenHeight - artHeight).coerceAtLeast(240.dp))
+                                    .offset(y = artHeight)
+                                    .clip(ArcSheetShape(sagDp = 15.2.dp, radiusDp = scaledRadius))
                                     .background(tintState.sheetBrush(sheetHeightPx)),
                             ) {
                                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.10f)))
@@ -281,8 +293,11 @@ fun Gate(shell: Shell, seen: Seen) {
                                         .fillMaxSize()
                                         .navigationBarsPadding()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                                        .padding(horizontal = 24.dp, vertical = if (isPortraitTablet) 40.dp else 28.dp),
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        if (isPortraitTablet) 28.dp else 20.dp,
+                                        if (isPortraitTablet) Alignment.CenterVertically else Alignment.Top,
+                                    ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(

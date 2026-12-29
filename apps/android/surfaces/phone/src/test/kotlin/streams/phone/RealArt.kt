@@ -46,6 +46,20 @@ internal object RealArt {
         whole.recycle()
         file.toURI().toString()
     }
+
+    /** Every scene written into [folder] at a 16:9 widescreen shape for backdrops, stills, and cards. */
+    fun backdrops(folder: File): Map<String, String> = CUTS.mapValues { (name, cut) ->
+        val (path, _) = cut
+        val whole = requireNotNull(BitmapFactory.decodeFile(File(repoRoot(), "$ASSETS/$path").path)) { "$path does not decode" }
+        val targetHigh = minOf(whole.height, (whole.width * 9f / 16f).toInt())
+        val top = ((whole.height - targetHigh) / 2).coerceAtLeast(0)
+        val cropped = Bitmap.createBitmap(whole, 0, top, whole.width, targetHigh)
+        val file = File(folder, "real-wide-$name.png")
+        FileOutputStream(file).use { cropped.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        cropped.recycle()
+        whole.recycle()
+        file.toURI().toString()
+    }
 }
 
 private val brandFile by lazy { JSONObject(File(repoRoot(), "brand.json").readText()) }
