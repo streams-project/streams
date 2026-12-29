@@ -103,15 +103,35 @@ pub async fn install(cache: &Path) -> Result<PathBuf> {
     tar::Archive::new(GzDecoder::new(archive.as_slice()))
         .unpack(&unpacking)
         .context("the database archive did not unpack")?;
-    let placed = std::fs::rename(unpacking.join(&name), cache.join(&name));
+    let placed = place(&unpacking.join(&name), &cache.join(&name), &unpacking);
     let _ = std::fs::remove_dir_all(&unpacking);
-    // Another start can finish first, and then its copy is the one in place.
-    if let Err(error) = placed
-        && !bin.join("postgres").exists()
-    {
-        return Err(error.into());
-    }
+    placed?;
     Ok(bin)
+}
+
+/// Whether a folder holds a database that can start.
+fn whole(folder: &Path) -> bool {
+    folder.join("bin").join("postgres").exists()
+}
+
+/// Puts an unpacked database where it belongs. Another start can finish first, and then its copy
+/// stays. A folder with no database program in it is what an interrupted delete or a trimmed cache
+/// leaves behind: it could never start and would block every later install, so it makes way.
+fn place(unpacked: &Path, home: &Path, scratch: &Path) -> Result<()> {
+    let Err(first) = std::fs::rename(unpacked, home) else {
+        return Ok(());
+    };
+    if whole(home) {
+        return Ok(());
+    }
+    if !home.is_dir() {
+        return Err(first.into());
+    }
+    std::fs::rename(home, scratch.join("replaced")).context("the broken database stays put")?;
+    match std::fs::rename(unpacked, home) {
+        Err(_) if whole(home) => Ok(()),
+        other => other.context("the database did not move into place"),
+    }
 }
 
 /// The cached pinned Postgres `bin` folder if unpacked in `cache`.
@@ -715,5 +735,35 @@ mod tests {
         assert!(sock_url.starts_with("postgres://postgres:pw@localhost:5433/postgres?host="));
         assert!(sock_url.contains("%2F"));
         let _ = std::fs::remove_dir_all(&sock_dir);
+    }
+
+    fn placing(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("placing_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (scratch, home) = (root.join("scratch"), root.join("home"));
+        let unpacked = scratch.join("database");
+        std::fs::create_dir_all(unpacked.join("bin")).expect("folders");
+        std::fs::write(unpacked.join("bin/postgres"), "new").expect("a program");
+        (unpacked, home, scratch)
+    }
+
+    #[test]
+    fn a_half_deleted_database_folder_makes_way_for_a_whole_one() {
+        let (unpacked, home, scratch) = placing("half");
+        std::fs::create_dir_all(home.join("lib")).expect("folders");
+        std::fs::write(home.join("lib/left_over"), "old").expect("a file");
+        place(&unpacked, &home, &scratch).expect("it moves in");
+        assert!(whole(&home));
+        assert!(!home.join("lib").exists());
+    }
+
+    #[test]
+    fn a_whole_database_another_start_placed_first_stays() {
+        let (unpacked, home, scratch) = placing("whole");
+        std::fs::create_dir_all(home.join("bin")).expect("folders");
+        std::fs::write(home.join("bin/postgres"), "theirs").expect("a program");
+        place(&unpacked, &home, &scratch).expect("theirs is kept");
+        let kept = std::fs::read_to_string(home.join("bin/postgres")).expect("the program");
+        assert_eq!(kept, "theirs");
     }
 }
