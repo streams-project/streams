@@ -17,6 +17,7 @@ export { ABI_VERSION, ADDRESS, WIRE_VERSION } from "../../../platform/contract/g
 export type {
   Account,
   Action,
+  AgeMark,
   Attempt,
   Badge,
   CodeSend,

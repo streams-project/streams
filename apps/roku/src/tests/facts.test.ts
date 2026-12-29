@@ -15,7 +15,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { TitleDetail } from "../contract";
-import { facts, lengthWord } from "../facts";
+import { ageOf, facts, factsWithoutAge, lengthWord } from "../facts";
+import { AGE_INK, ageInkOf, ageInkOfLabel } from "../parts";
 
 /** The repository root, four folders up from `apps/roku/src/tests`. */
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -145,5 +146,29 @@ describe("how long a title runs", () => {
     const ar = strings("ar");
     expect(ar["title.length.both"]).toBe("{hours} و{minutes}");
     expect(lengthWord(ar, 101, "ar").indexOf("و")).toBeGreaterThan(0);
+  });
+});
+
+describe("age ticket colours and separation from dotted facts", () => {
+  it("separates dotted facts from the age ticket and respects server tone", () => {
+    const film = fixture("valid", "TitleDetail.film.json");
+    const marked: TitleDetail = { ...film, age: { label: "15", tone: "pink" } };
+    expect(factsWithoutAge(marked, en, "en")).toEqual([
+      "Drama",
+      "2024",
+      "⁨1⁩ hour ⁨41⁩ minutes",
+    ]);
+    const age = ageOf(marked, en);
+    expect(age?.label).toBe("15");
+    expect(ageInkOf(age!.mark)).toEqual(AGE_INK.pink);
+  });
+
+  it("falls back to label lookup only when the server tone is unknown", () => {
+    expect(ageInkOf({ label: "15", tone: "red" })).toEqual(AGE_INK.red);
+    expect(ageInkOf({ label: "15", tone: "future_tone" })).toEqual(AGE_INK.pink);
+    expect(ageInkOfLabel("PG")).toEqual(AGE_INK.yellow);
+    expect(ageInkOfLabel("TV-14")).toEqual(AGE_INK.orange);
+    expect(ageInkOfLabel("U")).toEqual(AGE_INK.green);
+    expect(ageInkOfLabel("NR")).toEqual(AGE_INK.grey);
   });
 });

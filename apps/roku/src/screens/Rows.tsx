@@ -83,7 +83,7 @@ function ProgressBar(props: { percent: number; wide: number; y: number; rtl: boo
           translation={[across(0, fillWide(), props.rtl, trackWide()), 0]}
           width={fillWide()}
           height={PROGRESS_HIGH}
-          color={COLOUR.join}
+          color={COLOUR.accent}
           effect={<effect borderRadius={Math.trunc(PROGRESS_HIGH / 2)} />}
         />
       </group>

@@ -20,11 +20,11 @@
 import { Tween } from "@roku-sdk/components";
 import { For, Show, untrack, type JSX } from "@roku-sdk/solid";
 
-import type { Badge, TitleDetail } from "../contract";
+import type { AgeMark, Badge, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
-import { facts as factsOf } from "../facts";
+import { ageOf, facts as factsOf, factsWithoutAge } from "../facts";
 import { COLOUR, ROUND, across, alongLine } from "../numbers";
-import { BADGE, FACTS, PILL, badgeHigh, black } from "../parts";
+import { AGE_TICKET, BADGE, FACTS, PILL, ageInkOf, badgeHigh, black } from "../parts";
 import { textWide, laidOut } from "../type";
 import { KEY } from "../words";
 import { scaledFont } from "./remote";
@@ -70,6 +70,62 @@ export function SlideGroup(props: {
  * The dots carry no word, so they are drawn and never announced: a line that spoke them would read
  * "Drama dot 2024 dot one hour forty-one minutes".
  */
+export function ageTicketWide(label: string, scale = "1"): number {
+  const n = Number(scale);
+  const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  return Math.max(
+    Math.round(AGE_TICKET.minWide * factor),
+    Math.round(textWide(label, AGE_TICKET.type) * factor) + Math.round(AGE_TICKET.beside * factor) * 2,
+  );
+}
+
+/**
+ * The maturity ticket (`AgeTicket.kt` / `AgeLabel.java`).
+ * Honest Roku limitation: RSG `<rectangle>` has no concave path cutout for cinema-ticket notches,
+ * so Roku renders the exact dimensions, crisp 2 px corners, rim, and semantic `AgeInk` fill/ink.
+ */
+export function AgeTicket(props: {
+  label: string;
+  mark: AgeMark;
+  x: number;
+  y: number;
+  scale?: string;
+}) {
+  const colours = () => ageInkOf(props.mark);
+  const wide = (): number => ageTicketWide(props.label, props.scale);
+  const high = (): number => {
+    const n = Number(props.scale ?? "1");
+    const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+    return Math.round(AGE_TICKET.high * factor);
+  };
+  return (
+    <group translation={[props.x, props.y]}>
+      <rectangle
+        width={wide()}
+        height={high()}
+        color={colours().fill}
+        effect={
+          <effect
+            borderRadius={AGE_TICKET.corner}
+            borderWidth={1}
+            borderColor={black(AGE_TICKET.rimShare)}
+          />
+        }
+      />
+      <label
+        text={props.label}
+        width={wide()}
+        height={high()}
+        horizAlign="center"
+        vertAlign="center"
+        maxLines={1}
+        font={scaledFont("small", true, props.scale)}
+        color={colours().ink}
+      />
+    </group>
+  );
+}
+
 export function FactsLine(props: {
   detail: TitleDetail;
   words: Record<string, string>;
@@ -78,57 +134,98 @@ export function FactsLine(props: {
   y: number;
   /**
    * True on a right to left page. The line then starts `x` from the right of a frame `frame` wide
-   * and runs leftwards, and each dot sits on the far side of the word it follows.
+   * and runs leftwards (genre, year, seasons/length, then age ticket), with each dot strictly
+   * centered between its two neighbours.
    */
   rtl?: boolean;
   frame?: number;
 }) {
-  const said = (): string[] => factsOf(props.detail, props.words, props.language);
+  const scale = (): string => props.words[KEY.textScale] ?? "1";
   const scaleFactor = (): number => {
-    const n = Number(props.words[KEY.textScale] ?? "1");
+    const n = Number(scale());
     return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
   };
-  const size = (): number => Math.round(30 * scaleFactor());
-  const line = () => laidOut(said(), size(), FACTS.side * 2 + FACTS.dot);
+  const said = (): string[] => factsWithoutAge(props.detail, props.words, props.language);
+  const age = () => ageOf(props.detail, props.words);
+  const size = (): number => Math.round(FACTS.size * scaleFactor());
+  const lineHigh = (): number => Math.round(AGE_TICKET.high * scaleFactor());
   const rtl = (): boolean => props.rtl === true;
-  const places = (): { word: string; x: number; w: number; dot: number }[] => {
+
+  const layout = () => {
     const words = said();
-    const { at, wide } = line();
-    const wides = words.map((word) => textWide(word, size()));
-    const xs = alongLine(at, wides, wide, rtl());
-    return words.map((word, index) => {
+    const ticket = age();
+    // Bold system font runs ~12% wider than regular `textWide` estimates.
+    const wides = words.map((word) => textWide(word, Math.round(size() * 1.12)));
+    const dotStep = FACTS.side * 2 + FACTS.dot;
+    const at: number[] = [];
+    let cursor = 0;
+    for (let i = 0; i < words.length; i++) {
+      if (i > 0) cursor += dotStep;
+      at.push(cursor);
+      cursor += wides[i]!;
+    }
+    const ticketW = ticket !== null ? ageTicketWide(ticket.label, scale()) : 0;
+    let ticketRawX = cursor;
+    if (ticket !== null) {
+      if (words.length > 0) cursor += AGE_TICKET.before;
+      ticketRawX = cursor;
+      cursor += ticketW;
+    }
+    const total = cursor;
+    const xs = alongLine(at, wides, total, rtl());
+    const items = words.map((word, index) => {
       const x = xs[index] ?? 0;
       const w = wides[index] ?? 0;
+      // Dot sits strictly between item[index - 1] and item[index] in reading order
       const dot = rtl() ? x + w + FACTS.side : x - FACTS.side - FACTS.dot;
       return { word, x, w, dot };
     });
+    const ticketX = ticket !== null ? across(ticketRawX, ticketW, rtl(), total) : 0;
+    return { total, items, ticket, ticketX };
   };
+
   return (
-    <group translation={[across(props.x, line().wide, rtl(), props.frame), props.y]}>
-      <For each={places()}>
-        {(place: { word: string; x: number; w: number; dot: number }, index: () => number) => (
-          <group>
-            <Show when={index() > 0}>
-              <rectangle
-                translation={[place.dot, Math.round((size() - FACTS.dot) / 2)]}
-                width={FACTS.dot}
-                height={FACTS.dot}
-                color={COLOUR.muted}
-                effect={<effect borderRadius={FACTS.dot} />}
+    <Show when={layout().total > 0}>
+      <group translation={[across(props.x, layout().total, rtl(), props.frame), props.y]}>
+        <For each={layout().items}>
+          {(place: { word: string; x: number; w: number; dot: number }, index: () => number) => (
+            <group>
+              <Show when={index() > 0}>
+                <rectangle
+                  translation={[place.dot, Math.round((lineHigh() - FACTS.dot) / 2)]}
+                  width={FACTS.dot}
+                  height={FACTS.dot}
+                  color={COLOUR.muted}
+                  effect={<effect borderRadius={FACTS.dot} />}
+                />
+              </Show>
+              <label
+                text={place.word}
+                translation={[place.x, 0]}
+                width={place.w}
+                height={lineHigh()}
+                horizAlign={rtl() ? "right" : "left"}
+                vertAlign="center"
+                maxLines={1}
+                color={COLOUR.text}
+                font={scaledFont("small", true, scale())}
               />
-            </Show>
-            <label
-              text={place.word}
-              translation={[place.x, 0]}
-              width={rtl() ? place.w : undefined}
-              horizAlign={rtl() ? "right" : "left"}
-              color={COLOUR.text}
-              font={scaledFont("small", false, props.words[KEY.textScale])}
+            </group>
+          )}
+        </For>
+        <Show when={layout().ticket} keyed>
+          {(ticket: { label: string; mark: AgeMark }) => (
+            <AgeTicket
+              label={ticket.label}
+              mark={ticket.mark}
+              x={layout().ticketX}
+              y={0}
+              scale={scale()}
             />
-          </group>
-        )}
-      </For>
-    </group>
+          )}
+        </Show>
+      </group>
+    </Show>
   );
 }
 

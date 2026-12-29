@@ -211,6 +211,10 @@ export class Host implements Shell {
     return this.state;
   }
 
+  after(ms: number, run: () => void): Stop {
+    return this.fittings.clock.after(ms, run);
+  }
+
   watch(told: (seen: Seen) => void): void {
     this.watchers.push(told);
     told(this.state);

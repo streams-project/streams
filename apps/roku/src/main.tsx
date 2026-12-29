@@ -36,6 +36,7 @@ import { Help } from "./screens/Help";
 import { Lost } from "./screens/Lost";
 import { Notifications } from "./screens/Notifications";
 import { SCREEN_FOCUS_ID } from "./screens/remote";
+import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
 import { SignIn } from "./screens/SignIn";
 import { TitlePage } from "./screens/TitlePage";
@@ -81,6 +82,9 @@ export function App(props: {
           </Match>
           <Match when={target() === "screen" && seen().route?.screen === "notifications"}>
             <Notifications shell={props.shell} />
+          </Match>
+          <Match when={target() === "screen" && seen().route?.screen === "search"}>
+            <Search shell={props.shell} />
           </Match>
           <Match when={target() === "screen" && seen().route?.screen === "settings"}>
             <Settings shell={props.shell} />
@@ -132,6 +136,7 @@ export function reactiveShell(host: Host): Shell {
     ask: (path, reply) => host.ask(path, reply),
     send: (method, path, body, reply) => host.send(method, path, body, reply),
     speak: (language) => host.speak(language),
+    after: (ms, run) => host.after(ms, run),
   };
 }
 

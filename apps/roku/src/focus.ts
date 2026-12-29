@@ -10,7 +10,8 @@
 // time, and only a root page leaves the app
 // (`notes/187-tv-navigation-per-page-2026-11-08.md:16-19`, and its row "Browse" at line 44).
 
-import type { Section, Tile, TitleKey } from "./contract";
+import type { NavItem, Screen, Section, Tile, TitleKey } from "./contract";
+import { KEY, number as formatNumber, say } from "./words";
 import type { Word } from "./keys";
 import { REACH } from "./numbers";
 
@@ -202,5 +203,781 @@ export class PageFocus {
   withinReach(reach: number): boolean {
     if (this.rows.length === 0) return true;
     return this.where === "row" && this.row >= this.lastRow() - reach;
+  }
+}
+
+// ------------------------------------------------------------------------------------ Search
+
+/** Measured layout constants on the 1920x1080 TV grid (`LetterGrid.kt`, `Search.kt`, `PosterGrid.kt`). */
+export const SEARCH_ACROSS = 7;
+export const SEARCH_CELL = 62;
+export const SEARCH_STEP = 66;
+export const SEARCH_SETTLE_MS = 350;
+export const SEARCH_GENRES_LIMIT = 6;
+
+export const SEARCH_GRID_Y = 160;
+export const SEARCH_GENRES_WIDE = 440;
+export const SEARCH_RIGHT_X = 566;
+export const SEARCH_RIGHT_WIDE = 1280;
+export const SEARCH_HEADING_Y = 150;
+export const SEARCH_SUGGEST_Y = 212;
+export const SEARCH_SUGGEST_HIGH = 54;
+export const SEARCH_SUGGEST_GAP = 12;
+export const SEARCH_RESULTS_Y = 232;
+export const SEARCH_RESULTS_WITH_SUGGEST_Y = 288;
+
+/** Four-across portrait poster grid (`PosterGrid.kt:29-35`). */
+export const POSTERS_ACROSS = 4;
+export const POSTER_GRID_WIDE = 296;
+export const POSTER_GRID_HIGH = 414;
+export const POSTER_GRID_GAP = 10;
+
+/** English letters (28 chars = 4 full lines of 7) and digits/marks (14 chars = 2 full lines of 7). */
+export const ENGLISH_LETTERS = "abcdefghijklmnopqrstuvwxyz'-";
+export const DIGIT_KEYS = "1234567890-&:.";
+
+export type TopKey = "space" | "digits" | "globe" | "delete";
+
+export interface ColRange {
+  first: number;
+  last: number;
+}
+
+export interface LetterKeys {
+  readonly letters: string[];
+  readonly globe: boolean;
+  readonly mirrored: boolean;
+  readonly switchWord: string;
+  readonly lines: number;
+  readonly tops: readonly TopKey[];
+  readonly parts: readonly ColRange[];
+  readonly high: number;
+  at(line: number, column: number): string | null;
+}
+
+/** Splits a string into Unicode codepoint characters so surrogate pairs stay intact. */
+function charsOf(raw: string): string[] {
+  return Array.from(raw);
+}
+
+/** Builds the 7-column keyboard layout for the active alphabet/mode (`LetterGrid.kt:38-67`). */
+export function makeLetterKeys(options: {
+  letters: string;
+  globe: boolean;
+  mirrored?: boolean;
+  switchWord?: string;
+}): LetterKeys {
+  const letters = charsOf(options.letters);
+  const globe = options.globe;
+  const mirrored = options.mirrored === true;
+  const switchWord = options.switchWord ?? "123";
+  const lines = 1 + Math.ceil(letters.length / SEARCH_ACROSS);
+  const tops: TopKey[] = globe
+    ? ["space", "digits", "globe", "delete"]
+    : ["space", "digits", "delete"];
+  const parts: ColRange[] = globe
+    ? [
+        { first: 0, last: 1 },
+        { first: 2, last: 3 },
+        { first: 4, last: 4 },
+        { first: 5, last: 6 },
+      ]
+    : [
+        { first: 0, last: 2 },
+        { first: 3, last: 4 },
+        { first: 5, last: 6 },
+      ];
+  return {
+    letters,
+    globe,
+    mirrored,
+    switchWord,
+    lines,
+    tops,
+    parts,
+    high: lines * SEARCH_STEP,
+    at(line: number, column: number): string | null {
+      if (line < 1 || column < 0 || column >= SEARCH_ACROSS) return null;
+      const index = (line - 1) * SEARCH_ACROSS + (mirrored ? SEARCH_ACROSS - 1 - column : column);
+      return letters[index] ?? null;
+    },
+  };
+}
+
+/** Extracts the profile language's own letter set from `words["search.letters"]` (`Search.kt:155`). */
+export function ownLettersOf(words: Record<string, string>): string {
+  const raw = say(words, KEY.searchLetters);
+  return charsOf(raw)
+    .filter((ch) => ch.trim() !== "" && ch !== "\u200F" && ch !== "\u200E")
+    .join("");
+}
+
+/** A cursor position on `LetterGrid`. Line 0 holds Space, 123, optional Globe, and Delete. */
+export interface LetterPlace {
+  readonly line: number;
+  readonly column: number;
+}
+
+export function topKeyAt(place: LetterPlace, keys: LetterKeys): TopKey | null {
+  if (place.line !== 0) return null;
+  const part = keys.parts.findIndex((range) => place.column >= range.first && place.column <= range.last);
+  return keys.tops[part < 0 ? 0 : part] ?? null;
+}
+
+/** Moves the cursor within `LetterGrid`, returning null when leaving an outer edge (`LetterGrid.kt:80-104`). */
+export function moveLetterPlace(
+  place: LetterPlace,
+  word: Word,
+  keys: LetterKeys,
+): LetterPlace | null {
+  const fits = (next: LetterPlace): boolean => next.line === 0 || keys.at(next.line, next.column) !== null;
+  const lastLine = keys.lines - 1;
+  const nearest = (line: number): LetterPlace | null => {
+    let best: LetterPlace | null = null;
+    let bestDist = 999;
+    for (let col = 0; col < SEARCH_ACROSS; col++) {
+      const cand: LetterPlace = { line, column: col };
+      if (!fits(cand)) continue;
+      const dist = Math.abs(col - place.column);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = cand;
+      }
+    }
+    return best;
+  };
+  switch (word) {
+    case "up":
+      return place.line > 0 ? { line: place.line - 1, column: place.column } : null;
+    case "down": {
+      const below: LetterPlace = { line: place.line + 1, column: place.column };
+      if (fits(below)) return below;
+      if (place.line + 1 <= lastLine) return nearest(place.line + 1);
+      return null;
+    }
+    case "left":
+      if (place.line === 0) {
+        const part = keys.parts.findIndex(
+          (range) => place.column >= range.first && place.column <= range.last,
+        );
+        return part > 0 ? { line: 0, column: keys.parts[part - 1]!.first } : null;
+      }
+      if (place.column > 0) {
+        const cand: LetterPlace = { line: place.line, column: place.column - 1 };
+        return fits(cand) ? cand : null;
+      }
+      return null;
+    case "right":
+      if (place.line === 0) {
+        const part = keys.parts.findIndex(
+          (range) => place.column >= range.first && place.column <= range.last,
+        );
+        return part >= 0 && part < keys.parts.length - 1
+          ? { line: 0, column: keys.parts[part + 1]!.first }
+          : null;
+      }
+      if (place.column < SEARCH_ACROSS - 1) {
+        const cand: LetterPlace = { line: place.line, column: place.column + 1 };
+        return fits(cand) ? cand : null;
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+// --------------------------------------------------------------------------- Hangul + Kana helpers
+
+const HANGUL_BASE = 0xac00;
+const HANGUL_END = 0xd7a3;
+
+const CHOSEONG = [
+  "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ",
+  "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ",
+];
+
+const JUNGSEONG = [
+  "ㅏ", "ㅐ", "ㅑ", "ㅒ", "ㅓ", "ㅔ", "ㅕ", "ㅖ", "ㅗ", "ㅘ",
+  "ㅙ", "ㅚ", "ㅛ", "ㅜ", "ㅝ", "ㅞ", "ㅟ", "ㅠ", "ㅡ", "ㅢ", "ㅣ",
+];
+
+function hangul(cho: number, jung: number, jong = 0): string {
+  return String.fromCharCode(HANGUL_BASE + (cho * 21 + jung) * 28 + jong);
+}
+
+const SINGLE_JONG: Record<string, number> = {
+  "ㄱ": 1, "ㄲ": 2, "ㄴ": 4, "ㄷ": 7, "ㄹ": 8, "ㅁ": 16,
+  "ㅂ": 17, "ㅅ": 19, "ㅆ": 20, "ㅇ": 21, "ㅈ": 22, "ㅊ": 23,
+  "ㅋ": 24, "ㅌ": 25, "ㅍ": 26, "ㅎ": 27,
+};
+
+function combineJong(firstJong: number, c: string): number {
+  if (firstJong === 1 && c === "ㅅ") return 3;
+  if (firstJong === 4) {
+    if (c === "ㅈ") return 5;
+    if (c === "ㅎ") return 6;
+  }
+  if (firstJong === 8) {
+    if (c === "ㄱ") return 9;
+    if (c === "ㅁ") return 10;
+    if (c === "ㅂ") return 11;
+    if (c === "ㅅ") return 12;
+    if (c === "ㅌ") return 13;
+    if (c === "ㅍ") return 14;
+    if (c === "ㅎ") return 15;
+  }
+  if (firstJong === 17 && c === "ㅅ") return 18;
+  return 0;
+}
+
+const DECOMPOSE_JONG: Record<number, number> = {
+  3: 1, 5: 4, 6: 4, 9: 8, 10: 8, 11: 8, 12: 8, 13: 8, 14: 8, 15: 8, 18: 17,
+};
+
+const DETACH_JONG: Record<number, [number, number]> = {
+  1: [0, 0], 2: [0, 1], 3: [1, 9], 4: [0, 2], 5: [4, 12], 6: [4, 18],
+  7: [0, 3], 8: [0, 5], 9: [8, 0], 10: [8, 6], 11: [8, 7], 12: [8, 9],
+  13: [8, 16], 14: [8, 17], 15: [8, 18], 16: [0, 6], 17: [0, 7], 18: [17, 9],
+  19: [0, 9], 20: [0, 10], 21: [0, 11], 22: [0, 12], 23: [0, 14], 24: [0, 15],
+  25: [0, 16], 26: [0, 17], 27: [0, 18],
+};
+
+const DAKUTEN: Record<string, string> = {
+  "か": "が", "き": "ぎ", "く": "ぐ", "け": "げ", "こ": "ご",
+  "さ": "ざ", "し": "じ", "す": "ず", "せ": "ぜ", "そ": "ぞ",
+  "た": "だ", "ち": "ぢ", "つ": "づ", "て": "で", "と": "ど",
+  "は": "ば", "ひ": "び", "ふ": "ぶ", "へ": "べ", "ほ": "ぼ",
+  "う": "ゔ",
+  "カ": "ガ", "キ": "ギ", "ク": "グ", "ケ": "ゲ", "コ": "ゴ",
+  "サ": "ザ", "シ": "ジ", "ス": "ズ", "セ": "ゼ", "ソ": "ゾ",
+  "タ": "ダ", "チ": "ヂ", "ツ": "ヅ", "テ": "デ", "ト": "ド",
+  "ハ": "バ", "ヒ": "ビ", "フ": "ブ", "ヘ": "ベ", "ホ": "ボ",
+  "ウ": "ヴ",
+};
+
+const HANDAKUTEN: Record<string, string> = {
+  "は": "ぱ", "ひ": "ぴ", "ふ": "ぷ", "へ": "ぺ", "ほ": "ぽ",
+  "ハ": "パ", "ヒ": "ピ", "フ": "プ", "ヘ": "ペ", "ホ": "ポ",
+};
+
+function voiceKana(last: string, mark: string): string | null {
+  if (mark === "゛" || mark === "\u309B") return DAKUTEN[last] ?? null;
+  if (mark === "゜" || mark === "\u309C") return HANDAKUTEN[last] ?? null;
+  return null;
+}
+
+/** Appends one character with Hangul Jamo and Kana voicing composition (`LetterGrid.kt:187-227`). */
+export function appendLetter(text: string, c: string, digits = "latn"): string {
+  const list = charsOf(text);
+  const last = list.length > 0 ? list[list.length - 1]! : null;
+  const prefix = list.slice(0, -1).join("");
+
+  if (c === "゛" || c === "\u309B" || c === "゜" || c === "\u309C") {
+    if (last !== null) {
+      const voiced = voiceKana(last, c);
+      if (voiced !== null) return prefix + voiced;
+    }
+    return text + c;
+  }
+
+  if (last !== null) {
+    const vIdx = JUNGSEONG.indexOf(c);
+    const cIdx = CHOSEONG.indexOf(c);
+    const lastCho = CHOSEONG.indexOf(last);
+    if (lastCho >= 0 && vIdx >= 0) {
+      return prefix + hangul(lastCho, vIdx, 0);
+    }
+    const lastCode = last.charCodeAt(0);
+    if (lastCode >= HANGUL_BASE && lastCode <= HANGUL_END) {
+      const code = lastCode - HANGUL_BASE;
+      const cho = Math.trunc(code / (21 * 28));
+      const jung = Math.trunc((code % (21 * 28)) / 28);
+      const jong = code % 28;
+      if (vIdx >= 0 && jong > 0) {
+        const detached = DETACH_JONG[jong];
+        if (detached !== undefined) {
+          return prefix + hangul(cho, jung, detached[0]) + hangul(detached[1], vIdx, 0);
+        }
+      } else if (cIdx >= 0) {
+        if (jong === 0) {
+          const j = SINGLE_JONG[c] ?? 0;
+          if (j > 0) return prefix + hangul(cho, jung, j);
+        } else {
+          const comp = combineJong(jong, c);
+          if (comp > 0) return prefix + hangul(cho, jung, comp);
+        }
+      }
+    }
+  }
+  return text + formatNumber(c, digits);
+}
+
+/** Deletes one character, decomposing Hangul syllables Jamo by Jamo (`LetterGrid.kt:229-243`). */
+export function deleteLetter(text: string): string {
+  const list = charsOf(text);
+  if (list.length === 0) return "";
+  const last = list[list.length - 1]!;
+  const prefix = list.slice(0, -1).join("");
+  const lastCode = last.charCodeAt(0);
+  if (lastCode >= HANGUL_BASE && lastCode <= HANGUL_END) {
+    const code = lastCode - HANGUL_BASE;
+    const cho = Math.trunc(code / (21 * 28));
+    const jung = Math.trunc((code % (21 * 28)) / 28);
+    const jong = code % 28;
+    if (jong > 0) {
+      const rem = DECOMPOSE_JONG[jong] ?? 0;
+      return prefix + hangul(cho, jung, rem);
+    }
+    return prefix + CHOSEONG[cho]!;
+  }
+  return prefix;
+}
+
+/** Applies the currently focused key of `LetterGrid` to `text` (`LetterGrid.kt:107-113`). */
+export function pressLetterPlace(
+  place: LetterPlace,
+  text: string,
+  keys: LetterKeys,
+  digits = "latn",
+): string {
+  const top = topKeyAt(place, keys);
+  if (top === "space") return `${text} `;
+  if (top === "delete") return deleteLetter(text);
+  if (top === "globe" || top === "digits") return text;
+  const letter = keys.at(place.line, place.column);
+  return letter !== null ? appendLetter(text, letter, digits) : text;
+}
+
+/** Moves an index inside a 4-across poster grid, clamping at edges (`PosterGrid.kt:37-44`). */
+export function gridMove(at: number, word: Word, last: number): number {
+  if (last < 0) return 0;
+  switch (word) {
+    case "up":
+      return at >= POSTERS_ACROSS ? at - POSTERS_ACROSS : at;
+    case "down":
+      return at + POSTERS_ACROSS <= last ? at + POSTERS_ACROSS : at;
+    case "left":
+      return at % POSTERS_ACROSS > 0 ? at - 1 : at;
+    case "right":
+      return at % POSTERS_ACROSS < POSTERS_ACROSS - 1 && at < last ? at + 1 : at;
+    default:
+      return at;
+  }
+}
+
+/**
+ * Extracts the server-built recommendations from `GET /v1/screens/search` (`ecf5dc8c`).
+ * Keeps the server's exact section title and tile order.
+ */
+export function recommendedFromScreen(screen: Screen): { title: string | null; tiles: Tile[] } {
+  const section =
+    screen.sections.find((s) => s.id === "recommended") ??
+    screen.sections.find((s) => (s.tiles ?? []).length > 0);
+  if (section === undefined) return { title: null, tiles: [] };
+  const rawTitle = section.title?.trim() ?? "";
+  return {
+    title: rawTitle !== "" ? rawTitle : null,
+    tiles: section.tiles ?? [],
+  };
+}
+
+/** Collects distinct tiles from a `/v1/search?q=` Screen response in server order. */
+export function tilesFromSearchScreen(screen: Screen): Tile[] {
+  const seen = new Set<string>();
+  const out: Tile[] = [];
+  for (const section of screen.sections) {
+    for (const tile of section.tiles ?? []) {
+      if (seen.has(tile.title)) continue;
+      seen.add(tile.title);
+      out.push(tile);
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------------------ Search State
+
+export type SearchZone = "top" | "letters" | "genres" | "suggestions" | "results";
+export type SearchLoadState = "idle" | "loading" | "ready" | "empty";
+
+export type SearchDid =
+  | { kind: "none" }
+  | { kind: "moved" }
+  | { kind: "text"; query: string }
+  | { kind: "activate_suggestion"; query: string }
+  | { kind: "open_who" }
+  | { kind: "open_notifications" }
+  | { kind: "go_tab"; item: NavItem }
+  | { kind: "go_genre"; genre: string }
+  | { kind: "open_title"; title: string }
+  | { kind: "back" };
+
+export interface SearchContext {
+  tabs: NavItem[];
+  genres: NavItem[];
+  words: Record<string, string>;
+  rtl: boolean;
+  hasWho: boolean;
+  hasBell: boolean;
+  personName?: string;
+}
+
+/** Full TV Search state machine (`Search.kt:60-415`) plus `WHO_TAB` & `BELL_TAB` reachability. */
+export class SearchState {
+  text = "";
+  recommendedTitle: string | null = null;
+  offered: Tile[] = [];
+  results: Tile[] = [];
+  loadState: SearchLoadState = "idle";
+  suggestions: string[] = [];
+  suggestionsOpen = false;
+  suggestion = 0;
+  suggestGeneration = 0;
+  searchGeneration = 0;
+  submittedQuery: string | null = null;
+  initialSuggestStarted = false;
+
+  zone: SearchZone = "letters";
+  place: LetterPlace = { line: 1, column: 0 };
+  tab: number = SEARCH_TAB;
+  genre = 0;
+  result = 0;
+  english = false;
+  digits = false;
+
+  nextSuggestGeneration(): number {
+    this.suggestGeneration += 1;
+    return this.suggestGeneration;
+  }
+
+  invalidateSuggestions(): void {
+    this.suggestGeneration += 1;
+  }
+
+  dismissSuggestions(): void {
+    this.suggestGeneration += 1;
+    this.suggestionsOpen = false;
+    this.suggestion = 0;
+    if (this.zone === "suggestions") this.zone = "letters";
+  }
+
+  landSuggestions(generation: number, items: string[]): void {
+    if (generation !== this.suggestGeneration) return;
+    const clean = items.filter((item) => item.trim() !== "");
+    this.suggestions = clean;
+    this.suggestionsOpen = clean.length > 0;
+    this.suggestion = 0;
+    if (clean.length === 0 && this.zone === "suggestions") {
+      this.zone = "letters";
+    }
+  }
+
+  nextSearchGeneration(): number {
+    this.searchGeneration += 1;
+    return this.searchGeneration;
+  }
+
+  landRecommended(title: string | null, tiles: Tile[]): void {
+    this.recommendedTitle = title;
+    this.offered = tiles;
+    if (this.text.trim() === "" && this.result >= tiles.length) {
+      this.result = Math.max(0, tiles.length - 1);
+    }
+  }
+
+  landResults(generation: number, tiles: Tile[], focusIfLetters = false): void {
+    if (generation !== this.searchGeneration) return;
+    this.results = tiles;
+    this.result = 0;
+    this.loadState = tiles.length > 0 ? "ready" : "empty";
+    if (tiles.length > 0 && focusIfLetters && this.zone === "letters") {
+      this.zone = "results";
+    }
+    if (tiles.length === 0 && this.zone === "results") {
+      this.zone = "letters";
+    }
+  }
+
+  showSuggestions(): boolean {
+    return this.suggestionsOpen && this.suggestions.length > 0;
+  }
+
+  shown(): Tile[] {
+    return this.text.trim() === "" ? this.offered : this.results;
+  }
+
+  keys(words: Record<string, string>, rtl: boolean): LetterKeys {
+    const own = ownLettersOf(words);
+    const hasOwn = own !== "" && own !== ENGLISH_LETTERS;
+    const useEnglish = !hasOwn || this.english;
+    const alphabet = useEnglish ? ENGLISH_LETTERS : own;
+    const digitsScript = words[KEY.digits] ?? "latn";
+    const switchWord = this.digits
+      ? charsOf(alphabet).slice(0, 3).join("")
+      : formatNumber("123", digitsScript);
+    return makeLetterKeys({
+      letters: this.digits ? DIGIT_KEYS : alphabet,
+      globe: hasOwn,
+      mirrored: (useEnglish || this.digits) && rtl,
+      switchWord,
+    });
+  }
+
+  heading(words: Record<string, string>): string {
+    if (this.text.trim() !== "") return this.text;
+    return this.recommendedTitle ?? say(words, KEY.searchRecommended);
+  }
+
+  press(word: Word, ctx: SearchContext): SearchDid {
+    const keys = this.keys(ctx.words, ctx.rtl);
+    const digitsScript = ctx.words[KEY.digits] ?? "latn";
+    const shown = this.shown();
+    const showSug = this.showSuggestions();
+
+    switch (this.zone) {
+      case "top": {
+        if (word === "left") {
+          if (this.tab === BELL_TAB) {
+            this.tab = ctx.tabs.length > 0 ? ctx.tabs.length - 1 : SEARCH_TAB;
+          } else if (this.tab === 0) {
+            this.tab = SEARCH_TAB;
+          } else if (this.tab === SEARCH_TAB) {
+            if (ctx.hasWho) this.tab = WHO_TAB;
+          } else if (this.tab > 0) {
+            this.tab -= 1;
+          }
+          return { kind: "moved" };
+        }
+        if (word === "right") {
+          if (this.tab === WHO_TAB) {
+            this.tab = SEARCH_TAB;
+          } else if (this.tab === SEARCH_TAB) {
+            if (ctx.tabs.length > 0) this.tab = 0;
+            else if (ctx.hasBell) this.tab = BELL_TAB;
+          } else if (this.tab >= 0 && this.tab < ctx.tabs.length - 1) {
+            this.tab += 1;
+          } else if (this.tab === ctx.tabs.length - 1 && ctx.hasBell) {
+            this.tab = BELL_TAB;
+          }
+          return { kind: "moved" };
+        }
+        if (word === "down") {
+          this.zone = "letters";
+          return { kind: "moved" };
+        }
+        if (word === "back") {
+          this.tab = SEARCH_TAB;
+          this.zone = "letters";
+          return { kind: "moved" };
+        }
+        if (word === "ok") {
+          if (this.tab === WHO_TAB) return { kind: "open_who" };
+          if (this.tab === BELL_TAB) return { kind: "open_notifications" };
+          if (this.tab === SEARCH_TAB) {
+            this.zone = "letters";
+            return { kind: "moved" };
+          }
+          const item = ctx.tabs[this.tab];
+          if (item !== undefined) return { kind: "go_tab", item };
+        }
+        return { kind: "none" };
+      }
+
+      case "letters": {
+        if (word === "ok") {
+          const top = topKeyAt(this.place, keys);
+          if (top === "globe") {
+            this.english = !this.english;
+            this.digits = false;
+            return { kind: "moved" };
+          }
+          if (top === "digits") {
+            this.digits = !this.digits;
+            const nextKeys = this.keys(ctx.words, ctx.rtl);
+            if (this.place.line >= nextKeys.lines) {
+              this.place = { line: nextKeys.lines - 1, column: 0 };
+            }
+            return { kind: "moved" };
+          }
+          const nextText = pressLetterPlace(this.place, this.text, keys, digitsScript);
+          if (nextText !== this.text) {
+            this.submittedQuery = null;
+            this.text = nextText;
+            if (nextText.trim() === "") {
+              this.results = [];
+              this.result = 0;
+              this.loadState = "idle";
+            } else {
+              this.loadState = "loading";
+            }
+            return { kind: "text", query: nextText };
+          }
+          return { kind: "none" };
+        }
+        if (word === "back") return { kind: "back" };
+        const next = moveLetterPlace(this.place, word, keys);
+        if (next !== null) {
+          this.place = next;
+          return { kind: "moved" };
+        }
+        if (word === "up") {
+          this.zone = "top";
+          return { kind: "moved" };
+        }
+        if (word === "down" && ctx.genres.length > 0) {
+          this.genre = Math.min(this.genre, ctx.genres.length - 1);
+          this.zone = "genres";
+          return { kind: "moved" };
+        }
+        if (word === "right") {
+          if (showSug && (this.place.line <= 1 || shown.length === 0)) {
+            this.suggestion = Math.max(0, Math.min(this.suggestion, this.suggestions.length - 1));
+            this.zone = "suggestions";
+            return { kind: "moved" };
+          }
+          if (shown.length > 0) {
+            this.result = Math.max(0, Math.min(this.result, shown.length - 1));
+            this.zone = "results";
+            return { kind: "moved" };
+          }
+          if (showSug) {
+            this.suggestion = Math.max(0, Math.min(this.suggestion, this.suggestions.length - 1));
+            this.zone = "suggestions";
+            return { kind: "moved" };
+          }
+        }
+        return { kind: "none" };
+      }
+
+      case "genres": {
+        if (word === "up") {
+          if (this.genre > 0) this.genre -= 1;
+          else this.zone = "letters";
+          return { kind: "moved" };
+        }
+        if (word === "down") {
+          if (this.genre < ctx.genres.length - 1) this.genre += 1;
+          return { kind: "moved" };
+        }
+        if (word === "right") {
+          if (shown.length > 0) {
+            this.result = Math.max(0, Math.min(this.result, shown.length - 1));
+            this.zone = "results";
+            return { kind: "moved" };
+          }
+          if (showSug) {
+            this.suggestion = Math.max(0, Math.min(this.suggestion, this.suggestions.length - 1));
+            this.zone = "suggestions";
+            return { kind: "moved" };
+          }
+          return { kind: "none" };
+        }
+        if (word === "ok") {
+          const g = ctx.genres[this.genre]?.genre;
+          if (g !== undefined) return { kind: "go_genre", genre: g };
+          return { kind: "none" };
+        }
+        if (word === "back") return { kind: "back" };
+        return { kind: "none" };
+      }
+
+      case "suggestions": {
+        if (word === "left") {
+          if (this.suggestion > 0) this.suggestion -= 1;
+          else this.zone = "letters";
+          return { kind: "moved" };
+        }
+        if (word === "right") {
+          if (this.suggestion < this.suggestions.length - 1) this.suggestion += 1;
+          return { kind: "moved" };
+        }
+        if (word === "up") {
+          this.zone = "top";
+          return { kind: "moved" };
+        }
+        if (word === "down") {
+          if (shown.length > 0) {
+            this.result = Math.max(0, Math.min(this.result, shown.length - 1));
+            this.zone = "results";
+            return { kind: "moved" };
+          }
+          return { kind: "none" };
+        }
+        if (word === "ok") {
+          const chosen = this.suggestions[this.suggestion];
+          if (chosen !== undefined) {
+            this.dismissSuggestions();
+            this.submittedQuery = chosen;
+            this.text = chosen;
+            this.loadState = chosen.trim() === "" ? "idle" : "loading";
+            return { kind: "activate_suggestion", query: chosen };
+          }
+          return { kind: "none" };
+        }
+        if (word === "back") {
+          this.dismissSuggestions();
+          return { kind: "moved" };
+        }
+        return { kind: "none" };
+      }
+
+      case "results": {
+        if (word === "ok") {
+          const chosen = shown[this.result];
+          if (chosen !== undefined) return { kind: "open_title", title: chosen.title };
+          return { kind: "none" };
+        }
+        if (word === "back") {
+          this.zone = "letters";
+          return { kind: "moved" };
+        }
+        if (word === "left" && this.result % POSTERS_ACROSS === 0) {
+          this.zone = "letters";
+          return { kind: "moved" };
+        }
+        if (word === "up" && this.result < POSTERS_ACROSS) {
+          if (showSug) {
+            this.suggestion = Math.max(0, Math.min(this.suggestion, this.suggestions.length - 1));
+            this.zone = "suggestions";
+          } else {
+            this.zone = "top";
+          }
+          return { kind: "moved" };
+        }
+        const next = gridMove(this.result, word, shown.length - 1);
+        if (next !== this.result) {
+          this.result = next;
+          return { kind: "moved" };
+        }
+        return { kind: "none" };
+      }
+    }
+  }
+
+  saying(ctx: SearchContext): string {
+    const keys = this.keys(ctx.words, ctx.rtl);
+    const digitsScript = ctx.words[KEY.digits] ?? "latn";
+    switch (this.zone) {
+      case "top":
+        if (this.tab === WHO_TAB) return ctx.personName ?? "";
+        if (this.tab === SEARCH_TAB) return say(ctx.words, KEY.navSearch);
+        if (this.tab === BELL_TAB) return say(ctx.words, KEY.notificationsTitle);
+        return ctx.tabs[this.tab]?.label ?? "";
+      case "letters": {
+        const top = topKeyAt(this.place, keys);
+        if (top === "space") return say(ctx.words, KEY.saySpace);
+        if (top === "delete") return say(ctx.words, KEY.sayDelete);
+        if (top === "globe") return say(ctx.words, KEY.sayLetters);
+        if (top === "digits") return keys.switchWord;
+        const letter = keys.at(this.place.line, this.place.column);
+        return letter !== null ? formatNumber(letter, digitsScript) : "";
+      }
+      case "genres":
+        return ctx.genres[this.genre]?.label ?? "";
+      case "suggestions":
+        return this.suggestions[this.suggestion] ?? "";
+      case "results":
+        return this.shown()[this.result]?.name ?? "";
+    }
   }
 }

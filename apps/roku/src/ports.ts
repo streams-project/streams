@@ -276,6 +276,9 @@ export interface Shell {
 
   /** Read the words of this language, or the default when there is none. */
   speak(language: string | null): void;
+
+  /** Schedule a cancellable timer through the host's clock port (screens never call setTimeout). */
+  after?(ms: number, run: () => void): Stop;
 }
 
 /**
