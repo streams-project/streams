@@ -18,12 +18,12 @@ struct SettingsView: View {
             // Under a page opened from elsewhere there is nothing of the viewer's to go back to.
             if (place?.floor ?? 0) == 0 {
                 AppSettings(shell: shell, seen: seen, held: held, open: { place?.push($0) }, back: back)
-                    .accessibilityHidden(!steps.isEmpty)
+                    .unread(!steps.isEmpty)
             }
             ForEach(Array(steps.enumerated()), id: \.offset) { at, step in
                 StepView(shell: shell, seen: seen, held: held, step: step, open: { place?.push($0) }, back: back)
                     .id(step)
-                    .accessibilityHidden(at < steps.count - 1)
+                    .unread(at < steps.count - 1)
                     .transition(at < (place?.floor ?? 0) ? .identity : comes(from: .trailing, still))
                     .zIndex(Double(at + 1))
             }

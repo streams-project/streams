@@ -46,3 +46,17 @@ func dayWords(_ day: CalendarDay, _ language: String, _ template: String = "dMMM
     words.setLocalizedDateFormatFromTemplate(template)
     return words.string(from: date)
 }
+
+extension View {
+    /// Takes this part from a reader's reach while something stands over it. Saying `false` outright
+    /// to `accessibilityHidden` gives back what the parts inside have taken out themselves, so a
+    /// shade or a picture was read as an empty stop (measured on 26.7, 2026-12-29).
+    @ViewBuilder
+    func unread(_ covered: Bool) -> some View {
+        if #available(iOS 18.0, tvOS 18.0, *) {
+            accessibilityHidden(true, isEnabled: covered)
+        } else {
+            accessibilityHidden(covered)
+        }
+    }
+}

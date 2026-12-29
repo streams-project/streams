@@ -13,8 +13,7 @@ public struct Phone: View {
     @State private var ground: RouteTarget? = nil
     /// How far a swipe from the page's edge has drawn it aside.
     @State private var aside: CGFloat = 0
-    /// The system's text size, read as what it makes of a hundred points of a page's own words.
-    @ScaledMetric(relativeTo: .body) private var hundred: CGFloat = 100
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var still
 
     public init(shell: Shell) {
@@ -24,7 +23,7 @@ public struct Phone: View {
     public var body: some View {
         let seen = shell.seen
         BrandFont.scale = min(max(CGFloat(Double(seen.words["language.text_scale"] ?? "") ?? 1), 0.8), 1.4)
-        BrandFont.asked = min(hundred / 100, askedMost)
+        BrandFont.asked = asked(type)
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
         let route = seen.route
@@ -39,7 +38,7 @@ public struct Phone: View {
                         .transition(.opacity)
                         // Out of sight and out of reach while something stands over it.
                         .allowsHitTesting(!over)
-                        .accessibilityHidden(over || place.sheet != nil)
+                        .unread(over || place.sheet != nil)
                         .overlay { if over { Color.black.opacity(0.4 * (1 - aside / max(1, room.size.width))).ignoresSafeArea().allowsHitTesting(false) } }
                 }
                 if over, let route {
@@ -50,12 +49,12 @@ public struct Phone: View {
                         .id(route.target == .watch ? 1 : BrandFont.asked)
                         .offset(x: seen.rtl ? -aside : aside)
                         .transition(.asymmetric(insertion: comes(from: .trailing, still).combined(with: .opacity), removal: .opacity))
-                        .accessibilityHidden(place.sheet != nil)
+                        .unread(place.sheet != nil)
                 }
                 if let route, route.keepsBar, seen.active != nil || !seen.nav.isEmpty {
                     BarAtFoot(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: place.tab.word) { place.topAsked += 1 })
                         .overlay(alignment: .bottomTrailing) { KidsPill(shell: shell, seen: seen, wide: room.size.width) }
-                        .accessibilityHidden(place.sheet != nil)
+                        .unread(place.sheet != nil)
                 }
                 if let said = place.said { Said(word: said, above: route?.keepsBar == true) }
                 SheetLayer(says: seen.words["say.close"] ?? "")
@@ -66,12 +65,19 @@ public struct Phone: View {
         .environment(place)
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
+        // The reference draws no line for how far a page is scrolled.
+        .scrollIndicators(.hidden)
         .onAppear { arrived(seen) }
         .onChange(of: seen.route) { _, _ in arrived(seen) }
         .onChange(of: seen.notices) { _, _ in
             // A notice about a page that is not there is drawn by the page itself; the player, the
             // doors and the gate have places of their own for theirs.
-            let shown = route?.isGround == true ? seen.screen != nil : route?.target == .title && seen.detail != nil
+            let homes: Set<ScreenName> = [.home, .kids]
+            let sameScreen = seen.screen.map { screen in
+                let want = route?.page ?? .home
+                return screen.name == want || (homes.contains(screen.name) && homes.contains(want))
+            } ?? false
+            let shown = route?.isGround == true ? sameScreen : route?.target == .title && seen.detail?.title == route?.title
             if shown, let word = seen.notice { place.say(seen.words[word] ?? word) }
         }
         .onChange(of: seen.active) { _, _ in

@@ -49,7 +49,9 @@ extension View {
         if label.isEmpty {
             saysItsWords()
         } else {
-            accessibilityElement(children: .ignore)
+            // Combining rather than ignoring keeps a Button's own activation action attached, while
+            // setting the explicit label replaces whatever words or file names its children carry.
+            accessibilityElement(children: .combine)
                 .accessibilityLabel(label)
                 .accessibilityAddTraits(.isButton)
         }

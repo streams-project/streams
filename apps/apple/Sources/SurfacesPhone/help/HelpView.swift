@@ -39,11 +39,11 @@ struct HelpView: View {
                     }
                 }
             }
-            .accessibilityHidden(!reading.isEmpty)
+            .unread(!reading.isEmpty)
             ForEach(Array(reading.enumerated()), id: \.offset) { at, open in
                 page(open)
                     .id(open)
-                    .accessibilityHidden(at < reading.count - 1)
+                    .unread(at < reading.count - 1)
                     .transition(comes(from: .trailing, still))
                     .zIndex(Double(at + 1))
             }
@@ -88,13 +88,24 @@ struct HelpView: View {
     private func box(_ words: [String: String]) -> some View {
         HStack(spacing: 12) {
             Icon("icon_search", 20, tint: quietInk).decoration()
-            TextField("", text: $asked, prompt: Text(words["nav.search"] ?? "").foregroundStyle(quietInk))
-                .font(BrandFont.of(16, 400))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .accessibilityLabel(words["nav.search"] ?? "")
+            ZStack(alignment: .leading) {
+                if asked.isEmpty {
+                    Text(words["nav.search"] ?? "")
+                        .font(BrandFont.of(16, 400))
+                        .foregroundStyle(quietInk)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                TextField("", text: $asked)
+                    .font(BrandFont.of(16, 400))
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(.white)
+                    .tint(.white)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel(words["nav.search"] ?? "")
+            }
             if !asked.isEmpty { RoundClose(says: words["say.close"] ?? "", size: 22) { asked = "" } }
         }
         .padding(.horizontal, 14)

@@ -27,17 +27,37 @@ func tileBox(_ width: CGFloat) -> CGSize {
     return CGSize(width: wide, height: (wide * tileHigh / tileWide).rounded())
 }
 
-/// How high the billboard stands on a page this big: the reference's 0.712 card on a phone, and on
+/// How high the billboard stands on a page this big: the reference's 0.712 card on a phone (capped
+/// on short phones so the Play and My List buttons stay clear of the floating bottom bar), and on
 /// a tablet a wide one, 2.16 to 1 on its side as the store picture's. Upright has no reference.
 func billboardHigh(_ page: CGSize) -> CGFloat {
     let wide = max(0, page.width - 2 * cardSide)
-    guard page.width >= 600 else { return wide / 0.712 }
+    guard page.width >= 600 else {
+        let tall = wide / 0.712
+        return page.height > 0 ? min(tall, max(280, page.height - 245)) : tall
+    }
     return page.width > page.height ? wide / 2.16 : wide * 9 / 16
 }
 
 /// The most the system's text size is followed: its first size made for poor sight. Past it a page
 /// 320 wide holds two or three words a line.
 let askedMost: CGFloat = 28.0 / 17
+
+/// What a size of the system's makes of a page's own words, 17 points at the usual one: the sizes
+/// Apple gives for its Body style (Human Interface Guidelines, Typography).
+func asked(_ type: DynamicTypeSize) -> CGFloat {
+    let body: CGFloat = switch type {
+    case .xSmall: 14
+    case .small: 15
+    case .medium: 16
+    case .large: 17
+    case .xLarge: 19
+    case .xxLarge: 21
+    case .xxxLarge: 23
+    default: askedMost * 17
+    }
+    return body / 17
+}
 
 /// The height of a box that holds lines of words, with the room those lines gain at the text size
 /// the viewer asked for. A smaller size leaves the box, and what a finger has to hit, as it was.

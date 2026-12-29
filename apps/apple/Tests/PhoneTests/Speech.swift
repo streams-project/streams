@@ -179,7 +179,8 @@ final class SpeechTests: XCTestCase {
             found.count,
             "every element reached on Home carries words"
         )
-        let names = (seen.screen?.sections ?? []).flatMap { ($0.tiles ?? []).map(\.name) }
+        let sections = seen.screen?.sections ?? []
+        let names = sections.map(\.title) + sections.flatMap { $0.tiles.map(\.name) }
         XCTAssertEqual(
             notFromTheCode(found, seen.words, names: names + ["Home"]),
             [],
@@ -325,10 +326,12 @@ final class SpeechTests: XCTestCase {
             SectionRow(pictures: ToldPictures(), section: long, words: seen.words, open: { _ in }, seeAll: {}),
             size: phone
         )
-        XCTAssertEqual(words(cursorHeard), [long.title], "a row that reads on by itself offers a page it does not have")
-        XCTAssertEqual(words(shortHeard), [short.title], "a row that opens nothing is its own name")
+        let tileNames = Set(short.tiles.map(\.name))
+        let rowHeader = { (list: [Heard]) in words(list).filter { !tileNames.contains($0) } }
+        XCTAssertEqual(rowHeader(cursorHeard), [long.title], "a row that reads on by itself offers a page it does not have")
+        XCTAssertEqual(rowHeader(shortHeard), [short.title], "a row that opens nothing is its own name")
         XCTAssertEqual(
-            words(longHeard),
+            rowHeader(longHeard),
             [long.title, seen.words["say.see_all"]!.fill("row", long.title)],
             "a row that opens says so, in the words the strings give for it"
         )
@@ -348,8 +351,13 @@ final class SpeechTests: XCTestCase {
         XCTAssertFalse(found.isEmpty, "nothing on the title page was read at all")
         XCTAssertEqual(silent(found), [], "something on the title page is reached and says nothing")
         XCTAssertEqual(assetNames(found), [], "something is read as a picture's file name")
+        let detailNames = [
+            "The Deep",
+            seen.detail?.hasYear == true ? number(seen.detail!.year) : "",
+            seen.detail?.overview ?? "",
+        ] + (seen.detail?.genres ?? []) + (seen.detail?.moreLikeThis.map(\.name) ?? [])
         XCTAssertEqual(
-            notFromTheCode(found, seen.words, names: ["The Deep"] + (seen.detail?.genres ?? [])),
+            notFromTheCode(found, seen.words, names: detailNames.filter { !$0.isEmpty }),
             [],
             "the title page says something that is in neither the strings nor the catalogue"
         )
@@ -706,7 +714,7 @@ final class SpeechTests: XCTestCase {
         let searchTab = appHeard.first { $0.isButton && $0.label == seen.words["nav.search"] && $0.isSelected }
         XCTAssertNotNil(searchTab, "BottomBar Search tab must be marked selected on Search")
         XCTAssertEqual(
-            notFromTheCode(blankHeard, seen.words, names: ["North Road", "Nightbus", "Home", "My Example"]),
+            notFromTheCode(blankHeard, seen.words, names: ["North Road", "Glasshouse", "Nightbus", "Home", "My Example"]),
             [],
             "Search says something that is in neither the strings nor the catalogue"
         )
@@ -730,7 +738,7 @@ final class SpeechTests: XCTestCase {
             "a search that found nothing does not say so: \(words(emptyHeard))"
         )
         XCTAssertEqual(
-            notFromTheCode(emptyHeard, seen.words, names: ["North Road", "Nightbus", "Home", "My Example"]),
+            notFromTheCode(emptyHeard, seen.words, names: ["North Road", "Glasshouse", "Nightbus", "Home", "My Example"]),
             []
         )
     }

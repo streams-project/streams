@@ -101,14 +101,15 @@ public struct Watch: View {
                         .tint(.white)
                         .scaleEffect(1.8)
                         .accessibilityLabel(seen.say("say.loading"))
-                        .accessibilityHidden(seen.say("say.loading").isEmpty)
+                        .unread(seen.say("say.loading").isEmpty)
                 default:
                     EmptyView()
                 }
 
                 if failed { refused } else if asking { still } else if locked { lock } else {
                     controls(wide, displayMs, position, offer)
-                        .accessibilityHidden(over != nil)
+                        .opacity(over == nil ? 1 : 0)
+                        .unread(over != nil)
                 }
 
                 if !locked, !failed, !asking, let over { panel(over).transition(.opacity) }
@@ -201,7 +202,7 @@ public struct Watch: View {
             .accessibilityAction {
                 if locked { shown = true; woke += 1 } else { toggle() }
             }
-            .accessibilityHidden(shown || over != nil || label.isEmpty)
+            .unread(shown || over != nil || label.isEmpty)
     }
 
     // MARK: - The controls
@@ -248,20 +249,21 @@ public struct Watch: View {
 
     private var top: some View {
         ZStack {
-            VStack(spacing: 2) {
-                if let name = detail?.name, !name.isEmpty { Text(name).brand(17, 700).foregroundStyle(.white).lineLimit(1) }
-                if let play = seen.play, play.hasEpisode {
-                    Text(
-                        [seen.say("title.season.number").fill("n", number(play.episode.season)), seen.say("title.episode").fill("n", number(play.episode.episode))]
-                            .filter { !$0.isEmpty }.joined(separator: " · ")
-                    )
-                    .brand(13, 400).foregroundStyle(quietInk).lineLimit(1)
+            let name = detail?.name ?? ""
+            let part = seen.play.flatMap { $0.hasEpisode ? $0.episode : nil }.map {
+                [seen.say("title.season.number").fill("n", number($0.season)), seen.say("title.episode").fill("n", number($0.episode))]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
+            } ?? ""
+            // Nothing stands here until there is a name to read.
+            if !name.isEmpty || !part.isEmpty {
+                VStack(spacing: 2) {
+                    if !name.isEmpty { Text(name).brand(17, 700).foregroundStyle(.white).lineLimit(1) }
+                    if !part.isEmpty { Text(part).brand(13, 400).foregroundStyle(quietInk).lineLimit(1) }
                 }
+                .padding(.horizontal, 110)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, 110)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityHidden(detail == nil)
             HStack(spacing: 4) {
                 Button(action: leave) { Icon("icon_back", 26).frame(width: 48, height: 48) }
                     .buttonStyle(Pressed())

@@ -142,6 +142,8 @@ final class PageTests: XCTestCase {
         XCTAssertEqual((1180 - 12) / (tileBox(1180).width + 6), 6.2, accuracy: 0.4)
         XCTAssertEqual(billboardHigh(CGSize(width: 393, height: 852)), 353 / 0.712, accuracy: 0.5)
         XCTAssertEqual(billboardHigh(CGSize(width: 1180, height: 820)), 1140 / 2.16, accuracy: 0.5)
+        // A short phone caps the billboard so Play and My List stay above the floating bottom bar.
+        XCTAssertLessThanOrEqual(billboardHigh(CGSize(width: 375, height: 667)), 422.5)
     }
 
     /// The pictures drawn here are decoration: beside each stand the words that say the same.

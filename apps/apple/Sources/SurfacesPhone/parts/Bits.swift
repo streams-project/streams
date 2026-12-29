@@ -278,7 +278,7 @@ struct WaitingRows: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(says)
-        .accessibilityHidden(says.isEmpty)
+        .unread(says.isEmpty)
     }
 }
 
