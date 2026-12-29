@@ -1,0 +1,80 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { HELP_LAYOUT, helpPaneOf } from "../parts";
+
+const ROOT = join(__dirname, "..", "..", "..", "..");
+const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
+
+const BASE_INPUT = {
+  words: EN,
+  brand: "Bramble",
+  profileName: "Nadia",
+  accountEmail: "nadia@example.test",
+  languageName: "English",
+  appVersion: "1.0",
+  software: "Roku OS",
+  model: "Roku",
+  server: "https://watch.example.test",
+  supportEmail: "",
+  checked: null,
+};
+
+describe("Get Help right pane matches Android TV and Apple TV without a surrounding box", () => {
+  it("stacks Member, Device, and Network as bold-head + muted-value facts, never inline colons", () => {
+    const member = helpPaneOf("member", BASE_INPUT);
+    expect(member).toEqual({
+      kind: "facts",
+      facts: [
+        { head: EN["help.profile_name"], value: "Nadia" },
+        { head: EN["help.account_email"], value: "nadia@example.test" },
+        { head: EN["help.language"], value: "English" },
+      ],
+    });
+
+    const device = helpPaneOf("device", BASE_INPUT);
+    expect(device).toEqual({
+      kind: "facts",
+      facts: [
+        { head: EN["help.app_version"], value: "1.0" },
+        { head: EN["help.software"], value: "Roku OS" },
+        { head: EN["help.model"], value: "Roku" },
+      ],
+    });
+
+    const network = helpPaneOf("network", BASE_INPUT);
+    expect(network).toEqual({
+      kind: "facts",
+      facts: [{ head: EN["help.server"], value: "https://watch.example.test" }],
+    });
+  });
+
+  it("renders hints with {brand} filled and Back as empty", () => {
+    expect(helpPaneOf("back", BASE_INPUT)).toEqual({ kind: "empty" });
+    const reload = helpPaneOf("reload", BASE_INPUT);
+    expect(reload.kind).toBe("hint");
+    if (reload.kind === "hint") {
+      expect(reload.text).toContain("Bramble");
+      expect(reload.text).not.toContain("{brand}");
+    }
+    const signOut = helpPaneOf("sign_out", BASE_INPUT);
+    expect(signOut.kind).toBe("hint");
+    if (signOut.kind === "hint") {
+      expect(signOut.text).toContain("Bramble");
+      expect(signOut.text).not.toContain("{brand}");
+    }
+  });
+
+  it("matches GetHelp.kt/GetHelp.swift coordinates and draws the right pane without a surface box", () => {
+    expect(HELP_LAYOUT.paneX).toBe(720);
+    expect(HELP_LAYOUT.paneY).toBe(136);
+    expect(HELP_LAYOUT.paneWide).toBe(1040);
+    expect(HELP_LAYOUT.railWide).toBe(560);
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Help.tsx"), "utf8");
+    const paneIdx = src.indexOf("HELP_LAYOUT.paneX");
+    expect(paneIdx).toBeGreaterThan(0);
+    const paneSlice = src.slice(paneIdx, paneIdx + 900);
+    expect(paneSlice).not.toContain("COLOUR.surface");
+    expect(paneSlice).not.toContain("<rectangle");
+  });
+});

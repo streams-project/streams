@@ -16,6 +16,7 @@
 
 import type { AgeMark } from "./contract";
 import { COLOUR } from "./numbers";
+import { KEY, fill, say } from "./words";
 
 /**
  * The eight semantic colours of a maturity ticket (`apps/android/surfaces/shared/.../AgeInk.kt`).
@@ -112,6 +113,22 @@ export function ageInkOf(mark: AgeMark): AgeInk {
 }
 
 /**
+ * Resolves the `AgeMark` for a plain certificate label (such as the player's age card window),
+ * reusing the title's server-picked tone when the label matches and otherwise leaving the tone
+ * empty so `ageInkOf` resolves it through `ageInkOfLabel` — one colour mapping on every screen.
+ */
+export function ageMarkOf(label: string, detailAge?: AgeMark): AgeMark {
+  const clean = label.trim();
+  if (
+    detailAge !== undefined &&
+    detailAge.label.trim().toUpperCase() === clean.toUpperCase()
+  ) {
+    return detailAge;
+  }
+  return { label: clean, tone: "" };
+}
+
+/**
  * The line of facts: the size of a word, the dot between two of them, and the room each side of it.
  * (`java/streams/tv/parts/Facts.java:32-38`, which cites `kotlin/streams/tv/parts/Facts.kt:58,60`)
  */
@@ -162,4 +179,114 @@ export function white(hundredths: number): string {
  */
 export function badgeHigh(): number {
   return BADGE.size + BADGE.down * 2;
+}
+
+// ----------------------------------------------------------------------- Get Help right pane
+
+/** Get Help layout matching `GetHelp.kt` and `GetHelp.swift`: no surface box on the right pane. */
+export const HELP_LAYOUT = {
+  headingY: 60,
+  railX: 130 - 36, // SUB_EDGE - MENU_WORDS (`Menu.kt:33`)
+  railY: 136,
+  railWide: 560,
+  railRowHigh: 64,
+  railStep: 72,
+  railIconX: 36,
+  railWordsX: 90, // `Menu.kt:42`
+  paneX: 720,
+  paneY: 136,
+  paneWide: 1040,
+  hintWide: 900,
+  factHeadToValue: 40,
+  factStep: 102,
+} as const;
+
+export type HelpLineId =
+  | "back"
+  | "member"
+  | "device"
+  | "network"
+  | "centre"
+  | "settings"
+  | "contact"
+  | "check"
+  | "reload"
+  | "sign_out";
+
+export interface HelpFact {
+  readonly head: string;
+  readonly value: string;
+}
+
+export type HelpPane =
+  | { readonly kind: "empty" }
+  | { readonly kind: "facts"; readonly facts: readonly HelpFact[] }
+  | { readonly kind: "hint"; readonly text: string };
+
+export interface HelpPaneInput {
+  readonly words: Record<string, string>;
+  readonly brand: string;
+  readonly profileName: string;
+  readonly accountEmail: string;
+  readonly languageName: string;
+  readonly appVersion: string;
+  readonly software: string;
+  readonly model: string;
+  readonly server: string;
+  readonly supportEmail: string;
+  readonly checked: string | null;
+}
+
+/**
+ * Right-pane content for Get Help (`GetHelp.kt:171-223`, `GetHelp.swift:155-186`): stacked bold
+ * heading + muted value pairs for Member/Device/Network/Contact, plain hint copy for actions, and
+ * nothing on Back — drawn directly on the page background without a surrounding card box.
+ */
+export function helpPaneOf(line: HelpLineId, input: HelpPaneInput): HelpPane {
+  const w = input.words;
+  switch (line) {
+    case "member":
+      return {
+        kind: "facts",
+        facts: [
+          { head: say(w, KEY.helpProfileName), value: input.profileName },
+          { head: say(w, KEY.helpAccountEmail), value: input.accountEmail },
+          { head: say(w, KEY.helpLanguage), value: input.languageName },
+        ],
+      };
+    case "device":
+      return {
+        kind: "facts",
+        facts: [
+          { head: say(w, KEY.helpAppVersion), value: input.appVersion },
+          { head: say(w, KEY.helpSoftware), value: input.software },
+          { head: say(w, KEY.helpModel), value: input.model },
+        ],
+      };
+    case "network":
+      return {
+        kind: "facts",
+        facts: [{ head: say(w, KEY.helpServer), value: input.server }],
+      };
+    case "centre":
+      return { kind: "hint", text: say(w, KEY.helpCentreHint) };
+    case "settings":
+      return { kind: "hint", text: say(w, KEY.helpSettingsHint) };
+    case "contact":
+      if (input.supportEmail === "") {
+        return { kind: "hint", text: say(w, KEY.helpContactNone) };
+      }
+      return {
+        kind: "facts",
+        facts: [{ head: fill(say(w, KEY.helpContactHint), "brand", input.brand), value: input.supportEmail }],
+      };
+    case "check":
+      return { kind: "hint", text: input.checked ?? say(w, KEY.helpCheckHint) };
+    case "reload":
+      return { kind: "hint", text: fill(say(w, KEY.helpReloadHint), "brand", input.brand) };
+    case "sign_out":
+      return { kind: "hint", text: fill(say(w, KEY.helpSignOutHint), "brand", input.brand) };
+    case "back":
+      return { kind: "empty" };
+  }
 }

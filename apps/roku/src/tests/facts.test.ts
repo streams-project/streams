@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import type { TitleDetail } from "../contract";
 import { ageOf, facts, factsWithoutAge, lengthWord } from "../facts";
-import { AGE_INK, ageInkOf, ageInkOfLabel } from "../parts";
+import { AGE_INK, ageInkOf, ageInkOfLabel, ageMarkOf } from "../parts";
 
 /** The repository root, four folders up from `apps/roku/src/tests`. */
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -170,5 +170,17 @@ describe("age ticket colours and separation from dotted facts", () => {
     expect(ageInkOfLabel("TV-14")).toEqual(AGE_INK.orange);
     expect(ageInkOfLabel("U")).toEqual(AGE_INK.green);
     expect(ageInkOfLabel("NR")).toEqual(AGE_INK.grey);
+  });
+
+  it("uses one ticket colour for one age across facts lines and player age cards", () => {
+    const server15 = { label: "15", tone: "pink" };
+    expect(ageInkOf(ageMarkOf("15", server15))).toEqual(AGE_INK.pink);
+    expect(ageInkOf(ageMarkOf("15", undefined))).toEqual(AGE_INK.pink);
+    expect(ageInkOf(ageMarkOf("15", { label: "18", tone: "red" }))).toEqual(AGE_INK.pink);
+    expect(ageInkOf(ageMarkOf("18", { label: "18", tone: "red" }))).toEqual(AGE_INK.red);
+    expect(ageInkOf(ageMarkOf("12+", undefined))).toEqual(AGE_INK.orange);
+    const watchSrc = readFileSync(join(ROOT, "apps/roku/src/screens/Watch.tsx"), "utf8");
+    expect(watchSrc).not.toContain("0xeb287fff");
+    expect(watchSrc).not.toContain("0xdc1420ff");
   });
 });

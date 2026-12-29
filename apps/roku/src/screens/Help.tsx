@@ -6,7 +6,7 @@
 //   * Help Centre sub-view reading `/v1/help`, `/v1/help/articles/{slug}`, and `/v1/help/policies/{id}`.
 //   * Fully RTL-aware via `across` / `lineStart` and proportional modern rounded corners (`ROUND`).
 
-import { For, Show, createMemo, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Match, Show, Switch, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
 import {
@@ -16,8 +16,15 @@ import {
   type HelpHome,
   type HelpPolicy,
   type HelpSection,
+  type Language,
 } from "../contract";
-import { decodeAccount, decodeHelpArticle, decodeHelpHome, decodeHelpPolicy } from "../decode";
+import {
+  decodeAccount,
+  decodeHelpArticle,
+  decodeHelpHome,
+  decodeHelpPolicy,
+  decodeLanguageList,
+} from "../decode";
 import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import {
@@ -29,23 +36,21 @@ import {
   across,
   lineStart,
 } from "../numbers";
-import { black, white } from "../parts";
+import {
+  HELP_LAYOUT,
+  black,
+  helpPaneOf,
+  white,
+  type HelpFact,
+  type HelpLineId,
+  type HelpPane,
+} from "../parts";
 import type { Shell } from "../ports";
 import { KEY, fill, say } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
 
-type LineId =
-  | "back"
-  | "member"
-  | "device"
-  | "network"
-  | "centre"
-  | "settings"
-  | "contact"
-  | "check"
-  | "reload"
-  | "sign_out";
+type LineId = HelpLineId;
 
 interface CentreEntry {
   kind: "article" | "policy";
@@ -103,6 +108,7 @@ export function Help(props: { shell: Shell }) {
 
   const [at, setAt] = createSignal(1);
   const [account, setAccount] = createSignal<Account | null>(null);
+  const [languages, setLanguages] = createSignal<Language[]>([]);
   const [checked, setChecked] = createSignal<string | null>(null);
   const [askSignOut, setAskSignOut] = createSignal(false);
   const [signOutChoice, setSignOutChoice] = createSignal<0 | 1>(1);
@@ -131,6 +137,15 @@ export function Help(props: { shell: Shell }) {
         }
       });
     }
+    props.shell.ask(ROUTE.languages(), (status, body) => {
+      if (status >= 200 && status <= 299) {
+        try {
+          setLanguages(decodeLanguageList(body).languages);
+        } catch {
+          // Keep empty fallback.
+        }
+      }
+    });
   });
 
   const centreTopics = createMemo<{ title: string; entries: CentreEntry[] }[]>(() => {
@@ -376,57 +391,26 @@ export function Help(props: { shell: Shell }) {
   const { ref } = screenRemote({ read, rtl, says });
   const currentLine = () => lines()[Math.min(at(), lines().length - 1)] ?? "back";
 
-  const panelBody = createMemo<{ heading: string; lines: string[] }>(() => {
-    const w = words();
-    const id = currentLine();
-    switch (id) {
-      case "member": {
-        const rows: string[] = [];
-        if (account()?.email) rows.push(`${say(w, KEY.helpAccountEmail)}: ${account()!.email}`);
-        if (person()?.name) rows.push(`${say(w, KEY.helpProfileName)}: ${person()!.name}`);
-        return { heading: say(w, KEY.helpMember), lines: rows };
-      }
-      case "device":
-        return {
-          heading: say(w, KEY.helpDevice),
-          lines: [
-            `${say(w, KEY.helpAppVersion)}: 1.0`,
-            `${say(w, KEY.helpLanguage)}: ${seen().language || "en"}`,
-          ],
-        };
-      case "network":
-        return {
-          heading: say(w, KEY.helpNetwork),
-          lines: [`${say(w, KEY.helpServer)}: ${seen().server}`],
-        };
-      case "centre":
-        return { heading: say(w, KEY.helpCentre), lines: [say(w, KEY.helpCentreHint)] };
-      case "settings":
-        return { heading: say(w, KEY.helpSettings), lines: [say(w, KEY.helpSettingsHint)] };
-      case "contact":
-        return {
-          heading: say(w, KEY.helpContact),
-          lines: [fill(say(w, KEY.helpContactHint), "brand", brand()), say(w, KEY.helpContactNone)],
-        };
-      case "check":
-        return {
-          heading: say(w, KEY.helpCheck),
-          lines: [checked() ?? say(w, KEY.helpCheckHint)],
-        };
-      case "reload":
-        return {
-          heading: fill(say(w, KEY.helpReload), "brand", brand()),
-          lines: [fill(say(w, KEY.helpReloadHint), "brand", brand())],
-        };
-      case "sign_out":
-        return {
-          heading: say(w, KEY.menuSignOut),
-          lines: [fill(say(w, KEY.helpSignOutHint), "brand", brand())],
-        };
-      default:
-        return { heading: say(w, KEY.helpTitle), lines: [] };
-    }
-  });
+  const languageName = (): string => {
+    const code = seen().language || "en";
+    return languages().find((l) => l.code === code)?.name ?? code;
+  };
+
+  const pane = createMemo<HelpPane>(() =>
+    helpPaneOf(currentLine(), {
+      words: words(),
+      brand: brand(),
+      profileName: person()?.name ?? "",
+      accountEmail: account()?.email ?? "",
+      languageName: languageName(),
+      appVersion: "1.0",
+      software: "Roku OS",
+      model: "Roku",
+      server: seen().server,
+      supportEmail: "",
+      checked: checked(),
+    }),
+  );
 
   const visibleCentre = createMemo(() => {
     const list = centreEntries();
@@ -438,10 +422,10 @@ export function Help(props: { shell: Shell }) {
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
 
-      {/* Page heading (`178-tv-screen-spec`: x 130, y 80, bold) */}
+      {/* Page heading (`GetHelp.kt:163`, `GetHelp.swift:150`: x 130, y 60, bold) */}
       <label
         text={inCentre() ? (docTitle() ?? say(words(), KEY.helpCentre)) : say(words(), KEY.helpTitle)}
-        translation={[SUB_EDGE, 78]}
+        translation={[SUB_EDGE, HELP_LAYOUT.headingY]}
         width={SCREEN_WIDE - SUB_EDGE * 2}
         horizAlign={lineStart(rtl())}
         font={scaledFont("large", true, scale())}
@@ -557,36 +541,39 @@ export function Help(props: { shell: Shell }) {
           </Show>
         }
       >
-        {/* Left action rail */}
-        <group translation={[across(SUB_EDGE, RAIL_WIDE, rtl()), 180]}>
+        {/* Left action rail — transparent unfocused rows, white pill when focused (`GetHelp.kt`, `Menu.kt`). */}
+        <group translation={[across(HELP_LAYOUT.railX, HELP_LAYOUT.railWide, rtl()), HELP_LAYOUT.railY]}>
           <For each={lines()}>
             {(id: LineId, idx: () => number) => {
-              const focused = () => idx() === Math.min(at(), lines().length - 1);
+              const focused = () => !askSignOut() && idx() === Math.min(at(), lines().length - 1);
+              const kept = () => askSignOut() && idx() === Math.min(at(), lines().length - 1);
+              const rowW = HELP_LAYOUT.railWide;
+              const rowH = HELP_LAYOUT.railRowHigh;
+              const textW = rowW - HELP_LAYOUT.railWordsX - 32;
               return (
-                <group translation={[0, idx() * RAIL_STEP]}>
-                  <rectangle
-                    width={RAIL_WIDE}
-                    height={RAIL_ROW_H}
-                    color={focused() ? COLOUR.focus : COLOUR.surface}
-                    effect={<effect borderRadius={ROUND.field} />}
-                  />
+                <group translation={[0, idx() * HELP_LAYOUT.railStep]}>
+                  <Show when={focused() || kept()}>
+                    <rectangle
+                      width={rowW}
+                      height={rowH}
+                      color={focused() ? COLOUR.focus : COLOUR.tabHere}
+                      effect={<effect borderRadius={ROUND.button(rowH)} />}
+                    />
+                  </Show>
                   <Show when={id === "back"}>
                     <poster
-                      width={28}
-                      height={28}
-                      translation={[across(24, 28, rtl(), RAIL_WIDE), Math.round((RAIL_ROW_H - 28) / 2)]}
+                      width={32}
+                      height={32}
+                      translation={[across(HELP_LAYOUT.railIconX, 32, rtl(), rowW), Math.round((rowH - 32) / 2)]}
                       blendColor={focused() ? COLOUR.background : COLOUR.text}
                       uri={icon(ICON.back)}
                     />
                   </Show>
                   <label
                     text={lineLabel(id)}
-                    translation={[
-                      across(id === "back" ? 64 : 28, RAIL_WIDE - (id === "back" ? 92 : 56), rtl(), RAIL_WIDE),
-                      0,
-                    ]}
-                    width={RAIL_WIDE - (id === "back" ? 92 : 56)}
-                    height={RAIL_ROW_H}
+                    translation={[across(HELP_LAYOUT.railWordsX, textW, rtl(), rowW), 0]}
+                    width={textW}
+                    height={rowH}
                     horizAlign={lineStart(rtl())}
                     vertAlign="center"
                     maxLines={1}
@@ -599,36 +586,47 @@ export function Help(props: { shell: Shell }) {
           </For>
         </group>
 
-        {/* Right detail panel */}
-        <group translation={[across(PANEL_START, PANEL_WIDE, rtl()), 180]}>
-          <rectangle
-            width={PANEL_WIDE}
-            height={520}
-            color={COLOUR.surface}
-            effect={<effect borderRadius={ROUND.panel} />}
-          />
-          <label
-            text={panelBody().heading}
-            translation={[44, 44]}
-            width={PANEL_WIDE - 88}
-            horizAlign={lineStart(rtl())}
-            font={scaledFont("medium", true, scale())}
-            color={COLOUR.text}
-          />
-          <For each={panelBody().lines}>
-            {(text: string, idx: () => number) => (
+        {/* Right detail pane — directly on the page background without a surrounding box (`GetHelp.kt`, `GetHelp.swift`). */}
+        <group translation={[across(HELP_LAYOUT.paneX, HELP_LAYOUT.paneWide, rtl()), HELP_LAYOUT.paneY]}>
+          <Switch>
+            <Match when={pane().kind === "facts"}>
+              <For each={(pane() as { kind: "facts"; facts: readonly HelpFact[] }).facts}>
+                {(fact: HelpFact, idx: () => number) => (
+                  <group translation={[0, idx() * HELP_LAYOUT.factStep]}>
+                    <label
+                      text={fact.head}
+                      width={HELP_LAYOUT.paneWide}
+                      horizAlign={lineStart(rtl())}
+                      maxLines={1}
+                      font={scaledFont("medium", true, scale())}
+                      color={COLOUR.text}
+                    />
+                    <label
+                      text={fact.value}
+                      translation={[0, HELP_LAYOUT.factHeadToValue]}
+                      width={HELP_LAYOUT.paneWide}
+                      horizAlign={lineStart(rtl())}
+                      maxLines={2}
+                      wrap={true}
+                      font={scaledFont("small", false, scale())}
+                      color={COLOUR.muted}
+                    />
+                  </group>
+                )}
+              </For>
+            </Match>
+            <Match when={pane().kind === "hint"}>
               <label
-                text={text}
-                translation={[44, 124 + idx() * 76]}
-                width={PANEL_WIDE - 88}
-                maxLines={2}
+                text={(pane() as { kind: "hint"; text: string }).text}
+                width={HELP_LAYOUT.hintWide}
+                maxLines={4}
                 wrap={true}
                 horizAlign={lineStart(rtl())}
-                font={scaledFont("small", false, scale())}
-                color={COLOUR.muted}
+                font={scaledFont("medium", false, scale())}
+                color={white(85)}
               />
-            )}
-          </For>
+            </Match>
+          </Switch>
         </group>
       </Show>
 
