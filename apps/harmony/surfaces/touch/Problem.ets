@@ -1,5 +1,8 @@
 import { Seen, Shell } from '../../ports/Ports';
-import { BAR_BOX, BAR_ICON, CARD_PAD, ROW_NAME_TYPE, SIGNIN_TITLE_TYPE, WIDE_BUTTON_GAP } from './Sizes';
+import {
+  BAR_BOX, BAR_ICON, CARD_PAD, DOOR_BRAND_GAP, DOOR_BRAND_TYPE, ROW_NAME_TYPE, SIGNIN_TITLE_TYPE,
+  WIDE_BUTTON_GAP,
+} from './Sizes';
 import { ACCENT, BACK, CORNER_BUTTON, INK, MUTED, RAISED } from './Theme';
 import { word } from './Words';
 
@@ -61,11 +64,21 @@ export struct WaitingScreen {
           act: () => this.shell.retry(),
         })
       } else {
-        LoadingProgress()
-          .width(BAR_ICON)
-          .height(BAR_ICON)
-          .color(ACCENT)
-          .accessibilityText(word(this.seen, 'say.loading'))
+        Column({ space: DOOR_BRAND_GAP }) {
+          if (this.seen.brand.length > 0) {
+            Text(this.seen.brand)
+              .fontSize(DOOR_BRAND_TYPE)
+              .fontWeight(FontWeight.Bolder)
+              .fontColor(INK)
+              .textAlign(TextAlign.Center)
+          }
+          LoadingProgress()
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .color(ACCENT)
+            .accessibilityText(word(this.seen, 'say.loading'))
+        }
+        .alignItems(HorizontalAlign.Center)
       }
     }
     .width('100%')

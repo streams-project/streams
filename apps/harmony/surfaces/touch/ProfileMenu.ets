@@ -274,7 +274,7 @@ export struct ProfileMenu {
 
               if (this.confirmSignOut) {
                 Column({ space: NOTICE_DATE_GAP }) {
-                  Text(word(this.seen, 'help.sign_out.hint'))
+                  Text(fill(word(this.seen, 'help.sign_out.hint'), 'brand', this.seen.brand))
                     .fontSize(NOTICE_NAME_TYPE)
                     .fontColor(INK)
                     .width('100%')

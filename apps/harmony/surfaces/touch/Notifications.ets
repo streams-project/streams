@@ -35,15 +35,15 @@ import { tall, titleAddress } from './Pick';
 import { word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE, round,
+  ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE, RAISED, round,
 } from './Theme';
 import { ICON_BACK, ICON_BELL } from './Icons';
 import {
-  BAR_BOX, BAR_ICON, NOTICES_AHEAD, NOTICE_ART_GAP, NOTICE_ART_HIGH, NOTICE_ART_WIDE,
+  BAR_BOX, BAR_ICON, CHIP_PAD, NOTICES_AHEAD, NOTICE_ART_GAP, NOTICE_ART_HIGH, NOTICE_ART_WIDE,
   NOTICE_BAR, NOTICE_BAR_EDGE, NOTICE_DATE_GAP, NOTICE_DATE_TYPE, NOTICE_DOT, NOTICE_DOT_GAP,
   NOTICE_EMPTY_GAP, NOTICE_EMPTY_ICON, NOTICE_EMPTY_TYPE, NOTICE_KIND_GAP, NOTICE_KIND_PAD_HIGH,
   NOTICE_KIND_PAD_SIDE, NOTICE_KIND_TYPE, NOTICE_LIST_PAD, NOTICE_NAME_TYPE, NOTICE_PAD_HIGH,
-  NOTICE_PAD_SIDE, NOTICE_TITLE_TYPE,
+  NOTICE_PAD_SIDE, NOTICE_TITLE_TYPE, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 /**
@@ -87,6 +87,7 @@ export struct NotificationsScreen {
   @Local hasMore: boolean = false;
   /** False until the first answer, so an empty list is not drawn before there is one. */
   @Local answered: boolean = false;
+  @Local failed: boolean = false;
 
   /** The cursor of the page after the one held, and whether one is in flight. */
   private cursor: string = '';
@@ -102,6 +103,9 @@ export struct NotificationsScreen {
       return;
     }
     this.reading = true;
+    if (!append) {
+      this.failed = false;
+    }
     const path = cursor.length === 0
       ? '/v1/notifications'
       : '/v1/notifications?cursor=' + encodeURIComponent(cursor);
@@ -109,10 +113,16 @@ export struct NotificationsScreen {
       this.reading = false;
       this.answered = true;
       if (!good(status)) {
+        if (!append) {
+          this.failed = true;
+        }
         return;
       }
       const read: Notifications | null = readNotifications(body);
       if (read === null) {
+        if (!append) {
+          this.failed = true;
+        }
         return;
       }
       this.cursor = read.cursor ?? '';
@@ -174,10 +184,13 @@ export struct NotificationsScreen {
 
       if (this.items.length > 0) {
         this.feed()
+      } else if (this.failed) {
+        this.problem()
       } else if (this.answered) {
         this.nothing()
+      } else {
+        this.loading()
       }
-      // Before the first answer, nothing. See the head of this file.
     }
     .width('100%')
     .height('100%')
@@ -215,6 +228,58 @@ export struct NotificationsScreen {
     .height(NOTICE_BAR)
     .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE) })
     .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  loading() {
+    Column() {
+      LoadingProgress()
+        .width(BAR_ICON)
+        .height(BAR_ICON)
+        .color(ACCENT)
+        .accessibilityText(word(this.seen, 'say.loading'))
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  problem() {
+    Column({ space: NOTICE_EMPTY_GAP }) {
+      Image(ICON_BELL)
+        .width(NOTICE_EMPTY_ICON)
+        .height(NOTICE_EMPTY_ICON)
+        .fillColor(MUTED)
+        .accessibilityLevel(SKIP_ALL)
+
+      Text(word(this.seen, 'error.try_again'))
+        .fontSize(NOTICE_EMPTY_TYPE)
+        .fontColor(MUTED)
+        .textAlign(TextAlign.Center)
+
+      Row() {
+        Text(word(this.seen, 'say.try_again'))
+          .fontSize(WIDE_BUTTON_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+      }
+      .height(WIDE_BUTTON_HIGH)
+      .padding({ start: LengthMetrics.vp(CHIP_PAD), end: LengthMetrics.vp(CHIP_PAD) })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(RAISED)
+      .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+      .onClick(() => this.readPage('', false))
+      .accessibilityGroup(true)
+      .accessibilityText(word(this.seen, 'say.try_again'))
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ start: LengthMetrics.vp(NOTICE_PAD_SIDE), end: LengthMetrics.vp(NOTICE_PAD_SIDE) })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
   }
 
   /** `notifications/Notifications.kt:161-179`: a bell beside words that already say there is none. */

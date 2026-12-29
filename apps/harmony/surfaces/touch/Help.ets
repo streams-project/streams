@@ -122,7 +122,9 @@ export struct HelpScreen {
 
   @Local account: Account | null = null;
   @Local helpHome: HelpHome | null = null;
+  @Local helpLoading: boolean = true;
   @Local helpFailed: boolean = false;
+  @Local checkingNetwork: boolean = false;
   @Local checkResult: string = '';
   @Local readerTitle: string = '';
   @Local readerLines: string[] = [];
@@ -143,13 +145,27 @@ export struct HelpScreen {
     return this.seen.profiles.length > 0;
   }
 
+  private activeProfileName(): string {
+    for (const person of this.seen.profiles) {
+      if (person.id === this.seen.active) {
+        return person.name;
+      }
+    }
+    return this.seen.profiles.length > 0 ? this.seen.profiles[0].name : '';
+  }
+
   private canOpenSettings(): boolean {
     return canManageAccount(this.seen);
   }
 
   private loadHelp(): void {
+    this.helpLoading = true;
     this.helpFailed = false;
-    this.shell.ask('/v1/help', (status: number, body: ArrayBuffer): void => {
+    const path = this.seen.language.length > 0
+      ? '/v1/help?lang=' + encodeURIComponent(this.seen.language)
+      : '/v1/help';
+    this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
+      this.helpLoading = false;
       if (!good(status)) {
         this.helpFailed = true;
         return;
@@ -166,9 +182,10 @@ export struct HelpScreen {
   private openEntry(entry: HelpEntry): void {
     this.readerTitle = entry.title;
     this.readerLines = [];
-    const path = entry.kind === 'article'
+    const query = this.seen.language.length > 0 ? '?lang=' + encodeURIComponent(this.seen.language) : '';
+    const path = (entry.kind === 'article'
       ? '/v1/help/articles/' + encodeURIComponent(entry.slugOrId)
-      : '/v1/help/policies/' + encodeURIComponent(entry.slugOrId);
+      : '/v1/help/policies/' + encodeURIComponent(entry.slugOrId)) + query;
     this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
         return;
@@ -190,8 +207,13 @@ export struct HelpScreen {
   }
 
   private checkNetwork(): void {
+    if (this.checkingNetwork) {
+      return;
+    }
+    this.checkingNetwork = true;
     const start = Date.now();
     this.shell.ask('/v1/ready', (status: number, _body: ArrayBuffer): void => {
+      this.checkingNetwork = false;
       const elapsed = Math.max(1, Date.now() - start);
       if (good(status)) {
         const withBrand = fill(word(this.seen, 'help.check.ok'), 'brand', this.seen.brand);
@@ -224,6 +246,7 @@ export struct HelpScreen {
           .width(BAR_ICON)
           .height(BAR_ICON)
           .fillColor(INK)
+          .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
           .accessibilityLevel(SKIP_ALL)
       }
       .width(BAR_BOX)
@@ -275,6 +298,8 @@ export struct HelpScreen {
       })
     }
     .layoutWeight(1)
+    .width('100%')
+    .align(Alignment.TopStart)
   }
 
   @Builder
@@ -307,7 +332,7 @@ export struct HelpScreen {
               .fontColor(INK)
           }
           Row() {
-            Text(word(this.seen, 'help.check'))
+            Text(this.checkingNetwork ? word(this.seen, 'say.loading') : word(this.seen, 'help.check'))
               .fontSize(WIDE_BUTTON_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -316,7 +341,7 @@ export struct HelpScreen {
           .height(WIDE_BUTTON_HIGH)
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
-          .backgroundColor(RAISED)
+          .backgroundColor(ACCENT)
           .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
           .onClick(() => this.checkNetwork())
           .accessibilityGroup(true)
@@ -340,7 +365,13 @@ export struct HelpScreen {
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
 
-          if (this.helpFailed || helpEntries(this.helpHome).length === 0) {
+          if (this.helpLoading) {
+            LoadingProgress()
+              .width(BAR_ICON)
+              .height(BAR_ICON)
+              .color(ACCENT)
+              .accessibilityText(word(this.seen, 'say.loading'))
+          } else if (this.helpFailed || helpEntries(this.helpHome).length === 0) {
             Text(word(this.seen, 'help.off'))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(MUTED)
@@ -379,13 +410,42 @@ export struct HelpScreen {
         .borderRadius(round(CORNER_CARD, WIDE_BUTTON_HIGH))
         .alignItems(HorizontalAlign.Start)
 
-        // Account & recovery actions
-        if (this.signedIn() && this.account !== null && this.account.email.length > 0) {
-          Text(word(this.seen, 'help.account_email') + ': ' + this.account.email)
-            .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(MUTED)
-            .width('100%')
+        // Diagnostics summary
+        Column({ space: NOTICE_DATE_GAP }) {
+          Text(word(this.seen, 'help.device'))
+            .fontSize(NOTICE_NAME_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+
+          if (this.seen.language.length > 0) {
+            Text(word(this.seen, 'help.language') + ': ' + this.seen.language)
+              .fontSize(NOTICE_DATE_TYPE)
+              .fontColor(MUTED)
+              .width('100%')
+          }
+          if (this.signedIn() && this.activeProfileName().length > 0) {
+            Text(word(this.seen, 'help.profile_name') + ': ' + this.activeProfileName())
+              .fontSize(NOTICE_DATE_TYPE)
+              .fontColor(MUTED)
+              .width('100%')
+          }
+          if (this.signedIn() && this.account !== null && this.account.email.length > 0) {
+            Text(word(this.seen, 'help.account_email') + ': ' + this.account.email)
+              .fontSize(NOTICE_DATE_TYPE)
+              .fontColor(MUTED)
+              .width('100%')
+          }
         }
+        .width('100%')
+        .padding({
+          start: LengthMetrics.vp(CARD_PAD),
+          end: LengthMetrics.vp(CARD_PAD),
+          top: LengthMetrics.vp(CARD_PAD),
+          bottom: LengthMetrics.vp(CARD_PAD),
+        })
+        .backgroundColor(PLATE)
+        .borderRadius(round(CORNER_CARD, WIDE_BUTTON_HIGH))
+        .alignItems(HorizontalAlign.Start)
 
         if (this.canOpenSettings()) {
           Row() {
@@ -424,7 +484,7 @@ export struct HelpScreen {
         if (this.signedIn()) {
           if (this.askSignOut) {
             Column({ space: NOTICE_DATE_GAP }) {
-              Text(word(this.seen, 'menu.sign_out.ask'))
+              Text(fill(word(this.seen, 'help.sign_out.hint'), 'brand', this.seen.brand))
                 .fontSize(NOTICE_NAME_TYPE)
                 .fontColor(INK)
               Row({ space: ROW_GAP }) {
@@ -500,5 +560,7 @@ export struct HelpScreen {
       })
     }
     .layoutWeight(1)
+    .width('100%')
+    .align(Alignment.TopStart)
   }
 }

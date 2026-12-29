@@ -9,14 +9,17 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { ADDRESS } from '../../contract/contract';
 import { sendCodeAction, signInAction, signInCodeAction } from '../../contract/effects';
 import { Seen, Shell } from '../../ports/Ports';
+import { SKIP_ALL } from './Heard';
+import { ICON_BACK } from './Icons';
 import { word } from './Words';
 import {
-  argb, BACK, BLACK, CORNER_BUTTON, CORNER_FIELD, INK, JOIN, MUTED, RAISED, round,
+  ACCENT, argb, BACK, CORNER_BUTTON, CORNER_FIELD, INK, JOIN, MUTED, RAISED, round,
 } from './Theme';
 import {
-  CATEGORY_PAD_SIDE, CHIP_PAD, DOOR_BRAND_GAP, DOOR_BRAND_TYPE, DOOR_BUTTON_GAP, DOOR_BUTTON_HIGH,
-  DOOR_PAD, HAIRLINE, SIGNIN_FIELD_GAP, SIGNIN_GAP, SIGNIN_NOTICE_GAP, SIGNIN_PAD_HIGH,
-  SIGNIN_PAD_SIDE, SIGNIN_TITLE_TYPE, TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_TYPE,
+  BAR_BOX, BAR_ICON, CATEGORY_PAD_SIDE, CHIP_PAD, DOOR_BRAND_GAP, DOOR_BRAND_TYPE,
+  DOOR_BUTTON_GAP, DOOR_BUTTON_HIGH, DOOR_PAD, HAIRLINE, NOTICE_BAR, NOTICE_BAR_EDGE,
+  SIGNIN_FIELD_GAP, SIGNIN_GAP, SIGNIN_NOTICE_GAP, SIGNIN_PAD_HIGH, SIGNIN_PAD_SIDE,
+  SIGNIN_TITLE_TYPE, TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 @ComponentV2
@@ -29,10 +32,11 @@ struct DoorButton {
     Row() {
       Text(this.label)
         .fontSize(WIDE_BUTTON_TYPE)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.primary ? BLACK : INK)
+        .fontWeight(this.primary ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(INK)
         .textAlign(TextAlign.Center)
     }
+    .width('100%')
     .constraintSize({ minWidth: DOOR_BUTTON_HIGH, minHeight: DOOR_BUTTON_HIGH })
     .padding({
       start: LengthMetrics.vp(CATEGORY_PAD_SIDE),
@@ -40,9 +44,9 @@ struct DoorButton {
       top: LengthMetrics.vp(DOOR_BUTTON_GAP),
       bottom: LengthMetrics.vp(DOOR_BUTTON_GAP),
     })
-    .backgroundColor(this.primary ? INK : argb(INK, 0))
+    .backgroundColor(this.primary ? ACCENT : RAISED)
     .borderRadius(round(CORNER_BUTTON, DOOR_BUTTON_HIGH))
-    .border({ width: HAIRLINE, color: this.primary ? argb(INK, 0) : argb(INK, 0.4) })
+    .border({ width: HAIRLINE, color: this.primary ? argb(INK, 0) : argb(INK, 0.16) })
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .onClick(() => this.tap())
@@ -129,12 +133,34 @@ export struct SignInScreen {
   }
 
   build() {
-    Scroll() {
-      Column() {
-        Text(word(this.seen, 'door.sign_in'))
-          .fontSize(SIGNIN_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
+    Column() {
+      Row() {
+        Stack() {
+          Image(ICON_BACK)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+        .onClick(() => this.shell.back())
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'common.back'))
+      }
+      .width('100%')
+      .height(NOTICE_BAR)
+      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
+      .alignItems(VerticalAlign.Center)
+
+      Scroll() {
+        Column() {
+          Text(word(this.seen, 'door.sign_in'))
+            .fontSize(SIGNIN_TITLE_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
 
         Stack().height(SIGNIN_GAP)
 
@@ -274,11 +300,14 @@ export struct SignInScreen {
         bottom: LengthMetrics.vp(SIGNIN_PAD_HIGH),
       })
       .alignItems(HorizontalAlign.Start)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .align(Alignment.TopStart)
     }
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
-    .scrollBar(BarState.Off)
-    .align(Alignment.TopStart)
   }
 }
