@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +29,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -46,8 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
@@ -104,11 +112,20 @@ private sealed interface PendingStepUp {
     data object DeleteAccount : PendingStepUp
 }
 
+private val SubtitlePreviewBackdrop = Brush.verticalGradient(
+    0f to Color(0xFF1F3859),
+    0.52f to Color(0xFF17273F),
+    1f to Color(0xFF0D1422),
+)
+
+private val Hairline = Color.White.copy(alpha = 0.08f)
+
 /**
- * Separate App Settings & Account screen (`Address.SETTINGS`): playback preferences, audio and
- * subtitle languages, subtitle appearance with live preview, viewing history control, signed-in
- * devices, and account/sign-out actions. Respects Kids boundaries (profile/playback mutations
- * hidden on Kids profiles).
+ * Separate App Settings & Account screen (`Address.SETTINGS`), styled to match Netflix Android's
+ * App Settings & Subtitle Appearance (`android_app_settings.png`, `android_subtitle_appearance.png`):
+ * bold white section headings outside flat `Plate` cards, hairline dividers, real Switches,
+ * trailing RTL chevrons, 16:9 dark Subtitle preview with `A / A / A` segmented size selector and
+ * color chips, viewing history, signed-in devices, and outlined destructive account deletion.
  */
 @Composable
 fun SettingsScreen(
@@ -125,6 +142,7 @@ fun SettingsScreen(
     val edge = pageEdge().dp
     val expanded = widthClass() == WidthClass.EXPANDED
     val layoutDirection = LocalLayoutDirection.current
+    val rtl = layoutDirection == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
 
     var autoplayNext by remember { mutableStateOf(true) }
@@ -288,24 +306,24 @@ fun SettingsScreen(
     val playbackAndSubtitlesColumn: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (canEditSettings) {
-                // Active profile scope card (08-account-settings-hierarchy-android.md: distinguish per-profile vs account scope).
+                // Active profile scope card (08-account-settings-hierarchy-android.md).
                 if (person != null) {
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(cardShape)
                             .background(Plate)
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                            .border(1.dp, Hairline, cardShape)
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Face(
                             person = person,
                             server = seen.server,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(48.dp),
                             shape = cardShape,
-                            fontSize = 18.sp,
+                            fontSize = 20.sp,
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -319,7 +337,7 @@ fun SettingsScreen(
                             Text(
                                 word("profile.edit"),
                                 color = Muted,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -338,102 +356,55 @@ fun SettingsScreen(
                     }
                 }
 
-                // Playback
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(word("settings.playback"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    SettingsActionRow(
+                // Playback section (bold white heading outside card + real Switch controls)
+                SettingsSection(word("settings.playback")) {
+                    SettingsToggleRow(
                         label = word("settings.autoplay_next"),
-                        value = if (autoplayNext) word("settings.on") else word("settings.off"),
-                        onClick = {
+                        checked = autoplayNext,
+                        stateLabel = if (autoplayNext) word("settings.on") else word("settings.off"),
+                        onToggle = {
                             autoplayNext = !autoplayNext
                             sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, autoplayNext.toString())
                         },
                     )
-                    SettingsActionRow(
+                    SettingsDivider()
+                    SettingsToggleRow(
                         label = word("settings.autoplay_previews"),
-                        value = if (autoplayPreviews) word("settings.on") else word("settings.off"),
-                        onClick = {
+                        checked = autoplayPreviews,
+                        stateLabel = if (autoplayPreviews) word("settings.on") else word("settings.off"),
+                        onToggle = {
                             autoplayPreviews = !autoplayPreviews
                             sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
                         },
                     )
                 }
 
-                // Languages
+                // Languages section
                 if (languages.isNotEmpty()) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(Plate)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(word("settings.languages"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        SettingsActionRow(
+                    SettingsSection(word("settings.languages")) {
+                        SettingsNavRow(
                             label = word("settings.audio_language"),
-                            value = languageLabel(audioLang, isSubtitle = false),
+                            subtitle = languageLabel(audioLang, isSubtitle = false),
+                            rtl = rtl,
                             onClick = { langPicker = LanguageTarget.AUDIO },
                         )
-                        SettingsActionRow(
+                        SettingsDivider()
+                        SettingsNavRow(
                             label = word("settings.subtitle_language"),
-                            value = languageLabel(subLang, isSubtitle = true),
+                            subtitle = languageLabel(subLang, isSubtitle = true),
+                            rtl = rtl,
                             onClick = { langPicker = LanguageTarget.SUBTITLE },
                         )
                     }
                 }
 
-                // Subtitles
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(word("settings.subtitles"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    val sizeLabel = when (subSize) {
-                        "0" -> word("settings.size_small")
-                        "2" -> word("settings.size_large")
-                        else -> word("settings.size_medium")
-                    }
-                    SettingsActionRow(
-                        label = word("settings.subtitle_size"),
-                        value = sizeLabel,
-                        onClick = {
-                            subSize = when (subSize) {
-                                "0" -> "1"
-                                "1" -> "2"
-                                else -> "0"
-                            }
-                            sendSubtitleStyle(subSize, subColor, subBg)
-                        },
-                    )
-                    val colorLabel = if (subColor == "#ffff00") word("settings.color_yellow") else word("settings.color_white")
-                    SettingsActionRow(
-                        label = word("settings.subtitle_color"),
-                        value = colorLabel,
-                        onClick = {
-                            subColor = if (subColor == "#ffff00") "#ffffff" else "#ffff00"
-                            sendSubtitleStyle(subSize, subColor, subBg)
-                        },
-                    )
-                    val bgLabel = if (subBg == "black" || subBg == "#000000") word("settings.bg_black") else word("settings.bg_none")
-                    SettingsActionRow(
-                        label = word("settings.subtitle_background"),
-                        value = bgLabel,
-                        onClick = {
-                            subBg = if (subBg == "black" || subBg == "#000000") "none" else "black"
-                            sendSubtitleStyle(subSize, subColor, subBg)
-                        },
+                // Subtitles appearance section (matching android_subtitle_appearance.png)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        word("settings.subtitles"),
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                     val previewSp = when (subSize) {
                         "0" -> 13.sp
@@ -442,39 +413,126 @@ fun SettingsScreen(
                     }
                     val previewInk = if (subColor == "#ffff00") Color(0xFFFFFF00) else Color.White
                     val previewBg = if (subBg == "black" || subBg == "#000000") Color.Black else Color.Transparent
+                    // Dark atmospheric preview box (compact on tablet so preview sits above the fold)
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(Corner.CARD.dp))
-                            .background(Raised)
-                            .padding(vertical = 14.dp, horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
+                            .height(if (expanded) 104.dp else 136.dp)
+                            .clip(cardShape)
+                            .background(SubtitlePreviewBackdrop)
+                            .border(1.dp, Hairline, cardShape)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        contentAlignment = Alignment.BottomCenter,
                     ) {
                         Text(
                             word("settings.subtitle_preview"),
                             Modifier
                                 .background(previewBg, RoundedCornerShape((Corner.CHIP / 3).dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             color = previewInk,
                             fontSize = previewSp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(Plate)
+                            .border(1.dp, Hairline, cardShape),
+                    ) {
+                        // Text size segmented A / A / A selector
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                word("settings.subtitle_size"),
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(Corner.CHIP.dp))
+                                    .background(Back)
+                                    .border(1.dp, Hairline, RoundedCornerShape(Corner.CHIP.dp)),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SubtitleSizeChip(
+                                    sampleSize = 12.sp,
+                                    label = word("settings.size_small"),
+                                    selected = subSize == "0",
+                                    chosenState = word("say.chosen"),
+                                    onClick = {
+                                        subSize = "0"
+                                        sendSubtitleStyle(subSize, subColor, subBg)
+                                    },
+                                )
+                                SubtitleSizeChip(
+                                    sampleSize = 16.sp,
+                                    label = word("settings.size_medium"),
+                                    selected = subSize == "1",
+                                    chosenState = word("say.chosen"),
+                                    onClick = {
+                                        subSize = "1"
+                                        sendSubtitleStyle(subSize, subColor, subBg)
+                                    },
+                                )
+                                SubtitleSizeChip(
+                                    sampleSize = 20.sp,
+                                    label = word("settings.size_large"),
+                                    selected = subSize == "2",
+                                    chosenState = word("say.chosen"),
+                                    onClick = {
+                                        subSize = "2"
+                                        sendSubtitleStyle(subSize, subColor, subBg)
+                                    },
+                                )
+                            }
+                        }
+                        SettingsDivider()
+                        // Text color row with visual color swatch chip (clicking toggles White <-> Yellow)
+                        val isYellow = subColor == "#ffff00"
+                        SettingsChipRow(
+                            label = word("settings.subtitle_color"),
+                            chipText = if (isYellow) word("settings.color_yellow") else word("settings.color_white"),
+                            chipFill = if (isYellow) Color(0xFFFFFF00) else Color.White,
+                            chipInk = Color.Black,
+                            onClick = {
+                                subColor = if (isYellow) "#ffffff" else "#ffff00"
+                                sendSubtitleStyle(subSize, subColor, subBg)
+                            },
+                        )
+                        SettingsDivider()
+                        // Background row with visual swatch chip
+                        val isBlackBg = subBg == "black" || subBg == "#000000"
+                        SettingsChipRow(
+                            label = word("settings.subtitle_background"),
+                            chipText = if (isBlackBg) word("settings.bg_black") else word("settings.bg_none"),
+                            chipFill = if (isBlackBg) Color.Black else Raised,
+                            chipInk = Color.White,
+                            onClick = {
+                                subBg = if (isBlackBg) "none" else "black"
+                                sendSubtitleStyle(subSize, subColor, subBg)
+                            },
                         )
                     }
                 }
 
-                // Viewing History
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(word("settings.history"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    SettingsActionRow(
+                // Viewing History section
+                SettingsSection(word("settings.history")) {
+                    SettingsNavRow(
                         label = word("settings.clear_history"),
-                        value = if (historyCleared) word("settings.cleared") else "",
+                        subtitle = if (historyCleared) word("settings.cleared") else "",
+                        rtl = rtl,
                         onClick = { confirm = ConfirmKind.CLEAR_HISTORY },
                     )
                 }
@@ -485,21 +543,16 @@ fun SettingsScreen(
     val accountAndDevicesColumn: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (canEditSettings && devices.isNotEmpty()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(word("settings.devices"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    devices.forEach { dev ->
+                SettingsSection(word("settings.devices")) {
+                    devices.forEachIndexed { idx, dev ->
+                        if (idx > 0) SettingsDivider()
                         val tag = if (dev.current) word("settings.device_current") else word("settings.device_remove")
-                        SettingsActionRow(
+                        SettingsNavRow(
                             label = dev.name.ifBlank { dev.id },
-                            value = tag,
+                            subtitle = tag,
                             warn = !dev.current,
+                            showChevron = !dev.current,
+                            rtl = rtl,
                             onClick = {
                                 if (!dev.current) {
                                     removeDevice = dev
@@ -509,10 +562,12 @@ fun SettingsScreen(
                         )
                     }
                     if (devices.any { !it.current }) {
-                        SettingsActionRow(
+                        SettingsDivider()
+                        SettingsNavRow(
                             label = word("settings.devices_sign_out_others"),
-                            value = "",
+                            subtitle = "",
                             warn = true,
+                            rtl = rtl,
                             onClick = { confirm = ConfirmKind.SIGN_OUT_OTHERS },
                         )
                     }
@@ -520,77 +575,100 @@ fun SettingsScreen(
             }
 
             // Account & Sign Out
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(Plate)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(word("settings.account"), color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            SettingsSection(word("settings.account")) {
+                var hasInfoAbove = false
                 if (signedIn && canEditSettings) {
                     account?.email?.takeIf { it.isNotBlank() }?.let { email ->
                         SettingsInfoRow(word("settings.account_email"), email)
+                        hasInfoAbove = true
                     }
                     val fullName = listOfNotNull(
                         account?.takeIf { it.hasFirstName() }?.firstName,
                         account?.takeIf { it.hasLastName() }?.lastName,
                     ).joinToString(" ").trim()
                     if (fullName.isNotEmpty()) {
+                        if (hasInfoAbove) SettingsDivider()
                         SettingsInfoRow(word("settings.account_name"), fullName)
+                        hasInfoAbove = true
                     }
                 }
                 if (seen.server.isNotBlank()) {
+                    if (hasInfoAbove) SettingsDivider()
                     SettingsInfoRow(word("help.server"), seen.server)
+                    hasInfoAbove = true
                 }
-                Spacer(Modifier.height(4.dp))
                 if (canEditSettings) {
-                    SettingsActionRow(
+                    if (hasInfoAbove) SettingsDivider()
+                    SettingsNavRow(
                         label = word("settings.pair_tv"),
-                        value = "",
+                        subtitle = "",
+                        rtl = rtl,
                         onClick = { shell.go(Address.ACTIVATE) },
                     )
+                    hasInfoAbove = true
                 }
-                SettingsActionRow(
+                if (hasInfoAbove) SettingsDivider()
+                SettingsNavRow(
                     label = word("menu.help"),
-                    value = "",
+                    subtitle = "",
+                    rtl = rtl,
                     onClick = { shell.go(Address.HELP) },
                 )
                 if (signedIn) {
-                    SettingsActionRow(
+                    SettingsDivider()
+                    SettingsNavRow(
                         label = word("menu.sign_out"),
-                        value = "",
-                        warn = true,
+                        subtitle = "",
+                        rtl = rtl,
                         onClick = { confirm = ConfirmKind.SIGN_OUT },
                     )
                     if (canEditSettings) {
-                        SettingsActionRow(
+                        SettingsDivider()
+                        SettingsNavRow(
                             label = word("settings.sign_out_everywhere"),
-                            value = "",
+                            subtitle = "",
                             warn = true,
+                            rtl = rtl,
                             onClick = { confirm = ConfirmKind.SIGN_OUT_EVERYWHERE },
-                        )
-                        SettingsActionRow(
-                            label = word("settings.delete_account"),
-                            value = "",
-                            warn = true,
-                            onClick = { confirm = ConfirmKind.DELETE_ACCOUNT },
                         )
                     }
                 } else {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(buttonShape)
-                            .background(Accent)
-                            .clickable { shell.go(Address.SIGN_IN) }
-                            .saysItsWords()
-                            .padding(vertical = 13.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(word("door.sign_in"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    SettingsDivider()
+                    Box(Modifier.padding(16.dp)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(buttonShape)
+                                .background(Accent)
+                                .clickable { shell.go(Address.SIGN_IN) }
+                                .saysItsWords()
+                                .padding(vertical = 13.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(word("door.sign_in"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
+                }
+            }
+
+            // Outlined destructive bottom button for Delete Account (per REF/08).
+            if (signedIn && canEditSettings) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .border(1.dp, Join.copy(alpha = 0.72f), cardShape)
+                        .clickable { confirm = ConfirmKind.DELETE_ACCOUNT }
+                        .saysItsWords()
+                        .padding(vertical = 15.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        word("settings.delete_account"),
+                        color = Join,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }
@@ -612,7 +690,7 @@ fun SettingsScreen(
                 Box(
                     Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                        .clip(buttonShape)
                         .clickable { shell.back() }
                         .says(word("common.back")),
                     contentAlignment = Alignment.Center,
@@ -620,9 +698,8 @@ fun SettingsScreen(
                     Icon(
                         painterResource(R.drawable.icon_back),
                         null,
-                        Modifier
-                            .size(24.dp)
-                            .graphicsLayer { if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f },
+                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
+                        Modifier.size(24.dp),
                         tint = Color.White,
                     )
                 }
@@ -665,6 +742,18 @@ fun SettingsScreen(
                         label = { Text(word("signin.password")) },
                         singleLine = true,
                         enabled = !stepUpBusy,
+                        shape = RoundedCornerShape(Corner.FIELD.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Raised,
+                            unfocusedContainerColor = Raised,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = Accent,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                            focusedLabelColor = Color.White,
+                            unfocusedLabelColor = Muted,
+                            cursorColor = Color.White,
+                        ),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
@@ -719,7 +808,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = edge)
-                    .padding(top = 8.dp, bottom = 24.dp),
+                    .padding(top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 if (expanded && canEditSettings) {
@@ -917,11 +1006,206 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(Plate)
+                .border(1.dp, Hairline, cardShape),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+}
+
+@Composable
+private fun SettingsToggleRow(
+    label: String,
+    checked: Boolean,
+    stateLabel: String,
+    onToggle: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .saysItsWords(stateLabel)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f).padding(end = 12.dp),
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Accent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Raised,
+                uncheckedBorderColor = Color.White.copy(alpha = 0.28f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    label: String,
+    subtitle: String,
+    warn: Boolean = false,
+    showChevron: Boolean = true,
+    rtl: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .saysItsWords()
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                color = if (warn) Join else Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    color = if (warn) Join.copy(alpha = 0.85f) else Muted,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(12.dp))
+            Icon(
+                painterResource(R.drawable.icon_caret_down),
+                null,
+                Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                tint = Muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubtitleSizeChip(
+    sampleSize: TextUnit,
+    label: String,
+    selected: Boolean,
+    chosenState: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Corner.CHIP.dp)
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+            .clip(shape)
+            .background(if (selected) Raised else Color.Transparent)
+            .border(1.dp, if (selected) Color.White.copy(alpha = 0.55f) else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .says(label, if (selected) chosenState else "")
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "A",
+            color = if (selected) Color.White else Muted,
+            fontSize = sampleSize,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun SettingsChipRow(
+    label: String,
+    chipText: String,
+    chipFill: Color,
+    chipInk: Color,
+    onClick: () -> Unit,
+) {
+    val chipShape = RoundedCornerShape(Corner.CHIP.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .saysItsWords()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f).padding(end = 12.dp),
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Box(
+            Modifier
+                .defaultMinSize(minWidth = 84.dp, minHeight = 36.dp)
+                .clip(chipShape)
+                .background(chipFill)
+                .border(1.dp, Color.White.copy(alpha = 0.22f), chipShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                chipText,
+                color = chipInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun LanguageRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Corner.BUTTON.dp))
+            .clip(RoundedCornerShape(Corner.CARD.dp))
             .background(if (selected) Accent else Raised)
             .clickable(onClick = onClick)
             .saysItsWords()
@@ -948,7 +1232,7 @@ private fun SettingsInfoRow(label: String, value: String) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -961,45 +1245,5 @@ private fun SettingsInfoRow(label: String, value: String) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun SettingsActionRow(
-    label: String,
-    value: String,
-    warn: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Corner.BUTTON.dp))
-            .background(Raised)
-            .clickable(onClick = onClick)
-            .saysItsWords()
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            Modifier.weight(1f),
-            color = if (warn) Join else Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (value.isNotEmpty()) {
-            Text(
-                value,
-                Modifier.padding(start = 12.dp),
-                color = Muted,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }

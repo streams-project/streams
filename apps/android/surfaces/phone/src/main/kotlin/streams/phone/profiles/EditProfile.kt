@@ -1,6 +1,7 @@
 package streams.phone.profiles
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,9 +52,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +71,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.v1.AvatarSets
@@ -128,6 +138,9 @@ fun EditProfile(
 
     val scope = rememberCoroutineScope()
     val words = seen.words
+    val layoutDirection = LocalLayoutDirection.current
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
 
     val hello by produceState<Hello?>(null) {
         value = shell.read("/v1/hello", Hello::parseFrom)
@@ -196,10 +209,11 @@ fun EditProfile(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Back)) {
+    Box(Modifier.fillMaxSize().background(Back), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .fillMaxSize()
+                .widthIn(max = 560.dp)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
@@ -223,6 +237,7 @@ fun EditProfile(
                     Icon(
                         painterResource(R.drawable.icon_back),
                         null,
+                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
                         Modifier.size(24.dp),
                         tint = Color.White,
                     )
@@ -253,7 +268,7 @@ fun EditProfile(
 
             Spacer(Modifier.height(16.dp))
 
-            // Large centered avatar tile with pencil badge
+            // Large centered avatar tile with white rounded-square pencil badge (android_edit_profile.png)
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
@@ -267,30 +282,31 @@ fun EditProfile(
                     person = previewProfile,
                     server = seen.server,
                     modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(Corner.CARD.dp),
+                    shape = cardShape,
                     fontSize = 44.sp,
                 )
 
-                // Pencil badge overlay
+                // White rounded-square pencil badge overlay matching Netflix Android Edit Profile
+                val badgeShape = RoundedCornerShape(6.dp)
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 4.dp, y = 4.dp)
-                        .size(32.dp)
-                        .background(Raised, CircleShape)
-                        .border(2.dp, Back, CircleShape),
+                        .size(30.dp)
+                        .background(Color.White, badgeShape)
+                        .border(2.dp, Back, badgeShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painterResource(R.drawable.icon_pencil),
                         null,
                         Modifier.size(16.dp),
-                        tint = Color.White,
+                        tint = Color.Black,
                     )
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             // Name field
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
@@ -305,6 +321,7 @@ fun EditProfile(
                     Modifier
                         .fillMaxWidth()
                         .background(Raised, RoundedCornerShape(Corner.FIELD.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(Corner.FIELD.dp))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     BasicTextField(
@@ -349,130 +366,185 @@ fun EditProfile(
                 }
             }
 
-            // Kids toggle switch row (hidden for main profile per Note 77: main profile cannot be Kids).
-            if (!person.main) {
-                Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
 
+            // Stacked Plate option cards matching android_edit_profile.png
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Kids toggle switch card (hidden for main profile per Note 77: main profile cannot be Kids).
+                if (!person.main) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(Plate)
+                            .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.icon_person),
+                            null,
+                            Modifier.size(22.dp),
+                            tint = Color.White,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                words["profile.age.kids"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                words["profile.age.kids.help"].orEmpty(),
+                                color = Muted,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        Switch(
+                            checked = kids,
+                            onCheckedChange = { kids = it },
+                            modifier = Modifier.saysSwitch(words["profile.add.kids"].orEmpty()),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Accent,
+                                uncheckedThumbColor = Muted,
+                                uncheckedTrackColor = Raised,
+                            ),
+                        )
+                    }
+                }
+
+                // Profile Lock card
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                        .clickable { showLockFlow = true }
+                        .saysItsWords()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                    Icon(
+                        painterResource(if (hasPin) R.drawable.icon_locked else R.drawable.icon_lock_open),
+                        null,
+                        Modifier.size(22.dp),
+                        tint = if (hasPin) Accent else Color.White,
+                    )
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            words["profile.age.kids"].orEmpty(),
+                            words["profile.lock"].orEmpty(),
                             color = Color.White,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            words["profile.age.kids.help"].orEmpty(),
+                            if (hasPin) words["profile.lock.remove"].orEmpty() else words["profile.settings.lock"].orEmpty(),
                             color = Muted,
                             fontSize = 13.sp,
                         )
                     }
-                    Switch(
-                        checked = kids,
-                        onCheckedChange = { kids = it },
-                        modifier = Modifier.saysSwitch(words["profile.add.kids"].orEmpty()),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Accent,
-                            uncheckedThumbColor = Muted,
-                            uncheckedTrackColor = Raised,
-                        ),
+                    Icon(
+                        painterResource(R.drawable.icon_caret_down),
+                        null,
+                        Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                        tint = Muted,
                     )
                 }
-            }
 
-            Spacer(Modifier.height(12.dp))
-
-            // Display Language row
-            val currentLangName = languages.firstOrNull { it.code == language }?.name
-                ?: words["language.name"]?.takeIf { it.isNotBlank() && language == seen.language }
-                ?: language
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { showLanguagePicker = true }
-                    .saysItsWords()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        words["profile.language"].orEmpty(),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        currentLangName,
-                        color = Muted,
-                        fontSize = 13.sp,
-                    )
-                }
-                Icon(
-                    painterResource(R.drawable.icon_caret_down),
-                    null,
-                    Modifier.size(20.dp),
-                    tint = Muted,
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Profile Lock row
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { showLockFlow = true }
-                    .saysItsWords()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        words["profile.lock"].orEmpty(),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (hasPin) words["profile.lock.remove"].orEmpty() else words["profile.lock"].orEmpty(),
-                        color = Muted,
-                        fontSize = 13.sp,
-                    )
-                }
-                Icon(
-                    painterResource(if (hasPin) R.drawable.icon_locked else R.drawable.icon_lock_open),
-                    null,
-                    Modifier.size(22.dp),
-                    tint = if (hasPin) Accent else Muted,
-                )
-            }
-
-            // Delete Profile button at bottom (only for non-main profiles)
-            if (!person.main) {
-                Spacer(Modifier.height(36.dp))
-                Box(
+                // Display Language card
+                val currentLangName = languages.firstOrNull { it.code == language }?.name
+                    ?: words["language.name"]?.takeIf { it.isNotBlank() && language == seen.language }
+                    ?: language
+                Row(
                     Modifier
                         .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                        .clickable { showLanguagePicker = true }
+                        .saysItsWords()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.icon_language),
+                        null,
+                        Modifier.size(22.dp),
+                        tint = Color.White,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            words["profile.language"].orEmpty(),
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            currentLangName,
+                            color = Muted,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    Icon(
+                        painterResource(R.drawable.icon_caret_down),
+                        null,
+                        Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                        tint = Muted,
+                    )
+                }
+            }
+
+            // Delete Profile button at bottom with icon (android_edit_profile_bottom.png, non-main only)
+            if (!person.main) {
+                Spacer(Modifier.height(28.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .clip(cardShape)
                         .clickable { showDeleteConfirm = true }
                         .saysItsWords()
                         .padding(vertical = 16.dp),
-                    contentAlignment = Alignment.Center,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // Crisp trash can glyph matching android_edit_profile.png
+                    Canvas(Modifier.size(20.dp)) {
+                        val s = 1.6.dp.toPx()
+                        val w = size.width
+                        val h = size.height
+                        drawLine(Color.White, Offset(w * 0.16f, h * 0.24f), Offset(w * 0.84f, h * 0.24f), s, StrokeCap.Round)
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(w * 0.36f, h * 0.10f),
+                            size = Size(w * 0.28f, h * 0.14f),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                            style = Stroke(width = s),
+                        )
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(w * 0.23f, h * 0.26f),
+                            size = Size(w * 0.54f, h * 0.64f),
+                            cornerRadius = CornerRadius(2.5.dp.toPx()),
+                            style = Stroke(width = s),
+                        )
+                        drawLine(Color.White, Offset(w * 0.42f, h * 0.42f), Offset(w * 0.42f, h * 0.74f), s, StrokeCap.Round)
+                        drawLine(Color.White, Offset(w * 0.58f, h * 0.42f), Offset(w * 0.58f, h * 0.74f), s, StrokeCap.Round)
+                    }
                     Text(
                         words["profile.delete"].orEmpty(),
-                        color = Join,
+                        color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -564,6 +636,7 @@ private fun AvatarPickerSheet(
     ) {
         Column(
             Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -722,6 +795,7 @@ private fun LanguagePickerSheet(
     ) {
         Column(
             Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -884,6 +958,7 @@ private fun LockFlowSheet(
     ) {
         Box(
             Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .pointerInput(Unit) { detectTapGestures {} }
                 .background(
@@ -1128,6 +1203,7 @@ private fun DeleteConfirmSheet(
     ) {
         Column(
             Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },

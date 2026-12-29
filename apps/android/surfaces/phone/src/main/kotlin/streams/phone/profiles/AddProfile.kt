@@ -2,6 +2,7 @@ package streams.phone.profiles
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,11 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.v1.AvatarSets
@@ -63,6 +68,7 @@ import streams.shared.saysItsWords
 import streams.shared.saysSwitch
 import streams.shared.Join
 import streams.shared.Muted
+import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
 import streams.shared.read
@@ -84,6 +90,8 @@ fun AddProfile(
 
     val scope = rememberCoroutineScope()
     val words = seen.words
+    val layoutDirection = LocalLayoutDirection.current
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
 
     val hello by produceState<Hello?>(null) {
         value = shell.read("/v1/hello", Hello::parseFrom)
@@ -125,10 +133,11 @@ fun AddProfile(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Back)) {
+    Box(Modifier.fillMaxSize().background(Back), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .fillMaxSize()
+                .widthIn(max = 560.dp)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
@@ -152,6 +161,7 @@ fun AddProfile(
                     Icon(
                         painterResource(R.drawable.icon_back),
                         null,
+                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
                         Modifier.size(24.dp),
                         tint = Color.White,
                     )
@@ -267,20 +277,30 @@ fun AddProfile(
 
             Spacer(Modifier.height(24.dp))
 
-            // Kids toggle switch row
+            // Kids toggle switch card (matching android_edit_profile.png)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                    .padding(horizontal = 24.dp)
+                    .clip(cardShape)
+                    .background(Plate)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                Icon(
+                    painterResource(R.drawable.icon_person),
+                    null,
+                    Modifier.size(22.dp),
+                    tint = Color.White,
+                )
+                Column(Modifier.weight(1f)) {
                     Text(
                         words["profile.age.kids"].orEmpty(),
                         color = Color.White,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
