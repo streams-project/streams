@@ -1271,6 +1271,14 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macResolvedAvatarProfile(p3, in: all).avatar, "/avatars/leaf.webp")
     }
 
+    func testNotificationsScrollViewHidesScrollIndicators() throws {
+        let src = try String(
+            contentsOf: Self.repoRoot().appendingPathComponent("apps/apple/Sources/SurfacesMac/MacNotifications.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(src.contains(".scrollIndicators(.never)"), "MacNotifications must hide scrollbars to match Web and Desktop")
+    }
+
     @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }

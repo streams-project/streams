@@ -72,6 +72,8 @@ struct MacNotificationsView: SwiftUI.View {
             .padding(.bottom, 64)
             .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.never)
+        .scrollContentBackground(.hidden)
         .task(id: seen.active) {
             guard !seeded else { return }
             items = []
