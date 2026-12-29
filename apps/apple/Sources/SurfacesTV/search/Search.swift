@@ -5,7 +5,6 @@ import SwiftUI
 
 private let settle: UInt64 = 350
 let searchSettleMs = settle
-private let offeredCount = 12
 private let genreCount = 6
 
 enum Zone { case top, letters, genres, suggestions, results }
@@ -30,6 +29,8 @@ struct SuggestRace: Equatable {
 public final class SearchState {
     var text = ""
     var offered: [Tile] = []
+    var offeredTitle: String? = nil
+    var offeredLoaded = false
     var results: [Tile] = []
     var suggestions: [String] = []
     var suggestionsOpen = false
@@ -134,6 +135,15 @@ func suggestionsOf(_ text: Data?) -> [String] {
     return decoded.items
 }
 
+func recommendedOf(_ text: Data?) -> (title: String?, tiles: [Tile]) {
+    guard let text, let screen = try? Contract.Screen(serializedBytes: text),
+          let section = screen.sections.first(where: { $0.id == "recommended" }) ?? screen.sections.first,
+          !section.tiles.isEmpty
+    else { return (nil, []) }
+    let title = section.hasTitle && !section.title.isEmpty ? section.title : nil
+    return (title, section.tiles)
+}
+
 private func tilesOf(_ text: Data?, _ limit: Int) -> [Tile]? {
     guard let text, let screen = try? Contract.Screen(serializedBytes: text) else { return nil }
     var seen = Set<TitleKey>()
@@ -154,9 +164,9 @@ private struct SuggestionStrip: View {
                     .brand(24, 600)
                     .foregroundStyle(on ? Back : .white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.8)
                     .padding(.horizontal, 22.ref)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: 360.ref)
                     .frame(height: 48.ref)
                     .background(on ? Color.white : Color.white.opacity(0.16), in: Capsule())
                     .saysItsWords(on: on)
@@ -328,13 +338,21 @@ public struct Search: View {
             Menu(lines: genres.map { MenuLine(word: $0.label) }, focus: state.zone == .genres ? state.genre : -1, width: 440)
                 // The genres sit under the grid, however many lines its letters take.
                 .offset(x: (pageEdge - menuWords).ref, y: CGFloat(160 + keys.high + 14).ref)
-            // Either what has been typed so far, or the name of the row of offers standing in for
-            // it. Both are read as they stand; the typed text is the one thing on this screen a
-            // person cannot otherwise check, so a reader that can reach it matters.
-            Text(state.query.isEmpty ? seen.say("search.recommended") : state.text)
+            // Either what has been typed so far (with a search icon, as on the reference), or the
+            // server's heading for its untyped recommendations.
+            HStack(spacing: 14.ref) {
+                if !state.query.isEmpty {
+                    Icon("icon_search", 32, tint: .white)
+                }
+                Text(
+                    state.query.isEmpty
+                        ? (state.offered.isEmpty ? "" : (state.offeredTitle ?? seen.say("search.recommended")))
+                        : state.text
+                )
                 .brand(40).foregroundStyle(.white).lineLimit(1)
-                .frame(width: 1280.ref, alignment: .leading)
-                .offset(x: 566.ref, y: 150.ref)
+            }
+            .frame(width: 1280.ref, alignment: .leading)
+            .offset(x: 566.ref, y: 150.ref)
             if state.suggestionsShown {
                 SuggestionStrip(items: state.suggestions, focus: state.zone == .suggestions ? state.suggestion : -1)
                     .offset(x: 566.ref, y: 214.ref)
@@ -345,6 +363,7 @@ public struct Search: View {
                     : "say.loading"
                 Text(seen.say(key).fill("query", state.query))
                     .brand(28)
+                    .lines(28, 38)
                     .foregroundStyle(Muted)
                     .frame(width: 1000.ref, alignment: .leading)
                     .offset(x: 566.ref, y: state.suggestionsShown ? 288.ref : 232.ref)
@@ -357,7 +376,11 @@ public struct Search: View {
             if showProfiles { ProfileMenu(shell: shell, seen: seen, person: person) { showProfiles = false } }
         }
         .task {
-            if state.offered.isEmpty { state.offered = tilesOf(await shell.read("/v1/screens/home"), offeredCount) ?? [] }
+            guard !state.offeredLoaded else { return }
+            state.offeredLoaded = true
+            let recommended = recommendedOf(await shell.read("/v1/screens/search"))
+            state.offeredTitle = recommended.title
+            state.offered = recommended.tiles
         }
         .task(id: state.text) {
             let typed = state.query

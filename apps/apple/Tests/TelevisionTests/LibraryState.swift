@@ -63,4 +63,27 @@ final class LibraryStateTests: XCTestCase {
         XCTAssertTrue(state.querySettled)
         XCTAssertTrue(state.requestFailed)
     }
+
+    func testSearchRecommendationsPreserveServerOrderAndTitleAndDoNotFallBack() throws {
+        let first = Tile.with { $0.title = try! TitleKey("movie:9"); $0.name = "Zulu" }
+        let second = Tile.with { $0.title = try! TitleKey("tv:2"); $0.name = "Alpha" }
+        let screen = Contract.Screen.with {
+            $0.name = .search
+            $0.sections = [
+                Contract.Section.with {
+                    $0.id = "recommended"
+                    $0.kind = .grid
+                    $0.title = "Server Recommendations"
+                    $0.tiles = [first, second]
+                }
+            ]
+        }
+        let decoded = recommendedOf(try screen.serializedData())
+        XCTAssertEqual(decoded.title, "Server Recommendations")
+        XCTAssertEqual(decoded.tiles.map(\.name), ["Zulu", "Alpha"])
+
+        let missing = recommendedOf(nil)
+        XCTAssertNil(missing.title)
+        XCTAssertEqual(missing.tiles, [])
+    }
 }
