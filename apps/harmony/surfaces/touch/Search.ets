@@ -1,25 +1,30 @@
-// Search recommendations use the phone's landscape list. Results keep the poster grid.
-// The server answers both title search and name suggestions. Only the current edit may display them.
+// Search recommendations come from `/v1/screens/search` in the server's own order and title, using
+// the phone's landscape list. Results keep the poster grid. Only the current edit may display them.
 import { LengthMetrics } from '@kit.ArkUI';
 import { Screen, Tile } from '../../contract/contract';
-import { good, readScreen, readSuggestions } from '../../contract/read';
+import { good, readScreen, readSeason, readSuggestions } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { Chip, ChipRow } from './Header';
 import { isSeries, tall, titleAddress, watchAddress, wide } from './Pick';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { ACCENT, BACK, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED } from './Theme';
+import { ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED, round } from './Theme';
 import { ICON_BACK, ICON_PLAY } from './Icons';
-import { SearchRequests } from './SearchRequests';
 import {
-  BAR_BOX, BAR_ICON, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE,
-  OFFERED, ROW_NAME_TYPE, ROW_START, SETTLE_MS, TILE_GAP, TILE_RATIO, TITLE_ART_RATIO,
+  dedupeOrder, pickRecommendedIndex, recommendationTitle, recommendStatus,
+  SEARCH_RECOMMENDATIONS_PATH, SearchRequests,
+} from './SearchRequests';
+import {
+  BAR_BOX, BAR_ICON, BAR_ROOM, EPISODE_RING, EPISODE_RING_EDGE, EPISODE_RING_ICON, GRID_ACROSS,
+  GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE, ROW_NAME_TYPE, ROW_START, SETTLE_MS,
+  TILE_GAP, TILE_RATIO, TITLE_ART_RATIO,
 } from './Sizes';
 
 enum SearchState {
   Loading,
   Ready,
+  Unavailable,
   Failed,
 }
 
@@ -33,6 +38,7 @@ export struct SearchScreen {
   @Local typed: string = '';
   @Local results: Tile[] = [];
   @Local offered: Tile[] = [];
+  @Local offeredTitle: string = '';
   @Local suggestions: string[] = [];
   @Local resultState: SearchState = SearchState.Loading;
   @Local offeredState: SearchState = SearchState.Loading;
@@ -58,10 +64,68 @@ export struct SearchScreen {
   private loadOffered(): void {
     this.recommendations.invalidate();
     this.offeredState = SearchState.Loading;
-    this.recommendations.send((path, reply) => this.ask(path, reply), '/v1/screens/home', (status, body) => {
-      const screen = good(status) ? readScreen(body) : null;
-      this.offered = screen === null ? [] : this.tilesOf(screen).slice(0, OFFERED);
-      this.offeredState = screen === null ? SearchState.Failed : SearchState.Ready;
+    this.offeredTitle = '';
+    this.recommendations.send(
+      (path, reply) => this.ask(path, reply),
+      SEARCH_RECOMMENDATIONS_PATH,
+      (status, body) => {
+        const screen = good(status) ? readScreen(body) : null;
+        const outcome = recommendStatus(status, screen !== null);
+        if (outcome === 'unavailable') {
+          this.offered = [];
+          this.offeredTitle = '';
+          this.offeredState = SearchState.Unavailable;
+          return;
+        }
+        if (outcome !== 'ready' || screen === null) {
+          this.offered = [];
+          this.offeredTitle = '';
+          this.offeredState = SearchState.Failed;
+          return;
+        }
+        const ids: string[] = [];
+        for (const section of screen.sections) {
+          ids.push(section.id);
+        }
+        const pick = pickRecommendedIndex(ids);
+        if (pick < 0) {
+          this.offered = [];
+          this.offeredTitle = '';
+          this.offeredState = SearchState.Ready;
+          return;
+        }
+        const section = screen.sections[pick];
+        const raw = section.tiles ?? [];
+        const keys: string[] = [];
+        for (const tile of raw) {
+          keys.push(tile.title);
+        }
+        const kept: Tile[] = [];
+        for (const idx of dedupeOrder(keys)) {
+          kept.push(raw[idx]);
+        }
+        this.offered = kept;
+        this.offeredTitle = recommendationTitle(section.title, word(this.seen, 'search.recommended'));
+        this.offeredState = SearchState.Ready;
+      },
+    );
+  }
+
+  private playRecommended(tile: Tile): void {
+    if (!isSeries(tile)) {
+      this.shell.go(watchAddress(tile.title));
+      return;
+    }
+    const path = tile.title.replace(':', '/');
+    this.shell.ask('/v1/titles/' + path + '/seasons/1', (status: number, body: ArrayBuffer): void => {
+      let episode = 1;
+      if (good(status)) {
+        const read = readSeason(body);
+        if (read !== null && read.episodes.length > 0) {
+          episode = read.episodes[0].number;
+        }
+      }
+      this.shell.go(watchAddress(tile.title) + '/1/' + episode.toString());
     });
   }
 
@@ -163,8 +227,8 @@ export struct SearchScreen {
       if (this.typed.trim().length === 0) {
         if (this.offered.length > 0) {
           this.recommended()
-        } else {
-          this.status(this.offeredState, word(this.seen, 'error.not_found'), () => this.loadOffered())
+        } else if (this.offeredState === SearchState.Loading || this.offeredState === SearchState.Failed) {
+          this.status(this.offeredState, '', () => this.loadOffered())
         }
       } else {
         if (this.suggestions.length > 0) {
@@ -215,7 +279,7 @@ export struct SearchScreen {
   recommended() {
     List({ space: GRID_BAR_GAP }) {
       ListItem() {
-        Text(word(this.seen, 'search.recommended'))
+        Text(this.offeredTitle.length > 0 ? this.offeredTitle : word(this.seen, 'search.recommended'))
           .fontSize(GRID_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -229,6 +293,9 @@ export struct SearchScreen {
         })
         .key((tile: Tile) => tile.title)
         .virtualScroll()
+      ListItem() {
+        Stack().height(BAR_ROOM)
+      }
     }
     .width('100%')
     .layoutWeight(1)
@@ -250,6 +317,7 @@ export struct SearchScreen {
           .layoutWeight(1)
           .fontColor(INK)
           .fontSize(ROW_NAME_TYPE)
+          .fontWeight(FontWeight.Medium)
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -258,21 +326,25 @@ export struct SearchScreen {
       .focusable(true)
       .accessibilityGroup(true)
       .accessibilityText(tile.name)
-      if (!isSeries(tile)) {
+      Stack() {
         Stack() {
           Image(ICON_PLAY)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
+            .width(EPISODE_RING_ICON)
+            .height(EPISODE_RING_ICON)
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
         }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => this.shell.go(watchAddress(tile.title)))
-        .focusable(true)
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'common.play') + ' ' + tile.name)
+        .width(EPISODE_RING)
+        .height(EPISODE_RING)
+        .border({ width: EPISODE_RING_EDGE, color: argb(INK, 0.8) })
+        .borderRadius(round(CORNER_BUTTON, EPISODE_RING))
       }
+      .width(BAR_BOX)
+      .height(BAR_BOX)
+      .onClick(() => this.playRecommended(tile))
+      .focusable(true)
+      .accessibilityGroup(true)
+      .accessibilityText(word(this.seen, 'common.play') + ' ' + tile.name)
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -307,7 +379,12 @@ export struct SearchScreen {
     .rowsGap(TILE_GAP)
     .width('100%')
     .layoutWeight(1)
-    .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: GRID_EDGE_HIGH })
+    .padding({
+      start: LengthMetrics.vp(ROW_START),
+      end: LengthMetrics.vp(ROW_START),
+      top: LengthMetrics.vp(GRID_EDGE_HIGH),
+      bottom: LengthMetrics.vp(BAR_ROOM),
+    })
   }
 
   private chips(): Chip[] {
