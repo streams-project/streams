@@ -49,6 +49,17 @@ private func cancelNotification(titleKey: TitleKey) {
 }
 #endif
 
+/// Asks the service for a word on the day a title arrives, and this device for one that morning.
+@MainActor
+func remind(_ shell: Shell, _ title: TitleKey, _ name: String, _ day: CalendarDay, _ on: Bool) {
+    shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: on, title: title)))))
+    if on {
+        scheduleNotification(titleKey: title, titleName: name, dateYmd: day.rawValue)
+    } else {
+        cancelNotification(titleKey: title)
+    }
+}
+
 private enum TitleTab {
     case episodes
     case moreLikeThis
@@ -56,48 +67,32 @@ private enum TitleTab {
 
 extension TitleDetail {
     var isSeries: Bool { title.rawValue.hasPrefix("tv:") }
-    var path: String { title.rawValue.replacingOccurrences(of: ":", with: "/") }
+    var path: String { title.path }
 }
 
-private func playTitle(_ shell: Shell, _ data: TitleDetail) {
-    if !data.isSeries {
-        shell.go(Address.watch + data.path)
-        return
-    }
-    if let next = (data.hasResume ? data.resume : nil)?.episode {
-        shell.go("\(Address.watch)\(data.path)/\(next.season)/\(next.episode)")
-        return
-    }
-    let number = data.seasons.first?.number ?? 1
-    Task {
-        let season = await shell.read("/v1/titles/\(data.path)/seasons/\(number)")
-            .flatMap { try? Season(serializedBytes: $0) }
-        let first = season?.episodes.first?.number ?? 1
-        shell.go("\(Address.watch)\(data.path)/\(number)/\(first)")
-    }
+/// The side margin of the title page (reference: 10).
+private let titleEdge: CGFloat = 10
+
+/// How tall the picture at the head of the page stands: 16 to 9 across a phone, and on a tablet no
+/// more than half the page, so its play button is in view without a scroll.
+private func headHigh(_ page: CGSize) -> CGFloat {
+    page.width < 600 ? page.width * 9 / 16 : min(page.width * 9 / 16, page.height * 0.52)
 }
 
-/// The phone title page: 16:9 art under a 52 pt bar, title or logo, facts, white play button,
-/// expandable synopsis, cast/directors line, action buttons row, divider, and Episodes / More Like
-/// This tabs.
-/// The page's backdrop fills the width of whatever it is drawn on, and no measure on this page
-/// fixes that width. The box declared is the widest it can ever be drawn - a tablet on its side -
-/// because a box declared too small decodes a picture that cannot be made sharp again. At a
-/// phone's scale that is past the top of the adapter's ladder, so the backdrop is kept whole,
-/// which is what it did before any of this.
-private let backdropBox = CGSize(width: 1024, height: 576)
-
+/// The phone title page: the wide picture under the bar, the name, the facts, the white play button,
+/// what it is about, the three things to do with it, then its episodes and titles like it
+/// (reference: phone/00-netflix-phone-measurements.md and the owner's captures of 2026-10-11).
 public struct Title: View {
     let shell: Shell
     let seen: Seen
 
+    @Environment(Place.self) private var place: Place?
     @State private var selectedTab: TitleTab = .episodes
-    @State private var saved: Bool = false
-    @State private var reminded: Bool = false
+    @State private var saved = false
+    @State private var reminded = false
     @State private var rating: Rating? = nil
-    @State private var rateMenuOpen: Bool = false
-    @State private var synopsisExpanded: Bool = false
-    @State private var castExpanded: Bool = false
+    @State private var rateOpen = false
+    @State private var watched: Int? = nil
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -105,457 +100,338 @@ public struct Title: View {
     }
 
     public var body: some View {
-        // The page's own width, read at its root and handed to the one part of it whose pictures
-        // are drawn in a share of that width rather than in a box of their own - the more like this
-        // grid, whose cell is a third of the page.
-        //
-        // A reader here and not a measure around the grid, because the two are a frame apart: a
-        // reader's content is built inside the same layout pass that sized the reader, so the grid's
-        // cells ask the port for their posters in the box they will really fill on their first
-        // draw. A measure taken from the grid's own background arrives after that draw, which asks
-        // twice and holds both answers (`Adapters/Pictures.swift` files a picture under its box's
-        // rung).
+        // The page's own size, read at its root and handed to the parts of it whose pictures are
+        // drawn in a share of it: a reader's content is built inside the same layout pass that
+        // sized the reader, so a picture is asked for in the box it will really fill on its first
+        // draw. A measure taken from a background arrives after that draw, which asks twice.
         GeometryReader { page in
-            body(page.size.width)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    Button { shell.back() } label: { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 48) }
+                        .buttonStyle(Pressed())
+                        .padding(.leading, 4)
+                        .says(seen.words["common.back"] ?? "")
+                    Spacer()
+                }
+                .frame(height: topBarHeight)
+
+                if let data = seen.detail, data.title == seen.route?.title {
+                    content(data, page.size)
+                        .onAppear { take(data) }
+                        .onChange(of: data) { _, now in take(now) }
+                } else if place?.refused(seen) ?? seen.offline {
+                    Problem(
+                        title: seen.words[seen.offline ? "problem.offline" : "problem-failed"] ?? "",
+                        help: seen.offline ? seen.words["problem.offline.help"] ?? "" : "",
+                        action: seen.words["problem.retry"] ?? ""
+                    ) { if let title = seen.route?.title { shell.swap(titleAddress(title)) } }
+                } else {
+                    waiting(page.size)
+                }
+            }
+            .environment(\.tileBox, tileBox(page.size.width))
         }
     }
 
-    @ViewBuilder
-    private func body(_ pageWide: CGFloat) -> some View {
-        if let data = seen.detail, data.title == seen.route?.title {
-            let isSeries = data.isSeries
-            let words = seen.words
+    private func take(_ data: TitleDetail) {
+        saved = data.inList
+        reminded = data.reminderSet
+        rating = data.hasRating ? data.rating : nil
+        if !data.isSeries { selectedTab = .moreLikeThis }
+        guard data.hasResume, data.resume.positionS > 0, !data.isSeries, data.runtimeMin > 0 else { return }
+        watched = min(100, Int(data.resume.positionS) * 100 / (Int(data.runtimeMin) * 60))
+    }
 
-            ZStack(alignment: .top) {
-                Back.ignoresSafeArea()
+    private func content(_ data: TitleDetail, _ page: CGSize) -> some View {
+        let words = seen.words
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                // Decoration: the title is named, described and listed below it, so a reader that
+                // announced the picture as well would say the same thing twice. `Art` marks itself.
+                Art(shell.pictures, wide(data.images), box: CGSize(width: page.width, height: headHigh(page)))
+                    .frame(width: page.width, height: headHigh(page))
+                    .background(Plate)
+                    .clipped()
 
-                VStack(spacing: 0) {
-                    // Pinned 52 pt top bar with back arrow and cast/close buttons. All three draw a
-                    // picture and no text, so all three need words of their own: read as they stood
-                    // the first two were the names of their own asset files and the third, which is
-                    // two lines on a canvas, was a stop with nothing to read at all.
-                    HStack(spacing: 0) {
-                        Button {
-                            shell.back()
-                        } label: {
-                            Icon("icon_back", 24, tint: .white)
-                                .frame(width: 48, height: 48)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.leading, 4)
-                        .says(words["common.back"] ?? "")
-
-                        Spacer()
-
-                        Button {
-                            // cast action
-                        } label: {
-                            Icon("icon_cast", 24, tint: .white)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .says(words["say.cast"] ?? "")
-
-                        Button {
-                            shell.back()
-                        } label: {
-                            CloseCross()
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 4)
-                        .says(words["say.close"] ?? "")
-                    }
-                    .frame(height: 52)
-                    .background(Back)
-
-                    // Scrollable content
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            // Top: 16:9 backdrop art. Decoration: the title is named, described and
-                            // listed below it, so a reader that announced the picture as well would
-                            // say the same thing twice. `Art` marks itself.
-                            ZStack {
-                                Plate
-                                Art(shell.pictures, wide(data.images), box: backdropBox)
-                            }
-                            .aspectRatio(16 / 9, contentMode: .fit)
-                            .frame(maxWidth: .infinity)
-                            .clipped()
-
-                            // Body content with 10 pt margins
-                            VStack(alignment: .leading, spacing: 10) {
-                                // Title / logo. The treatment is a picture of the title's name, so where
-                                // one is drawn it is the only thing naming the title and carries the
-                                // words; where there is none the name is drawn as text instead.
-                                // Either way it is the page's heading, so a reader can jump to it.
-                                if let logoUrl = logo(data.images) {
-                                    Art(shell.pictures, logoUrl, box: CGSize(width: 260, height: 80), fit: true, says: data.name)
-                                        .frame(maxWidth: 260, maxHeight: 80, alignment: .leading)
-                                        .accessibilityAddTraits(.isHeader)
-                                } else {
-                                    Text(data.name)
-                                        .brand(24, 700)
-                                        .foregroundStyle(.white)
-                                        .lineLimit(2)
-                                        .accessibilityAddTraits(.isHeader)
-                                }
-
-                                // Meta line: year, age badge, seasons/length, HD badge
-                                HStack(spacing: 8) {
-                                    if let year = data.hasYear ? data.year : nil {
-                                        Text(number(year))
-                                            .brand(14, 400)
-                                            .foregroundStyle(Muted)
-                                    }
-
-                                    if let age = data.hasAge ? data.age : nil {
-                                        Text(age.label)
-                                            .brand(12, 500)
-                                            .foregroundStyle(.white.opacity(0.9))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.field))
-                                    }
-
-                                    let seasonsCount = data.seasons.count ?? 0
-                                    let minutes = data.hasRuntimeMin ? Int(data.runtimeMin) : nil
-                                    if seasonsCount > 0 {
-                                        Text(words.counted("title.season", seasonsCount))
-                                            .brand(14, 400)
-                                            .foregroundStyle(Muted)
-                                    } else if let minutes, minutes > 0 {
-                                        Text(formatLength(words, minutes))
-                                            .brand(14, 400)
-                                            .foregroundStyle(Muted)
-                                    }
-
-                                    Text("HD")
-                                        .brand(10, 700)
-                                        .foregroundStyle(.white.opacity(0.9))
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.4), lineWidth: 1))
-                                }
-
-                                if let availableFrom = data.hasAvailableFrom ? data.availableFrom : nil {
-                                    let dateText = availableFrom.rawValue
-                                    let comingLabel = words["gate.coming"]?.replacingOccurrences(of: "{date}", with: dateText) ?? "Coming on \(dateText)"
-                                    Text(comingLabel)
-                                        .brand(15, 600)
-                                        .foregroundStyle(.white)
-                                        .padding(.top, 10)
-
-                                    Button {
-                                        let next = !reminded
-                                        reminded = next
-                                        shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: next, title: data.title)))))
-                                        if next {
-                                            scheduleNotification(titleKey: data.title, titleName: data.name, dateYmd: dateText)
-                                        } else {
-                                            cancelNotification(titleKey: data.title)
-                                        }
-                                    } label: {
-                                        HStack(spacing: 8) {
-                                            Icon(reminded ? "icon_check" : "icon_bell", 20, tint: .white)
-                                            Text(words[reminded ? "remind.set" : "remind.me"] ?? (reminded ? "Reminder Set" : "Remind Me"))
-                                                .brand(16, 700)
-                                                .foregroundStyle(.white)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 48)
-                                        .background(reminded ? Raised : Accent, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.top, 8)
-                                    // The button draws "Remind Me" or "Reminder Set", and which of
-                                    // the two it says is the whole of what a person needs: the tick
-                                    // that replaces the bell says the same thing in a picture.
-                                    .saysItsWords()
-                                } else {
-                                    // Play button: white, full width (10 pt margins), 48 pt high, Corner.button radius
-                                    Button {
-                                        playTitle(shell, data)
-                                    } label: {
-                                        HStack(spacing: 8) {
-                                            Icon("icon_play", 20, tint: .black)
-                                            Text(seen.say("common.play").isEmpty ? "Play" : seen.say("common.play"))
-                                                .brand(16, 700)
-                                                .foregroundStyle(.black)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 48)
-                                        .background(Color.white, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
-                                    }
-                                    .buttonStyle(.plain)
-                                    // The word is drawn in the button and the triangle beside it
-                                    // repeats it, so the button gathers what it draws.
-                                    .saysItsWords()
-                                }
-
-                                // Synopsis: 16 sp, expandable (3 lines with "more")
-                                if let overview = data.hasOverview ? data.overview : nil, !overview.isEmpty {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(overview)
-                                            .brand(16, 400)
-                                            .foregroundStyle(.white)
-                                            .lineLimit(synopsisExpanded ? nil : 3)
-
-                                        if !synopsisExpanded && overview.count > 120 {
-                                            Text("… more")
-                                                .brand(14, 700)
-                                                .foregroundStyle(Color(red: 231 / 255, green: 231 / 255, blue: 231 / 255))
-                                                .padding(.top, 2)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        synopsisExpanded.toggle()
-                                    }
-                                    // The synopsis is prose and is read as it stands, but the tap
-                                    // that opens it out is drawn as "… more" and nothing says the
-                                    // whole block answers a tap. So the block is one control whose
-                                    // words are the synopsis and whose state is what a tap does -
-                                    // and when there is nothing more to show, it is not a control.
-                                    .modifier(TapsForMore(
-                                        label: overview,
-                                        state: overview.count > 120
-                                            ? (words[synopsisExpanded ? "say.show_less" : "say.show_more"] ?? "")
-                                            : ""
-                                    ))
-                                }
-
-                                // Cast / director line: muted color with "more" expandable
-                                let genres = data.genres ?? []
-                                if !genres.isEmpty {
-                                    let displayGenres = castExpanded ? genres : Array(genres.prefix(3))
-                                    HStack(spacing: 4) {
-                                        Text(displayGenres.joined(separator: ", "))
-                                            .brand(13, 400)
-                                            .foregroundStyle(Muted)
-
-                                        if !castExpanded && genres.count > 3 {
-                                            Text("… more")
-                                                .brand(13, 500)
-                                                .foregroundStyle(Color(red: 231 / 255, green: 231 / 255, blue: 231 / 255))
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        if genres.count > 3 { castExpanded.toggle() }
-                                    }
-                                    // The same: a line of genres that answers a tap only when there
-                                    // are more than three of them to show.
-                                    .modifier(TapsForMore(
-                                        label: displayGenres.joined(separator: ", "),
-                                        state: genres.count > 3
-                                            ? (words[castExpanded ? "say.show_less" : "say.show_more"] ?? "")
-                                            : ""
-                                    ))
-                                }
-
-                                // Action buttons: My List, Rate, Share in a row (about 96 pt wide, 8 pt apart)
-                                HStack(alignment: .top, spacing: 8) {
-                                    // My List
-                                    Button {
-                                        saved.toggle()
-                                        shell.act(.command(ActionCommand(command: .list(CommandList(inList: saved, title: data.title)))))
-                                    } label: {
-                                        VStack(spacing: 6) {
-                                            Icon(saved ? "icon_check" : "icon_plus", 24, tint: .white)
-                                            Text(seen.say(saved ? "list.added" : "list.add").isEmpty ? "My List" : seen.say(saved ? "list.added" : "list.add"))
-                                                .brand(12, 400)
-                                                .foregroundStyle(Muted)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(width: 96)
-                                        .padding(.vertical, 4)
-                                    }
-                                    .buttonStyle(.plain)
-                                    // "My List" or "In My List" is drawn under the icon, and which
-                                    // of the two it says is what tells a person whether the title is
-                                    // saved. The tick that replaces the plus says it in a picture.
-                                    .saysItsWords()
-
-                                    // Rate
-                                    VStack(spacing: 6) {
-                                        let rateIcon = rating == .down ? "icon_thumb_down_filled"
-                                            : rating == .up ? "icon_thumb_up_filled"
-                                            : rating == .love ? "icon_love_filled"
-                                            : "icon_thumb_up"
-                                        Icon(rateIcon, 24, tint: .white)
-                                        Text("Rate")
-                                            .brand(12, 400)
-                                            .foregroundStyle(Muted)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(width: 96)
-                                    .padding(.vertical, 4)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        rateMenuOpen.toggle()
-                                    }
-                                    // The control draws its own word, and the thumb above it changes
-                                    // to show the rating already given - which says nothing a person
-                                    // listening can hear, so the rating is read as the state.
-                                    .saysItsWords(state: rateWord(rating, words))
-                                    .overlay(alignment: .top) {
-                                        if rateMenuOpen {
-                                            // Three thumbs with no words anywhere near them: the
-                                            // clearest case on this page of a control a person
-                                            // cannot hear. Each is given its own name, and the one
-                                            // already chosen says so, because the only thing
-                                            // marking it is that its picture is filled in.
-                                            HStack(spacing: 4) {
-                                                Button {
-                                                    let next: Rating? = rating == .down ? nil : .down
-                                                    rating = next
-                                                    shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: next, title: data.title)))))
-                                                    rateMenuOpen = false
-                                                } label: {
-                                                    Icon(rating == .down ? "icon_thumb_down_filled" : "icon_thumb_down", 22, tint: .white)
-                                                        .frame(width: 36, height: 36)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .says(
-                                                    words["player.down"] ?? "",
-                                                    state: rating == .down ? (words["say.chosen"] ?? "") : ""
-                                                )
-
-                                                Button {
-                                                    let next: Rating? = rating == .up ? nil : .up
-                                                    rating = next
-                                                    shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: next, title: data.title)))))
-                                                    rateMenuOpen = false
-                                                } label: {
-                                                    Icon(rating == .up ? "icon_thumb_up_filled" : "icon_thumb_up", 22, tint: .white)
-                                                        .frame(width: 36, height: 36)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .says(
-                                                    words["player.up"] ?? "",
-                                                    state: rating == .up ? (words["say.chosen"] ?? "") : ""
-                                                )
-
-                                                Button {
-                                                    let next: Rating? = rating == .love ? nil : .love
-                                                    rating = next
-                                                    shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: next, title: data.title)))))
-                                                    rateMenuOpen = false
-                                                } label: {
-                                                    Icon(rating == .love ? "icon_love_filled" : "icon_love", 22, tint: .white)
-                                                        .frame(width: 36, height: 36)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .says(
-                                                    words["player.love"] ?? "",
-                                                    state: rating == .love ? (words["say.chosen"] ?? "") : ""
-                                                )
-                                            }
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 20)))
-                                            .offset(y: -44)
-                                        }
-                                    }
-
-                                    // Share
-                                    Button {
-                                        // share
-                                    } label: {
-                                        VStack(spacing: 6) {
-                                            Icon("icon_share", 24, tint: .white)
-                                            Text("Share")
-                                                .brand(12, 400)
-                                                .foregroundStyle(Muted)
-                                                .lineLimit(1)
-                                        }
-                                        .frame(width: 96)
-                                        .padding(.vertical, 4)
-                                    }
-                                    .buttonStyle(.plain)
-                                    // Draws its own word under the icon.
-                                    .saysItsWords()
-                                }
-                                .padding(.top, 6)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.top, 10)
-
-                            // Divider
-                            Rectangle()
-                                .fill(Color.white.opacity(0.15))
-                                .frame(height: 1)
-                                .padding(.top, 16)
-
-                            // Tabs: "Episodes" (for series) and "More Like This" (48 pt boxes, 4 pt accent line on chosen tab)
-                            HStack(spacing: 0) {
-                                if isSeries {
-                                    let epChosen = selectedTab == .episodes
-                                    Button {
-                                        selectedTab = .episodes
-                                    } label: {
-                                        ZStack(alignment: .top) {
-                                            if epChosen {
-                                                Accent.frame(height: 4)
-                                            }
-                                            Text(seen.say("title.episodes_more").isEmpty ? "Episodes" : seen.say("title.episodes_more"))
-                                                .brand(14, 700)
-                                                .foregroundStyle(epChosen ? .white : Muted)
-                                                .frame(maxHeight: .infinity)
-                                        }
-                                        .frame(height: 48)
-                                        .padding(.horizontal, 12)
-                                    }
-                                    .buttonStyle(.plain)
-                                    // The tab draws its own word. The chosen one is drawn whiter
-                                    // with a four point accent line over it, and neither of those
-                                    // is something a person listening can see.
-                                    .saysItsWords(on: epChosen)
-                                }
-
-                                let moreChosen = selectedTab == .moreLikeThis
-                                Button {
-                                    selectedTab = .moreLikeThis
-                                } label: {
-                                    ZStack(alignment: .top) {
-                                        if moreChosen {
-                                            Accent.frame(height: 4)
-                                        }
-                                        Text(seen.say("title.more_like").isEmpty ? "More Like This" : seen.say("title.more_like"))
-                                            .brand(14, 700)
-                                            .foregroundStyle(moreChosen ? .white : Muted)
-                                            .frame(maxHeight: .infinity)
-                                    }
-                                    .frame(height: 48)
-                                    .padding(.horizontal, 12)
-                                }
-                                .buttonStyle(.plain)
-                                .saysItsWords(on: moreChosen)
-
-                                Spacer()
-                            }
-                            .padding(.horizontal, 10)
-
-                            // Tab content
-                            if isSeries && selectedTab == .episodes {
-                                PhoneEpisodes(shell: shell, seen: seen, data: data)
-                            } else {
-                                PhoneMoreLike(shell: shell, data: data, pageWide: pageWide)
-                            }
-
-                            Spacer(minLength: 96)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(data.name)
+                        .brand(26, 700)
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    TitleFacts(data: data, words: words)
+                    lead(data, words)
+                    if !data.overview.isEmpty { Synopsis(text: data.overview, words: words) }
+                    if !data.genres.isEmpty { genres(data, words) }
+                    actions(data, words).padding(.top, 6)
                 }
-            }
-            .onAppear {
-                saved = data.inList == true
-                reminded = data.reminderSet == true
-                rating = data.hasRating ? data.rating : nil
-                selectedTab = isSeries ? .episodes : .moreLikeThis
+                .padding(.horizontal, titleEdge)
+                .padding(.top, 8)
+                .frame(maxWidth: 840, alignment: .leading)
+
+                Color.white.opacity(0.15).frame(height: 1).padding(.top, 22)
+                tabs(data, words)
+
+                if data.isSeries && selectedTab == .episodes {
+                    PhoneEpisodes(shell: shell, seen: seen, data: data).frame(maxWidth: 840, alignment: .leading)
+                } else {
+                    PhoneMoreLike(shell: shell, data: data, pageWide: page.width)
+                }
+                Color.clear.frame(height: barRoom)
             }
         }
+    }
+
+    /// What to do first: play it, go on with it, or be told when it arrives.
+    @ViewBuilder
+    private func lead(_ data: TitleDetail, _ words: [String: String]) -> some View {
+        if data.hasAvailableFrom {
+            let day = dayWords(data.availableFrom, seen.language, "EEEEdMMMM")
+            Text((words[data.seasons.count > 1 ? "gate.seasons_coming" : "gate.coming"] ?? "").fill("date", day))
+                .brand(17, 700)
+                .foregroundStyle(.white)
+            WideButton(
+                word: words[reminded ? "remind.set" : "remind.me"] ?? "", icon: reminded ? "icon_check" : "icon_bell",
+                fill: reminded ? .white.opacity(0.16) : .white, ink: reminded ? .white : Back
+            ) {
+                reminded.toggle()
+                remind(shell, data.title, data.name, data.availableFrom, reminded)
+            }
+        } else {
+            let episode = data.hasResume && data.resume.hasEpisode ? data.resume.episode : nil
+            let word = episode.map { (words["title.continue_episode"] ?? "").fill("n", $0.episode) }
+                ?? words[watched != nil ? "title.resume" : "common.play"] ?? ""
+            if let watched { WatchedLine(percent: watched).padding(.vertical, 3).decoration() }
+            WideButton(word: word, icon: "icon_play", fill: .white, ink: Back) { playTitle(shell, data) }
+        }
+    }
+
+    /// The title's kinds, with a way to a page that holds the rest of what is known about it.
+    private func genres(_ data: TitleDetail, _ words: [String: String]) -> some View {
+        Button { place?.show { TitleMore(data: data, words: words) } } label: {
+            (Text(data.genres.prefix(3).joined(separator: ", ")).font(BrandFont.of(14, 400)).foregroundColor(Muted)
+                + Text(" " + (words["common.more"] ?? "")).font(BrandFont.of(14, 600)).foregroundColor(.white))
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 28)
+        }
+        .buttonStyle(Pressed())
+        .says(data.genres.joined(separator: ", "), state: words["say.show_more"] ?? "")
+    }
+
+    private func actions(_ data: TitleDetail, _ words: [String: String]) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                saved.toggle()
+                list(shell, data.title, saved)
+            } label: { TitleAct(icon: saved ? "icon_check" : "icon_plus", word: words["list.add"] ?? "") }
+                .buttonStyle(Pressed())
+                .saysItsWords(on: saved)
+
+            Button { withAnimation(.easeOut(duration: 0.18)) { rateOpen.toggle() } } label: {
+                TitleAct(icon: rateIcon, word: words["title.rate"] ?? "")
+            }
+            .buttonStyle(Pressed())
+            // The thumb above the word changes to show the rating already given, which says nothing
+            // a person listening can hear, so the rating is read as the state.
+            .saysItsWords(state: rateWord(rating, words))
+            .overlay(alignment: .top) {
+                if rateOpen {
+                    RatePlate(rating: rating, words: words) { next in
+                        rating = next
+                        rate(shell, data.title, next)
+                        withAnimation(.easeIn(duration: 0.15)) { rateOpen = false }
+                    }
+                    .fixedSize()
+                    .offset(y: -58)
+                    .transition(.scale(scale: 0.8, anchor: .bottom).combined(with: .opacity))
+                }
+            }
+            .zIndex(1)
+
+            ShareTitle(server: seen.server, title: data.title, name: data.name, says: words["title.share"] ?? "") {
+                TitleAct(icon: "icon_share", word: words["title.share"] ?? "")
+            }
+        }
+    }
+
+    private var rateIcon: String {
+        RatingChoice.all.first { $0.rating == rating }.map { $0.icon + "_filled" } ?? "icon_thumb_up"
+    }
+
+    private func tabs(_ data: TitleDetail, _ words: [String: String]) -> some View {
+        HStack(spacing: 0) {
+            if data.isSeries {
+                TitleTabButton(word: words["title.episodes_more"] ?? "", chosen: selectedTab == .episodes) { selectedTab = .episodes }
+            }
+            if !data.moreLikeThis.isEmpty {
+                TitleTabButton(word: words["title.more_like"] ?? "", chosen: selectedTab == .moreLikeThis) { selectedTab = .moreLikeThis }
+            }
+        }
+        .padding(.horizontal, titleEdge)
+    }
+
+    private func waiting(_ page: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Plate.frame(width: page.width, height: headHigh(page))
+            Group {
+                RoundedRectangle(cornerRadius: Corner.card).fill(Plate).frame(width: 220, height: 28)
+                RoundedRectangle(cornerRadius: min(Corner.button, 24)).fill(Plate).frame(maxWidth: 820).frame(height: 48)
+                RoundedRectangle(cornerRadius: Corner.card).fill(Plate).frame(maxWidth: 820).frame(height: 62)
+            }
+            .padding(.horizontal, titleEdge)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(seen.words["say.loading"] ?? "")
+    }
+}
+
+/// The line of facts under a title's name: its year, its age ticket, how much of it there is.
+struct TitleFacts: View {
+    let data: TitleDetail
+    let words: [String: String]
+
+    var body: some View {
+        HStack(spacing: 9) {
+            if data.hasYear { fact(number(data.year)) }
+            if data.hasAge { AgeTicket(data.age, size: 15) }
+            if !data.seasons.isEmpty {
+                fact(words.counted("title.season", data.seasons.count))
+            } else if data.runtimeMin > 0 {
+                fact(formatLength(words, Int(data.runtimeMin)))
+            }
+        }
+    }
+
+    private func fact(_ word: String) -> some View {
+        Text(word).brand(15, 400).foregroundStyle(Muted).lineLimit(1)
+    }
+}
+
+/// What a title is about: three lines, and all of it at a tap when there is more.
+private struct Synopsis: View {
+    let text: String
+    let words: [String: String]
+    @State private var open = false
+    @State private var cut = false
+
+    var body: some View {
+        Text(text)
+            .brand(16, 400)
+            .lineSpacing(1.5)
+            .foregroundStyle(.white)
+            .lineLimit(open ? nil : 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                // Whether four lines hold all of it, asked of the text itself at this size.
+                ViewThatFits(in: .vertical) {
+                    Text(text).brand(16, 400).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true).hidden().onAppear { cut = false }
+                    Color.clear.onAppear { cut = true }
+                }
+                .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if cut || open { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } } }
+            .modifier(TapsForMore(label: text, state: cut || open ? words[open ? "say.show_less" : "say.show_more"] ?? "" : ""))
+    }
+}
+
+/// One of the three things to do with a title: a picture over its word (reference: 96 wide).
+private struct TitleAct: View {
+    let icon: String
+    let word: String
+
+    var body: some View {
+        VStack(spacing: 7) {
+            Icon(icon, 24, tint: .white)
+            Text(word).brand(12, 400).foregroundStyle(Muted).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(width: 96)
+        .frame(minHeight: 52)
+    }
+}
+
+/// The three ratings on a plate over the Rate button; the one already given is filled in.
+private struct RatePlate: View {
+    let rating: Rating?
+    let words: [String: String]
+    let pick: (Rating?) -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(RatingChoice.all) { choice in
+                let on = rating == choice.rating
+                Button { pick(on ? nil : choice.rating) } label: {
+                    Icon(on ? choice.icon + "_filled" : choice.icon, 24, tint: .white).frame(width: 48, height: 48)
+                }
+                .buttonStyle(Pressed())
+                .says(words[choice.word] ?? "", on: on)
+            }
+        }
+        .padding(.horizontal, 6)
+        .background(Raised, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+        .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 24)).strokeBorder(hairline, lineWidth: 1))
+    }
+}
+
+/// One of the page's tabs: its word under a bar of the brand's colour when it is the one in view
+/// (reference: 48 high, the bar 4).
+struct TitleTabButton: View {
+    let word: String
+    let chosen: Bool
+    let go: () -> Void
+
+    var body: some View {
+        Button(action: go) {
+            Text(word)
+                .brand(15, 700)
+                .foregroundStyle(chosen ? .white : quietInk)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 48)
+                .overlay(alignment: .top) { if chosen { Accent.frame(height: 4) } }
+        }
+        .buttonStyle(Pressed())
+        .saysItsWords(on: chosen)
+    }
+}
+
+/// The rest of what is known about a title, on a page of its own (reference: centred lists under
+/// bold headings, a round cross at the top's end). The reference lists the cast and the people who
+/// made it first; the service sends neither yet.
+private struct TitleMore: View {
+    let data: TitleDetail
+    let words: [String: String]
+    @Environment(Place.self) private var place: Place?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(data.name).brand(17, 700).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 56).accessibilityAddTraits(.isHeader)
+                RoundClose(says: words["say.close"] ?? "") { place?.close() }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 56)
+            ScrollView {
+                VStack(spacing: 14) {
+                    TitleFacts(data: data, words: words)
+                    ForEach(data.genres, id: \.self) { genre in
+                        Text(genre).brand(16, 400).foregroundStyle(quietInk).frame(minHeight: 26)
+                    }
+                    if !data.overview.isEmpty {
+                        Text(data.overview)
+                            .brand(16, 400)
+                            .foregroundStyle(quietInk)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 10)
+                    }
+                }
+                .frame(maxWidth: 560)
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(sheetFill.ignoresSafeArea())
     }
 }
 
@@ -588,99 +464,87 @@ private struct TapsForMore: ViewModifier {
     }
 }
 
-private struct CloseCross: View {
-    var body: some View {
-        Canvas { context, size in
-            let stroke = StrokeStyle(lineWidth: 2, lineCap: .round)
-            context.stroke(Path { p in
-                p.move(to: CGPoint(x: 4, y: 4))
-                p.addLine(to: CGPoint(x: size.width - 4, y: size.height - 4))
-                p.move(to: CGPoint(x: 4, y: size.height - 4))
-                p.addLine(to: CGPoint(x: size.width - 4, y: 4))
-            }, with: .color(.white), style: stroke)
-        }
-        .frame(width: 16, height: 16)
-    }
-}
-
-/// Episodes tab: Season chip opening full-screen season list, and episode rows.
+/// The episodes of one season, under a chip that opens the list of seasons.
 struct PhoneEpisodes: View {
     let shell: Shell
     let seen: Seen
     let data: TitleDetail
 
-    @State private var chosenSeasonIndex: Int = 0
-    @State private var showSeasonPicker: Bool = false
-    @State private var episodes: [Episode] = []
+    @Environment(Place.self) private var place: Place?
+    @State private var chosen: UInt32? = nil
+    @State private var episodes: [Episode]? = nil
+    @State private var failed = false
+
+    private var season: UInt32 {
+        chosen ?? (data.hasResume && data.resume.hasEpisode ? data.resume.episode.season : data.seasons.first?.number ?? 1)
+    }
 
     var body: some View {
-        let seasons = data.seasons ?? []
-        let currentSeason = seasons[safe: chosenSeasonIndex]
-        let seasonNumber = currentSeason?.number ?? 1
         let words = seen.words
+        let name = (words["title.season.number"] ?? "").fill("n", season)
 
-        VStack(alignment: .leading, spacing: 12) {
-            if seasons.count > 1 {
+        VStack(alignment: .leading, spacing: 14) {
+            if data.seasons.count > 1 {
                 Button {
-                    showSeasonPicker = true
+                    place?.show { SeasonPicker(seasons: data.seasons, chosen: season, words: words) { chosen = $0 } }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(seen.say("title.season.number").fill("n", seasonNumber))
-                            .brand(14, 700)
-                            .foregroundStyle(.white)
-                        Icon("icon_caret_down", 16, tint: .white)
+                        Text(name).brand(16, 700).foregroundStyle(.white)
+                        Icon("icon_caret_down", 18, tint: .white)
                     }
                     .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background(Color(red: 33 / 255, green: 33 / 255, blue: 33 / 255), in: RoundedRectangle(cornerRadius: Corner.chip))
+                    .frame(minWidth: 132, minHeight: 36)
+                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.card))
+                    .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 6)
-                // The chip draws the season it is showing, and the caret beside it is the only
-                // thing saying there are others to pick from - so the chip says what it opens.
-                .says(
-                    (words["say.season_pick"] ?? "").isEmpty
-                        ? seen.say("title.season.number").fill("n", seasonNumber)
-                        : (words["say.season_pick"] ?? ""),
-                    state: seen.say("title.season.number").fill("n", seasonNumber)
-                )
-            } else if seasons.count == 1 {
-                Text(seen.say("title.season.number").fill("n", seasonNumber))
-                    .brand(14, 700)
-                    .foregroundStyle(.white)
-                    .padding(.top, 6)
+                .buttonStyle(Pressed())
+                // The caret is the only thing saying there are other seasons to pick from, so the
+                // chip says what it opens.
+                .says(words["say.season_pick"] ?? name, state: name)
+            } else {
+                Text(name).brand(16, 700).foregroundStyle(.white).frame(minHeight: 44)
             }
 
-            VStack(spacing: 16) {
-                ForEach(episodes, id: \.number) { episode in
-                    PhoneEpisodeRow(episode: episode, seasonNumber: Int(seasonNumber), dataPath: data.path, shell: shell)
+            if let episodes {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    ForEach(episodes, id: \.number) { episode in
+                        PhoneEpisodeRow(episode: episode, seasonNumber: Int(season), dataPath: data.path, shell: shell)
+                    }
                 }
+            } else if failed {
+                Problem(title: words["problem-failed"] ?? "", action: words["problem.retry"] ?? "") { Task { await read() } }
+                    .frame(height: 180)
+            } else {
+                VStack(alignment: .leading, spacing: 22) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: Corner.card).fill(Plate).frame(width: 130, height: 80)
+                            RoundedRectangle(cornerRadius: Corner.card).fill(Plate).frame(width: 150, height: 16)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(words["say.loading"] ?? "")
             }
         }
-        .padding(.horizontal, 10)
-        .task(id: "\(data.path)-\(seasonNumber)") {
-            if let text = await shell.read("/v1/titles/\(data.path)/seasons/\(seasonNumber)"),
-               let decoded = try? Season(serializedBytes: text) {
-                episodes = decoded.episodes
-            }
-        }
-        .onAppear {
-            if data.hasResume, data.resume.hasEpisode, case let resumeSeason = data.resume.episode.season,
-               let idx = seasons.firstIndex(where: { $0.number == resumeSeason }) {
-                chosenSeasonIndex = idx
-            }
-        }
-        .fullScreenCover(isPresented: $showSeasonPicker) {
-            SeasonPickerSheet(
-                seasons: seasons,
-                chosenIndex: $chosenSeasonIndex,
-                words: words,
-                close: { showSeasonPicker = false }
-            )
+        .padding(.horizontal, titleEdge)
+        .padding(.top, 10)
+        .task(id: "\(data.path)-\(season)") { await read() }
+    }
+
+    private func read() async {
+        failed = false
+        episodes = nil
+        if let answer = await shell.read("/v1/titles/\(data.path)/seasons/\(season)", as: Season.self) {
+            episodes = answer.episodes
+        } else if !Task.isCancelled {
+            failed = true
         }
     }
 }
 
+/// One episode: its picture with the triangle that plays it, its number, name and length, and what
+/// happens in it (reference: the picture 130 x 80, the words under both).
 private struct PhoneEpisodeRow: View {
     let episode: Episode
     let seasonNumber: Int
@@ -691,74 +555,42 @@ private struct PhoneEpisodeRow: View {
         Button {
             shell.go("\(Address.watch)\(dataPath)/\(seasonNumber)/\(episode.number)")
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .center, spacing: 12) {
-                    // 130x80 pt still thumbnail
-                    ZStack {
-                        Plate
-                        Art(shell.pictures, wide(episode.images), box: CGSize(width: 130, height: 80))
-
-                        // Play circle overlay
-                        ZStack {
-                            Circle()
-                                .fill(Color.black.opacity(0.5))
-                            Circle()
-                                .stroke(Color.white.opacity(0.8), lineWidth: 1.5)
-                            Icon("icon_play", 16, tint: .white)
+                    Art(shell.pictures, wide(episode.images), box: CGSize(width: 130, height: 80))
+                        .frame(width: 130, height: 80)
+                        .background(Plate)
+                        .overlay { PlayDisc(size: 36) }
+                        .overlay(alignment: .bottom) {
+                            if episode.percent > 0 { WatchedLine(percent: Int(episode.percent)).padding(.horizontal, 4).padding(.bottom, 4) }
                         }
-                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: Corner.card))
 
-                        // Progress bar in accent blue on bottom edge
-                        if let percent = episode.hasPercent ? episode.percent : nil, percent > 0 {
-                            VStack {
-                                Spacer()
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Color.black.opacity(0.6)
-                                        Accent.frame(width: geo.size.width * CGFloat(min(max(percent, 0), 100)) / 100.0)
-                                    }
-                                }
-                                .frame(height: 3)
-                            }
-                        }
-                    }
-                    .frame(width: 130, height: 80)
-                    .clipShape(RoundedRectangle(cornerRadius: Corner.card))
-
-                    // Episode number and name bold, runtime
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(episode.number). \(episode.name)")
-                            .brand(14, 700)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(number(episode.number)). \(episode.name)")
+                            .brand(16, 700)
                             .foregroundStyle(.white)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-
-                        if let minutes = episode.hasRuntimeMin ? episode.runtimeMin : nil, minutes > 0 {
-                            Text(shell.seen.words.counted("title.length.minutes", Int(minutes)))
-                                .brand(12, 400)
-                                .foregroundStyle(Muted)
+                        if episode.runtimeMin > 0 {
+                            Text(formatLength(shell.seen.words, Int(episode.runtimeMin))).brand(14, 400).foregroundStyle(Muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-
-                // Synopsis below
-                if let overview = episode.hasOverview ? episode.overview : nil, !overview.isEmpty {
-                    Text(overview)
-                        .brand(13, 400)
+                if !episode.overview.isEmpty {
+                    Text(episode.overview)
+                        .brand(15, 400)
                         .foregroundStyle(Muted)
                         .lineLimit(4)
                         .multilineTextAlignment(.leading)
                 }
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        // The row draws the episode's number, its name, how long it runs and what it is about: all
-        // of it words already, so the row gathers them. The still behind them and the play circle
-        // over it are decoration (`Art` and `Icon` mark themselves). The bar across the bottom of
-        // the still is how far through the episode the viewer is, and it is the one thing on the row
-        // a person listening cannot see at all, so it is read as the row's state.
+        .buttonStyle(Pressed())
+        // The row draws the episode's number, name, length and story: all of it words already, so
+        // the row gathers them. The bar across the foot of the picture is how far through it the
+        // viewer is, and it is the one thing here a person listening cannot see at all.
         .saysItsWords(state: watchedWord(episode.hasPercent ? Int(episode.percent) : nil, shell.seen.words))
     }
 }
@@ -780,94 +612,81 @@ private func watchedWord(_ percent: Int?, _ words: [String: String]) -> String {
     return (words["say.watched_percent"] ?? "").fill("percent", percent)
 }
 
-private struct SeasonPickerSheet: View {
+/// The seasons, one under another over the darkened page, and a round white way out (reference: names
+/// 52 apart, the chosen one larger and white, the cross 64 across at the foot).
+private struct SeasonPicker: View {
     let seasons: [SeasonSummary]
-    @Binding var chosenIndex: Int
+    let chosen: UInt32
     let words: [String: String]
-    let close: () -> Void
+    let pick: (UInt32) -> Void
+    @Environment(Place.self) private var place: Place?
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.92).ignoresSafeArea()
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 90)
-                    ForEach(Array(seasons.enumerated()), id: \.element.number) { index, s in
-                        let isChosen = index == chosenIndex
-                        Button {
-                            chosenIndex = index
-                            close()
-                        } label: {
-                            Text((words["title.season.number"] ?? "").fill("n", s.number))
-                                .brand(isChosen ? 22 : 18, isChosen ? 700 : 400)
-                                .foregroundStyle(isChosen ? .white : Muted)
-                                .frame(width: 248, height: 52)
+        GeometryReader { page in
+            ScrollViewReader { reader in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        ForEach(seasons, id: \.number) { season in
+                            let on = season.number == chosen
+                            Button {
+                                pick(season.number)
+                                place?.close()
+                            } label: {
+                                Text((words["title.season.number"] ?? "").fill("n", season.number))
+                                    .brand(on ? 22 : 18, on ? 700 : 400)
+                                    .foregroundStyle(on ? .white : Muted)
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                            }
+                            .buttonStyle(Pressed())
+                            // The one showing is drawn larger, bolder and whiter, none of which can
+                            // be heard, so the line says it is the chosen one.
+                            .saysItsWords(on: on)
+                            .id(season.number)
                         }
-                        .buttonStyle(.plain)
-                        // Each line draws its own season. The one showing is drawn larger, bolder
-                        // and whiter, which is three ways of saying the same thing and none of them
-                        // audible, so the line says it is the chosen one.
-                        .saysItsWords(on: isChosen)
                     }
-                    Spacer(minLength: 110)
+                    .padding(.vertical, 110)
+                    .frame(maxWidth: .infinity, minHeight: page.size.height)
                 }
-                .frame(maxWidth: .infinity)
+                .onAppear { reader.scrollTo(chosen, anchor: .center) }
             }
-
-            VStack {
-                Spacer()
-                Button(action: close) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: 64, height: 64)
-                        Canvas { context, size in
-                            let stroke = StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                            context.stroke(Path { p in
-                                p.move(to: CGPoint(x: 4, y: 4))
-                                p.addLine(to: CGPoint(x: size.width - 4, y: size.height - 4))
-                                p.move(to: CGPoint(x: 4, y: size.height - 4))
-                                p.addLine(to: CGPoint(x: size.width - 4, y: 4))
-                            }, with: .color(.black), style: stroke)
-                        }
-                        .frame(width: 20, height: 20)
-                    }
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, 20)
-                // Two lines drawn on a canvas: nothing here for a reader to gather, and it is the
-                // only way out of a sheet that fills the screen.
-                .says(words["say.close"] ?? "")
-            }
+        }
+        .background(Color.black.opacity(0.6).ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            RoundClose(says: words["say.close"] ?? "", size: 64, fill: .white, ink: Back) { place?.close() }.padding(.bottom, 20)
         }
     }
 }
 
-/// How many tiles a row of the more like this grid holds, and how far apart they sit.
-private let moreLikeColumns = 3
+/// How far apart the tiles of the more like this grid sit, and from the page's sides.
 private let moreLikeGap: CGFloat = 8
 private let moreLikeEdge: CGFloat = 10
+
+/// How many tiles a row of that grid holds: three on a phone, and on a tablet as many as keep the
+/// tile the size its rows draw it.
+private func moreLikeColumns(_ pageWide: CGFloat) -> Int {
+    guard pageWide.isFinite, pageWide >= 600 else { return 3 }
+    return max(4, Int(((pageWide - 2 * moreLikeEdge + moreLikeGap) / (tileBox(pageWide).width + moreLikeGap)).rounded()))
+}
 
 /// The box one cell of that grid is drawn in, worked out from the page's width.
 ///
 /// The columns are `.flexible()`, so a cell is what is left of the page after its two margins and
-/// the two gaps, divided three ways - this is that division written down, and it is written here
-/// rather than guessed at the draw site because the picture inside the cell has to ask the port for
-/// the box it will really fill. On the reference phone of 393 points it gives 119 by 166.6, which is
-/// the tile size the rest of this surface draws, so the phone is unchanged.
+/// the gaps, divided by how many there are. It is written here rather than guessed at the draw site
+/// because the picture inside the cell has to ask the port for the box it will really fill. On the
+/// reference phone of 393 points it gives 119 by 166.6, which is the tile size the rest of this
+/// surface draws.
 ///
 /// A page of no width is a view not yet in a window. The phone's own tile is the answer there: it is
 /// the smallest the cell is ever drawn, and a box asked too small is the one mistake with no second
 /// chance, so the one case it can be wrong in is the one that costs memory rather than sharpness.
 private func moreLikeCell(_ pageWide: CGFloat) -> CGSize {
-    let gaps = 2 * moreLikeEdge + CGFloat(moreLikeColumns - 1) * moreLikeGap
-    let wide = (pageWide - gaps) / CGFloat(moreLikeColumns)
-    guard pageWide.isFinite, wide >= tileWide else { return CGSize(width: tileWide, height: tileHigh) }
+    let columns = CGFloat(moreLikeColumns(pageWide))
+    let wide = (pageWide - 2 * moreLikeEdge - (columns - 1) * moreLikeGap) / columns
+    guard pageWide.isFinite, wide > 0 else { return CGSize(width: tileWide, height: tileHigh) }
     return CGSize(width: wide, height: wide * tileHigh / tileWide)
 }
 
-/// More Like This tab on phones: 3-column grid of tall tiles.
+/// Titles like this one: a grid of tall tiles.
 struct PhoneMoreLike: View {
     let shell: Shell
     let data: TitleDetail
@@ -876,39 +695,18 @@ struct PhoneMoreLike: View {
     let pageWide: CGFloat
 
     var body: some View {
-        let tiles = data.moreLikeThis ?? []
         let cell = moreLikeCell(pageWide)
-        let columns = [
-            GridItem(.flexible(), spacing: moreLikeGap),
-            GridItem(.flexible(), spacing: moreLikeGap),
-            GridItem(.flexible(), spacing: moreLikeGap),
-        ]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: moreLikeGap), count: moreLikeColumns(pageWide))
 
         LazyVGrid(columns: columns, spacing: moreLikeGap) {
-            ForEach(tiles, id: \.title.rawValue) { tile in
-                Button {
+            ForEach(data.moreLikeThis, id: \.title.rawValue) { tile in
+                TileCard(pictures: shell.pictures, tile: tile, rank: tile.badges.first { $0.hasRank }.map { Int($0.rank) }, words: shell.seen.words) {
                     shell.go(titleAddress(tile.title))
-                } label: {
-                    ZStack {
-                        Plate
-                        Art(shell.pictures, tall(tile.images), box: cell)
-                    }
-                    .aspectRatio(tileWide / tileHigh, contentMode: .fill)
-                    .clipShape(RoundedRectangle(cornerRadius: Corner.card))
                 }
-                .buttonStyle(.plain)
-                // A tile is a picture and nothing else. The title's name is the tile, and it comes
-                // from the answer already in the viewer's language, so it needs no key.
-                .says(tile.name)
             }
         }
+        .environment(\.tileBox, cell)
         .padding(.horizontal, moreLikeEdge)
         .padding(.vertical, 12)
-    }
-}
-
-private extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }

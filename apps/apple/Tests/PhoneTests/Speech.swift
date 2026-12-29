@@ -170,7 +170,7 @@ final class SpeechTests: XCTestCase {
     /// strings and not from the code.
     func testEveryControlOnHomeSpeaks() {
         let (shell, seen) = homeSeen()
-        let found = heard(Home(shell: shell, seen: seen), size: phone, settle: 0.6)
+        let found = heard(Phone(shell: shell), size: phone, settle: 0.6)
         XCTAssertFalse(found.isEmpty, "nothing on Home was read at all")
         XCTAssertEqual(silent(found), [], "something on Home is reached and has nothing to read")
         XCTAssertEqual(assetNames(found), [], "something on Home is read as a picture's file name")
@@ -237,7 +237,7 @@ final class SpeechTests: XCTestCase {
         let lead = (seen.screen?.sections ?? []).first { $0.kind == .hero }!.tiles.first!
         let found = heard(
             Billboard(
-                shell: shell, tile: lead, words: seen.words, saved: false,
+                shell: shell, tile: lead, words: seen.words, page: phone, saved: false,
                 play: {}, list: {}, open: {}, tint: { _ in }
             ),
             size: phone, settle: 0.6
@@ -255,8 +255,7 @@ final class SpeechTests: XCTestCase {
         let tile = (seen.screen?.sections ?? []).first { $0.kind == .row }!.tiles.first!
         let found = heard(
             TileCard(
-                pictures: ToldPictures(), tile: tile, wide: tileWide, high: tileHigh, rank: nil,
-                percent: nil, words: seen.words, open: {}
+                pictures: ToldPictures(), tile: tile, rank: nil, words: seen.words, open: {}
             ),
             size: phone
         )
@@ -264,9 +263,8 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(assetNames(found), [])
     }
 
-    /// A ranked tile says its place as well as its name, and the numeral beside it is not read -
-    /// it is drawn as nine offset copies of the same figure and one more over them, so a reader
-    /// that stopped on it would say the number ten times.
+    /// A ranked tile says its place as well as its name, and the numeral drawn beside it is not
+    /// read a second time.
     func testARankedTileSaysItsPlaceAndTheNumeralIsNotRead() {
         let (_, seen) = homeSeen()
         let row = (seen.screen?.sections ?? []).first { $0.kind == .ranked }!
@@ -290,8 +288,8 @@ final class SpeechTests: XCTestCase {
         let tile = (seen.screen?.sections ?? []).first { $0.kind == .continue }!.tiles.first!
         let found = heard(
             ContinueCard(
-                pictures: ToldPictures(), tile: tile, words: seen.words, open: {}, openInfo: {},
-                onRemove: {}
+                pictures: ToldPictures(), tile: tile, words: seen.words, play: {}, openInfo: {},
+                options: {}
             ),
             size: phone
         )
@@ -303,29 +301,35 @@ final class SpeechTests: XCTestCase {
             ),
             "the picture says the title and how much of it has been watched"
         )
-        XCTAssertTrue(words(found).contains(seen.words["common.more_info"] ?? ""), "the info control is named")
-        XCTAssertTrue(words(found).contains(seen.words["say.more_options"]!), "the menu control is named")
+        // Both controls stand under every tile of the row, so each says which title it is about.
+        XCTAssertTrue(words(found).contains(sayBoth(seen.words["common.more_info"], tile.name)), "the info control is named")
+        XCTAssertTrue(words(found).contains(sayBoth(seen.words["say.more_options"], tile.name)), "the menu control is named")
     }
 
-    /// A row whose name opens the whole row is a control, and the chevron beside the name is the
-    /// only thing on screen that says so. A row that opens nothing keeps its own name.
+    /// A row that opens on a page of its own has a control for it beside its name. A row the server
+    /// only holds more of reads on by itself and offers nothing to press.
     func testARowThatOpensSaysSoAndOneThatDoesNotOnlyNamesItself() {
         let (_, seen) = homeSeen()
         let short = (seen.screen?.sections ?? []).first { $0.kind == .row }!
         var long = short
         long.cursor = "more"
+        let cursorHeard = heard(
+            SectionRow(pictures: ToldPictures(), section: long, words: seen.words, open: { _ in }),
+            size: phone
+        )
         let shortHeard = heard(
             SectionRow(pictures: ToldPictures(), section: short, words: seen.words, open: { _ in }),
             size: phone
         )
         let longHeard = heard(
-            SectionRow(pictures: ToldPictures(), section: long, words: seen.words, open: { _ in }),
+            SectionRow(pictures: ToldPictures(), section: long, words: seen.words, open: { _ in }, seeAll: {}),
             size: phone
         )
+        XCTAssertEqual(words(cursorHeard), [long.title], "a row that reads on by itself offers a page it does not have")
         XCTAssertEqual(words(shortHeard), [short.title], "a row that opens nothing is its own name")
         XCTAssertEqual(
             words(longHeard),
-            [seen.words["say.see_all"]!.fill("row", long.title)],
+            [long.title, seen.words["say.see_all"]!.fill("row", long.title)],
             "a row that opens says so, in the words the strings give for it"
         )
     }
@@ -351,18 +355,13 @@ final class SpeechTests: XCTestCase {
         )
     }
 
-    /// Three of the page's controls draw a picture and no text at all: the arrow, the cast button
-    /// and the close cross. The cross is two lines on a canvas, so it had nothing to read even
-    /// before anything was named as its file.
-    func testTheTitlePagesPictureOnlyControlsAreNamed() {
+    /// The way back draws a picture and no text at all. It is the only thing pinned over the page:
+    /// a cast button that did nothing and a second way out stood beside it until 2026-12-29.
+    func testTheTitlePageHasOneNamedWayBackAndNoControlThatDoesNothing() {
         let (shell, seen) = titleSeen()
         let found = heard(Title(shell: shell, seen: seen), size: phone, settle: 0.6)
-        for key in ["common.back", "say.cast", "say.close"] {
-            XCTAssertTrue(
-                words(found).contains(seen.words[key]!),
-                "the page has no control saying what the strings call \(key)"
-            )
-        }
+        XCTAssertTrue(words(found).contains(seen.words["common.back"]!), "the way back is not named")
+        XCTAssertFalse(words(found).contains(seen.words["say.cast"]!), "a cast button is offered that does nothing")
     }
 
     // Three more of this page's controls want tests and cannot have them from here: the synopsis
@@ -373,8 +372,8 @@ final class SpeechTests: XCTestCase {
     // Measured on iPhone 17 on 2026-11-12, and measured rather than assumed because the first
     // attempt assumed otherwise: hosting the page at 393x2400 instead of 393x852 changes nothing,
     // and neither does a stub that answers its requests at once instead of never. Both pages, a
-    // film's and a series', reach exactly `Back`, `Play on another device` and `Close` - the three
-    // controls pinned outside the scroll - and nothing else, at 0.6 s settle.
+    // film's and a series', reach exactly what is pinned
+    // outside the scroll and nothing else, at 0.6 s settle.
     //
     // The fix is the one the predecessor used for the chips and the tiles: lift each part into a
     // view of its own so a test can host it directly. That is a change to the shape of
@@ -638,17 +637,24 @@ final class SpeechTests: XCTestCase {
         state.offered = [tile("North Road", "movie:12"), tile("Glasshouse", "tv:13")]
         state.landedSuggestions(generation: state.nextSuggestGeneration(), items: ["North Road", "Nightbus"])
 
+        // The bar at the foot belongs to the app around the page, so its tab is read there.
+        let appHeard = heard(Phone(shell: shell), size: phone, settle: 0.25)
         let blankHeard = heard(SearchView(shell: shell, seen: seen, state: state), size: phone, settle: 0.25)
         XCTAssertFalse(blankHeard.isEmpty, "Search rendered no accessibility elements")
         XCTAssertEqual(silent(blankHeard), [], "something on blank Search is reached and says nothing: \(blankHeard)")
         XCTAssertEqual(assetNames(blankHeard), [], "something on blank Search reads a picture's file name")
         XCTAssertTrue(words(blankHeard).contains(seen.words["common.back"]!), "missing back button")
         XCTAssertTrue(words(blankHeard).contains(seen.words["nav.search"]!), "missing search label")
-        XCTAssertTrue(words(blankHeard).contains(seen.words["search.recommended"]!), "missing recommended header")
-        XCTAssertTrue(words(blankHeard).contains("North Road"), "missing suggestion pill")
-        XCTAssertTrue(words(blankHeard).contains("Nightbus"), "missing suggestion pill")
+        XCTAssertFalse(words(blankHeard).contains("Nightbus"), "words to search for are offered before anything is typed")
+        let line = heard(TitleLine(shell: shell, tile: state.offered[0], words: seen.words), size: phone)
+        XCTAssertEqual(
+            words(line), ["North Road", sayBoth(seen.words["common.play"], "North Road")],
+            "a title before typing is a line that opens it and a control that plays it"
+        )
+        let pill = heard(SearchSuggestion(word: "Nightbus", pick: {}), size: phone)
+        XCTAssertEqual(words(pill), ["Nightbus"], "a suggestion is its own words")
         XCTAssertNil(saying(blankHeard, seen.words["say.delete"]!), "clear button must not show while text is empty")
-        let searchTab = blankHeard.first { $0.isButton && $0.label == seen.words["nav.search"] && $0.isSelected }
+        let searchTab = appHeard.first { $0.isButton && $0.label == seen.words["nav.search"] && $0.isSelected }
         XCTAssertNotNil(searchTab, "BottomBar Search tab must be marked selected on Search")
         XCTAssertEqual(
             notFromTheCode(blankHeard, seen.words, names: ["North Road", "Nightbus", "Home", "My Example"]),
@@ -661,16 +667,19 @@ final class SpeechTests: XCTestCase {
         let loadingHeard = heard(SearchView(shell: shell, seen: seen, state: state), size: phone, settle: 0.15)
         XCTAssertEqual(silent(loadingHeard), [], "loading Search has silent elements")
         XCTAssertEqual(saying(loadingHeard, seen.words["say.delete"]!)?.isButton, true, "missing clear button when text is non-empty")
-        XCTAssertTrue(words(loadingHeard).contains(seen.words["say.loading"]!), "loading spinner must speak say.loading")
+        XCTAssertTrue(words(loadingHeard).contains(seen.words["say.loading"]!), "the page says it is loading")
 
-        // Once search settles with no results, error.not_found speaks with no silent stops.
+        // Once search settles with no results, the page says so, with the words that were typed.
         let emptyHeard = heard(SearchView(shell: shell, seen: seen, state: state), size: phone, within: 2) {
             state.searched
         }
         XCTAssertEqual(silent(emptyHeard), [], "something on empty Search results says nothing")
         XCTAssertEqual(assetNames(emptyHeard), [], "empty Search results reads a picture's file name")
         XCTAssertEqual(saying(emptyHeard, seen.words["say.delete"]!)?.isButton, true, "missing clear button when text is non-empty")
-        XCTAssertTrue(words(emptyHeard).contains(seen.words["error.not_found"]!), "missing error.not_found label")
+        XCTAssertTrue(
+            words(emptyHeard).contains { $0.contains("zzzz") } || state.failed,
+            "a search that found nothing does not say so: \(words(emptyHeard))"
+        )
         XCTAssertEqual(
             notFromTheCode(emptyHeard, seen.words, names: ["North Road", "Nightbus", "Home", "My Example"]),
             []

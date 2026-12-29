@@ -3,10 +3,16 @@ import Ports
 import SwiftUI
 
 /// The root of the phone and tablet app: the language's direction, digits, plural forms and text
-/// size, then the page the core routes to. Pages here are the M1 skeleton;
+/// size, then the page the core routes to, the bar over it and the sheet over both.
 public struct Phone: View {
     let shell: Shell
+    @State private var place = Place()
     @State private var search = SearchState()
+    /// The page a title or the settings were opened from. It stays as it was under them, so going
+    /// back finds it where it was left.
+    @State private var ground: RouteTarget? = nil
+    /// How far a swipe from the page's edge has drawn it aside.
+    @State private var aside: CGFloat = 0
 
     public init(shell: Shell) {
         self.shell = shell
@@ -17,77 +23,227 @@ public struct Phone: View {
         BrandFont.scale = min(max(CGFloat(Double(seen.words["language.text_scale"] ?? "") ?? 1), 0.8), 1.4)
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
-        return ZStack {
-            Back.ignoresSafeArea()
-            page(seen)
+        let route = seen.route
+        let over = route.map { !$0.isGround } ?? false
+        let below = over ? ground : route
+        return GeometryReader { room in
+            ZStack {
+                Back.ignoresSafeArea()
+                if let below, below.isGround, !seen.profiles.isEmpty || !over {
+                    Pages(shell: shell, seen: seen, search: search, place: below)
+                        .id(below.address)
+                        .transition(.opacity)
+                        // Out of sight and out of reach while something stands over it.
+                        .allowsHitTesting(!over)
+                        .accessibilityHidden(over || place.sheet != nil)
+                        .overlay { if over { Color.black.opacity(0.4 * (1 - aside / max(1, room.size.width))).ignoresSafeArea().allowsHitTesting(false) } }
+                }
+                if over, let route {
+                    page(seen)
+                        .background(Back.ignoresSafeArea())
+                        .id(route.target == .title ? route.address : route.target == .screen ? route.screen.word : String(route.target.rawValue))
+                        .offset(x: seen.rtl ? -aside : aside)
+                        .transition(pushed(seen.rtl))
+                        .accessibilityHidden(place.sheet != nil)
+                }
+                if let route, route.keepsBar, seen.active != nil || !seen.nav.isEmpty {
+                    BarAtFoot(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: place.tab.word) { place.topAsked += 1 })
+                        .overlay(alignment: .bottomTrailing) { KidsPill(shell: shell, seen: seen, wide: room.size.width) }
+                        .accessibilityHidden(place.sheet != nil)
+                }
+                if let said = place.said { Said(word: said, above: route?.keepsBar == true) }
+                SheetLayer(says: seen.words["say.close"] ?? "")
+            }
+            .animation(.easeOut(duration: 0.25), value: seen.route)
+            .simultaneousGesture(backSwipe(route, room.size.width, seen.rtl))
         }
+        .environment(place)
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .preferredColorScheme(.dark)
+        .onAppear { arrived(seen) }
+        .onChange(of: seen.route) { _, _ in arrived(seen) }
+        .onChange(of: seen.notices) { _, _ in
+            // A notice about a page that is not there is drawn by the page itself; the player, the
+            // doors and the gate have places of their own for theirs.
+            let shown = route?.isGround == true ? seen.screen != nil : route?.target == .title && seen.detail != nil
+            if shown, let word = seen.notice { place.say(seen.words[word] ?? word) }
+        }
         .onChange(of: seen.active) { _, _ in
             search = SearchState()
+            ground = nil
+        }
+    }
+
+    private func arrived(_ seen: Seen) {
+        aside = 0
+        place.follow(seen.route, seen)
+        if let route = seen.route, route.isGround { ground = route }
+    }
+
+    private func pushed(_ rtl: Bool) -> AnyTransition {
+        .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity)
+    }
+
+    /// The system's own way back: a drag from the edge the page came in by. The core holds the
+    /// path, not a navigation stack, so the phone draws the drag itself.
+    private func backSwipe(_ route: RouteTarget?, _ wide: CGFloat, _ rtl: Bool) -> some Gesture {
+        #if os(tvOS)
+        TapGesture()
+        #else
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { drag in
+                guard goesBack(route), place.sheet == nil else { return }
+                let from = rtl ? wide - drag.startLocation.x : drag.startLocation.x
+                let moved = rtl ? -drag.translation.width : drag.translation.width
+                guard from < 24, moved > 0, moved > abs(drag.translation.height) || aside > 0 else { return }
+                aside = route?.isGround == true ? 0 : moved
+            }
+            .onEnded { drag in
+                let from = rtl ? wide - drag.startLocation.x : drag.startLocation.x
+                let moved = rtl ? -drag.translation.width : drag.translation.width
+                let thrown = rtl ? -drag.predictedEndTranslation.width : drag.predictedEndTranslation.width
+                guard goesBack(route), place.sheet == nil, from < 24, moved > abs(drag.translation.height) else {
+                    withAnimation(.easeOut(duration: 0.2)) { aside = 0 }
+                    return
+                }
+                if moved > wide / 3 || thrown > wide * 0.6 {
+                    guard route?.isGround != true else { return shell.back() }
+                    withAnimation(.easeOut(duration: 0.18)) { aside = wide } completion: { shell.back() }
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { aside = 0 }
+                }
+            }
+        #endif
+    }
+
+    private func goesBack(_ route: RouteTarget?) -> Bool {
+        guard let route else { return false }
+        switch route.target {
+        case .title: return true
+        case .screen: return ![.home, .kids, .search, .mine, .clips].contains(route.screen)
+        default: return false
         }
     }
 
     @ViewBuilder
     private func page(_ seen: Seen) -> some View {
-        let target = seen.route?.target
-        if target == .start {
-            Door(shell: shell, seen: seen)
-        } else if target == .signIn {
-            SignIn(shell: shell, seen: seen)
-        } else if target == .activate {
-            ActivateView(shell: shell, seen: seen)
-        } else if target == .profiles {
-            GateView(shell: shell, seen: seen)
-        } else if target == .title {
-            Title(shell: shell, seen: seen)
-        } else if target == .screen && seen.route?.screen == .notifications {
-            NotificationsView(shell: shell, seen: seen)
-        } else if target == .screen && seen.route?.screen == .settings {
-            SettingsView(shell: shell, seen: seen)
-        } else if target == .screen && seen.route?.screen == .help {
-            HelpView(shell: shell, seen: seen)
-        } else if target == .watch {
-            Watch(shell: shell, seen: seen)
-        } else if target == .notFound {
-            VStack(spacing: 16) {
-                Text(seen.say("problem.not_found"))
-                    .brand(24, 700)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text(seen.say("problem.not_found.help"))
-                    .brand(15, 400)
-                    .foregroundStyle(Muted)
-                    .multilineTextAlignment(.center)
-                Button { shell.go(Address.home) } label: {
-                    Text(seen.say("nav.home"))
-                        .brand(15, 700)
-                        .foregroundStyle(Back)
-                        .padding(.horizontal, 24)
-                        .frame(height: 44)
-                        .background(Color.white, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .saysItsWords()
+        let words = seen.words
+        let route = seen.route
+        switch route?.target {
+        case .start: Door(shell: shell, seen: seen)
+        case .signIn: SignIn(shell: shell, seen: seen)
+        case .activate: ActivateView(shell: shell, seen: seen)
+        case .profiles: GateView(shell: shell, seen: seen)
+        case .title: Title(shell: shell, seen: seen)
+        case .watch: Watch(shell: shell, seen: seen)
+        case .screen: Pages(shell: shell, seen: seen, search: search)
+        case .notFound:
+            Problem(title: words["problem.not_found"] ?? "", help: words["problem.not_found.help"] ?? "", action: words["nav.home"] ?? "") {
+                shell.go(Address.home)
             }
-            .padding(24)
-        } else if target == .upgrade {
-            VStack(spacing: 14) {
+        case .upgrade:
+            VStack(spacing: 0) {
                 Mark(64)
-                Text(seen.say("problem.upgrade"))
-                    .brand(24, 700)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text(seen.say("problem.upgrade.help"))
-                    .brand(15, 400)
-                    .foregroundStyle(Muted)
-                    .multilineTextAlignment(.center)
+                Problem(title: words["problem.upgrade"] ?? "", help: words["problem.upgrade.help"] ?? "").frame(maxHeight: 180)
             }
-            .padding(24)
-        } else if target == .home || target == .kidsHome || target == .screen {
-            Pages(shell: shell, seen: seen, search: search)
-        } else {
-            ProgressView().tint(.white)
+        default:
+            // Before the core has answered at all.
+            if seen.offline {
+                Problem(title: words["problem.offline"] ?? "", help: words["problem.offline.help"] ?? "", action: words["problem.retry"] ?? "") { shell.retry() }
+            } else {
+                Mark(64)
+            }
+        }
+    }
+}
+
+/// The sheet over the page: the page darkens behind it, and a tap beside it, a pull down or the
+/// reader's own way out closes it.
+private struct SheetLayer: View {
+    @Environment(Place.self) private var place
+    let says: String
+    @State private var pulled: CGFloat = 0
+
+    var body: some View {
+        if let sheet = place.sheet {
+            ZStack {
+                Color.black.opacity(0.72)
+                    .ignoresSafeArea()
+                    .onTapGesture { place.close() }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                sheet
+                    .offset(y: pulled)
+                    #if !os(tvOS)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 16)
+                            .onChanged { drag in
+                                guard drag.startLocation.y < 90, drag.translation.height > abs(drag.translation.width) else { return }
+                                pulled = max(0, drag.translation.height)
+                            }
+                            .onEnded { drag in
+                                if pulled > 110 || (pulled > 0 && drag.predictedEndTranslation.height > 260) { place.close() }
+                                withAnimation(.easeOut(duration: 0.2)) { pulled = 0 }
+                            }
+                    )
+                    #endif
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { place.close() }
+            .zIndex(5)
+        }
+    }
+}
+
+/// A small word at the foot of the page: what was refused, or that it was done.
+private struct Said: View {
+    let word: String
+    let above: Bool
+
+    var body: some View {
+        Text(word)
+            .brand(15, 500)
+            .foregroundStyle(Back)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(.white, in: RoundedRectangle(cornerRadius: Corner.card))
+            .padding(.horizontal, 20)
+            .padding(.bottom, above ? barRoom + 4 : 24)
+            .frame(maxWidth: 520, maxHeight: .infinity, alignment: .bottom)
+            .transition(.opacity)
+            .zIndex(6)
+            .allowsHitTesting(false)
+    }
+}
+
+/// On a tablet, the way to the children's profile stands at the foot of the page's end, beside the
+/// bar (reference: `store_screens/ipad_1.jpg`). Drawn only when the account has such a profile and
+/// it is not the one in use.
+private struct KidsPill: View {
+    let shell: Shell
+    let seen: Seen
+    let wide: CGFloat
+
+    var body: some View {
+        if wide >= 600, let kids = seen.profiles.first(where: \.kids), kids.id != seen.active, seen.route?.target != .title {
+            Button { shell.act(.enterProfile(ActionEnterProfile(profile: kids.id))) } label: {
+                HStack(spacing: 8) {
+                    ProfileAvatar(pictures: shell.pictures, profile: kids, server: seen.server, size: 28, cornerRadius: 6)
+                    Text(kids.name).brand(15, 600).foregroundStyle(.white).lineLimit(1)
+                    Onward(size: 11)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 48)
+                .background(sheetFill.opacity(0.97), in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+                .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 24)).stroke(hairline, lineWidth: 1))
+            }
+            .buttonStyle(Pressed())
+            .saysItsWords()
+            .padding(.trailing, 20)
+            .padding(.bottom, 24)
         }
     }
 }

@@ -16,25 +16,27 @@ struct BarItem: Identifiable {
 }
 
 @MainActor
-func makeBarItems(shell: Shell, seen: Seen, here: String) -> [BarItem] {
+func makeBarItems(shell: Shell, seen: Seen, here: String, again: @escaping () -> Void = {}) -> [BarItem] {
     var items: [BarItem] = []
+    // The tab already open goes to the top of its page, and home from a page under it.
+    func open(_ screens: Set<ScreenName>, _ address: String) -> () -> Void {
+        {
+            let route = seen.route
+            let there = route?.target == .home || route?.target == .kidsHome ? .home : (route?.target == .screen ? route?.screen : nil)
+            if let there, screens.contains(there) { again() } else { shell.go(address) }
+        }
+    }
 
     let homeLabel = seen.nav.first(where: { $0.screen == .home })?.label ?? seen.say("nav.home")
-    items.append(BarItem(icon: "icon_home", word: homeLabel, here: here == "home" || here == "kids") {
-        shell.go(Address.home)
-    })
+    items.append(BarItem(icon: "icon_home", word: homeLabel, here: here == "home" || here == "kids", go: open([.home, .kids], Address.home)))
 
     if let clips = seen.nav.first(where: { $0.screen == .clips }) {
-        items.append(BarItem(icon: "icon_clips", word: clips.label, here: here == "clips") {
-            shell.go(Address.clips)
-        })
+        items.append(BarItem(icon: "icon_clips", word: clips.label, here: here == "clips", go: open([.clips], Address.clips)))
     }
 
     let searchWord = seen.say("nav.search")
     let searchLabel = searchWord.isEmpty ? (seen.nav.first(where: { $0.screen == .search })?.label ?? "") : searchWord
-    items.append(BarItem(icon: "icon_search", word: searchLabel, here: here == "search") {
-        shell.go(Address.search)
-    })
+    items.append(BarItem(icon: "icon_search", word: searchLabel, here: here == "search", go: open([.search], Address.search)))
 
     let person = seen.profiles.first(where: { $0.id == seen.active }) ?? seen.profiles.first
     if let mine = seen.nav.first(where: { $0.screen == .mine }) {
@@ -43,103 +45,82 @@ func makeBarItems(shell: Shell, seen: Seen, here: String) -> [BarItem] {
             word: mine.label,
             here: here == "mine",
             face: person,
-            server: seen.server
-        ) {
-            shell.go(Address.mine)
-        })
+            server: seen.server,
+            go: open([.mine], Address.mine)
+        ))
     }
 
     return items
 }
 
-/// The bar's plate, the chosen item's plate and the idle words, as the reference's.
-private let barFill = Color(red: 0x2D / 255, green: 0x2D / 255, blue: 0x2D / 255)
-private let chosenFill = Color(red: 0x38 / 255, green: 0x38 / 255, blue: 0x38 / 255)
-private let idleInk = Color(red: 0xC0 / 255, green: 0xC0 / 255, blue: 0xC0 / 255)
-
-/// The bar at the foot of every main page, floating as the reference's does. It sits in the reading
-/// direction, so it turns with a right to left language. All shapes and corners come from brand.json
-/// (`Corner.button`), never hardcoded Capsule.
+/// The bar at the foot of every main page, floating as the reference's does: a plate 63 high with
+/// 76 x 48 places two points apart, over a shade that ends the page behind it. It sits in the
+/// reading direction, so it turns with a right to left language.
 struct BottomBar: View {
     let pictures: Pictures
     let items: [BarItem]
 
     var body: some View {
-        let barCorner = min(Corner.button, 32)
-        let itemCorner = min(Corner.button, 24)
-        let minItemWidth: CGFloat = items.count > 4 ? 58 : 66
+        let shape = RoundedRectangle(cornerRadius: min(Corner.button, 31.5))
 
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(items) { item in
                 Button(action: item.go) {
                     VStack(spacing: 2) {
                         if let face = item.face {
-                            BarFace(pictures: pictures, person: face, server: item.server)
+                            // The face stands where the other places draw an icon, and the word
+                            // beside it already names the place. A line round it says it is chosen.
+                            ProfileAvatar(pictures: pictures, profile: face, server: item.server, size: 24, cornerRadius: 6)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: item.here ? 1.5 : 0))
                         } else {
-                            Icon(item.icon, 24, tint: item.here ? .white : idleInk)
+                            Icon(item.here && item.icon == "icon_home" ? "icon_home_filled" : item.icon, 24, tint: item.here ? .white : quietInk)
                         }
                         Text(item.word)
-                            .brand(11, 400)
-                            .foregroundStyle(item.here ? .white : idleInk)
+                            .brand(11, item.here ? 600 : 400)
+                            .foregroundStyle(item.here ? .white : quietInk)
                             .lineLimit(1)
-                            .truncationMode(.tail)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.7)
                     }
-                    .padding(.horizontal, 6)
-                    .frame(height: 48)
-                    .frame(minWidth: minItemWidth)
-                    .background(item.here ? chosenFill : Color.clear, in: RoundedRectangle(cornerRadius: itemCorner))
+                    .padding(.horizontal, 4)
+                    .frame(width: 76, height: 48)
+                    .background(item.here ? chosenFill : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+                    .animation(.easeOut(duration: 0.2), value: item.here)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 2)
+                .buttonStyle(Pressed())
                 // Each place draws its own word under its icon, so the word is gathered rather than
-                // given a second copy from a key. The face shown in place of an icon is decoration
-                // (`BarFace` marks it): without that the place was heard as the profile's first
-                // letter, a comma, and then its word - "I," ahead of the word for `nav.mine`
-                // (measured 2026-11-12 with a profile named Ibrahim).
-                //
-                // `on` is where this family parts from the android one, which labels this bar with
-                // the words alone. The bar draws the page in view on a plate of its own, and a plate
-                // is not something a person listening can see, so the chosen place says it is chosen.
+                // given a second copy from a key. The page in view is drawn on a plate of its own,
+                // which a person listening cannot see, so the chosen place says it is chosen.
                 .saysItsWords(on: item.here)
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 7.5)
         .frame(height: 63)
-        .background(barFill, in: RoundedRectangle(cornerRadius: barCorner))
-        .overlay(RoundedRectangle(cornerRadius: barCorner).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(sheetFill.opacity(0.97), in: shape)
+        .overlay(shape.stroke(hairline, lineWidth: 1))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
-/// The profile's face at the bar's icon size: its picture, or its first letter on its colour.
-private struct BarFace: View {
+/// The bar where it stands: 33 above the foot of a phone with no button (its own safe area), 16 on
+/// one with a button, over the page fading into the ground.
+struct BarAtFoot: View {
     let pictures: Pictures
-    let person: Profile
-    let server: String
+    let items: [BarItem]
 
     var body: some View {
-        let avatar = (person.hasAvatar ? person.avatar : nil).flatMap {
-            $0.hasPrefix("/") || $0.hasPrefix("http") ? $0 : nil
+        GeometryReader { page in
+            let foot = page.safeAreaInsets.bottom
+            BottomBar(pictures: pictures, items: items)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, foot > 0 ? max(0, 33 - foot) : 16)
+                .background(alignment: .bottom) {
+                    LinearGradient(colors: [Back.opacity(0), Back.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 110 + foot)
+                        .offset(y: foot)
+                        .allowsHitTesting(false)
+                        .decoration()
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        let fullUrl = avatar.map { $0.hasPrefix("/") ? server + $0 : $0 }
-        let backColor = person.kids ? Join : Accent
-
-        ZStack {
-            if let fullUrl {
-                Art(pictures, fullUrl, box: CGSize(width: 24, height: 24))
-                    .frame(width: 24, height: 24)
-                    .clipped()
-            } else {
-                Text(person.name.prefix(1).uppercased())
-                    .brand(13, 800)
-                    .foregroundStyle(.white)
-            }
-        }
-        .frame(width: 24, height: 24)
-        .background(backColor)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        // The face stands where the other places draw an icon, and the word beside it already names
-        // the place. Its fallback is the profile's first letter, which is a letter and not a word.
-        .decoration()
     }
 }

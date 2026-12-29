@@ -80,10 +80,8 @@ final class SearchTests: XCTestCase {
         shell.seen.screen = nil
         pumpPhone(homeHost.view, settle: 0.15)
         let searchHeard = heard(in: homeHost.view)
-        XCTAssertEqual(
-            searchHeard.first { $0.kinds.contains("header") }?.label,
-            phoneWords["nav.search"]
-        )
+        // The bar at the head of the page is the field itself, named for what it does.
+        XCTAssertTrue(searchHeard.contains { !$0.isButton && $0.label == phoneWords["nav.search"] }, "no search field: \(searchHeard)")
         let selectedSearchTab = searchHeard.first {
             $0.isButton && $0.label == phoneWords["nav.search"] && $0.isSelected
         }
@@ -158,7 +156,7 @@ final class SearchTests: XCTestCase {
         }
         XCTAssertFalse(shell.asked.contains("/v1/search/suggest?q=t"))
 
-        // Tapping suggestion pill "Twin Peaks" populates query, dismisses pills, and searches immediately without re-suggesting.
+        // Tapping the suggestion "Twin Peaks" populates query, dismisses pills, and searches immediately without re-suggesting.
         let askedBeforeTap = shell.asked.count
         XCTAssertTrue(activatePhoneElement(in: host.view, label: "Twin Peaks"))
         pumpPhoneUntil(host.view) {
@@ -194,8 +192,7 @@ final class SearchTests: XCTestCase {
     func testBackButtonAndHomeBarNavigationFromSearch() {
         let (_, seen) = searchSeen()
         let shell = SearchTellingShell(seen: seen, answers: [:])
-        let state = SearchState()
-        let host = hostPhone(SearchView(shell: shell, seen: seen, state: state))
+        let host = hostPhone(Phone(shell: shell))
         defer { host.window.isHidden = true }
 
         XCTAssertTrue(activatePhoneElement(in: host.view, label: phoneWords["common.back"]!))
@@ -231,10 +228,7 @@ final class SearchTests: XCTestCase {
 
         shell.seen.route = RouteTarget(screen: .search, target: .screen)
         pumpPhone(host.view, settle: 0.1)
-        XCTAssertEqual(
-            heard(in: host.view).first { $0.kinds.contains("header") }?.label,
-            phoneWords["nav.search"]
-        )
+        XCTAssertTrue(heard(in: host.view).contains { !$0.isButton && $0.label == phoneWords["nav.search"] })
 
         // Switching profiles resets active search cleanly.
         shell.seen.active = "p2"

@@ -17,7 +17,6 @@ struct TopBar: View {
     let name: String
     let back: (() -> Void)?
     let bell: (() -> Void)?
-    var settings: (() -> Void)? = nil
     var unreadCount: Int = 0
     /// The words this bar's two icon-only controls are heard as. They draw no text of their own, so
     /// unlike every other control here they cannot borrow a label from what they show.
@@ -29,22 +28,18 @@ struct TopBar: View {
             // is decoration: the page's own name is drawn next to it and says the same thing. Left
             // unmarked the mark was read out as "mark", the name of its own asset file, inside a
             // button that cannot be pressed (measured 2026-11-12).
-            Button {
-                back?()
-            } label: {
-                ZStack {
-                    if back != nil {
-                        Icon("icon_back", 24, tint: .white)
-                    } else {
-                        Mark(30)
-                    }
+            Group {
+                if let back {
+                    Button(action: back) { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 44) }
+                        .buttonStyle(Pressed())
+                        .says(words["common.back"] ?? "")
+                } else {
+                    Mark(30).frame(width: 48, height: 44)
                 }
-                .frame(width: 48, height: 44)
             }
-            .buttonStyle(.plain)
-            .disabled(back == nil)
             .padding(.leading, 4)
-            .modifier(BackOrMark(back: back, says: words["common.back"] ?? ""))
+            // Reference: the name starts at 51.9 beside the mark and at 68 beside an arrow.
+            .padding(.trailing, back == nil ? 0 : 16)
 
             Text(name)
                 .brand(24, 700)
@@ -55,66 +50,42 @@ struct TopBar: View {
                 .padding(.trailing, bell == nil ? 8 : 0)
 
             if let bell {
-                // The bell says how many notices are waiting, because the count is drawn on it.
-                // Without this the whole control was heard as the bare numeral - "3" - because
-                // SwiftUI took the badge's text for the button's name and dropped the bell
-                // (measured 2026-11-12).
-                let bellSays = unreadCount > 0
-                    ? (words["say.notifications_unread"] ?? "").fill("n", unreadCount)
-                    : (words["notifications.title"] ?? "")
-                Button(action: bell) {
-                    ZStack(alignment: .topTrailing) {
-                        Icon("icon_bell", 24, tint: .white)
-                            .frame(width: 44, height: 44)
-                        if unreadCount > 0 {
-                            let countText = unreadCount > 9 ? "9+" : "\(unreadCount)"
-                            Text(countText)
-                                .brand(10, 700)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(Accent, in: Capsule())
-                                .offset(x: -4, y: 4)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, settings == nil ? 4 : 0)
-                .says(bellSays)
-            }
-
-            if let settings {
-                Button(action: settings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 4)
-                .says(words["settings.title"] ?? "")
+                BellButton(unread: unreadCount, words: words, go: bell).padding(.trailing, 4)
             }
         }
         .frame(height: topBarHeight)
     }
 }
 
-/// The bar's first control: words when it goes back, gone when it is the brand's mark.
-private struct BackOrMark: ViewModifier {
-    let back: (() -> Void)?
-    let says: String
+/// The bell, with how many notices are waiting drawn on it.
+struct BellButton: View {
+    let unread: Int
+    let words: [String: String]
+    let go: () -> Void
 
-    func body(content: Content) -> some View {
-        if back != nil {
-            content.says(says)
-        } else {
-            content.decoration()
+    var body: some View {
+        Button(action: go) {
+            ZStack(alignment: .topTrailing) {
+                Icon("icon_bell", 24, tint: .white)
+                    .frame(width: 44, height: 44)
+                if unread > 0 {
+                    Text(unread > 99 ? number(99) + "+" : number(unread))
+                        .brand(11, 600)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Accent, in: Capsule())
+                        .offset(x: 2, y: -1)
+                }
+            }
         }
+        .buttonStyle(Pressed())
+        // The bell says how many notices are waiting, because the count is drawn on it. Without
+        // this the whole control was heard as the bare numeral - "3" - because SwiftUI took the
+        // badge's text for the button's name and dropped the bell (measured 2026-11-12).
+        .says(unread > 0 ? (words["say.notifications_unread"] ?? "").fill("n", unread) : (words["notifications.title"] ?? ""))
     }
 }
-
-/// The chips' words, the reference's grey (191, 191, 190); black on a chosen chip.
-private let chipInk = Color(red: 191 / 255, green: 191 / 255, blue: 190 / 255)
 
 /// One chip of the row: what it says, whether it is chosen, and where it goes.
 struct Chip: Identifiable {
@@ -177,9 +148,9 @@ struct ChipButton: View {
     let outline: Bool
 
     var body: some View {
-        let fill = chip.chosen ? Color.white : outline ? Color.clear : Color.white.opacity(0.10)
-        let edge = chip.chosen ? Color.clear : outline ? Color.white.opacity(0.40) : Color.white.opacity(0.10)
-        let ink = chip.chosen ? Color.black : chipInk
+        let fill = chip.chosen ? Color.white : outline ? Color.clear : hairline
+        let edge = chip.chosen ? Color.clear : outline ? Color.white.opacity(0.40) : hairline
+        let ink = chip.chosen ? Back : quietInk
 
         // A chip draws its own word, and the caret beside it is decoration inside this one node.
         Button(action: chip.go) {
@@ -198,30 +169,7 @@ struct ChipButton: View {
             .background(fill, in: shape)
             .overlay(shape.stroke(edge, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Pressed())
         .saysItsWords(on: chip.chosen)
-    }
-}
-
-/// The header block: top bar and chip row together.
-struct Header: View {
-    let server: String
-    let name: String
-    let back: (() -> Void)?
-    let bell: (() -> Void)?
-    var settings: (() -> Void)? = nil
-    var unreadCount: Int = 0
-    var words: [String: String] = [:]
-    let chips: [Chip]
-    let chipShift: CGFloat
-
-    var body: some View {
-        VStack(spacing: 0) {
-            TopBar(server: server, name: name, back: back, bell: bell, unreadCount: unreadCount, words: words)
-            ChipRow(chips: chips, shown: 1.0 - chipShift)
-                .frame(height: chipRowHeight * max(0, 1.0 - chipShift))
-                .clipped()
-                .offset(y: -chipShift * chipRowHeight)
-        }
     }
 }

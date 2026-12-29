@@ -7,7 +7,6 @@ import SwiftUI
 public let phoneSearchSettleMs: UInt64 = 350
 
 private let offeredLimit = 12
-private let gridColumns = 3
 private let gridGap: CGFloat = 6
 
 /// Search state kept across title visits so Back returns to the query and results as left.
@@ -21,6 +20,8 @@ public final class SearchState {
     public var suggestionsOpen: Bool = false
     public var searching: Bool = false
     public var searched: Bool = false
+    /// The last search never came back: that is not the same as finding nothing.
+    public var failed: Bool = false
     public var loadingOffered: Bool = false
     private(set) var suggestGeneration: UInt64 = 0
     private(set) var searchGeneration: UInt64 = 0
@@ -63,9 +64,10 @@ public final class SearchState {
         suggestionsOpen = !clean.isEmpty
     }
 
-    public func landedResults(generation: UInt64, tiles: [Tile]) {
+    public func landedResults(generation: UInt64, tiles: [Tile], failed: Bool = false) {
         guard generation == searchGeneration else { return }
         results = tiles
+        self.failed = failed
         searching = false
         searched = true
     }
@@ -110,148 +112,66 @@ func decodeSearchTiles(_ text: Data?, limit: Int = .max) -> [Tile] {
         return []
     }
     var seen = Set<TitleKey>()
-    return Array(screen.sections.flatMap { $0.tiles ?? [] }.filter { seen.insert($0.title).inserted }.prefix(limit))
+    return Array(screen.sections.flatMap { $0.tiles }.filter { seen.insert($0.title).inserted }.prefix(limit))
 }
 
-private func gridCell(_ pageWide: CGFloat, edge: CGFloat) -> CGSize {
-    let gaps = 2 * edge + CGFloat(gridColumns - 1) * gridGap
-    let wide = (pageWide - gaps) / CGFloat(gridColumns)
-    guard pageWide.isFinite, wide >= tileWide else { return CGSize(width: tileWide, height: tileHigh) }
+/// How many tiles a row of results holds: three on a phone, on a tablet as many as keep the tile the
+/// size its rows draw it.
+private func gridColumns(_ pageWide: CGFloat) -> Int {
+    guard pageWide.isFinite, pageWide >= 600 else { return 3 }
+    return max(4, Int(((pageWide - 24 + gridGap) / (tileBox(pageWide).width + gridGap)).rounded()))
+}
+
+private func gridCell(_ pageWide: CGFloat) -> CGSize {
+    let columns = CGFloat(gridColumns(pageWide))
+    let wide = (pageWide - 24 - (columns - 1) * gridGap) / columns
+    guard pageWide.isFinite, wide > 0 else { return CGSize(width: tileWide, height: tileHigh) }
     return CGSize(width: wide, height: wide * tileHigh / tileWide)
 }
 
-private struct Turning: ViewModifier {
-    let words: String
-
-    func body(content: Content) -> some View {
-        if words.isEmpty {
-            content.accessibilityHidden(true)
-        } else {
-            content.accessibilityLabel(words)
-        }
-    }
-}
-
-private extension SwiftUI.View {
-    /// Sets a button's spoken label directly on the control so `accessibilityActivate()` stays attached to the `Button`.
-    @ViewBuilder
-    func buttonSays(_ label: String) -> some View {
-        if label.isEmpty {
-            self
-        } else {
-            accessibilityLabel(label)
-        }
-    }
-}
-
-private struct FieldLabel: ViewModifier {
-    let words: String
-
-    func body(content: Content) -> some View {
-        if words.isEmpty {
-            content
-        } else {
-            content.accessibilityLabel(words)
-        }
-    }
-}
-
-private struct ClearCross: View {
-    var body: some View {
-        Canvas { context, size in
-            let stroke = StrokeStyle(lineWidth: 2, lineCap: .round)
-            context.stroke(Path { p in
-                p.move(to: CGPoint(x: 3, y: 3))
-                p.addLine(to: CGPoint(x: size.width - 3, y: size.height - 3))
-                p.move(to: CGPoint(x: 3, y: size.height - 3))
-                p.addLine(to: CGPoint(x: size.width - 3, y: 3))
-            }, with: .color(Muted), style: stroke)
-        }
-        .frame(width: 14, height: 14)
-        .decoration()
-    }
-}
-
-private struct PillFlowLayout: Layout {
-    var spacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var usedWidth: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > maxWidth {
-                y += lineHeight + spacing
-                x = 0
-                lineHeight = 0
-            }
-            usedWidth = max(usedWidth, x + size.width)
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-        }
-        return CGSize(width: proposal.width ?? usedWidth, height: y + lineHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var lineHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + size.width > bounds.maxX {
-                y += lineHeight + spacing
-                x = bounds.minX
-                lineHeight = 0
-            }
-            subview.place(
-                at: CGPoint(x: x, y: y),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(size)
-            )
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-        }
-    }
-}
-
-/// Tappable suggestion pills shown below the search field; laid out inline so assistive readers reach every pill.
+/// What the words typed so far may be about, one tap from being searched: as many as one line holds.
+/// Not a line that slides, because a reader reaches nothing inside one until it is on a screen.
 struct SearchSuggestions: View {
     let items: [String]
     let pick: (String) -> Void
 
     var body: some View {
-        PillFlowLayout(spacing: 8) {
-            ForEach(items, id: \.self) { item in
-                Button {
-                    pick(item)
-                } label: {
-                    Text(item)
-                        .brand(14, 600)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 40)
-                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: Corner.chip))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Corner.chip)
-                                .stroke(Color.white.opacity(0.16), lineWidth: 1)
-                        )
+        ViewThatFits(in: .horizontal) {
+            ForEach(Array(stride(from: min(items.count, 8), through: 1, by: -1)), id: \.self) { count in
+                HStack(spacing: 8) {
+                    ForEach(items.prefix(count), id: \.self) { item in SearchSuggestion(word: item) { pick(item) } }
                 }
-                .buttonStyle(.plain)
-                .saysItsWords()
+                .fixedSize(horizontal: count > 1, vertical: false)
             }
         }
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 52)
     }
 }
 
-/// Three-column grid of recommended or matching titles; lifted so tests can host it outside a ScrollView.
+/// One of them.
+struct SearchSuggestion: View {
+    let word: String
+    let pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            Text(word)
+                .brand(15, 600)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 18)).strokeBorder(.white.opacity(0.4), lineWidth: 1))
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(Pressed())
+        .saysItsWords()
+    }
+}
+
+/// The titles found, as tall tiles; lifted so tests can host it outside a ScrollView.
 struct SearchGrid: View {
     let pictures: Pictures
     let tiles: [Tile]
@@ -260,45 +180,14 @@ struct SearchGrid: View {
     let open: (Tile) -> Void
 
     var body: some View {
-        let edge = pageEdge(pageWide)
-        let cell = gridCell(pageWide, edge: edge)
-        let columns = [
-            GridItem(.flexible(), spacing: gridGap),
-            GridItem(.flexible(), spacing: gridGap),
-            GridItem(.flexible(), spacing: gridGap),
-        ]
-
+        let columns = Array(repeating: GridItem(.flexible(), spacing: gridGap), count: gridColumns(pageWide))
         LazyVGrid(columns: columns, spacing: gridGap) {
             ForEach(tiles, id: \.title.rawValue) { tile in
-                let shape = RoundedRectangle(cornerRadius: Corner.card)
-                Button {
-                    open(tile)
-                } label: {
-                    ZStack(alignment: .topLeading) {
-                        Art(pictures, SurfacesShared.tall(tile.images), box: cell)
-                            .frame(width: cell.width, height: cell.height)
-                            .clipped()
-
-                        if tile.badges.contains(where: { $0.kind == .new }) == true {
-                            Text(words["badge.new"] ?? "")
-                                .brand(10, 700)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Accent, in: RoundedRectangle(cornerRadius: 4))
-                                .padding(6)
-                                .decoration()
-                        }
-                    }
-                    .frame(width: cell.width, height: cell.height)
-                    .background(Raised)
-                    .clipShape(shape)
-                }
-                .buttonStyle(.plain)
-                .buttonSays(tile.name)
+                TileCard(pictures: pictures, tile: tile, rank: tile.badges.first { $0.hasRank }.map { Int($0.rank) }, words: words) { open(tile) }
             }
         }
-        .padding(.horizontal, edge)
+        .environment(\.tileBox, gridCell(pageWide))
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
 }
@@ -330,161 +219,34 @@ public struct SearchView: View {
 
     public var body: some View {
         let words = seen.words
-        let searchLabel = words["nav.search"] ?? ""
-        let trimmed = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isBlank = trimmed.isEmpty
-        let shown = isBlank ? state.offered : state.results
+        let isBlank = state.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         GeometryReader { geo in
-            let pageWide = geo.size.width
-            let edge = pageEdge(pageWide)
-
-            ZStack(alignment: .bottom) {
-                Back.ignoresSafeArea()
-
-                VStack(spacing: 0) {
-                    // Top bar with back button and header
-                    HStack(spacing: 0) {
-                        Button {
-                            shell.back()
-                        } label: {
-                            Icon("icon_back", 24, tint: .white)
-                                .frame(width: 48, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.leading, 4)
-                        .buttonSays(words["common.back"] ?? "")
-
-                        if !searchLabel.isEmpty {
-                            Text(searchLabel)
-                                .brand(22, 700)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .accessibilityAddTraits(.isHeader)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, 8)
-                        } else {
-                            Spacer()
-                        }
-                    }
-                    .frame(height: topBarHeight)
-
-                    // Search input field
-                    HStack(spacing: 10) {
-                        Icon("icon_search", 20, tint: Muted)
-
-                        TextField("", text: fieldBinding, prompt: Text(searchLabel).foregroundColor(Muted))
-                            .font(BrandFont.of(16))
-                            .foregroundStyle(.white)
-                            .tint(.white)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                            .onSubmit {
-                                submitCurrent()
-                            }
-                            .modifier(FieldLabel(words: searchLabel))
-
-                        if !state.text.isEmpty {
-                            Button {
-                                clearQuery()
-                            } label: {
-                                ClearCross()
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .buttonSays(words["say.delete"] ?? "")
-                        }
-                    }
-                    .padding(.leading, 12)
-                    .padding(.trailing, state.text.isEmpty ? 12 : 4)
-                    .frame(height: 48)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.field))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Corner.field)
-                            .stroke(Color.white.opacity(0.14), lineWidth: 1)
-                    )
-                    .padding(.horizontal, edge)
-
-                    if state.suggestionsShown {
-                        SearchSuggestions(items: state.suggestions) { chosen in
-                            activateAndSearch(chosen)
-                        }
-                        .padding(.horizontal, edge)
-                        .padding(.top, 12)
-                    }
-
-                    if isBlank, !state.offered.isEmpty {
-                        let recommendedWord = words["search.recommended"] ?? ""
-                        if !recommendedWord.isEmpty {
-                            Text(recommendedWord)
-                                .brand(18, 700)
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .accessibilityAddTraits(.isHeader)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, edge)
-                                .padding(.top, 16)
-                                .padding(.bottom, 4)
-                        }
-                    } else {
-                        Spacer().frame(height: 8)
-                    }
-
-                    if !isBlank && state.searching && state.results.isEmpty {
-                        Spacer()
-                        ProgressView()
-                            .tint(Accent)
-                            .modifier(Turning(words: words["say.loading"] ?? ""))
-                        Spacer()
-                    } else if !isBlank && state.searched && !state.searching && state.results.isEmpty {
-                        Spacer()
-                        VStack(spacing: 12) {
-                            Icon("icon_search", 44, tint: Muted)
-                            let notFound = words["error.not_found"] ?? ""
-                            if !notFound.isEmpty {
-                                Text(notFound)
-                                    .brand(16, 400)
-                                    .foregroundStyle(Muted)
-                                    .multilineTextAlignment(.center)
-                            }
-                        }
-                        .padding(.horizontal, edge)
-                        Spacer()
-                    } else if isBlank && state.loadingOffered && state.offered.isEmpty {
-                        Spacer()
-                        ProgressView()
-                            .tint(Accent)
-                            .modifier(Turning(words: words["say.loading"] ?? ""))
-                        Spacer()
-                    } else {
-                        ScrollView(.vertical, showsIndicators: false) {
-                            SearchGrid(
-                                pictures: shell.pictures,
-                                tiles: shown,
-                                words: words,
-                                pageWide: pageWide,
-                                open: { tile in shell.go(titleAddress(tile.title)) }
-                            )
-                            Color.clear.frame(height: 96)
-                        }
-                    }
+            VStack(spacing: 0) {
+                field(words)
+                if !isBlank, state.suggestionsShown {
+                    SearchSuggestions(items: state.suggestions, pick: activateAndSearch)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-
-                BottomBar(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: "search"))
-                    .padding(.bottom, 9)
+                if isBlank {
+                    offered(words)
+                } else if state.results.isEmpty, state.searched, !state.searching {
+                    if state.failed { refused(words) { submitCurrent() } } else { nothing(words) }
+                } else if state.results.isEmpty {
+                    WaitingGrid(pageWide: geo.size.width, says: words["say.loading"] ?? "")
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        SearchGrid(pictures: shell.pictures, tiles: state.results, words: words, pageWide: geo.size.width) {
+                            shell.go(titleAddress($0.title))
+                        }
+                        Color.clear.frame(height: barRoom)
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .task {
-            if state.offered.isEmpty {
-                state.loadingOffered = true
-                let answer = await shell.read("/v1/screens/home")
-                state.loadingOffered = false
-                state.offered = decodeSearchTiles(answer, limit: offeredLimit)
-            }
+            if state.offered.isEmpty { await readOffered() }
         }
         .task(id: state.text) {
             await handleQueryChange()
@@ -494,6 +256,100 @@ public struct SearchView: View {
             state.invalidateSuggestions()
             state.invalidateSearch()
         }
+    }
+
+    /// One bar with the way back, the field and a cross once there are words to clear (reference:
+    /// 51.9 high across the page, the field from 48.4).
+    private func field(_ words: [String: String]) -> some View {
+        HStack(spacing: 0) {
+            Button { shell.back() } label: { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 48) }
+                .buttonStyle(Pressed())
+                .padding(.leading, 4)
+                .says(words["common.back"] ?? "")
+            TextField("", text: fieldBinding, prompt: Text(words["nav.search"] ?? "").font(BrandFont.of(18)).foregroundColor(Muted))
+                .font(BrandFont.of(18))
+                .foregroundStyle(.white)
+                .tint(.white)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { submitCurrent() }
+                .accessibilityLabel(words["nav.search"] ?? "")
+                .frame(maxHeight: .infinity)
+            if !state.text.isEmpty {
+                Button(action: clearQuery) {
+                    CrossShape()
+                        .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .frame(width: 16, height: 16)
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(Pressed())
+                .padding(.trailing, 4)
+                .says(words["say.delete"] ?? "")
+            }
+        }
+        .frame(height: topBarHeight)
+        .background(Raised.ignoresSafeArea(edges: .horizontal))
+    }
+
+    /// Before anything is typed: titles to open or play, one a line.
+    @ViewBuilder
+    private func offered(_ words: [String: String]) -> some View {
+        if state.offered.isEmpty {
+            if state.loadingOffered || !state.failed {
+                WaitingLines(says: words["say.loading"] ?? "")
+            } else {
+                refused(words) { Task { await readOffered() } }
+            }
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 8) {
+                    Text(words["search.recommended"] ?? "")
+                        .brand(20, 700)
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                        .padding(.horizontal, 12)
+                    ForEach(state.offered, id: \.title.rawValue) { TitleLine(shell: shell, tile: $0, words: words) }
+                    Color.clear.frame(height: barRoom)
+                }
+                .padding(.top, 10)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+    }
+
+    private func nothing(_ words: [String: String]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ShelfArt(.glass, size: 72)
+            Text((words["search.empty"] ?? "").fill("query", state.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+                .brand(17, 400)
+                .lineSpacing(5)
+                .foregroundStyle(.white)
+        }
+        .frame(maxWidth: 560, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func refused(_ words: [String: String], _ again: @escaping () -> Void) -> some View {
+        Problem(
+            title: words[seen.offline ? "problem.offline" : "problem-failed"] ?? "",
+            help: seen.offline ? words["problem.offline.help"] ?? "" : "",
+            action: words["problem.retry"] ?? "", go: again
+        )
+    }
+
+    private func readOffered() async {
+        state.loadingOffered = true
+        state.failed = false
+        let answer = await shell.read("/v1/screens/home")
+        state.loadingOffered = false
+        state.failed = answer == nil && !Task.isCancelled
+        state.offered = decodeSearchTiles(answer, limit: offeredLimit)
     }
 
     private func handleQueryChange() async {
@@ -556,7 +412,7 @@ public struct SearchView: View {
             let answer = await shell.read("/v1/search?q=\(encoded)")
             guard !Task.isCancelled else { return }
             state.lastSearchedQuery = trimmed
-            state.landedResults(generation: searchGen, tiles: decodeSearchTiles(answer))
+            state.landedResults(generation: searchGen, tiles: decodeSearchTiles(answer), failed: answer == nil)
         }
         await withTaskCancellationHandler {
             await suggestTask.value
@@ -592,7 +448,7 @@ public struct SearchView: View {
         submitTask = Task { @MainActor in
             let answer = await shell.read("/v1/search?q=\(encoded)")
             guard !Task.isCancelled else { return }
-            state.landedResults(generation: searchGen, tiles: decodeSearchTiles(answer))
+            state.landedResults(generation: searchGen, tiles: decodeSearchTiles(answer), failed: answer == nil)
         }
     }
 
@@ -601,5 +457,31 @@ public struct SearchView: View {
         state.activatedQuery = nil
         state.lastSearchedQuery = nil
         state.text = ""
+    }
+}
+
+/// The results before they arrive: flat plates where the tiles will stand.
+private struct WaitingGrid: View {
+    let pageWide: CGFloat
+    let says: String
+
+    var body: some View {
+        let cell = gridCell(pageWide)
+        GeometryReader { page in
+            VStack(spacing: gridGap) {
+                ForEach(0..<Int((page.size.height / cell.height).rounded(.up)), id: \.self) { _ in
+                    HStack(spacing: gridGap) {
+                        ForEach(0..<gridColumns(pageWide), id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: Corner.card).fill(Plate).frame(width: cell.width, height: cell.height)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 8)
+            .frame(width: page.size.width, height: page.size.height, alignment: .top)
+            .clipped()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(says)
     }
 }

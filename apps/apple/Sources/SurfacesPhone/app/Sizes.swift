@@ -16,3 +16,32 @@ public func pageEdge(_ width: CGFloat) -> CGFloat {
     case .expanded: 40
     }
 }
+
+/// A row's tile. A phone draws the measured 119 x 166.6. A tablet on its side shows 6.2 of them
+/// across, whatever its size (the reference's store picture, `store_screens/ipad_1.jpg`); a tablet
+/// held upright has no reference and keeps the step between the two.
+func tileBox(_ width: CGFloat) -> CGSize {
+    guard width >= 600 else { return CGSize(width: tileWide, height: tileHigh) }
+    let wide = (width / (width < 1000 ? 5.4 : 6.6)).rounded()
+    return CGSize(width: wide, height: (wide * tileHigh / tileWide).rounded())
+}
+
+/// How high the billboard stands on a page this big: the reference's 0.712 card on a phone, and on
+/// a tablet a wide one, 2.16 to 1 on its side as the store picture's. Upright has no reference.
+func billboardHigh(_ page: CGSize) -> CGFloat {
+    let wide = max(0, page.width - 2 * cardSide)
+    guard page.width >= 600 else { return wide / 0.712 }
+    return page.width > page.height ? wide / 2.16 : wide * 9 / 16
+}
+
+private struct TileBoxKey: EnvironmentKey {
+    static let defaultValue = CGSize(width: tileWide, height: tileHigh)
+}
+
+extension EnvironmentValues {
+    /// The size of a row's tile on the page being drawn.
+    var tileBox: CGSize {
+        get { self[TileBoxKey.self] }
+        set { self[TileBoxKey.self] = newValue }
+    }
+}
