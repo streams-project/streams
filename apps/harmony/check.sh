@@ -73,6 +73,10 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== the Harmony protobuf wire codec against all 229 fixtures"
     node apps/harmony/contract/test/wire_test.mjs
+
+    echo
+    echo "== the phone search request lifetime"
+    node apps/harmony/surfaces/touch/test/search_requests_test.mjs
 fi
 
 echo

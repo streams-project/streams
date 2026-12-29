@@ -5,7 +5,7 @@
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
   Account, Hello, HelpArticle, HelpHome, HelpPolicy, More, Nav, NotificationCount, Notifications,
-  ProfileGate, Screen, Season, Strings, SubtitleBody, SubtitleList, TitleDetail,
+  ProfileGate, Screen, Season, Strings, SubtitleBody, SubtitleList, Suggestions, TitleDetail,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -24,6 +24,10 @@ export function good(status: number): boolean {
 
 export function readScreen(body: ArrayBuffer): Screen | null {
   return read<Screen>('contract.v1.Screen', body);
+}
+
+export function readSuggestions(body: ArrayBuffer): Suggestions | null {
+  return read<Suggestions>('contract.v1.Suggestions', body);
 }
 
 export function readMore(body: ArrayBuffer): More | null {
