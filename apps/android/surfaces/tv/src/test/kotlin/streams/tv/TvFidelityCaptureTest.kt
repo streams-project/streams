@@ -309,6 +309,8 @@ class TvFidelityCaptureTest {
         .setRuntimeMin(112)
         .addGenres("Drama")
         .setAge(AgeMark.newBuilder().setLabel("15").setTone(AgeTone.AGE_TONE_PINK))
+        .addAllCast(listOf("Ana Ruiz", "Tom Hale", "Mira Okafor"))
+        .addAllMadeBy(listOf("Jon Vale"))
         .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_BACKDROP).setUrl(wideUrl))
         .addImages(Image.newBuilder().setRole(ImageRole.IMAGE_ROLE_LOGO).setUrl(logoUrl))
         .apply {
