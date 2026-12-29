@@ -538,7 +538,10 @@ button { cursor: pointer; border: 0; background: none; }
 }
 @media (min-width: 720px) { .panel-facts { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .panel-about { display: grid; align-content: start; gap: calc(var(--unit) * 3); }
+.panel-meta { display: grid; align-content: start; gap: 8px; }
 .panel-genres { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 24px; }
+.panel-credit { margin: 0; font-size: 14px; line-height: 22px; color: var(--text); }
+.panel-credit-label { color: var(--muted); }
 .panel-body { display: grid; gap: calc(var(--unit) * 3); padding: 0 calc(var(--unit) * 8) calc(var(--unit) * 8); font-size: 16px; line-height: 26px;
   & .grid { padding: 0; }
   /* 26 px is the modal body's line-height; the table records the section heading's as normal, so it
@@ -1970,8 +1973,8 @@ body:has(.watch) .notice { bottom: 136px; }
   .panel-facts { gap: 40px; padding-bottom: 0;
     & .tags { color: rgb(from var(--text) r g b / 78%); font-weight: 500; }
     & .age { font-size: 14px; }
-    &:has(.panel-genres) { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr); }
-    &:not(:has(.panel-genres)) { grid-template-columns: 1fr; }
+    &:has(.panel-meta) { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr); }
+    &:not(:has(.panel-meta)) { grid-template-columns: 1fr; }
   }
   .panel-about { gap: 14px; }
   .episodes { gap: 0 16px;

@@ -749,6 +749,8 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
             let at = NSRange(location: stretch[0], length: stretch[1])
             if stretch[2] == 1 {
                 out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, ink: markedColor.cgColor], range: at)
+            } else if stretch[2] == 2 {
+                out.addAttributes([ink: markedColor.cgColor], range: at)
             } else {
                 out.addAttributes([.font: brandFont(size, 600), ink: markedColor.cgColor], range: at)
             }
@@ -2633,7 +2635,16 @@ fn scene_to_painter_json(
                     "spaced": spaced,
                     "marked": marked
                         .iter()
-                        .map(|stretch| [stretch.from, stretch.long, usize::from(stretch.link)])
+                        .map(|stretch| {
+                            let kind = if stretch.link {
+                                1
+                            } else if stretch.plain {
+                                2
+                            } else {
+                                0
+                            };
+                            [stretch.from, stretch.long, kind]
+                        })
                         .collect::<Vec<_>>(),
                     "ticket": ticket.as_ref().map(ticket_json),
                     "align": match align {

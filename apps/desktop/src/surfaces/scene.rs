@@ -438,8 +438,10 @@ fn tone_of_label(label: &str) -> AgeTone {
 pub struct Stretch {
     pub from: usize,
     pub long: usize,
-    /// It leads somewhere, so it is underlined. Any other is heavier.
+    /// It leads somewhere, so it is underlined.
     pub link: bool,
+    /// Regular weight in text ink (rather than bold 600), e.g., credit names after a muted label.
+    pub plain: bool,
 }
 
 /// The one thing a part draws.

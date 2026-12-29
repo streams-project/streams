@@ -7,7 +7,7 @@
 //! (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/title/Title.kt`), and what is taken
 //! from it here is the facts and their words, not its layout.
 
-use contract::TitleKey;
+use contract::{TitleKey, TitleKind};
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod, SessionState};
 use contract::screen::{ImageRole, Season, Tile, TitleDetail};
@@ -27,6 +27,33 @@ use crate::state::Shared;
 
 fn close() {
     address::back();
+}
+
+/// The label key for a title's makers (`title.created_by` for series, `title.directed_by` for films).
+fn makers_label(kind: TitleKind) -> &'static str {
+    match kind {
+        TitleKind::Tv => "title.created_by",
+        _ => "title.directed_by",
+    }
+}
+
+/// Split a localized credit template (`"Starring: {names}"`) around `{names}` and join the
+/// non-empty trimmed names with `", "`. Returns `None` when no names are present.
+fn credit_parts(template: &str, names: &[String]) -> Option<(String, String, String)> {
+    let joined = names
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if joined.is_empty() {
+        return None;
+    }
+    if let Some((prefix, suffix)) = template.split_once("{names}") {
+        Some((prefix.to_owned(), joined, suffix.to_owned()))
+    } else {
+        Some((String::new(), joined, String::new()))
+    }
 }
 
 /// Where play starts. `Title.kt:83-104`.
@@ -343,6 +370,12 @@ fn DetailsPanel(
     let age = detail.age.clone();
     let about = synopsis(&detail);
     let genres = detail.genres.clone();
+    let cast = detail.cast.clone();
+    let made_by = detail.made_by.clone();
+    let maker_key = makers_label(title.kind());
+    let has_meta = !genres.is_empty()
+        || cast.iter().any(|name| !name.trim().is_empty())
+        || made_by.iter().any(|name| !name.trim().is_empty());
     // Read as the page draws and not once: a title opened by its own address can answer before the
     // words do, and a line made then would stay without them.
     let counted_facts = detail.clone();
@@ -445,10 +478,38 @@ fn DetailsPanel(
                             // A synopsis can be in another language than the page, and reads its own way round.
                             {about.map(|words| view! { <p><bdi>{words}</bdi></p> })}
                         </div>
-                        {(!genres.is_empty()).then(|| view! {
-                            <ul class="panel-genres">
-                                {genres.into_iter().map(|genre| view! { <li>{genre}</li> }).collect_view()}
-                            </ul>
+                        {has_meta.then(|| view! {
+                            <div class="panel-meta">
+                                {(!genres.is_empty()).then(|| view! {
+                                    <ul class="panel-genres">
+                                        {genres.into_iter().map(|genre| view! { <li>{genre}</li> }).collect_view()}
+                                    </ul>
+                                })}
+                                {move || {
+                                    let template = label_text(shared, "title.starring");
+                                    credit_parts(&template, &cast).map(|(prefix, names, suffix)| view! {
+                                        <p class="panel-credit">
+                                            <span class="panel-credit-label">{prefix}</span>
+                                            <bdi>{names}</bdi>
+                                            {(!suffix.is_empty()).then(|| view! {
+                                                <span class="panel-credit-label">{suffix}</span>
+                                            })}
+                                        </p>
+                                    })
+                                }}
+                                {move || {
+                                    let template = label_text(shared, maker_key);
+                                    credit_parts(&template, &made_by).map(|(prefix, names, suffix)| view! {
+                                        <p class="panel-credit">
+                                            <span class="panel-credit-label">{prefix}</span>
+                                            <bdi>{names}</bdi>
+                                            {(!suffix.is_empty()).then(|| view! {
+                                                <span class="panel-credit-label">{suffix}</span>
+                                            })}
+                                        </p>
+                                    })
+                                }}
+                            </div>
                         })}
                     </div>
                     {(!seasons.is_empty()).then(|| view! {
@@ -599,6 +660,8 @@ mod tests {
             "remind.set",
             "say.close",
             "say.season_pick",
+            "title.created_by",
+            "title.directed_by",
             "title.episode",
             "title.episodes_more",
             "title.length.hours",
@@ -606,6 +669,7 @@ mod tests {
             "title.more_like",
             "title.resume",
             "title.season.number",
+            "title.starring",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
@@ -620,5 +684,41 @@ mod tests {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
         assert_eq!(RATINGS.len(), 3);
+    }
+
+    #[test]
+    fn cast_and_makers_format_for_films_series_and_localized_templates() {
+        use super::{credit_parts, makers_label};
+        use contract::TitleKind;
+
+        assert_eq!(makers_label(TitleKind::Movie), "title.directed_by");
+        assert_eq!(makers_label(TitleKind::Tv), "title.created_by");
+
+        let names = vec![
+            String::from("Player 0"),
+            String::from("  "),
+            String::from("Player 5"),
+        ];
+        assert_eq!(
+            credit_parts("Starring: {names}", &names),
+            Some((
+                String::from("Starring: "),
+                String::from("Player 0, Player 5"),
+                String::new(),
+            ))
+        );
+        assert_eq!(
+            credit_parts("主演：{names}", &[String::from("A")]),
+            Some((String::from("主演："), String::from("A"), String::new()))
+        );
+        assert_eq!(
+            credit_parts("بطولة: {names}", &[String::from("A")]),
+            Some((String::from("بطولة: "), String::from("A"), String::new()))
+        );
+        assert_eq!(credit_parts("Starring: {names}", &[]), None);
+        assert_eq!(
+            credit_parts("Starring: {names}", &[String::from("   ")]),
+            None
+        );
     }
 }

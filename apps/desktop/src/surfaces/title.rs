@@ -8,12 +8,12 @@
 use contract::command::Command;
 use contract::core_msg::Action;
 use contract::screen::{Image, ImageRole, Season, Tile, TitleDetail};
-use contract::{EpisodeRef, TitleKey};
+use contract::{EpisodeRef, TitleKey, TitleKind};
 
 use super::browse::length;
 use super::letters::{lines_of, wide_of};
 use super::peek::{self, GREY};
-use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
+use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Stretch, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, report, sizes};
 
 /// The column everything stands in, and the air under the last of it.
@@ -321,10 +321,35 @@ fn disc(scene: &mut Scene, x: f64, y: f64, mark: Glyph, says: String, ask: Ask) 
     .draw(scene, GREY);
 }
 
+/// Format a localized credit line (`"Starring: {names}"`) into `(full_text, utf16_from, utf16_len)`
+/// so the label draws in muted ink and the joined names draw in regular text ink.
+fn credit_line(template: &str, names: &[String]) -> Option<(String, usize, usize)> {
+    let joined = names
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if joined.is_empty() {
+        return None;
+    }
+    let (prefix, suffix) = template.split_once("{names}").unwrap_or(("", ""));
+    let from = prefix.encode_utf16().count();
+    let long = joined.encode_utf16().count();
+    Some((format!("{prefix}{joined}{suffix}"), from, long))
+}
+
 /// What a title is, beside what kind of title it is. Gives back how tall the two are.
 fn facts(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, inside: Rect, y: f64) -> f64 {
     let (share, apart) = STORY;
-    let two = scene.window.wide >= 720.0 && !detail.genres.is_empty();
+    let cast = credit_line(&surface.text("title.starring"), &detail.cast);
+    let maker_key = match detail.title.kind() {
+        TitleKind::Tv => "title.created_by",
+        _ => "title.directed_by",
+    };
+    let makers = credit_line(&surface.text(maker_key), &detail.made_by);
+    let has_meta = !detail.genres.is_empty() || cast.is_some() || makers.is_some();
+    let two = scene.window.wide >= 720.0 && has_meta;
     let left = if two {
         (inside.wide - apart) * share
     } else {
@@ -369,17 +394,43 @@ fn facts(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, inside: Rec
         high += 14.0 + tall;
     }
     let line = 24.0;
+    let credit_leading = 22.0;
+    let credit_gap = 8.0;
     let (x, mut at) = if two {
         (inside.x + left + apart, y)
     } else {
         (inside.x, y + high + 16.0)
     };
-    for genre in &detail.genres {
-        let rect = Rect::new(x, at, (inside.right() - x).max(0.0), line);
-        scene.add(Part::words(rect, Ink::Text, genre.clone(), 14.0, 400));
-        at += line;
+    let col_wide = (inside.right() - x).max(0.0);
+    let mut had_meta_item = false;
+    if !detail.genres.is_empty() {
+        for genre in &detail.genres {
+            let rect = Rect::new(x, at, col_wide, line);
+            scene.add(Part::words(rect, Ink::Text, genre.clone(), 14.0, 400));
+            at += line;
+        }
+        had_meta_item = true;
     }
-    if detail.genres.is_empty() {
+    for credit in [cast, makers].into_iter().flatten() {
+        let (full, from, long) = credit;
+        if had_meta_item {
+            at += credit_gap;
+        }
+        let tall = lines_of(&full, 14.0, 400, col_wide, 20) as f64 * credit_leading;
+        scene.add(
+            Part::words(Rect::new(x, at, col_wide, tall), Ink::Muted, full, 14.0, 400)
+                .leading(credit_leading)
+                .marked(vec![Stretch {
+                    from,
+                    long,
+                    link: false,
+                    plain: true,
+                }]),
+        );
+        at += tall;
+        had_meta_item = true;
+    }
+    if !has_meta {
         high
     } else {
         high.max(at - y)
@@ -760,5 +811,70 @@ mod tests {
         ] {
             assert!(page.contains(&says), "the web's sheet does not say: {says}");
         }
+    }
+
+    #[test]
+    fn title_page_draws_cast_and_makers_for_film_and_series() {
+        use crate::surfaces::Window;
+        use contract::core_msg::Target;
+
+        let window = Window::new(1440.0, 900.0);
+
+        // Film: Directed by + Starring, even when genres is empty.
+        let mut film_surface = Surface::new();
+        super::super::tests::route(&mut film_surface, Target::Title);
+        film_surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Movie, 100).expect("valid movie key"),
+            name: String::from("Harbor Signal"),
+            year: Some(2026),
+            overview: Some(String::from("A maritime broadcast.")),
+            age: None,
+            genres: Vec::new(),
+            cast: vec![String::from("Player 0"), String::from("Player 5")],
+            made_by: vec![String::from("Director 2")],
+            images: Vec::new(),
+            seasons: Vec::new(),
+            runtime_min: Some(112),
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        let film_scene = film_surface.draw(window);
+        assert!(film_scene.says("Starring: Player 0, Player 5"));
+        assert!(film_scene.says("Directed by: Director 2"));
+        assert!(!film_scene.says("Created by: Director 2"));
+        assert!(film_scene.outside().is_empty());
+
+        // Series: Created by + Starring alongside genres.
+        let mut tv_surface = Surface::new();
+        super::super::tests::route(&mut tv_surface, Target::Title);
+        tv_surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Tv, 117).expect("valid tv key"),
+            name: String::from("Breakwater"),
+            year: Some(2025),
+            overview: Some(String::from("An episodic thriller.")),
+            age: None,
+            genres: vec![String::from("Drama"), String::from("Mystery")],
+            cast: vec![String::from("Player 2"), String::from("Player 7")],
+            made_by: vec![String::from("Director 5")],
+            images: Vec::new(),
+            seasons: Vec::new(),
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        let tv_scene = tv_surface.draw(window);
+        assert!(tv_scene.says("Drama"));
+        assert!(tv_scene.says("Starring: Player 2, Player 7"));
+        assert!(tv_scene.says("Created by: Director 5"));
+        assert!(!tv_scene.says("Directed by: Director 5"));
+        assert!(tv_scene.outside().is_empty());
     }
 }

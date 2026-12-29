@@ -1217,6 +1217,31 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macFormatDay("", language: "en"), "")
     }
 
+    func testTitleCastAndMakersUseLocalizedTemplates() throws {
+        XCTAssertEqual(macMakersKey(for: try TitleKey("movie:100")), "title.directed_by")
+        XCTAssertEqual(macMakersKey(for: try TitleKey("tv:117")), "title.created_by")
+
+        XCTAssertEqual(
+            macCreditLine("Starring: {names}", names: ["Player 0", " ", "Player 5"]),
+            MacCreditLine(prefix: "Starring: ", names: "Player 0, Player 5", suffix: "")
+        )
+        XCTAssertEqual(
+            macCreditLine("主演：{names}", names: ["A"]),
+            MacCreditLine(prefix: "主演：", names: "A", suffix: "")
+        )
+        XCTAssertEqual(
+            macCreditLine("بطولة: {names}", names: ["A"]),
+            MacCreditLine(prefix: "بطولة: ", names: "A", suffix: "")
+        )
+        XCTAssertNil(macCreditLine("Starring: {names}", names: []))
+        XCTAssertNil(macCreditLine("Starring: {names}", names: ["   "]))
+
+        let en = try Self.loadStrings("en")
+        for key in ["title.starring", "title.directed_by", "title.created_by"] {
+            XCTAssertTrue(en[key]?.contains("{names}") == true, "missing {names} in \(key)")
+        }
+    }
+
     @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }

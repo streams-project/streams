@@ -62,6 +62,7 @@ fn written(line: &HelpLine) -> Written {
                 from,
                 long,
                 link: to.is_some(),
+                plain: false,
             });
         }
         if let (None, Some(ask)) = (&out.leads, to) {

@@ -275,7 +275,12 @@ struct MacTitleView: SwiftUI.View {
     /// What it is on the leading side, what kind of thing it is on the trailing one.
     private func facts(_ detail: TitleDetail, width: CGFloat) -> some SwiftUI.View {
         let gap: CGFloat = 40
-        let main = detail.genres.isEmpty ? width : (width - gap) * 0.64
+        let castLine = macCreditLine(macFallbackWord(seen, "title.starring", "Starring: {names}"), names: detail.cast)
+        let makerKey = macMakersKey(for: detail.title)
+        let makerFallback = macIsSeries(detail.title) ? "Created by: {names}" : "Directed by: {names}"
+        let makerLine = macCreditLine(macFallbackWord(seen, makerKey, makerFallback), names: detail.madeBy)
+        let hasMeta = !detail.genres.isEmpty || castLine != nil || makerLine != nil
+        let main = hasMeta ? (width - gap) * 0.64 : width
         return HStack(alignment: .top, spacing: gap) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
@@ -295,15 +300,33 @@ struct MacTitleView: SwiftUI.View {
             }
             .frame(width: main, alignment: .leading)
 
-            if !detail.genres.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(detail.genres, id: \.self) { genre in
-                        Text(genre).brand(14, 400).foregroundStyle(.white).frame(height: 24)
+            if hasMeta {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !detail.genres.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(detail.genres, id: \.self) { genre in
+                                Text(genre).brand(14, 400).foregroundStyle(.white).frame(height: 24)
+                            }
+                        }
+                    }
+                    if let castLine {
+                        creditRow(castLine)
+                    }
+                    if let makerLine {
+                        creditRow(makerLine)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func creditRow(_ credit: MacCreditLine) -> some SwiftUI.View {
+        (Text(credit.prefix).foregroundStyle(Muted)
+            + Text(credit.names).foregroundStyle(.white)
+            + Text(credit.suffix).foregroundStyle(Muted))
+            .line(14, 400, high: 22)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func factWords(_ detail: TitleDetail) -> [String] {
@@ -546,6 +569,35 @@ extension TitleDetail {
         let starter = "An invented story about \(name)"
         return overview == starter + " that only exists for tests of this server." ? starter + "." : overview
     }
+}
+
+/// A localized credit line split around `{names}` so the label is muted and the names are white.
+struct MacCreditLine: Equatable {
+    let prefix: String
+    let names: String
+    let suffix: String
+}
+
+/// The string key for a title's makers (`title.created_by` for series, `title.directed_by` for films).
+func macMakersKey(for title: TitleKey) -> String {
+    macIsSeries(title) ? "title.created_by" : "title.directed_by"
+}
+
+/// Format a credit template (`"Starring: {names}"`) with trimmed non-empty names joined by `", "`.
+func macCreditLine(_ template: String, names: [String]) -> MacCreditLine? {
+    let joined = names
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+        .joined(separator: ", ")
+    guard !joined.isEmpty else { return nil }
+    if let range = template.range(of: "{names}") {
+        return MacCreditLine(
+            prefix: String(template[..<range.lowerBound]),
+            names: joined,
+            suffix: String(template[range.upperBound...])
+        )
+    }
+    return MacCreditLine(prefix: "", names: joined, suffix: "")
 }
 
 /// A page that has just been opened fades in from its own ground, in the time the web's sheet and the
