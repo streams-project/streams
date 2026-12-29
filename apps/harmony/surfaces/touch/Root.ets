@@ -8,29 +8,20 @@
 // drawn by `Notifications.ets`, `screen` = search is drawn by `Search.ets`, and `watch` is drawn
 // by `Watch.ets` from `watch/Watch.kt` and `tv/watch/Moments.kt`.
 //
-// WHAT IS NOT BEHIND THIS SWITCH. Targets without a screen in this folder draw nothing rather than
-// a placeholder (`apps/roku`'s mistake) -- a viewer who reaches a blank page has at least not been
-// told a lie about it:
-//
-//   `wait`, `upgrade`,          utility targets and `activate` (television approval)
-//   `activate`, `not_found`
-//   the opening                 `app/Opening.kt`, which covers the first screen while it builds
-//                               and lifts as it hands over
-//
-// Each missing piece is an open item in the note with the Kotlin that is its specification.
-//
-// NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+// The opening, connection failure and utility routes are drawn by Problem.
+import { ADDRESS } from '../../contract/contract';
 import { Seen, Shell } from '../../ports/Ports';
 import { DoorScreen, SignInScreen } from './Door';
 import { HelpScreen } from './Help';
 import { Home } from './Home';
+import { ProblemScreen, WaitingScreen } from './Problem';
 import { Gate } from './Gate';
 import { SearchScreen } from './Search';
 import { SettingsScreen } from './Settings';
 import { NotificationsScreen } from './Notifications';
 import { Title } from './Title';
 import { Watch } from './Watch';
-import { Speaking } from './Words';
+import { Speaking, word } from './Words';
 import { BACK } from './Theme';
 
 @ComponentV2
@@ -100,7 +91,11 @@ export struct Root {
 
   @Builder
   screen() {
-    if (this.target() === 'profiles') {
+    if (this.target() === 'wait' || this.target() === '') {
+      WaitingScreen({ seen: this.seen, shell: this.shell })
+    } else if (this.target() === 'upgrade') {
+      ProblemScreen({ title: word(this.seen, 'problem.upgrade'), message: word(this.seen, 'problem.upgrade.help') })
+    } else if (this.target() === 'profiles') {
       Gate({
         shell: this.shell,
         seen: this.seen,
@@ -161,9 +156,14 @@ export struct Root {
         screenWide: this.wide,
         screenHigh: this.high,
       })
+    } else {
+      ProblemScreen({
+        title: word(this.seen, 'problem.not_found'),
+        message: word(this.seen, 'problem.not_found.help'),
+        action: word(this.seen, 'nav.home'),
+        act: () => this.shell.go(ADDRESS.HOME),
+      })
     }
-    // Every other target draws nothing. See the head of this file for which, and the note for the
-    // Kotlin that specifies each.
   }
 
   private target(): string {

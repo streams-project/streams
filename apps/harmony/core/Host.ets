@@ -171,7 +171,11 @@ export class Host implements Shell {
     this.form = form;
     this.version = version;
     this.server = server;
-    this.network.watch((online: boolean) => this.step([networkEvent(online)]));
+    this.network.watch((online: boolean) => {
+      this.seen.offline = !online;
+      this.changed();
+      this.step([networkEvent(online)]);
+    });
     this.player.listen((generation: number, event: DriverEvent) => {
       // The four driver sourced fields of [Seen], written where Host.kt's init block writes them: a
       // position event carries the scrubber, a tracks event carries the sound and subtitle pickers.
@@ -252,6 +256,7 @@ export class Host implements Shell {
       reply(0, new ArrayBuffer(0));
     }
     this.seen.notice = null;
+    this.seen.offline = false;
     this.changed();
     if (this.base.length > 0) {
       this.start();
@@ -597,6 +602,10 @@ export class Host implements Shell {
         return;
       }
       if (answer.kind === 'no_reply') {
+        if (effect.path === '/v1/hello') {
+          this.seen.offline = true;
+          this.changed();
+        }
         this.retrying.delete(effect.id);
         const reply = this.waiting.get(effect.id);
         this.waiting.delete(effect.id);
@@ -605,6 +614,10 @@ export class Host implements Shell {
         return;
       }
       const good = answer.status >= 200 && answer.status <= 299;
+      if (effect.path === '/v1/hello' && (good || answer.status >= 500)) {
+        this.seen.offline = !good;
+        this.changed();
+      }
       const toScreen = effect.to === 'screen' && good;
       if (toScreen && !this.waiting.has(effect.id) && this.seen.active === profile) {
         const page = effect.path.startsWith('/v1/screens/');
