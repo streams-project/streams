@@ -8,16 +8,18 @@
 // them is refused. The reference's RTL guide is explicit: "use the generalized direction terms start
 // and end as parameter types instead of absolute terms".
 import { LengthMetrics } from '@kit.ArkUI';
+import { Profile } from '../../contract/contract';
+import { Face } from './Face';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, round,
+  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_CHIP_END, INK, round,
 } from './Theme';
 import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN } from './Icons';
 import {
-  BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_ICON, BELL_COUNT_END, BELL_COUNT_PAD_SIDE,
+  BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_FACE, BAR_ICON, BELL_COUNT_END, BELL_COUNT_PAD_SIDE,
   BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET, CHIP_CARET_GAP, CHIP_EDGE,
   CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE, MARK, OUTLINE_HIGH,
   PAGE_NAME_TYPE, TOP_BAR,
@@ -40,6 +42,8 @@ export struct TopBar {
   @Param back: boolean = false;
   @Param unread: number = 0;
   @Param hasBell: boolean = true;
+  @Param person: Profile | null = null;
+  @Event goPerson: () => void = () => {};
   @Event goBack: () => void = () => {};
   @Event goBell: () => void = () => {};
 
@@ -49,7 +53,10 @@ export struct TopBar {
       // decoration: "the page's own name is drawn next to it and says the same thing"
       // (`browse/Header.kt:70-72`).
       Stack() {
-        if (this.back) {
+        if (this.person !== null) {
+          Face({ person: this.person, server: this.seen.server, pictures: this.pictures, box: BAR_FACE,
+            corner: CORNER_CARD, letterType: PAGE_NAME_TYPE })
+        } else if (this.back) {
           Image(ICON_BACK)
             .width(BAR_ICON)
             .height(BAR_ICON)
@@ -75,20 +82,41 @@ export struct TopBar {
       .onClick(() => {
         if (this.back) {
           this.goBack();
+        } else if (this.person !== null) {
+          this.goPerson();
         }
       })
+      .focusable(this.back)
       .accessibilityGroup(this.back)
       .accessibilityText(this.back ? word(this.seen, 'common.back') : '')
       .accessibilityLevel(this.back ? 'auto' : SKIP_ALL)
 
-      Text(this.name)
-        .fontSize(PAGE_NAME_TYPE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-        .padding({ end: LengthMetrics.vp(this.hasBell ? 0 : 8) })
+      Row({ space: CHIP_CARET_GAP }) {
+        Text(this.name)
+          .fontSize(PAGE_NAME_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        if (this.person !== null) {
+          Image(ICON_CARET_DOWN)
+            .width(CHIP_CARET)
+            .height(CHIP_CARET)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => {
+        if (this.person !== null) {
+          this.goPerson();
+        }
+      })
+      .focusable(this.person !== null)
+      .accessibilityGroup(this.person !== null)
+      .accessibilityText(this.person === null ? '' : this.name + ', ' + word(this.seen, 'menu.switch'))
 
       if (this.hasBell) {
         Stack({ alignContent: Alignment.TopEnd }) {

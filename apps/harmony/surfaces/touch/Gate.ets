@@ -19,6 +19,7 @@
 //     is said in the open items rather than drawn as a control that dies.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import { ProfilePin } from './ProfileMenu';
 import { LengthMetrics } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { GateTitle, Profile } from '../../contract/contract';
@@ -30,7 +31,7 @@ import { Face } from './Face';
 import { logo } from './Pick';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BLACK, INK, JOIN, round } from './Theme';
+import { argb, BACK, BLACK, INK, JOIN, round } from './Theme';
 import { ICON_CHECK, ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
 import { GateTint } from './GateTint';
 import {
@@ -287,7 +288,24 @@ export struct Gate {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.locked !== null, this.pinSheet(), {
+      height: SheetSize.FIT_CONTENT,
+      backgroundColor: BACK,
+      onDisappear: () => { this.locked = null; },
+    })
     .backgroundColor(BLACK)
+  }
+
+  @Builder
+  pinSheet() {
+    if (this.locked !== null) {
+      ProfilePin({
+        shell: this.shell,
+        seen: this.seen,
+        person: this.locked,
+        cancel: () => { this.locked = null; },
+      })
+    }
   }
 
   @Builder
@@ -461,8 +479,6 @@ export struct Gate {
     }
     if (person.has_pin) {
       this.locked = person;
-      // `profiles/PinSheet.kt` is the sheet that asks. Not written here; see the note. The profile
-      // is held so that whoever writes it has the one thing it needs.
       return;
     }
     this.shell.speak(person.language ?? null);

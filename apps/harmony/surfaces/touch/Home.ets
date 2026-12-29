@@ -13,7 +13,7 @@
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
-import { ADDRESS, NavItem, Profile, Section, Tile, TitleDetail } from '../../contract/contract';
+import { ADDRESS, NavItem, Profile, Screen, Section, Tile, TitleDetail } from '../../contract/contract';
 // Every action this page raises is built on the TypeScript side of the seam. An object literal in
 // ArkTS has to be typed by a named class or interface with no methods
 // (`arkts-no-untyped-obj-literals`, 10605038), and the contract writes `Action` and `Command` as
@@ -21,9 +21,10 @@ import { ADDRESS, NavItem, Profile, Section, Tile, TitleDetail } from '../../con
 import { commandAction, hideCommand, listCommand } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Billboard } from './Billboard';
+import { ProfileMenu } from './ProfileMenu';
 import { BarItem, BottomBar } from './BottomBar';
 import { Chip, ChipRow, TopBar } from './Header';
-import { Depth, Page, pageStamp } from './Paging';
+import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
@@ -31,12 +32,12 @@ import { mainColour } from './Pictures';
 import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
 import { word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, FIRST_TINT, INK, round } from './Theme';
+import { argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, FIRST_TINT, INK, MUTED, PLATE, round } from './Theme';
 import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import {
   AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
-  TINT_HIGH, TINT_MS, TOP_BAR,
+  ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR,
 } from './Sizes';
 
 /** The pages the chips offer, in the reference's order. `browse/Home.kt:82`. */
@@ -67,6 +68,7 @@ export struct Home {
   @Local chipsHidden: boolean = false;
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
+  @Local profileOpen: boolean = false;
   /** The row a name opened as a page, and the titles it had when it opened. */
   @Local gridOf: Section | null = null;
   @Local gridTiles: Tile[] = [];
@@ -78,7 +80,8 @@ export struct Home {
   private page: Page | null = null;
   private depth: Depth | null = null;
   private store: DetailStore | null = null;
-  private stamp: string = '';
+  private routeKey: string = '';
+  private pageSource: Screen | null = null;
   private scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -86,40 +89,45 @@ export struct Home {
     this.build_page();
   }
 
-  /**
-   * The page is built again when the answer it was built from changes, and not on every step.
-   *
-   * `pageStamp` names the answer: the route, the cursor it carried and how many sections it
-   * carried. `browse/Paging.kt:59-69` records why both halves of the reading are keyed on the one
-   * stamp -- keyed apart, "a refreshed Home kept every row's old cursor while the rows themselves
-   * went back to the fifteen tiles the answer carries".
-   */
   @Monitor('seen')
   stepped(): void {
-    if (pageStamp(this.screenKey(), this.seen.screen) !== this.stamp) {
+    const source = this.currentScreen();
+    if (source !== this.pageSource || this.screenKey() !== this.routeKey) {
       this.build_page();
     }
   }
 
   private build_page(): void {
-    this.stamp = pageStamp(this.screenKey(), this.seen.screen);
-    const page = new Page(this.shell, this.seen.screen);
+    const key = this.screenKey();
+    if (key !== this.routeKey) {
+      this.categories = false;
+      this.profileOpen = false;
+      this.gridOf = null;
+      this.chipsHidden = false;
+      this.scroller.scrollToIndex(0);
+    }
+    this.routeKey = key;
+    this.pageSource = this.currentScreen();
+    const page = new Page(this.shell, this.pageSource);
     page.listen((sections: Section[]): void => {
-      this.sections = sections;
-      this.split();
+      if (this.page === page) {
+        this.sections = sections;
+        this.split();
+      }
     });
     this.page = page;
     this.depth = new Depth(this.shell);
     this.sections = page.sections();
     this.split();
-    this.chipsHidden = false;
     this.sawSaved = false;
     this.detail = null;
     const lead = this.lead;
     const store = this.store;
     if (lead !== null && store !== null) {
       store.settle(lead.title, (detail: TitleDetail): void => {
-        this.detail = detail;
+        if (this.page === page && this.lead?.title === detail.title) {
+          this.detail = detail;
+        }
       });
     }
   }
@@ -163,7 +171,7 @@ export struct Home {
           WaitingRows({ screenWide: this.screenWide })
         }
         .width('100%')
-        .padding({ top: TOP_BAR + CHIP_ROW, bottom: BAR_ROOM })
+        .padding({ top: this.headerRoom(), bottom: BAR_ROOM })
       }
 
       List({ scroller: this.scroller }) {
@@ -206,6 +214,15 @@ export struct Home {
           // about fling cost on a device nobody has. It is an open item in the note, with the
           // measurement that would settle it.
           .virtualScroll()
+        if (this.onMine() && this.hasScreen() && this.rowList.length === 0) {
+          ListItem() {
+            Text(word(this.seen, 'mine.empty'))
+              .fontSize(ROW_NAME_TYPE)
+              .fontColor(MUTED)
+              .width('100%')
+              .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: ROW_START })
+          }
+        }
         // Room at the foot of the page for the floating bar. `browse/Home.kt:177` gets it from
         // `contentPadding`; `contentStartOffset` is verified on `List` (API 11) and a matching end
         // offset was not read off the reference, so this is one item of empty space, which is the
@@ -217,7 +234,7 @@ export struct Home {
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Off)
-      .contentStartOffset(TOP_BAR + CHIP_ROW)
+      .contentStartOffset(this.headerRoom())
       .onDidScroll((y: number, _state: ScrollState) => this.travelled(y))
       .onScrollIndex((start: number, end: number) => {
         const page = this.page;
@@ -233,26 +250,35 @@ export struct Home {
         TopBar({
           seen: this.seen,
           pictures: this.pictures,
-          name: this.pageName(),
-          back: !this.onHome(),
+          name: this.onMine() ? (this.person()?.name ?? this.pageName()) : this.pageName(),
+          person: this.onMine() ? this.person() : null,
+          back: !this.onHome() && !this.onMine(),
+          goPerson: () => { this.profileOpen = true; },
           unread: this.seen.unreadNotifications,
           goBack: () => this.shell.back(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
         })
-        Stack({ alignContent: Alignment.Top }) {
-          ChipRow({
-            seen: this.seen,
-            chips: this.chips(),
-            shown: this.chipsHidden ? 0 : 1,
-          })
+        if (!this.onMine()) {
+          Stack({ alignContent: Alignment.Top }) {
+            ChipRow({
+              seen: this.seen,
+              chips: this.chips(),
+              shown: this.chipsHidden ? 0 : 1,
+            })
+          }
+          .width('100%')
+          .height(this.chipsHidden ? 0 : CHIP_ROW)
+          .clip(true)
+          .animation({ duration: CHIPS_MS })
         }
-        .width('100%')
-        .height(this.chipsHidden ? 0 : CHIP_ROW)
-        .clip(true)
-        .animation({ duration: CHIPS_MS })
       }
       .width('100%')
-      .backgroundColor(this.atTop ? argb(BACK, 0) : argb(BACK, 0.97))
+      .backgroundColor(this.onMine() || !this.atTop ? BACK : argb(BACK, 0))
+      .bindSheet(this.profileOpen, this.profileSheet(), {
+        height: SheetSize.LARGE,
+        backgroundColor: PLATE,
+        onDisappear: () => { this.profileOpen = false; },
+      })
 
       // The floating bar, lifted off the foot of the page. Positioned rather than laid out in a
       // full-size overlay, so that only the bar's own strip catches a tap -- an overlay the size of
@@ -289,6 +315,16 @@ export struct Home {
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
+  }
+
+  @Builder
+  profileSheet() {
+    ProfileMenu({
+      shell: this.shell,
+      seen: this.seen,
+      pictures: this.pictures,
+      close: () => { this.profileOpen = false; },
+    })
   }
 
   @Builder
@@ -377,8 +413,8 @@ export struct Home {
   // --- what the page is -------------------------------------------------------------------------
 
   private here(): string {
-    const screen = this.seen.route?.screen;
-    return screen === undefined ? 'home' : screen;
+    const route = this.seen.route;
+    return route?.screen ?? (route?.target === 'kids_home' ? 'kids' : 'home');
   }
 
   private onHome(): boolean {
@@ -386,11 +422,16 @@ export struct Home {
     return here === 'home' || here === 'kids';
   }
 
+  private onMine(): boolean {
+    return this.here() === 'mine';
+  }
+
+  private headerRoom(): number {
+    return this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW;
+  }
+
   /** `browse/Home.kt:102`. */
   private screenKey(): string {
-    if (this.onHome()) {
-      return 'home';
-    }
     return this.here() + ':' + (this.seen.route?.genre ?? '');
   }
 
@@ -445,27 +486,13 @@ export struct Home {
     return this.seen.brand;
   }
 
-  /**
-   * Whether what is on screen is this route's page. `browse/Home.kt:117-125`.
-   *
-   * Until it is, the page draws the placeholder rows and goes on drawing them.
-   */
-  private hasScreen(): boolean {
+  private currentScreen(): Screen | null {
     const screen = this.seen.screen;
-    if (screen === null) {
-      return false;
-    }
-    const target = this.seen.route?.target;
-    let wanted: string | null = null;
-    if (target === 'home') {
-      wanted = 'home';
-    } else if (target === 'kids_home') {
-      wanted = 'kids';
-    } else {
-      const named = this.seen.route?.screen;
-      wanted = named === undefined ? null : named;
-    }
-    return wanted === null || screen.name === wanted;
+    return screen?.name === this.here() ? screen : null;
+  }
+
+  private hasScreen(): boolean {
+    return this.currentScreen() !== null;
   }
 
   private genres(): NavItem[] {
@@ -573,8 +600,9 @@ export struct Home {
    */
   private bar(): BarItem[] {
     const held: BarItem[] = [];
-    held.push(new BarItem(ICON_HOME, this.navLabel('home'), this.onHome(), null, () => {
-      this.shell.go(ADDRESS.HOME);
+    const kids = this.person()?.kids === true;
+    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), this.onHome(), null, () => {
+      this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
     }));
     const clips = this.navOf('clips');
     if (clips !== null) {
@@ -587,7 +615,7 @@ export struct Home {
     }));
     const mine = this.navOf('mine');
     if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, false, this.person(), () => {
+      held.push(new BarItem(ICON_USER, mine.label, this.onMine(), this.person(), () => {
         this.shell.go(ADDRESS.MINE);
       }));
     }
@@ -614,6 +642,6 @@ export struct Home {
         return profile;
       }
     }
-    return this.seen.profiles.length > 0 ? this.seen.profiles[0] : null;
+    return null;
   }
 }
