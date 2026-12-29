@@ -546,7 +546,7 @@ fun SettingsScreen(
                 SettingsSection(word("settings.devices")) {
                     devices.forEachIndexed { idx, dev ->
                         if (idx > 0) SettingsDivider()
-                        val tag = if (dev.current) word("settings.device_current") else word("settings.device_remove")
+                        val tag = if (dev.current) word("settings.device_this") else word("settings.device_remove")
                         SettingsNavRow(
                             label = dev.name.ifBlank { dev.id },
                             subtitle = tag,
@@ -907,7 +907,7 @@ fun SettingsScreen(
             val question = when (activeConfirm) {
                 ConfirmKind.CLEAR_HISTORY -> word("settings.clear_history.ask")
                 ConfirmKind.SIGN_OUT -> word("menu.sign_out.ask")
-                ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere.ask")
+                ConfirmKind.SIGN_OUT_EVERYWHERE -> word("settings.sign_out_everywhere.ask_here")
                 ConfirmKind.SIGN_OUT_OTHERS -> word("settings.devices_sign_out_others.ask")
                 ConfirmKind.REMOVE_DEVICE -> word("settings.device_remove.ask")
                 ConfirmKind.DELETE_ACCOUNT -> word("settings.delete_account.ask")

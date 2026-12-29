@@ -696,7 +696,7 @@ export struct SettingsScreen {
             }
             this.actionRow(
               dev.name.length > 0 ? dev.name : dev.id,
-              dev.current ? word(this.seen, 'settings.device_current') : word(this.seen, 'settings.device_remove'),
+              dev.current ? word(this.seen, 'settings.device_this') : word(this.seen, 'settings.device_remove'),
               !dev.current,
               !dev.current,
               () => {
@@ -997,7 +997,7 @@ export struct SettingsScreen {
       return fill(word(this.seen, 'help.sign_out.hint'), 'brand', this.seen.brand);
     }
     if (this.confirm === CONFIRM_SIGN_OUT_ALL) {
-      return word(this.seen, 'settings.sign_out_everywhere.ask');
+      return word(this.seen, 'settings.sign_out_everywhere.ask_here');
     }
     if (this.confirm === CONFIRM_SIGN_OUT_OTHERS) {
       return word(this.seen, 'settings.devices_sign_out_others.ask');
