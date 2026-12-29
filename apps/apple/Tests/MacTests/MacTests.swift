@@ -1169,6 +1169,19 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macDeviceName(device("apple", .tablet, current: false)), "iPad")
         XCTAssertEqual(macDeviceName(device("apple", .tv, current: false)), "Apple TV")
         XCTAssertEqual(macDeviceName(device("apple", .desktop, current: false)), "Apple", "a Mac and a Vision sign in as the same class")
+        for raw in ["web", "desktop", "android", "tv", "DESKTOP", "Web", ""] {
+            XCTAssertEqual(
+                macDeviceName(device(raw, .desktop, current: false), fallback: "Device"),
+                "Device",
+                "raw app code \(raw) must not leak into device list"
+            )
+            XCTAssertEqual(
+                macDeviceName(device(raw, .desktop, current: false), fallback: "جهاز"),
+                "جهاز",
+                "fallback must honor viewer language for \(raw)"
+            )
+        }
+        XCTAssertEqual(macDeviceName(device("Chrome · macOS", .desktop, current: false), fallback: "Device"), "Chrome · macOS")
 
         let folder = Self.repoRoot().appendingPathComponent("strings")
         let languages = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }

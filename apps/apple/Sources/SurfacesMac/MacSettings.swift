@@ -287,7 +287,7 @@ struct MacSettingsView: SwiftUI.View {
         if asking == .removeDevice(device.id) {
             confirm("settings.device_remove.ask") { Task { await removeDevice(device.id) } }
         } else {
-            MacRowWords(name: macDeviceName(device), help: macDeviceLine(device, language: seen.language)) {
+            MacRowWords(name: macDeviceName(device, fallback: seen.say("help.device")), help: macDeviceLine(device, language: seen.language)) {
                 MacDrawn(drawing: .devices)
             } end: {
                 if device.current {
@@ -873,17 +873,23 @@ struct MacSwitchStyle: ToggleStyle {
 }
 
 /// What a device is called. A sign-in with a password carries no name of the device's own, only the
-/// name of this family of apps, so the product's name stands in: it is the same word in every language.
-func macDeviceName(_ device: DeviceSession) -> String {
+/// app's code (`web`, `apple`, `desktop`, `android`, `tv`), so raw codes are never shown to a viewer.
+func macDeviceName(_ device: DeviceSession, fallback: String = "Device") -> String {
     let name = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard name.isEmpty || name.lowercased() == "apple" else { return name }
+    let lower = name.lowercased()
+    let rawCodes = ["web", "apple", "desktop", "android", "tv"]
+    guard name.isEmpty || rawCodes.contains(lower) else { return name }
     if device.current { return "Mac" }
-    switch device.`class` {
-    case .phone: return "iPhone"
-    case .tablet: return "iPad"
-    case .tv: return "Apple TV"
-    default: return "Apple"
+    if lower == "apple" {
+        switch device.`class` {
+        case .phone: return "iPhone"
+        case .tablet: return "iPad"
+        case .tv: return "Apple TV"
+        default: return "Apple"
+        }
     }
+    let word = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
+    return word.isEmpty ? "Device" : word
 }
 
 /// The line under a device: the system of the one in hand, and the day any other was last seen.
