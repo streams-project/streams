@@ -1326,5 +1326,65 @@
 "mystery",
 "romance",
 "war"
+],
+"kids": {
+"genres": [
+"Action",
+"Adventure",
+"Animation",
+"Comedy",
+"Documentary",
+"Family",
+"Fantasy",
+"Music",
+"Science Fiction"
+],
+"phrases": [
+"Slapstick",
+"Superhero",
+"Superpowered",
+"Robot",
+"Space",
+"Sports",
+"Family",
+"Friendship",
+"Road Trip",
+"Martial Arts",
+"Time Travel",
+"Tokyo",
+"London",
+"Paris",
+"New York",
+"Musicals",
+"Nature Documentaries",
+"Sports Documentaries",
+"Mecha Anime",
+"Tokusatsu Heroes",
+"Chinese Animation",
+"Book Adaptations",
+"Comic Book Adaptations",
+"Video Game Adaptations",
+"Soccer"
+],
+"events": [
+"christmas",
+"halloween",
+"thanksgiving",
+"easter",
+"summer",
+"winter_cozy",
+"back_to_school"
+],
+"extra": [
+"Sports Stories",
+"Animal Stories",
+"Food Stories",
+"Space Adventures",
+"Friendship Stories",
+"Laugh Out Loud",
+"Feel Good Picks",
+"Inspiring Stories",
+"Whimsical Worlds"
 ]
+}
 }

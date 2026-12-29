@@ -243,6 +243,28 @@ def test_row_file_is_the_shape_the_row_reader_takes():
     assert len(names) == len(set(names))
 
 
+def test_a_row_says_what_its_name_is_made_of_and_whether_a_child_s_page_may_carry_it():
+    titles, keys, vectors = _pool(240)
+    document = build_rows(titles, keys, vectors, {}, min_support=10, top=10)
+    assert {r["profile"] for r in document["requests"]} <= {"both", "adult"}
+    for row in document["requests"]:
+        buckets = [b["bucket"] for b in row["blocks"]]
+        assert buckets
+        assert row["template"] == " ".join(f"{{{b}}}" for b in buckets)
+        if row["kind"] in ("era", "origin") or "Horror" in str(row["blocks"]):
+            assert row["profile"] == "adult"
+
+
+def test_every_name_kept_for_children_is_one_the_vocabulary_holds():
+    vocab = load("rows")
+    kids = vocab["kids"]
+    assert set(kids["genres"]) <= set(vocab["genres"])
+    assert set(kids["phrases"]) <= set(vocab["themes"])
+    assert set(kids["extra"]) <= {e["name"] for e in vocab["extra"]}
+    assert set(kids["events"]) <= set(vocab["event_labels"])
+    assert not {"Horror", "Thriller", "Crime", "War", "Romance"} & set(kids["genres"])
+
+
 def test_h133_no_row_holds_a_capture_field_or_a_refused_word(context):
     ctx = built(context())
     name(ctx)
