@@ -22,7 +22,7 @@ for icon in sorted(icons):
     if not src or 'fill="none"' not in src.get("body", ""):
         continue
     svg = (media / f"{icon}.svg").read_text(encoding="utf-8")
-    if 'fill="none"' not in svg or "stroke=" not in svg:
+    if 'fill="none"' not in svg or "stroke=" not in svg or "<g " in svg:
         broken_strokes.append(icon)
 assert not broken_strokes, f"Stroked icons lost stroke attributes: {', '.join(broken_strokes)}"
 print(f"Harmony has valid packaged resources for all {len(icons)} touch icons")

@@ -184,7 +184,11 @@ export struct PopularCard {
         .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
         .backgroundColor(this.reminded ? RAISED : INK)
         .borderRadius(round(CORNER_BUTTON, TITLE_PLAY_HIGH))
-        .margin({ bottom: CARD_PAD, start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+        .margin({
+          bottom: LengthMetrics.vp(CARD_PAD),
+          start: LengthMetrics.vp(CARD_PAD),
+          end: LengthMetrics.vp(CARD_PAD),
+        })
         .alignItems(VerticalAlign.Center)
         .onClick(() => this.remind())
         .focusable(true)
@@ -233,7 +237,11 @@ export struct PopularCard {
             .accessibilityGroup(true)
           }
         }
-        .margin({ bottom: CARD_PAD, start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+        .margin({
+          bottom: LengthMetrics.vp(CARD_PAD),
+          start: LengthMetrics.vp(CARD_PAD),
+          end: LengthMetrics.vp(CARD_PAD),
+        })
         .alignItems(VerticalAlign.Center)
       }
     }

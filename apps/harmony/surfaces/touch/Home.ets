@@ -229,7 +229,11 @@ export struct Home {
                   cardWidth: this.screenWide - ROW_START * 2,
                 })
               }
-              .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), bottom: ROW_START })
+              .padding({
+                start: LengthMetrics.vp(ROW_START),
+                end: LengthMetrics.vp(ROW_START),
+                bottom: LengthMetrics.vp(ROW_START),
+              })
             })
             .key((tile: Tile) => tile.title)
             .virtualScroll()
@@ -273,7 +277,11 @@ export struct Home {
             .border({ width: HAIRLINE, color: argb(INK, 0.1) })
             .alignItems(HorizontalAlign.Start)
           }
-          .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: ROW_START })
+          .padding({
+            start: LengthMetrics.vp(ROW_START),
+            end: LengthMetrics.vp(ROW_START),
+            top: LengthMetrics.vp(ROW_START),
+          })
         }
         // Room at the foot of the page for the floating bar. `browse/Home.kt:177` gets it from
         // `contentPadding`; `contentStartOffset` is verified on `List` (API 11) and a matching end

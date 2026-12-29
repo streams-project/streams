@@ -287,7 +287,11 @@ export struct SearchScreen {
       }
     }
     .width('100%')
-    .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: GRID_EDGE_HIGH })
+    .padding({
+      start: LengthMetrics.vp(ROW_START),
+      end: LengthMetrics.vp(ROW_START),
+      top: LengthMetrics.vp(GRID_EDGE_HIGH),
+    })
     .alignItems(state === SearchState.Loading ? HorizontalAlign.Center : HorizontalAlign.Start)
   }
 
@@ -316,7 +320,11 @@ export struct SearchScreen {
     .width('100%')
     .layoutWeight(1)
     .scrollBar(BarState.Off)
-    .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: GRID_EDGE_HIGH })
+    .padding({
+      start: LengthMetrics.vp(ROW_START),
+      end: LengthMetrics.vp(ROW_START),
+      top: LengthMetrics.vp(GRID_EDGE_HIGH),
+    })
   }
 
   @Builder
