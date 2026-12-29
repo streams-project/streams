@@ -7,11 +7,22 @@ import { For, Show, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
 
 import { CLIENT_HEADERS } from "../api";
 import type { Word } from "../keys";
-import { COLOUR, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
+import {
+  BAR_HIGH,
+  BAR_MID,
+  COLOUR,
+  MARK_X,
+  ROUND,
+  SCREEN_HIGH,
+  SCREEN_WIDE,
+  across,
+  lineStart,
+} from "../numbers";
 import { white } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, fill, number as localizedDigits, say } from "../words";
 import { PairingQr } from "./PairingQr";
+import { Pill, pillWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
 
 type SignInWay = "phone" | "remote";
@@ -51,12 +62,16 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
   const [toolCol, setToolCol] = createSignal(0);
   const [actionCol, setActionCol] = createSignal(2);
 
-  onMount(() => {
-    if (verifying) return;
+  function startDeviceSignIn(): void {
     props.shell.act({
       action: "device_sign_in",
       device_name: seen().brand || CLIENT_HEADERS["client-app"] || "tv",
     });
+  }
+
+  onMount(() => {
+    if (verifying) return;
+    startDeviceSignIn();
   });
 
   onCleanup(() => {
@@ -121,6 +136,11 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
     }
   }
 
+  const deviceNeedsRetry = (): boolean => {
+    const st = seen().device?.state;
+    return st === "expired" || st === "denied";
+  };
+
   function read(word: Word): boolean {
     if (word === "back") {
       if (props.challenge) {
@@ -144,7 +164,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
           setWay("remote");
           return true;
         case "down":
-          if (way() === "remote") {
+          if (way() === "remote" || deviceNeedsRetry()) {
             setOnPills(false);
             setZone("grid");
           }
@@ -153,11 +173,26 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
           if (way() === "remote") {
             setOnPills(false);
             setZone("grid");
+          } else if (deviceNeedsRetry()) {
+            startDeviceSignIn();
           }
           return true;
         default:
           return true;
       }
+    }
+
+    if (way() === "phone") {
+      if (word === "up") {
+        setOnPills(true);
+        return true;
+      }
+      if (word === "ok" && deviceNeedsRetry()) {
+        startDeviceSignIn();
+        setOnPills(true);
+        return true;
+      }
+      return true;
     }
 
     // Inside remote entry panel
@@ -273,13 +308,16 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
 
   const { ref } = screenRemote({ read, rtl: () => seen().rtl, says });
 
+  const rtl = (): boolean => seen().rtl;
   const scale = (): string => seen().words[KEY.textScale] ?? "1";
   const digits = (): string => seen().words[KEY.digits] ?? "latn";
+  const verifyAddress = (): string => seen().device?.verification_uri ?? seen().server;
 
   const codeDisplay = (): string => {
     const dev = seen().device;
     const words = seen().words;
     if (dev?.state === "off") return say(words, KEY.signinOff);
+    if (dev?.state === "expired" || dev?.state === "denied") return say(words, KEY.errorCode);
     if (dev?.user_code && dev.user_code.length > 0) return dev.user_code;
     return say(words, KEY.signinGetting);
   };
@@ -365,10 +403,18 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
         )}
       </Show>
 
-      {/* Mode 1: Phone / Device-code pairing (`SignIn.kt:88-119`) */}
+      {/* Brand mark aligned to 72 px margin (`android-tv.md`) */}
+      <poster
+        uri={`${seen().server}/mark.png`}
+        width={BAR_HIGH}
+        height={BAR_HIGH}
+        translation={[across(MARK_X, BAR_HIGH, rtl(), SCREEN_WIDE), BAR_MID - BAR_HIGH / 2]}
+      />
+
+      {/* Mode 1: Phone / Device-code pairing (`SignIn.kt:88-119`, `android-tv.md`) */}
       <Show when={way() === "phone"}>
         <group>
-          <group translation={[170, 240]}>
+          <group translation={[across(170, 52, rtl(), SCREEN_WIDE), 240]}>
             <rectangle
               width={52}
               height={52}
@@ -386,24 +432,30 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
             />
           </group>
           <label
-            text={fill(
-              say(seen().words, KEY.signinStep1),
-              "address",
-              seen().device?.verification_uri ?? seen().server,
-            )}
-            translation={[240, 242]}
+            text={fill(say(seen().words, KEY.signinStep1), "address", verifyAddress())}
+            translation={[across(240, 680, rtl(), SCREEN_WIDE), 242]}
             width={680}
+            horizAlign={lineStart(rtl())}
             maxLines={3}
             wrap={true}
             font={scaledFont("medium", false, scale())}
             color={COLOUR.text}
+          />
+          <label
+            text={verifyAddress()}
+            translation={[across(240, 680, rtl(), SCREEN_WIDE), 344]}
+            width={680}
+            horizAlign={lineStart(rtl())}
+            maxLines={1}
+            font={scaledFont("small", true, scale())}
+            color={COLOUR.accent}
           />
 
           <Show when={seen().device?.verification_uri_complete} keyed>
             {(uri: string) => <PairingQr uri={uri} />}
           </Show>
 
-          <group translation={[1030, 240]}>
+          <group translation={[across(1030, 52, rtl(), SCREEN_WIDE), 240]}>
             <rectangle
               width={52}
               height={52}
@@ -422,20 +474,21 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
           </group>
           <label
             text={say(seen().words, KEY.signinStep2)}
-            translation={[1100, 242]}
+            translation={[across(1100, 680, rtl(), SCREEN_WIDE), 242]}
             width={680}
+            horizAlign={lineStart(rtl())}
             maxLines={3}
             wrap={true}
             font={scaledFont("medium", false, scale())}
             color={COLOUR.text}
           />
 
-          <group translation={[1100, 410]}>
+          <group translation={[across(1100, 660, rtl(), SCREEN_WIDE), 410]}>
             <rectangle
               width={660}
               height={164}
               color={COLOUR.surface}
-              effect={<effect borderRadius={ROUND.field} />}
+              effect={<effect borderRadius={ROUND.field} borderWidth={1} borderColor={white(16)} />}
             />
             <label
               text={codeDisplay()}
@@ -443,10 +496,41 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
               height={164}
               horizAlign="center"
               vertAlign="center"
-              font={scaledFont(seen().device?.user_code ? "xlarge" : "large", true, scale())}
-              color={COLOUR.text}
+              font={scaledFont(seen().device?.user_code && !deviceNeedsRetry() ? "xlarge" : "large", true, scale())}
+              color={deviceNeedsRetry() ? COLOUR.join : COLOUR.text}
             />
           </group>
+
+          {/* Auto sign-in helper note (`signin.phone.tv`) + Retry pill on expired/denied */}
+          <Show
+            when={deviceNeedsRetry()}
+            fallback={
+              <label
+                text={say(seen().words, KEY.signinPhoneTv)}
+                translation={[across(1100, 660, rtl(), SCREEN_WIDE), 604]}
+                width={660}
+                horizAlign={lineStart(rtl())}
+                maxLines={2}
+                wrap={true}
+                font={scaledFont("small", false, scale())}
+                color={COLOUR.muted}
+              />
+            }
+          >
+            <Pill
+              word={say(seen().words, KEY.problemRetry)}
+              on={!onPills()}
+              x={across(
+                1100,
+                pillWide(say(seen().words, KEY.problemRetry), null, scale()),
+                rtl(),
+                SCREEN_WIDE,
+              )}
+              y={612}
+              scale={scale()}
+              rtl={rtl()}
+            />
+          </Show>
         </group>
       </Show>
 

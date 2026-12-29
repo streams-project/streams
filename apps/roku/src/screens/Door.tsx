@@ -41,7 +41,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
 
   const [titles, setTitles] = createSignal<TitleDetail[]>([]);
   const [page, setPage] = createSignal(0);
-  const [stop, setStop] = createSignal<DoorStop>("sign_in");
+  const [stop, setStop] = createSignal<DoorStop>("join");
 
   onMount(() => {
     props.shell.ask(ROUTE.publicTrending(), (status, body) => {
@@ -60,13 +60,13 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
   };
 
   function cardStop(): DoorStop {
-    return page() === 0 ? "sign_in" : "watch";
+    return page() === 0 ? "join" : "watch";
   }
 
   function showCard(nextPage: number): void {
     const clamped = Math.max(0, Math.min(nextPage, titles().length));
     setPage(clamped);
-    setStop(clamped === 0 ? "sign_in" : "watch");
+    setStop(clamped === 0 ? "join" : "watch");
   }
 
   function read(word: Word): boolean {
@@ -358,12 +358,12 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
             translation={[0, CARD_HIGH - 280]}
             width={CARD_WIDE}
             height={280}
-            color={black(62)}
+            color={COLOUR.none}
             effect={
               <effect
-                borderRadius={ROUND.panel}
+                borderRadius={[0, 0, ROUND.panel, ROUND.panel]}
                 gradientStyle="linear"
-                gradientAngle={270}
+                gradientAngle={90}
                 gradientColors={["0x14173000", "0x141414dd"]}
               />
             }
@@ -517,8 +517,10 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                 detail={item.title}
                 words={seen().words}
                 language={seen().language}
-                x={contentX()}
+                x={CARD_INSET}
                 y={496}
+                rtl={rtl()}
+                frame={CARD_WIDE}
               />
 
               <label

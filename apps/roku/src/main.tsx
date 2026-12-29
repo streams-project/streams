@@ -35,6 +35,7 @@ import { Gate } from "./screens/Gate";
 import { Help } from "./screens/Help";
 import { Lost } from "./screens/Lost";
 import { Notifications } from "./screens/Notifications";
+import { Problem } from "./screens/Problem";
 import { SCREEN_FOCUS_ID } from "./screens/remote";
 import { Search } from "./screens/Search";
 import { Settings } from "./screens/Settings";
@@ -88,6 +89,12 @@ export function App(props: {
           </Match>
           <Match when={target() === "screen" && seen().route?.screen === "settings"}>
             <Settings shell={props.shell} />
+          </Match>
+          <Match when={target() === "not_found"}>
+            <Problem shell={props.shell} kind="not_found" />
+          </Match>
+          <Match when={target() === "upgrade"}>
+            <Problem shell={props.shell} kind="upgrade" />
           </Match>
           <Match when={target() === "home" || target() === "kids_home" || target() === "screen"}>
             <Browse shell={props.shell} />

@@ -18,6 +18,7 @@ import {
   type HelpSection,
 } from "../contract";
 import { decodeAccount, decodeHelpArticle, decodeHelpHome, decodeHelpPolicy } from "../decode";
+import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import {
   COLOUR,
@@ -106,11 +107,14 @@ export function Help(props: { shell: Shell }) {
   const [askSignOut, setAskSignOut] = createSignal(false);
   const [signOutChoice, setSignOutChoice] = createSignal<0 | 1>(1);
 
-  // Help Centre sub-view state (`/v1/help` -> article or policy reader)
+  // Help Centre two-column sub-view state (`/v1/help` -> topics left, grouped articles/policies right)
   const [inCentre, setInCentre] = createSignal(false);
+  const [helpLoading, setHelpLoading] = createSignal(false);
   const [helpHome, setHelpHome] = createSignal<HelpHome | null>(null);
   const [helpFailed, setHelpFailed] = createSignal(false);
-  const [centreAt, setCentreAt] = createSignal(0);
+  const [centreInRight, setCentreInRight] = createSignal(false);
+  const [topicAt, setTopicAt] = createSignal(0);
+  const [articleAt, setArticleAt] = createSignal(0);
   const [docTitle, setDocTitle] = createSignal<string | null>(null);
   const [docLines, setDocLines] = createSignal<string[]>([]);
   const [docScroll, setDocScroll] = createSignal(0);
@@ -129,37 +133,54 @@ export function Help(props: { shell: Shell }) {
     }
   });
 
-  const centreEntries = createMemo<CentreEntry[]>(() => {
+  const centreTopics = createMemo<{ title: string; entries: CentreEntry[] }[]>(() => {
     const home = helpHome();
     if (!home) return [];
-    const out: CentreEntry[] = [];
-    for (const pop of home.popular ?? []) {
-      out.push({ kind: "article", slugOrId: pop.slug, title: pop.title, section: say(words(), KEY.helpCentre) });
-    }
+    const out: { title: string; entries: CentreEntry[] }[] = [];
+    const popular = (home.popular ?? []).map((pop) => ({
+      kind: "article" as const,
+      slugOrId: pop.slug,
+      title: pop.title,
+      section: say(words(), KEY.helpCentre),
+    }));
+    if (popular.length > 0) out.push({ title: say(words(), KEY.helpCentre), entries: popular });
     for (const topic of home.topics ?? []) {
+      const entries: CentreEntry[] = [];
       for (const group of topic.groups ?? []) {
         for (const art of group.articles ?? []) {
-          if (!out.some((e) => e.kind === "article" && e.slugOrId === art.slug)) {
-            out.push({ kind: "article", slugOrId: art.slug, title: art.title, section: topic.title });
-          }
+          entries.push({ kind: "article", slugOrId: art.slug, title: art.title, section: topic.title });
         }
       }
+      if (entries.length > 0) out.push({ title: topic.title, entries });
     }
     const policyLabel = say(words(), KEY.helpPolicies);
-    for (const pol of home.policies ?? []) {
-      out.push({ kind: "policy", slugOrId: pol.id, title: pol.title, section: policyLabel });
-    }
+    const policies = (home.policies ?? []).map((pol) => ({
+      kind: "policy" as const,
+      slugOrId: pol.id,
+      title: pol.title,
+      section: policyLabel,
+    }));
+    if (policies.length > 0) out.push({ title: policyLabel, entries: policies });
     return out;
+  });
+
+  const centreEntries = createMemo<CentreEntry[]>(() => {
+    const topics = centreTopics();
+    return topics[Math.min(topicAt(), Math.max(0, topics.length - 1))]?.entries ?? [];
   });
 
   function openCentre(): void {
     setInCentre(true);
-    setCentreAt(0);
+    setCentreInRight(false);
+    setTopicAt(0);
+    setArticleAt(0);
     setDocTitle(null);
     setDocLines([]);
     setDocScroll(0);
     setHelpFailed(false);
+    setHelpLoading(true);
     props.shell.ask(ROUTE.help(), (status, body) => {
+      setHelpLoading(false);
       if (status >= 200 && status <= 299) {
         try {
           setHelpHome(decodeHelpHome(body));
@@ -286,16 +307,34 @@ export function Help(props: { shell: Shell }) {
         else if (word === "up" && docScroll() > 0) setDocScroll(docScroll() - 1);
         return true;
       }
-      const list = centreEntries();
+      const topics = centreTopics();
+      const entries = centreEntries();
+      if (centreInRight()) {
+        if (word === "back" || word === "left") {
+          setCentreInRight(false);
+          return true;
+        }
+        if (word === "up" && articleAt() > 0) setArticleAt(articleAt() - 1);
+        else if (word === "down" && articleAt() + 1 < entries.length) setArticleAt(articleAt() + 1);
+        else if (word === "ok") {
+          const picked = entries[articleAt()];
+          if (picked) openEntry(picked);
+        }
+        return true;
+      }
       if (word === "back" || word === "left") {
         setInCentre(false);
         return true;
       }
-      if (word === "up" && centreAt() > 0) setCentreAt(centreAt() - 1);
-      else if (word === "down" && centreAt() + 1 < list.length) setCentreAt(centreAt() + 1);
-      else if (word === "ok") {
-        const picked = list[centreAt()];
-        if (picked) openEntry(picked);
+      if (word === "up" && topicAt() > 0) {
+        setTopicAt(topicAt() - 1);
+        setArticleAt(0);
+      } else if (word === "down" && topicAt() + 1 < topics.length) {
+        setTopicAt(topicAt() + 1);
+        setArticleAt(0);
+      } else if ((word === "right" || word === "ok") && entries.length > 0) {
+        setArticleAt(0);
+        setCentreInRight(true);
       }
       return true;
     }
@@ -327,7 +366,8 @@ export function Help(props: { shell: Shell }) {
     }
     if (inCentre()) {
       if (docTitle() !== null) return docTitle() ?? "";
-      return centreEntries()[centreAt()]?.title ?? say(words(), KEY.helpCentre);
+      if (centreInRight()) return centreEntries()[articleAt()]?.title ?? "";
+      return centreTopics()[topicAt()]?.title ?? say(words(), KEY.helpCentre);
     }
     const list = lines();
     return lineLabel(list[Math.min(at(), list.length - 1)] ?? "back");
@@ -349,7 +389,10 @@ export function Help(props: { shell: Shell }) {
       case "device":
         return {
           heading: say(w, KEY.helpDevice),
-          lines: [`${say(w, KEY.helpLanguage)}: ${seen().language || "en"}`],
+          lines: [
+            `${say(w, KEY.helpAppVersion)}: 1.0`,
+            `${say(w, KEY.helpLanguage)}: ${seen().language || "en"}`,
+          ],
         };
       case "network":
         return {
@@ -387,7 +430,7 @@ export function Help(props: { shell: Shell }) {
 
   const visibleCentre = createMemo(() => {
     const list = centreEntries();
-    const start = Math.max(0, Math.min(centreAt() - 3, Math.max(0, list.length - 8)));
+    const start = Math.max(0, Math.min(articleAt() - 3, Math.max(0, list.length - 8)));
     return list.slice(start, start + 8).map((entry, idx) => ({ entry, realIndex: start + idx }));
   });
 
@@ -435,47 +478,81 @@ export function Help(props: { shell: Shell }) {
               </group>
             }
           >
-            <Show
-              when={!helpFailed() && centreEntries().length > 0}
-              fallback={
-                <label
-                  text={say(words(), KEY.helpOff)}
-                  translation={[SUB_EDGE, 220]}
-                  width={SCREEN_WIDE - SUB_EDGE * 2}
-                  horizAlign={lineStart(rtl())}
-                  font={scaledFont("medium", false, scale())}
-                  color={COLOUR.muted}
-                />
-              }
-            >
-              <group translation={[SUB_EDGE, 180]}>
-                <For each={visibleCentre()}>
-                  {(row: { entry: CentreEntry; realIndex: number }, idx: () => number) => {
-                    const focused = () => row.realIndex === centreAt();
-                    return (
-                      <group translation={[0, idx() * 88]}>
-                        <rectangle
-                          width={SCREEN_WIDE - SUB_EDGE * 2}
-                          height={76}
-                          color={focused() ? COLOUR.focus : COLOUR.surface}
-                          effect={<effect borderRadius={ROUND.field} />}
-                        />
-                        <label
-                          text={row.entry.title}
-                          translation={[32, 0]}
-                          width={SCREEN_WIDE - SUB_EDGE * 2 - 64}
-                          height={76}
-                          horizAlign={lineStart(rtl())}
-                          vertAlign="center"
-                          maxLines={1}
-                          font={scaledFont("medium", focused(), scale())}
-                          color={focused() ? COLOUR.background : COLOUR.text}
-                        />
-                      </group>
-                    );
-                  }}
-                </For>
-              </group>
+            <Show when={!helpLoading()}>
+              <Show
+                when={!helpFailed() && centreTopics().length > 0}
+                fallback={
+                  <label
+                    text={say(words(), KEY.helpOff)}
+                    translation={[SUB_EDGE, 220]}
+                    width={SCREEN_WIDE - SUB_EDGE * 2}
+                    horizAlign={lineStart(rtl())}
+                    font={scaledFont("medium", false, scale())}
+                    color={COLOUR.muted}
+                  />
+                }
+              >
+                {/* Two-column Help Centre: topics left, articles/policies right (`HelpPage.kt`) */}
+                <group>
+                  <group translation={[across(SUB_EDGE, RAIL_WIDE, rtl()), 180]}>
+                    <For each={centreTopics()}>
+                      {(topic: { title: string; entries: CentreEntry[] }, idx: () => number) => {
+                        const active = () => idx() === topicAt();
+                        const focused = () => active() && !centreInRight();
+                        return (
+                          <group translation={[0, idx() * RAIL_STEP]}>
+                            <rectangle
+                              width={RAIL_WIDE}
+                              height={RAIL_ROW_H}
+                              color={focused() ? COLOUR.focus : active() ? COLOUR.tabHere : COLOUR.surface}
+                              effect={<effect borderRadius={ROUND.field} />}
+                            />
+                            <label
+                              text={topic.title}
+                              translation={[28, 0]}
+                              width={RAIL_WIDE - 56}
+                              height={RAIL_ROW_H}
+                              horizAlign={lineStart(rtl())}
+                              vertAlign="center"
+                              maxLines={1}
+                              font={scaledFont("small", focused() || active(), scale())}
+                              color={focused() ? COLOUR.background : COLOUR.text}
+                            />
+                          </group>
+                        );
+                      }}
+                    </For>
+                  </group>
+                  <group translation={[across(PANEL_START, PANEL_WIDE, rtl()), 180]}>
+                    <For each={visibleCentre()}>
+                      {(row: { entry: CentreEntry; realIndex: number }, idx: () => number) => {
+                        const focused = () => centreInRight() && row.realIndex === articleAt();
+                        return (
+                          <group translation={[0, idx() * 88]}>
+                            <rectangle
+                              width={PANEL_WIDE}
+                              height={76}
+                              color={focused() ? COLOUR.focus : COLOUR.surface}
+                              effect={<effect borderRadius={ROUND.field} />}
+                            />
+                            <label
+                              text={row.entry.title}
+                              translation={[32, 0]}
+                              width={PANEL_WIDE - 64}
+                              height={76}
+                              horizAlign={lineStart(rtl())}
+                              vertAlign="center"
+                              maxLines={1}
+                              font={scaledFont("medium", focused(), scale())}
+                              color={focused() ? COLOUR.background : COLOUR.text}
+                            />
+                          </group>
+                        );
+                      }}
+                    </For>
+                  </group>
+                </group>
+              </Show>
             </Show>
           </Show>
         }
@@ -493,10 +570,22 @@ export function Help(props: { shell: Shell }) {
                     color={focused() ? COLOUR.focus : COLOUR.surface}
                     effect={<effect borderRadius={ROUND.field} />}
                   />
+                  <Show when={id === "back"}>
+                    <poster
+                      width={28}
+                      height={28}
+                      translation={[across(24, 28, rtl(), RAIL_WIDE), Math.round((RAIL_ROW_H - 28) / 2)]}
+                      blendColor={focused() ? COLOUR.background : COLOUR.text}
+                      uri={icon(ICON.back)}
+                    />
+                  </Show>
                   <label
                     text={lineLabel(id)}
-                    translation={[28, 0]}
-                    width={RAIL_WIDE - 56}
+                    translation={[
+                      across(id === "back" ? 64 : 28, RAIL_WIDE - (id === "back" ? 92 : 56), rtl(), RAIL_WIDE),
+                      0,
+                    ]}
+                    width={RAIL_WIDE - (id === "back" ? 92 : 56)}
                     height={RAIL_ROW_H}
                     horizAlign={lineStart(rtl())}
                     vertAlign="center"
