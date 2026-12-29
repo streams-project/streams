@@ -33,12 +33,16 @@ import { mainColour } from './Pictures';
 import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
 import { word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, FIRST_TINT, INK, MUTED, PLATE, round } from './Theme';
+import {
+  argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED, PLATE, RAISED,
+  round,
+} from './Theme';
 import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import {
-  AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
+  AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
-  ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR,
+  HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR, WIDE_BUTTON_GAP,
+  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 /** The pages the chips offer, in the reference's order. `browse/Home.kt:82`. */
@@ -162,16 +166,19 @@ export struct Home {
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      // The billboard's colour behind the top of the page, fading to black. `browse/Home.kt:171-177`.
-      Stack()
-        .width('100%')
-        .height(TINT_HIGH)
-        .linearGradient({
-          angle: 180,
-          colors: [[argb(this.tint, 0.95), 0], [BACK, 1]],
-        })
-        .animation({ duration: TINT_MS })
-        .accessibilityLevel(SKIP_ALL)
+      // The billboard's colour behind the top of the page, fading to black. Only shown on pages
+      // with a billboard so personal and feed tabs stay on pure background.
+      if (!this.onMine() && !this.onPopular()) {
+        Stack()
+          .width('100%')
+          .height(TINT_HIGH)
+          .linearGradient({
+            angle: 180,
+            colors: [[argb(this.tint, 0.95), 0], [BACK, 1]],
+          })
+          .animation({ duration: TINT_MS })
+          .accessibilityLevel(SKIP_ALL)
+      }
 
       // The reference "puts nothing else in an empty body, however long it stays empty"
       // (`browse/Home.kt:118-120`), so the placeholder rows are what an unarrived page shows, and
@@ -244,12 +251,29 @@ export struct Home {
         }
         if ((this.onMine() || this.onPopular()) && this.hasScreen() && this.rowList.length === 0) {
           ListItem() {
-            Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
-              .fontSize(ROW_NAME_TYPE)
-              .fontColor(MUTED)
-              .width('100%')
-              .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: ROW_START })
+            Column({ space: WIDE_BUTTON_GAP }) {
+              Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
+                .fontSize(ROW_NAME_TYPE)
+                .fontColor(MUTED)
+                .width('100%')
+              if (this.onMine()) {
+                Button(word(this.seen, 'nav.home'))
+                  .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
+                  .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                  .backgroundColor(RAISED)
+                  .fontColor(INK)
+                  .fontSize(WIDE_BUTTON_TYPE)
+                  .onClick(() => this.shell.go(this.isKids() ? ADDRESS.KIDS : ADDRESS.HOME))
+              }
+            }
+            .width('100%')
+            .padding(CARD_PAD)
+            .backgroundColor(PLATE)
+            .borderRadius(CORNER_CARD)
+            .border({ width: HAIRLINE, color: argb(INK, 0.1) })
+            .alignItems(HorizontalAlign.Start)
           }
+          .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START), top: ROW_START })
         }
         // Room at the foot of the page for the floating bar. `browse/Home.kt:177` gets it from
         // `contentPadding`; `contentStartOffset` is verified on `List` (API 11) and a matching end
@@ -283,7 +307,10 @@ export struct Home {
           name: this.onMine() ? (this.person()?.name ?? this.pageName()) : this.pageName(),
           person: this.onMine() ? this.person() : null,
           back: !this.onHome() && !this.onMine(),
+          hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
+          hasMore: this.onMine(),
           goPerson: () => { this.profileOpen = true; },
+          goMore: () => { this.profileOpen = true; },
           unread: this.seen.unreadNotifications,
           goBack: () => this.shell.back(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
@@ -294,6 +321,7 @@ export struct Home {
               seen: this.seen,
               chips: this.chips(),
               shown: this.chipsHidden && !this.onPopular() ? 0 : 1,
+              separate: this.onPopular(),
             })
           }
           .width('100%')
@@ -387,7 +415,7 @@ export struct Home {
   @Builder
   categoryPage() {
     Column() {
-      List({ scroller: this.scroller }) {
+      List() {
         Repeat<NavItem>(this.genres())
           .each((held: RepeatItem<NavItem>) => {
             ListItem() {
@@ -664,11 +692,19 @@ export struct Home {
    * Home, Clips when the server offers it, Search, and the personal tab with the profile's face.
    * `browse/Home.kt:345-355`.
    */
+  private isKids(): boolean {
+    return this.person()?.kids === true;
+  }
+
   private bar(): BarItem[] {
     const held: BarItem[] = [];
-    const kids = this.person()?.kids === true;
+    const kids = this.isKids();
     held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), this.onHome(), null, () => {
-      this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
+      if (this.onHome()) {
+        this.scroller.scrollToIndex(0);
+      } else {
+        this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
+      }
     }));
     const clips = this.navOf('clips');
     if (clips !== null) {
@@ -682,7 +718,11 @@ export struct Home {
     const mine = this.navOf('mine');
     if (mine !== null) {
       held.push(new BarItem(ICON_USER, mine.label, this.onMine(), this.person(), () => {
-        this.shell.go(ADDRESS.MINE);
+        if (this.onMine()) {
+          this.scroller.scrollToIndex(0);
+        } else {
+          this.shell.go(ADDRESS.MINE);
+        }
       }));
     }
     return held;

@@ -17,12 +17,12 @@ import { SKIP_ALL } from './Heard';
 import {
   ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, round,
 } from './Theme';
-import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN } from './Icons';
+import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_MORE } from './Icons';
 import {
   BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_FACE, BAR_ICON, BELL_COUNT_END, BELL_COUNT_PAD_SIDE,
   BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET, CHIP_CARET_GAP, CHIP_EDGE,
   CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE, MARK, OUTLINE_HIGH,
-  PAGE_NAME_TYPE, TOP_BAR,
+  PAGE_NAME_TYPE, TITLE_FACTS_TYPE, TOP_BAR,
 } from './Sizes';
 
 /**
@@ -42,10 +42,12 @@ export struct TopBar {
   @Param back: boolean = false;
   @Param unread: number = 0;
   @Param hasBell: boolean = true;
+  @Param hasMore: boolean = false;
   @Param person: Profile | null = null;
   @Event goPerson: () => void = () => {};
   @Event goBack: () => void = () => {};
   @Event goBell: () => void = () => {};
+  @Event goMore: () => void = () => {};
 
   build() {
     Row() {
@@ -55,7 +57,7 @@ export struct TopBar {
       Stack() {
         if (this.person !== null) {
           Face({ person: this.person, server: this.seen.server, pictures: this.pictures, box: BAR_FACE,
-            letterType: PAGE_NAME_TYPE })
+            letterType: TITLE_FACTS_TYPE })
         } else if (this.back) {
           Image(ICON_BACK)
             .width(BAR_ICON)
@@ -119,7 +121,7 @@ export struct TopBar {
       .accessibilityText(this.person === null ? '' : this.name + ', ' + word(this.seen, 'menu.switch'))
 
       if (this.hasBell) {
-        Stack({ alignContent: Alignment.TopEnd }) {
+        Stack() {
           Image(ICON_BELL)
             .width(BAR_ICON)
             .height(BAR_ICON)
@@ -127,17 +129,27 @@ export struct TopBar {
             .accessibilityLevel(SKIP_ALL)
 
           if (this.unread > 0) {
-            // The count is drawn on the bell, so the bell says it (`browse/Header.kt:100-105`).
-            Text(this.unread > 9 ? '9+' : this.unread.toString())
-              .fontSize(BELL_COUNT_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-              .backgroundColor(ACCENT)
-              .borderRadius(round(CORNER_BUTTON, 14))
-              .padding({ left: BELL_COUNT_PAD_SIDE, right: BELL_COUNT_PAD_SIDE, top: BELL_COUNT_PAD_TOP, bottom: BELL_COUNT_PAD_TOP })
-              .maxLines(1)
-              .margin({ top: BELL_COUNT_TOP, right: BELL_COUNT_END })
-              .accessibilityLevel(SKIP_ALL)
+            Stack({ alignContent: Alignment.TopEnd }) {
+              // The count is drawn on the bell, so the bell says it (`browse/Header.kt:100-105`).
+              Text(this.unread > 9 ? '9+' : this.unread.toString())
+                .fontSize(BELL_COUNT_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(INK)
+                .backgroundColor(ACCENT)
+                .borderRadius(round(CORNER_BUTTON, TITLE_FACTS_TYPE))
+                .padding({
+                  start: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
+                  end: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
+                  top: LengthMetrics.vp(BELL_COUNT_PAD_TOP),
+                  bottom: LengthMetrics.vp(BELL_COUNT_PAD_TOP),
+                })
+                .maxLines(1)
+                .margin({ top: LengthMetrics.vp(BELL_COUNT_TOP), end: LengthMetrics.vp(BELL_COUNT_END) })
+                .accessibilityLevel(SKIP_ALL)
+            }
+            .width('100%')
+            .height('100%')
+            .accessibilityLevel(SKIP_ALL)
           }
         }
         .width(BAR_BOX)
@@ -145,7 +157,25 @@ export struct TopBar {
         .onClick(() => this.goBell())
         .accessibilityGroup(true)
         .accessibilityText(this.bellSays())
+      }
 
+      if (this.hasMore) {
+        Stack() {
+          Image(ICON_MORE)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .onClick(() => this.goMore())
+        .focusable(true)
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'say.more_options'))
+      }
+
+      if (this.hasBell || this.hasMore) {
         Stack().width(BAR_BOX_GAP)
       }
     }
@@ -196,6 +226,8 @@ export struct ChipRow {
   @Require @Param chips: Chip[];
   /** 1 while the row is shown, 0 once the page has scrolled it away. */
   @Param shown: number = 1;
+  /** True on feeds like New & Popular where each chip is an individual pill rather than a joined bar. */
+  @Param separate: boolean = false;
 
   build() {
     List({ space: CHIP_GAP }) {
@@ -254,17 +286,20 @@ export struct ChipRow {
   }
 
   private high(): number {
-    return this.isOutline() ? OUTLINE_HIGH : CHIP_HIGH;
+    return this.isOutline() || this.separate ? OUTLINE_HIGH : CHIP_HIGH;
   }
 
   /**
    * The group's corners. `browse/Header.kt:169-180`: an outline chip is cornered all round; in a
    * group the first chip's outer side and the last chip's are round and every other corner takes
-   * the chip radius.
+   * the chip radius. Separate feed pills round every corner to a pill.
    */
   private corners(index: number): LocalizedBorderRadiuses {
     const inner = LengthMetrics.vp(CORNER_CHIP);
     const outer = LengthMetrics.vp(round(CORNER_CHIP_END, this.high()));
+    if (this.separate) {
+      return { topStart: outer, topEnd: outer, bottomStart: outer, bottomEnd: outer };
+    }
     if (this.isOutline()) {
       return { topStart: inner, topEnd: inner, bottomStart: inner, bottomEnd: inner };
     }
@@ -282,14 +317,14 @@ export struct ChipRow {
     if (chip.chosen) {
       return INK;
     }
-    return this.isOutline() ? argb(INK, 0) : argb(INK, 0.1);
+    return this.isOutline() || this.separate ? argb(INK, 0) : argb(INK, 0.1);
   }
 
   private edgeOf(chip: Chip): string {
     if (chip.chosen) {
       return argb(INK, 0);
     }
-    return this.isOutline() ? argb(INK, 0.4) : argb(INK, 0.1);
+    return this.isOutline() || this.separate ? argb(INK, 0.4) : argb(INK, 0.1);
   }
 
   private ink(chip: Chip): string {

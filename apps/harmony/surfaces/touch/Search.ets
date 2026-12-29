@@ -307,12 +307,15 @@ export struct SearchScreen {
   recommendation(tile: Tile) {
     Row({ space: GRID_BAR_GAP }) {
       Row({ space: GRID_BAR_GAP }) {
-        Art({ url: wide(tile.images) ?? tall(tile.images), wide: this.cellWide(), high: this.thumbnailHigh(),
-          pictures: this.pictures })
-          .width(this.cellWide())
-          .height(this.thumbnailHigh())
-          .borderRadius(CORNER_CARD)
-          .clip(true)
+        Stack() {
+          Art({ url: wide(tile.images) ?? tall(tile.images), wide: this.cellWide(), high: this.thumbnailHigh(),
+            pictures: this.pictures })
+        }
+        .width(this.cellWide())
+        .height(this.thumbnailHigh())
+        .backgroundColor(RAISED)
+        .borderRadius(CORNER_CARD)
+        .clip(true)
         Text(tile.name)
           .layoutWeight(1)
           .fontColor(INK)
