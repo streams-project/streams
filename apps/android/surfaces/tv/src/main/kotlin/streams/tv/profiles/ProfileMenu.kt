@@ -3,6 +3,7 @@ package streams.tv
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import streams.ports.ActionEnterProfile
 import contract.Address
 import contract.v1.Profile
@@ -76,8 +78,25 @@ private fun Line(on: Boolean, word: String, under: String? = null, lead: @Compos
         Box(Modifier.size(MENU_FACE.ref), contentAlignment = Alignment.Center) { lead(ink) }
         Spacer(Modifier.width(20.ref))
         Column {
-            Text(word, color = ink, fontSize = 28.refType, lineHeight = 34.refType, fontWeight = if (under != null) FontWeight.Bold else null, maxLines = 1)
-            under?.let { Text(it, color = if (on) Back else Muted, fontSize = 22.refType, lineHeight = 28.refType, maxLines = 1) }
+            Text(
+                word,
+                color = ink,
+                fontSize = 28.refType,
+                lineHeight = 34.refType,
+                fontWeight = if (under != null) FontWeight.Bold else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            under?.let {
+                Text(
+                    it,
+                    color = if (on) Back else Muted,
+                    fontSize = 22.refType,
+                    lineHeight = 28.refType,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -142,12 +161,14 @@ fun ProfileMenu(shell: Shell, seen: Seen, person: Profile?, leave: () -> Unit) {
         Leave -> words["menu.exit"].orEmpty()
     }
 
-    Box(Modifier.fillMaxSize().remote(here, @DontMemoize { press(it) })) {
+    val cardShape = shapeOf(Round.panel)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).remote(here, @DontMemoize { press(it) })) {
         Column(
             Modifier
                 .offset(MENU_X.ref, MENU_Y.ref)
                 .width(470.ref)
-                .background(Plate, shapeOf(Round.panel))
+                .background(Plate, cardShape)
+                .border(2.ref, Color.White.copy(alpha = 0.14f), cardShape)
                 .padding(MENU_INSET.ref),
         ) {
             picks.forEachIndexed { idx, pick ->
@@ -160,7 +181,7 @@ fun ProfileMenu(shell: Shell, seen: Seen, person: Profile?, leave: () -> Unit) {
                         Face(pick.person, MENU_FACE, seen.server, Modifier.size(MENU_FACE.ref))
                     }
                     OpenSettings -> Line(on, words["menu.settings"].orEmpty()) { ink ->
-                        Icon(painterResource(R.drawable.icon_more), null, Modifier.size(38.ref), tint = ink)
+                        Icon(painterResource(R.drawable.icon_gear), null, Modifier.size(38.ref), tint = ink)
                     }
                     Help -> Line(on, words["menu.help"].orEmpty()) { ink ->
                         Icon(painterResource(R.drawable.icon_question), null, Modifier.size(38.ref), tint = ink)

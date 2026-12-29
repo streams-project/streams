@@ -1,9 +1,13 @@
 package streams.tv
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import coil3.compose.AsyncImage
 import streams.ports.ActionEnterProfile
@@ -27,6 +34,7 @@ import contract.v1.Hello
 import contract.v1.Profile
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
 
@@ -148,7 +156,15 @@ fun Profiles(shell: Shell, seen: Seen, fromInside: Boolean = false) {
         return true
     }
 
-    Box(Modifier.fillMaxSize().remote(@DontMemoize { press(it) })) {
+    val here = when {
+        person == null -> seen.words["profile.add"].orEmpty()
+        pencil -> sayBoth(person.name, seen.words["profile.edit"])
+        else -> person.name
+    }
+    val rowStep = with(LocalDensity.current) { 156.ref.toPx() }
+    val scrollRows by animateFloatAsState(maxOf(0, at - 3).toFloat(), tween(200, easing = Glide), label = "profiles")
+
+    Box(Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { press(it) })) {
         ProfileFeature(shell, featurePerson.id)
         Column(Modifier.offset(190.ref, 44.ref).width(200.ref), horizontalAlignment = Alignment.CenterHorizontally) {
             AsyncImage("${seen.server}/mark.svg", null, Modifier.size(68.ref))
@@ -160,15 +176,20 @@ fun Profiles(shell: Shell, seen: Seen, fromInside: Boolean = false) {
                 softWrap = false,
             )
         }
-        Column(
-            Modifier.offset(0.ref, 168.ref).width(720.ref).wrapContentHeight(Alignment.Top, unbounded = true),
-            verticalArrangement = Arrangement.spacedBy(26.ref),
-        ) {
-            list.forEachIndexed { index, profile ->
-                ProfileRow(profile, index == at, pencil && index == at, seen.server)
-            }
-            if (canAdd) {
-                AddProfileRow(seen.words["profile.add"].orEmpty(), at == list.size)
+        Box(Modifier.offset(0.ref, 168.ref).width(720.ref).height((1080 - 168).ref).clipToBounds()) {
+            Column(
+                Modifier
+                    .width(720.ref)
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
+                    .graphicsLayer { translationY = -scrollRows * rowStep },
+                verticalArrangement = Arrangement.spacedBy(26.ref),
+            ) {
+                list.forEachIndexed { index, profile ->
+                    ProfileRow(profile, index == at, pencil && index == at, seen.server, seen.words)
+                }
+                if (canAdd) {
+                    AddProfileRow(seen.words["profile.add"].orEmpty(), at == list.size)
+                }
             }
         }
     }

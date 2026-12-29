@@ -13,31 +13,38 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import contract.v1.ImageRole
 import contract.v1.Tile
 import kotlinx.coroutines.delay
 import streams.ports.Shell
+import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
 
 private const val SETTLE_MS = 300L
 private const val FADE_MS = 500
 
-private val FromLeft = arrayOf(0f to Color.Black, 0.45f to Color.Transparent)
-private val FromFoot = Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))
+private val FromLeft = arrayOf(0f to Back, 0.45f to Color.Transparent)
+private val FromFoot = Brush.verticalGradient(0.6f to Color.Transparent, 1f to Back.copy(alpha = 0.78f))
 
 @Composable
 private fun featureOf(shell: Shell, kept: HashMap<String, Tile>, id: String): State<Tile?> =
@@ -62,6 +69,8 @@ fun ProfileFeature(shell: Shell, id: String) {
     val tile by featureOf(shell, kept, id)
     Crossfade(tile, Modifier.fillMaxSize(), tween(FADE_MS, easing = LinearEasing), label = "feature") { shown ->
         if (shown != null) {
+            val logo = shown.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
+            var logoFailed by remember(logo) { mutableStateOf(false) }
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.offset(480.ref, 0.ref).size(1440.ref, 1080.ref)) {
                     Art(wide(shown.imagesList), Modifier.fillMaxSize())
@@ -72,21 +81,34 @@ fun ProfileFeature(shell: Shell, id: String) {
                     Modifier.align(Alignment.BottomEnd).padding(end = 64.ref, bottom = 52.ref).width(900.ref),
                     horizontalAlignment = Alignment.End,
                 ) {
-                    Text(
-                        shown.name,
-                        Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.End,
-                        fontSize = 56.refType,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        shown.tagsList.joinToString(" · "),
-                        Modifier.padding(top = 10.ref),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 26.refType,
-                    )
+                    if (logo != null && !logoFailed) {
+                        AsyncImage(
+                            logo,
+                            shown.name,
+                            Modifier.sizeIn(maxWidth = 540.ref, maxHeight = 160.ref),
+                            alignment = Alignment.BottomEnd,
+                            contentScale = ContentScale.Fit,
+                            onError = { logoFailed = true },
+                        )
+                    } else {
+                        Text(
+                            shown.name,
+                            Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.End,
+                            fontSize = 56.refType,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (shown.tagsList.isNotEmpty()) {
+                        Text(
+                            shown.tagsList.joinToString(" · "),
+                            Modifier.padding(top = 10.ref),
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 26.refType,
+                        )
+                    }
                 }
             }
         }

@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.readOrNull
+import streams.shared.Back
 import streams.shared.R
 import streams.shared.Raised
 import streams.shared.ref
@@ -122,8 +123,9 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
         AddStep.NAME -> {
             val cancel = words["common.cancel"].orEmpty()
             val done = words["common.next"].orEmpty()
+            val here = sayBoth(words["profile.add"], keys.text.ifBlank { words["profile.add.help"] })
             Box(
-                Modifier.fillMaxSize().remote(@DontMemoize { word ->
+                Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
                     val handled = keys.press(word, cancel, done) { chosen ->
                         when {
                             chosen == null -> finish(null)
@@ -161,13 +163,14 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
                 MenuLine(words["profile.add.kids.no"].orEmpty()),
                 MenuLine(words["profile.add.kids.yes"].orEmpty()),
             )
+            val here = lines.getOrNull(kidsAt)?.word.orEmpty()
             Box(
-                Modifier.fillMaxSize().remote(@DontMemoize { word ->
+                Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
                     when (word) {
                         Word.UP -> if (kidsAt > 0) kidsAt -= 1
                         Word.DOWN -> if (kidsAt < lines.lastIndex) kidsAt += 1
                         Word.OK -> create(kidsAt == 1)
-                        Word.BACK -> finish(null)
+                        Word.BACK -> step = AddStep.NAME
                         else -> return@remote false
                     }
                     true

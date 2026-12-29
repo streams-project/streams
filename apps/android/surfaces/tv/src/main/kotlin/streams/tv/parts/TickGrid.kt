@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref
@@ -52,7 +54,13 @@ fun TickGrid(words: List<String>, ticked: Int, focus: Int) {
                     tint = ink,
                 )
             }
-            Text(word, Modifier.align(Alignment.CenterStart).offset(90.ref), color = ink, fontSize = 30.refType)
+            Text(
+                word,
+                Modifier.align(Alignment.CenterStart).widthIn(max = 276.ref).offset(90.ref), color = ink,
+                fontSize = 30.refType,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
