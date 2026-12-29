@@ -391,7 +391,7 @@ export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "SubtitleFile": ["hearing_impaired"],
   "Tile": ["badges", "episode", "images", "percent", "tags"],
   "TimeWindow": ["seek_to_ms", "text"],
-  "TitleDetail": ["age", "available_from", "genres", "images", "in_list", "more_like_this", "overview", "rating", "reminder_set", "resume", "runtime_min", "seasons", "year"],
+  "TitleDetail": ["age", "available_from", "cast", "genres", "images", "in_list", "made_by", "more_like_this", "overview", "rating", "reminder_set", "resume", "runtime_min", "seasons", "year"],
   "Track": ["label", "lang", "selected"],
   "View": ["account", "device_sign_in", "gate", "hello", "play", "profiles", "route", "session"],
 };

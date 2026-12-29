@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "أفضل ١٠",
   "badge.watch_now": "شاهد الآن",
+  "browse.empty": "لا يوجد شيء هنا بعد.",
   "common.back": "رجوع",
   "common.cancel": "إلغاء",
   "common.done": "تم",
@@ -393,6 +394,8 @@
   "signup.password.hint": "{n} أحرف على الأقل",
   "signup.title": "أنشئ حسابك",
   "title.continue_episode": "تابع الحلقة {n}",
+  "title.created_by": "ابتكار: {names}",
+  "title.directed_by": "إخراج: {names}",
   "title.episode": "الحلقة {n}",
   "title.episodes.count": "الحلقات: {n}",
   "title.episodes_more": "الحلقات والمزيد",
@@ -413,6 +416,7 @@
   "title.length.minutes.two": "دقيقتان",
   "title.more_like": "أعمال مشابهة",
   "title.play_episode": "تشغيل الحلقة {n}",
+  "title.play_season_episode": "تشغيل الموسم {s}: الحلقة {e}",
   "title.rate": "تقييم",
   "title.resume": "استئناف",
   "title.season.few": "{n} مواسم",
@@ -421,5 +425,6 @@
   "title.season.one": "موسم واحد",
   "title.season.other": "{n} موسم",
   "title.season.two": "موسمان",
-  "title.share": "مشاركة"
+  "title.share": "مشاركة",
+  "title.starring": "بطولة: {names}"
 }

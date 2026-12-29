@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "今すぐ観る",
+  "browse.empty": "まだ何もありません。",
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.done": "完了",
@@ -393,6 +394,8 @@
   "signup.password.hint": "{n} 文字以上",
   "signup.title": "アカウントを作成",
   "title.continue_episode": "第{n}話の続きを再生",
+  "title.created_by": "原案・制作: {names}",
+  "title.directed_by": "監督: {names}",
   "title.episode": "第{n}話",
   "title.episodes.count": "全{n}話",
   "title.episodes_more": "エピソード・詳細",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n}分",
   "title.more_like": "似た作品",
   "title.play_episode": "第{n}話を再生",
+  "title.play_season_episode": "シーズン{s}: エピソード{e}を再生",
   "title.rate": "評価",
   "title.resume": "続きから再生",
   "title.season.many": "{n}シーズン",
   "title.season.number": "シーズン{n}",
   "title.season.one": "{n}シーズン",
-  "title.share": "共有"
+  "title.share": "共有",
+  "title.starring": "出演: {names}"
 }

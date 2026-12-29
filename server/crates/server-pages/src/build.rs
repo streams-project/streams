@@ -1461,11 +1461,24 @@ impl Pages {
                 SafeTile::new(other, &self.images, extras)
             })
             .collect();
+        let cast = data
+            .files
+            .get(role::CATALOG)
+            .map(|db| server_catalog::people::cast_of(db, anchor))
+            .unwrap_or_default();
+        let made_by = title
+            .item()
+            .director
+            .as_deref()
+            .map(server_catalog::people::names_in)
+            .unwrap_or_default();
         SafeTitleDetail::new(
             title,
             &self.images,
             DetailExtras {
                 age,
+                cast,
+                made_by,
                 seasons: Vec::new(),
                 more_like_this,
                 ..Default::default()

@@ -154,6 +154,10 @@ message TitleDetail {
   optional CalendarDay available_from = 14;
   // True when this profile set a reminder for when this title arrives.
   bool reminder_set = 15;
+  // The best known of its cast, in billing order.
+  repeated string cast = 16;
+  // A film's directors, or the creators of a series.
+  repeated string made_by = 17;
 }
 
 // Search suggestions.

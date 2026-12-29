@@ -327,6 +327,12 @@ wire! {
         pub runtime_min: Option<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub genres: Vec<String>,
+        /// The best known of its cast, in billing order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub cast: Vec<String>,
+        /// A film's directors, or the creators of a series.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub made_by: Vec<String>,
         /// Absent when the title has no rating in either system.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub age: Option<AgeMark>,

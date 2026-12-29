@@ -9234,10 +9234,14 @@ struct TitleDetail {
     std::optional<AgeMark> age;
     /// When this title becomes available to watch. Absent when already available.
     std::optional<CalendarDay> available_from;
+    /// The best known of its cast, in billing order.
+    std::optional<std::vector<std::string>> cast;
     std::optional<std::vector<std::string>> genres;
     std::optional<std::vector<Image>> images;
     /// True when this profile has saved the title.
     std::optional<bool> in_list;
+    /// A film's directors, or the creators of a series.
+    std::optional<std::vector<std::string>> made_by;
     /// Hidden when empty.
     std::optional<std::vector<Tile>> more_like_this;
     std::string name;
@@ -9257,35 +9261,39 @@ struct TitleDetail {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::at(fields, "age");
         const Json::Value* raw1 = Json::at(fields, "available_from");
-        const Json::Value* raw2 = Json::at(fields, "genres");
-        const Json::Value* raw3 = Json::at(fields, "images");
-        const Json::Value* raw4 = Json::at(fields, "in_list");
-        const Json::Value* raw5 = Json::at(fields, "more_like_this");
-        const Json::Value* raw6 = Json::need(fields, "name", "TitleDetail");
-        const Json::Value* raw7 = Json::at(fields, "overview");
-        const Json::Value* raw8 = Json::at(fields, "rating");
-        const Json::Value* raw9 = Json::at(fields, "reminder_set");
-        const Json::Value* raw10 = Json::at(fields, "resume");
-        const Json::Value* raw11 = Json::at(fields, "runtime_min");
-        const Json::Value* raw12 = Json::at(fields, "seasons");
-        const Json::Value* raw13 = Json::need(fields, "title", "TitleDetail");
-        const Json::Value* raw14 = Json::at(fields, "year");
+        const Json::Value* raw2 = Json::at(fields, "cast");
+        const Json::Value* raw3 = Json::at(fields, "genres");
+        const Json::Value* raw4 = Json::at(fields, "images");
+        const Json::Value* raw5 = Json::at(fields, "in_list");
+        const Json::Value* raw6 = Json::at(fields, "made_by");
+        const Json::Value* raw7 = Json::at(fields, "more_like_this");
+        const Json::Value* raw8 = Json::need(fields, "name", "TitleDetail");
+        const Json::Value* raw9 = Json::at(fields, "overview");
+        const Json::Value* raw10 = Json::at(fields, "rating");
+        const Json::Value* raw11 = Json::at(fields, "reminder_set");
+        const Json::Value* raw12 = Json::at(fields, "resume");
+        const Json::Value* raw13 = Json::at(fields, "runtime_min");
+        const Json::Value* raw14 = Json::at(fields, "seasons");
+        const Json::Value* raw15 = Json::need(fields, "title", "TitleDetail");
+        const Json::Value* raw16 = Json::at(fields, "year");
         return TitleDetail{
                 raw0 == nullptr ? std::optional<AgeMark>() : std::optional<AgeMark>(AgeMark::read(*raw0)),
                 raw1 == nullptr ? std::optional<CalendarDay>() : std::optional<CalendarDay>(CalendarDay::read(*raw1)),
                 raw2 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw2, [](const Json::Value& x0) { return Json::as_text(x0); })),
-                raw3 == nullptr ? std::optional<std::vector<Image>>() : std::optional<std::vector<Image>>(Json::list<Image>(*raw3, [](const Json::Value& x0) { return Image::read(x0); })),
-                raw4 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw4)),
-                raw5 == nullptr ? std::optional<std::vector<Tile>>() : std::optional<std::vector<Tile>>(Json::list<Tile>(*raw5, [](const Json::Value& x0) { return Tile::read(x0); })),
-                Json::as_text(*raw6),
-                raw7 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw7)),
-                raw8 == nullptr ? std::optional<Rating>() : std::optional<Rating>(Rating::read(*raw8)),
-                raw9 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw9)),
-                raw10 == nullptr ? std::optional<Resume>() : std::optional<Resume>(Resume::read(*raw10)),
-                raw11 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw11)),
-                raw12 == nullptr ? std::optional<std::vector<SeasonSummary>>() : std::optional<std::vector<SeasonSummary>>(Json::list<SeasonSummary>(*raw12, [](const Json::Value& x0) { return SeasonSummary::read(x0); })),
-                TitleKey::read(*raw13),
-                raw14 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw14))};
+                raw3 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw3, [](const Json::Value& x0) { return Json::as_text(x0); })),
+                raw4 == nullptr ? std::optional<std::vector<Image>>() : std::optional<std::vector<Image>>(Json::list<Image>(*raw4, [](const Json::Value& x0) { return Image::read(x0); })),
+                raw5 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw5)),
+                raw6 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw6, [](const Json::Value& x0) { return Json::as_text(x0); })),
+                raw7 == nullptr ? std::optional<std::vector<Tile>>() : std::optional<std::vector<Tile>>(Json::list<Tile>(*raw7, [](const Json::Value& x0) { return Tile::read(x0); })),
+                Json::as_text(*raw8),
+                raw9 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw9)),
+                raw10 == nullptr ? std::optional<Rating>() : std::optional<Rating>(Rating::read(*raw10)),
+                raw11 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw11)),
+                raw12 == nullptr ? std::optional<Resume>() : std::optional<Resume>(Resume::read(*raw12)),
+                raw13 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw13)),
+                raw14 == nullptr ? std::optional<std::vector<SeasonSummary>>() : std::optional<std::vector<SeasonSummary>>(Json::list<SeasonSummary>(*raw14, [](const Json::Value& x0) { return SeasonSummary::read(x0); })),
+                TitleKey::read(*raw15),
+                raw16 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw16))};
     }
 
     void write(std::string& out) const {
@@ -9298,6 +9306,17 @@ struct TitleDetail {
         if (this->available_from.has_value()) {
             count = Json::key(out, count, "available_from");
             (*this->available_from).write(out);
+        }
+        if (this->cast.has_value()) {
+            count = Json::key(out, count, "cast");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->cast).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                Json::text(out, (*this->cast)[index0]);
+            }
+            out += ']';
         }
         if (this->genres.has_value()) {
             count = Json::key(out, count, "genres");
@@ -9324,6 +9343,17 @@ struct TitleDetail {
         if (this->in_list.has_value()) {
             count = Json::key(out, count, "in_list");
             out += (*this->in_list) ? "true" : "false";
+        }
+        if (this->made_by.has_value()) {
+            count = Json::key(out, count, "made_by");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->made_by).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                Json::text(out, (*this->made_by)[index0]);
+            }
+            out += ']';
         }
         if (this->more_like_this.has_value()) {
             count = Json::key(out, count, "more_like_this");

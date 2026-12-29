@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "Nu kijken",
+  "browse.empty": "Hier staat nog niets.",
   "common.back": "Terug",
   "common.cancel": "Annuleren",
   "common.done": "Klaar",
@@ -393,6 +394,8 @@
   "signup.password.hint": "Minstens {n} tekens",
   "signup.title": "Maak je account aan",
   "title.continue_episode": "Verder met aflevering {n}",
+  "title.created_by": "Bedacht door: {names}",
+  "title.directed_by": "Regie: {names}",
   "title.episode": "Aflevering {n}",
   "title.episodes.count": "{n} afleveringen",
   "title.episodes_more": "Afleveringen en meer",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} min",
   "title.more_like": "Meer zoals dit",
   "title.play_episode": "Aflevering {n} afspelen",
+  "title.play_season_episode": "Seizoen {s}: aflevering {e} afspelen",
   "title.rate": "Beoordelen",
   "title.resume": "Hervatten",
   "title.season.many": "{n} seizoenen",
   "title.season.number": "Seizoen {n}",
   "title.season.one": "{n} seizoen",
-  "title.share": "Delen"
+  "title.share": "Delen",
+  "title.starring": "Met: {names}"
 }

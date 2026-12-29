@@ -367,6 +367,8 @@ impl SafeMore {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DetailExtras {
     pub age: Option<AgeMark>,
+    pub cast: Vec<String>,
+    pub made_by: Vec<String>,
     pub seasons: Vec<SeasonSummary>,
     pub more_like_this: Vec<SafeTile>,
     pub available_from: Option<contract::screen::CalendarDay>,
@@ -385,6 +387,8 @@ impl SafeTitleDetail {
             year: item.release_year.and_then(|year| u32::try_from(year).ok()),
             runtime_min: (item.runtime > 0).then_some(item.runtime),
             genres: item.genres.clone(),
+            cast: extras.cast,
+            made_by: extras.made_by,
             age: extras.age,
             images: images.of_title(item),
             seasons: extras.seasons,

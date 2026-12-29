@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "Guarda ora",
+  "browse.empty": "Qui non c'è ancora niente.",
   "common.back": "Indietro",
   "common.cancel": "Annulla",
   "common.done": "Fine",
@@ -393,6 +394,8 @@
   "signup.password.hint": "Almeno {n} caratteri",
   "signup.title": "Crea il tuo account",
   "title.continue_episode": "Riprendi episodio {n}",
+  "title.created_by": "Ideazione: {names}",
+  "title.directed_by": "Regia: {names}",
   "title.episode": "Episodio {n}",
   "title.episodes.count": "{n} episodi",
   "title.episodes_more": "Episodi e altro",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} min",
   "title.more_like": "Titoli simili",
   "title.play_episode": "Riproduci episodio {n}",
+  "title.play_season_episode": "Riproduci stagione {s}: episodio {e}",
   "title.rate": "Valuta",
   "title.resume": "Riprendi",
   "title.season.many": "{n} stagioni",
   "title.season.number": "Stagione {n}",
   "title.season.one": "{n} stagione",
-  "title.share": "Condividi"
+  "title.share": "Condividi",
+  "title.starring": "Con: {names}"
 }

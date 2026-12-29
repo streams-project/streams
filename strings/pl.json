@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "Oglądaj teraz",
+  "browse.empty": "Nic tu jeszcze nie ma.",
   "common.back": "Wstecz",
   "common.cancel": "Anuluj",
   "common.done": "Gotowe",
@@ -393,6 +394,8 @@
   "signup.password.hint": "Co najmniej {n} znaków",
   "signup.title": "Utwórz konto",
   "title.continue_episode": "Wznów odcinek {n}",
+  "title.created_by": "Twórcy: {names}",
+  "title.directed_by": "Reżyseria: {names}",
   "title.episode": "Odcinek {n}",
   "title.episodes.count": "Odcinki: {n}",
   "title.episodes_more": "Odcinki i nie tylko",
@@ -409,11 +412,13 @@
   "title.length.minutes.one": "{n} minuta",
   "title.more_like": "Więcej podobnych",
   "title.play_episode": "Odtwórz odcinek {n}",
+  "title.play_season_episode": "Odtwórz sezon {s}: odcinek {e}",
   "title.rate": "Oceń",
   "title.resume": "Wznów",
   "title.season.few": "{n} sezony",
   "title.season.many": "{n} sezonów",
   "title.season.number": "Sezon {n}",
   "title.season.one": "{n} sezon",
-  "title.share": "Udostępnij"
+  "title.share": "Udostępnij",
+  "title.starring": "Obsada: {names}"
 }

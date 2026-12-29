@@ -5278,10 +5278,14 @@ public struct TitleDetail: Codable, Equatable, Sendable {
     public var age: AgeMark?
     /// When this title becomes available to watch. Absent when already available.
     public var availableFrom: CalendarDay?
+    /// The best known of its cast, in billing order.
+    public var cast: [String]?
     public var genres: [String]?
     public var images: [Image]?
     /// True when this profile has saved the title.
     public var inList: Bool?
+    /// A film's directors, or the creators of a series.
+    public var madeBy: [String]?
     /// Hidden when empty.
     public var moreLikeThis: [Tile]?
     public var name: String
@@ -5300,9 +5304,11 @@ public struct TitleDetail: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case age = "age"
         case availableFrom = "available_from"
+        case cast = "cast"
         case genres = "genres"
         case images = "images"
         case inList = "in_list"
+        case madeBy = "made_by"
         case moreLikeThis = "more_like_this"
         case name = "name"
         case overview = "overview"
@@ -5315,12 +5321,14 @@ public struct TitleDetail: Codable, Equatable, Sendable {
         case year = "year"
     }
 
-    public init(age: AgeMark? = nil, availableFrom: CalendarDay? = nil, genres: [String]? = nil, images: [Image]? = nil, inList: Bool? = nil, moreLikeThis: [Tile]? = nil, name: String, overview: String? = nil, rating: Rating? = nil, reminderSet: Bool? = nil, resume: Resume? = nil, runtimeMin: Int? = nil, seasons: [SeasonSummary]? = nil, title: TitleKey, year: Int? = nil) {
+    public init(age: AgeMark? = nil, availableFrom: CalendarDay? = nil, cast: [String]? = nil, genres: [String]? = nil, images: [Image]? = nil, inList: Bool? = nil, madeBy: [String]? = nil, moreLikeThis: [Tile]? = nil, name: String, overview: String? = nil, rating: Rating? = nil, reminderSet: Bool? = nil, resume: Resume? = nil, runtimeMin: Int? = nil, seasons: [SeasonSummary]? = nil, title: TitleKey, year: Int? = nil) {
         self.age = age
         self.availableFrom = availableFrom
+        self.cast = cast
         self.genres = genres
         self.images = images
         self.inList = inList
+        self.madeBy = madeBy
         self.moreLikeThis = moreLikeThis
         self.name = name
         self.overview = overview

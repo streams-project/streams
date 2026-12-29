@@ -1764,10 +1764,14 @@ export interface TitleDetail {
   age?: AgeMark;
   /** When this title becomes available to watch. Absent when already available. */
   available_from?: CalendarDay;
+  /** The best known of its cast, in billing order. */
+  cast?: string[];
   genres?: string[];
   images?: Image[];
   /** True when this profile has saved the title. */
   in_list?: boolean;
+  /** A film's directors, or the creators of a series. */
+  made_by?: string[];
   /** Hidden when empty. */
   more_like_this?: Tile[];
   name: string;

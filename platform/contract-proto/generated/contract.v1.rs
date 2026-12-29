@@ -2250,6 +2250,12 @@ pub struct TitleDetail {
     /// True when this profile set a reminder for when this title arrives.
     #[prost(bool, tag = "15")]
     pub reminder_set: bool,
+    /// The best known of its cast, in billing order.
+    #[prost(string, repeated, tag = "16")]
+    pub cast: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// A film's directors, or the creators of a series.
+    #[prost(string, repeated, tag = "17")]
+    pub made_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// Search suggestions.
 #[derive(Clone, PartialEq, ::prost::Message)]

@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "10 המובילים",
   "badge.watch_now": "צפה עכשיו",
+  "browse.empty": "אין כאן עדיין כלום.",
   "common.back": "חזרה",
   "common.cancel": "ביטול",
   "common.done": "סיום",
@@ -393,6 +394,8 @@
   "signup.password.hint": "לפחות {n} תווים",
   "signup.title": "יצירת חשבון",
   "title.continue_episode": "המשך פרק {n}",
+  "title.created_by": "יצירה: {names}",
+  "title.directed_by": "בימוי: {names}",
   "title.episode": "פרק {n}",
   "title.episodes.count": "{n} פרקים",
   "title.episodes_more": "פרקים ועוד",
@@ -411,6 +414,7 @@
   "title.length.minutes.two": "שתי דקות",
   "title.more_like": "עוד בסגנון הזה",
   "title.play_episode": "הפעלת פרק {n}",
+  "title.play_season_episode": "הפעלת עונה {s}: פרק {e}",
   "title.rate": "דירוג",
   "title.resume": "המשך",
   "title.season.many": "{n} עונות",
@@ -418,5 +422,6 @@
   "title.season.one": "עונה אחת",
   "title.season.other": "{n} עונות",
   "title.season.two": "שתי עונות",
-  "title.share": "שיתוף"
+  "title.share": "שיתוף",
+  "title.starring": "בכיכוב: {names}"
 }

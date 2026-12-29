@@ -2628,10 +2628,14 @@ data class TitleDetail(
     @SerialName("age") val age: AgeMark? = null,
     /** When this title becomes available to watch. Absent when already available. */
     @SerialName("available_from") val availableFrom: CalendarDay? = null,
+    /** The best known of its cast, in billing order. */
+    @SerialName("cast") val cast: List<String>? = null,
     @SerialName("genres") val genres: List<String>? = null,
     @SerialName("images") val images: List<Image>? = null,
     /** True when this profile has saved the title. */
     @SerialName("in_list") val inList: Boolean? = null,
+    /** A film's directors, or the creators of a series. */
+    @SerialName("made_by") val madeBy: List<String>? = null,
     /** Hidden when empty. */
     @SerialName("more_like_this") val moreLikeThis: List<Tile>? = null,
     @SerialName("name") val name: String,

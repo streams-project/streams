@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOPP 10",
   "badge.watch_now": "Titta nu",
+  "browse.empty": "Här finns inget ännu.",
   "common.back": "Tillbaka",
   "common.cancel": "Avbryt",
   "common.done": "Klar",
@@ -393,6 +394,8 @@
   "signup.password.hint": "Minst {n} tecken",
   "signup.title": "Skapa ditt konto",
   "title.continue_episode": "Fortsätt avsnitt {n}",
+  "title.created_by": "Skapad av: {names}",
+  "title.directed_by": "Regi: {names}",
   "title.episode": "Avsnitt {n}",
   "title.episodes.count": "{n} avsnitt",
   "title.episodes_more": "Avsnitt och mer",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} min",
   "title.more_like": "Liknande titlar",
   "title.play_episode": "Spela avsnitt {n}",
+  "title.play_season_episode": "Spela säsong {s}: avsnitt {e}",
   "title.rate": "Betygsätt",
   "title.resume": "Fortsätt",
   "title.season.many": "{n} säsonger",
   "title.season.number": "Säsong {n}",
   "title.season.one": "{n} säsong",
-  "title.share": "Dela"
+  "title.share": "Dela",
+  "title.starring": "Medverkande: {names}"
 }

@@ -4,6 +4,7 @@
   "badge.ranked": "{rank}위",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "지금 시청하기",
+  "browse.empty": "아직 아무것도 없습니다.",
   "common.back": "뒤로",
   "common.cancel": "취소",
   "common.done": "완료",
@@ -393,6 +394,8 @@
   "signup.password.hint": "{n}자 이상",
   "signup.title": "계정을 만드세요",
   "title.continue_episode": "{n}화 이어서 보기",
+  "title.created_by": "크리에이터: {names}",
+  "title.directed_by": "감독: {names}",
   "title.episode": "{n}화",
   "title.episodes.count": "총 {n}화",
   "title.episodes_more": "회차 & 상세 정보",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n}분",
   "title.more_like": "비슷한 작품",
   "title.play_episode": "{n}화 재생",
+  "title.play_season_episode": "시즌 {s}: {e}화 재생",
   "title.rate": "평가",
   "title.resume": "이어서 보기",
   "title.season.many": "시즌 {n}개",
   "title.season.number": "시즌 {n}",
   "title.season.one": "시즌 {n}개",
-  "title.share": "공유"
+  "title.share": "공유",
+  "title.starring": "출연: {names}"
 }

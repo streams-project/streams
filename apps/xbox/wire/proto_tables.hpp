@@ -1227,6 +1227,8 @@ inline constexpr Field fields_230[] = {
     {13, "resume", Kind::Message, 68, "contract.v1.Resume"},
     {14, "available_from", Kind::Message, 68, "contract.v1.CalendarDay"},
     {15, "reminder_set", Kind::Bool, 64, ""},
+    {16, "cast", Kind::String, 65, ""},
+    {17, "made_by", Kind::String, 65, ""},
 };
 inline constexpr Field fields_231[] = {
     {1, "kind", Kind::Enum, 0, "contract.v1.TitleKind"},
@@ -1666,7 +1668,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.TextMap", fields_227, 1},
     {"contract.v1.Tile", fields_228, 7},
     {"contract.v1.TimeWindow", fields_229, 5},
-    {"contract.v1.TitleDetail", fields_230, 15},
+    {"contract.v1.TitleDetail", fields_230, 17},
     {"contract.v1.TitleKey", fields_231, 2},
     {"contract.v1.Track", fields_232, 4},
     {"contract.v1.VersionRange", fields_233, 2},

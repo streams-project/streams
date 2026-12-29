@@ -4,6 +4,7 @@
   "badge.ranked": "رتبه {rank}",
   "badge.top_10": "۱۰ عنوان برتر",
   "badge.watch_now": "اکنون تماشا کنید",
+  "browse.empty": "هنوز چیزی اینجا نیست.",
   "common.back": "بازگشت",
   "common.cancel": "لغو",
   "common.done": "انجام شد",
@@ -393,6 +394,8 @@
   "signup.password.hint": "دست‌کم {n} نویسه",
   "signup.title": "حساب خود را بسازید",
   "title.continue_episode": "ادامه قسمت {n}",
+  "title.created_by": "سازنده: {names}",
+  "title.directed_by": "کارگردان: {names}",
   "title.episode": "قسمت {n}",
   "title.episodes.count": "{n} قسمت",
   "title.episodes_more": "قسمت‌ها و موارد دیگر",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} دقیقه",
   "title.more_like": "عناوین مشابه",
   "title.play_episode": "پخش قسمت {n}",
+  "title.play_season_episode": "پخش فصل {s}: قسمت {e}",
   "title.rate": "امتیازدهی",
   "title.resume": "ادامه",
   "title.season.many": "{n} فصل",
   "title.season.number": "فصل {n}",
   "title.season.one": "{n} فصل",
-  "title.share": "اشتراک‌گذاری"
+  "title.share": "اشتراک‌گذاری",
+  "title.starring": "بازیگران: {names}"
 }

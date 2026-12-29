@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "Watch Now",
+  "browse.empty": "Nothing here yet.",
   "common.back": "Back",
   "common.cancel": "Cancel",
   "common.done": "Done",
@@ -393,6 +394,8 @@
   "signup.password.hint": "At least {n} characters",
   "signup.title": "Create your account",
   "title.continue_episode": "Continue Episode {n}",
+  "title.created_by": "Created by: {names}",
+  "title.directed_by": "Directed by: {names}",
   "title.episode": "Episode {n}",
   "title.episodes.count": "{n} episodes",
   "title.episodes_more": "Episodes & More",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} minute",
   "title.more_like": "More Like This",
   "title.play_episode": "Play Episode {n}",
+  "title.play_season_episode": "Play Season {s}: Episode {e}",
   "title.rate": "Rate",
   "title.resume": "Resume",
   "title.season.many": "{n} Seasons",
   "title.season.number": "Season {n}",
   "title.season.one": "{n} Season",
-  "title.share": "Share"
+  "title.share": "Share",
+  "title.starring": "Starring: {names}"
 }

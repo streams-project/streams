@@ -69,6 +69,19 @@ async fn s108_h131_a_title_reads_as_the_contract_type_with_facts_from_the_catalo
 }
 
 #[tokio::test]
+async fn s108_a_title_names_its_cast_and_who_made_it() {
+    let server = harness(&[]);
+    let token = watching(&server, false).await;
+    let answer = get("/v1/titles/movie/100")
+        .token(&token)
+        .on(&server.state)
+        .await;
+    let page: TitleDetail = serde_json::from_value(answer.body).expect("TitleDetail");
+    assert_eq!(page.cast, ["Player 0", "Player 5", "Player 10, Jr."]);
+    assert_eq!(page.made_by, ["Director 2"]);
+}
+
+#[tokio::test]
 async fn h57_a_film_and_a_series_with_one_id_are_two_titles() {
     let server = harness(&[]);
     let token = watching(&server, false).await;

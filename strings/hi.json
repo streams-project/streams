@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "टॉप 10",
   "badge.watch_now": "अभी देखें",
+  "browse.empty": "यहाँ अभी कुछ नहीं है।",
   "common.back": "वापस",
   "common.cancel": "रद्द करें",
   "common.done": "हो गया",
@@ -393,6 +394,8 @@
   "signup.password.hint": "कम से कम {n} अक्षर",
   "signup.title": "अपना अकाउंट बनाएँ",
   "title.continue_episode": "एपिसोड {n} जारी रखें",
+  "title.created_by": "निर्माता: {names}",
+  "title.directed_by": "निर्देशन: {names}",
   "title.episode": "एपिसोड {n}",
   "title.episodes.count": "{n} एपिसोड",
   "title.episodes_more": "एपिसोड और बहुत कुछ",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} मिनट",
   "title.more_like": "ऐसे और भी",
   "title.play_episode": "एपिसोड {n} चलाएँ",
+  "title.play_season_episode": "सीज़न {s}: एपिसोड {e} चलाएँ",
   "title.rate": "रेट करें",
   "title.resume": "जारी रखें",
   "title.season.many": "{n} सीज़न",
   "title.season.number": "सीज़न {n}",
   "title.season.one": "{n} सीज़न",
-  "title.share": "शेयर करें"
+  "title.share": "शेयर करें",
+  "title.starring": "कलाकार: {names}"
 }

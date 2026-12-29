@@ -7,6 +7,51 @@ use crate::det::HashMap;
 const MIN_POPULARITY: f64 = 1.5;
 const CAST_PER_TITLE: usize = 6;
 
+/// The most names of a cast a title page is sent.
+const CAST_SHOWN: usize = 10;
+
+/// The best known of a title's cast in billing order, read when its page is opened. A set built
+/// without them, or a title nobody is named for, answers none.
+#[must_use]
+pub fn cast_of(db_path: &std::path::Path, key: u32) -> Vec<String> {
+    let read = || -> rusqlite::Result<Option<String>> {
+        let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
+            return Ok(None);
+        };
+        conn.query_row(
+            "SELECT cast_members FROM catalog WHERE id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+    };
+    let mut cast = names_in(&read().ok().flatten().unwrap_or_default());
+    cast.truncate(CAST_SHOWN);
+    cast
+}
+
+/// The names in a line the data build joined with commas. "Sammy Davis, Jr." is one person.
+#[must_use]
+pub fn names_in(line: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for part in line
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        let ending = matches!(
+            part.trim_end_matches('.').to_lowercase().as_str(),
+            "jr" | "sr" | "ii" | "iii" | "iv"
+        );
+        if ending && let Some(last) = names.last_mut() {
+            last.push_str(", ");
+            last.push_str(part);
+        } else if !names.iter().any(|name| name == part) {
+            names.push(part.to_owned());
+        }
+    }
+    names
+}
+
 #[derive(Default)]
 pub struct PeopleIndex {
     /// normalised name -> (internal item key, popularity), unsorted
@@ -250,6 +295,21 @@ mod tests {
         assert_eq!(normalise("ایران"), normalise("إيران"));
         assert_eq!(normalise("خانه\u{200C}ها"), normalise("خانه‌ها"));
         assert_eq!(normalise("۰۱۲۳۴۵۶۷۸۹"), "0123456789");
+    }
+
+    #[test]
+    fn a_line_of_names_reads_as_people() {
+        assert_eq!(
+            names_in("Ada Stone, Sammy Davis, Jr., Lee Moss,, Ada Stone, Tom Ray, III"),
+            ["Ada Stone", "Sammy Davis, Jr.", "Lee Moss", "Tom Ray, III"]
+        );
+        assert!(names_in("").is_empty());
+        assert!(names_in(" , ").is_empty());
+    }
+
+    #[test]
+    fn a_set_built_without_a_cast_names_nobody() {
+        assert!(cast_of(std::path::Path::new("/nowhere/catalog.db"), 1).is_empty());
     }
 
     #[test]

@@ -16567,9 +16567,11 @@ public final class Contract {
     public static final class TitleDetail implements Wire {
         private final AgeMark age;
         private final CalendarDay availableFrom;
+        private final List<String> cast;
         private final List<String> genres;
         private final List<Image> images;
         private final Boolean inList;
+        private final List<String> madeBy;
         private final List<Tile> moreLikeThis;
         private final String name;
         private final String overview;
@@ -16581,12 +16583,14 @@ public final class Contract {
         private final TitleKey title;
         private final Long year;
 
-        public TitleDetail(AgeMark age, CalendarDay availableFrom, List<String> genres, List<Image> images, Boolean inList, List<Tile> moreLikeThis, String name, String overview, Rating rating, Boolean reminderSet, Resume resume, Long runtimeMin, List<SeasonSummary> seasons, TitleKey title, Long year) {
+        public TitleDetail(AgeMark age, CalendarDay availableFrom, List<String> cast, List<String> genres, List<Image> images, Boolean inList, List<String> madeBy, List<Tile> moreLikeThis, String name, String overview, Rating rating, Boolean reminderSet, Resume resume, Long runtimeMin, List<SeasonSummary> seasons, TitleKey title, Long year) {
             this.age = age;
             this.availableFrom = availableFrom;
+            this.cast = cast;
             this.genres = genres;
             this.images = images;
             this.inList = inList;
+            this.madeBy = madeBy;
             this.moreLikeThis = moreLikeThis;
             this.name = name;
             this.overview = overview;
@@ -16615,6 +16619,19 @@ public final class Contract {
 
         public CalendarDay getAvailableFrom() {
             return availableFrom == null ? null : availableFrom;
+        }
+
+        /** The best known of its cast, in billing order. */
+        public List<String> getCastList() {
+            return cast == null ? Collections.<String>emptyList() : cast;
+        }
+
+        public int getCastCount() {
+            return cast == null ? 0 : cast.size();
+        }
+
+        public String getCast(int $index) {
+            return cast.get($index);
         }
 
         public List<String> getGenresList() {
@@ -16648,6 +16665,19 @@ public final class Contract {
 
         public boolean getInList() {
             return inList != null && inList;
+        }
+
+        /** A film's directors, or the creators of a series. */
+        public List<String> getMadeByList() {
+            return madeBy == null ? Collections.<String>emptyList() : madeBy;
+        }
+
+        public int getMadeByCount() {
+            return madeBy == null ? 0 : madeBy.size();
+        }
+
+        public String getMadeBy(int $index) {
+            return madeBy.get($index);
         }
 
         /** Hidden when empty. */
@@ -16738,35 +16768,39 @@ public final class Contract {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.at($fields, "age");
             Object $raw1 = Json.at($fields, "available_from");
-            Object $raw2 = Json.at($fields, "genres");
-            Object $raw3 = Json.at($fields, "images");
-            Object $raw4 = Json.at($fields, "in_list");
-            Object $raw5 = Json.at($fields, "more_like_this");
-            Object $raw6 = Json.need($fields, "name", "TitleDetail");
-            Object $raw7 = Json.at($fields, "overview");
-            Object $raw8 = Json.at($fields, "rating");
-            Object $raw9 = Json.at($fields, "reminder_set");
-            Object $raw10 = Json.at($fields, "resume");
-            Object $raw11 = Json.at($fields, "runtime_min");
-            Object $raw12 = Json.at($fields, "seasons");
-            Object $raw13 = Json.need($fields, "title", "TitleDetail");
-            Object $raw14 = Json.at($fields, "year");
+            Object $raw2 = Json.at($fields, "cast");
+            Object $raw3 = Json.at($fields, "genres");
+            Object $raw4 = Json.at($fields, "images");
+            Object $raw5 = Json.at($fields, "in_list");
+            Object $raw6 = Json.at($fields, "made_by");
+            Object $raw7 = Json.at($fields, "more_like_this");
+            Object $raw8 = Json.need($fields, "name", "TitleDetail");
+            Object $raw9 = Json.at($fields, "overview");
+            Object $raw10 = Json.at($fields, "rating");
+            Object $raw11 = Json.at($fields, "reminder_set");
+            Object $raw12 = Json.at($fields, "resume");
+            Object $raw13 = Json.at($fields, "runtime_min");
+            Object $raw14 = Json.at($fields, "seasons");
+            Object $raw15 = Json.need($fields, "title", "TitleDetail");
+            Object $raw16 = Json.at($fields, "year");
             return new TitleDetail(
                     $raw0 == null ? null : AgeMark.read($raw0),
                     $raw1 == null ? null : CalendarDay.read($raw1),
                     $raw2 == null ? null : Json.list($raw2, $x0 -> Json.asText($x0)),
-                    $raw3 == null ? null : Json.list($raw3, $x0 -> Image.read($x0)),
-                    $raw4 == null ? null : Boolean.valueOf(Json.asBool($raw4)),
-                    $raw5 == null ? null : Json.list($raw5, $x0 -> Tile.read($x0)),
-                    Json.asText($raw6),
-                    $raw7 == null ? null : Json.asText($raw7),
-                    $raw8 == null ? null : Rating.read($raw8),
-                    $raw9 == null ? null : Boolean.valueOf(Json.asBool($raw9)),
-                    $raw10 == null ? null : Resume.read($raw10),
-                    $raw11 == null ? null : Long.valueOf(Json.asLong($raw11)),
-                    $raw12 == null ? null : Json.list($raw12, $x0 -> SeasonSummary.read($x0)),
-                    TitleKey.read($raw13),
-                    $raw14 == null ? null : Long.valueOf(Json.asLong($raw14)));
+                    $raw3 == null ? null : Json.list($raw3, $x0 -> Json.asText($x0)),
+                    $raw4 == null ? null : Json.list($raw4, $x0 -> Image.read($x0)),
+                    $raw5 == null ? null : Boolean.valueOf(Json.asBool($raw5)),
+                    $raw6 == null ? null : Json.list($raw6, $x0 -> Json.asText($x0)),
+                    $raw7 == null ? null : Json.list($raw7, $x0 -> Tile.read($x0)),
+                    Json.asText($raw8),
+                    $raw9 == null ? null : Json.asText($raw9),
+                    $raw10 == null ? null : Rating.read($raw10),
+                    $raw11 == null ? null : Boolean.valueOf(Json.asBool($raw11)),
+                    $raw12 == null ? null : Resume.read($raw12),
+                    $raw13 == null ? null : Long.valueOf(Json.asLong($raw13)),
+                    $raw14 == null ? null : Json.list($raw14, $x0 -> SeasonSummary.read($x0)),
+                    TitleKey.read($raw15),
+                    $raw16 == null ? null : Long.valueOf(Json.asLong($raw16)));
         }
 
         @Override
@@ -16780,6 +16814,17 @@ public final class Contract {
             if (availableFrom != null) {
                 $count = Json.key($out, $count, "available_from");
                 availableFrom.write($out);
+            }
+            if (cast != null) {
+                $count = Json.key($out, $count, "cast");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < cast.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    Json.text($out, cast.get($i0));
+                }
+                $out.append(']');
             }
             if (genres != null) {
                 $count = Json.key($out, $count, "genres");
@@ -16806,6 +16851,17 @@ public final class Contract {
             if (inList != null) {
                 $count = Json.key($out, $count, "in_list");
                 $out.append(inList);
+            }
+            if (madeBy != null) {
+                $count = Json.key($out, $count, "made_by");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < madeBy.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    Json.text($out, madeBy.get($i0));
+                }
+                $out.append(']');
             }
             if (moreLikeThis != null) {
                 $count = Json.key($out, $count, "more_like_this");

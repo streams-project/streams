@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "立即观看",
+  "browse.empty": "这里还没有内容。",
   "common.back": "返回",
   "common.cancel": "取消",
   "common.done": "完成",
@@ -393,6 +394,8 @@
   "signup.password.hint": "至少 {n} 个字符",
   "signup.title": "创建你的账号",
   "title.continue_episode": "继续播放第 {n} 集",
+  "title.created_by": "主创：{names}",
+  "title.directed_by": "导演：{names}",
   "title.episode": "第 {n} 集",
   "title.episodes.count": "共 {n} 集",
   "title.episodes_more": "选集与更多",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} 分钟",
   "title.more_like": "相关推荐",
   "title.play_episode": "播放第 {n} 集",
+  "title.play_season_episode": "播放第 {s} 季第 {e} 集",
   "title.rate": "评分",
   "title.resume": "继续播放",
   "title.season.many": "共 {n} 季",
   "title.season.number": "第 {n} 季",
   "title.season.one": "共 {n} 季",
-  "title.share": "分享"
+  "title.share": "分享",
+  "title.starring": "主演：{names}"
 }

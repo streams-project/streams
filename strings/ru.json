@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "ТОП-10",
   "badge.watch_now": "Смотреть",
+  "browse.empty": "Здесь пока ничего нет.",
   "common.back": "Назад",
   "common.cancel": "Отмена",
   "common.done": "Готово",
@@ -393,6 +394,8 @@
   "signup.password.hint": "Не менее {n} символов",
   "signup.title": "Создайте аккаунт",
   "title.continue_episode": "Продолжить серию {n}",
+  "title.created_by": "Авторы: {names}",
+  "title.directed_by": "Режиссура: {names}",
   "title.episode": "Серия {n}",
   "title.episodes.count": "Серий: {n}",
   "title.episodes_more": "Серии и не только",
@@ -409,11 +412,13 @@
   "title.length.minutes.one": "{n} минута",
   "title.more_like": "Похожее",
   "title.play_episode": "Смотреть серию {n}",
+  "title.play_season_episode": "Смотреть сезон {s}: серия {e}",
   "title.rate": "Оценить",
   "title.resume": "Продолжить",
   "title.season.few": "{n} сезона",
   "title.season.many": "{n} сезонов",
   "title.season.number": "Сезон {n}",
   "title.season.one": "{n} сезон",
-  "title.share": "Поделиться"
+  "title.share": "Поделиться",
+  "title.starring": "В ролях: {names}"
 }

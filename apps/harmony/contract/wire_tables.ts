@@ -5446,6 +5446,20 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "bool",
       64,
       ""
+    ],
+    [
+      16,
+      "cast",
+      "string",
+      65,
+      ""
+    ],
+    [
+      17,
+      "made_by",
+      "string",
+      65,
+      ""
     ]
   ],
   "contract.v1.TitleKey": [

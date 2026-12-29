@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "Şimdi İzle",
+  "browse.empty": "Burada henüz bir şey yok.",
   "common.back": "Geri",
   "common.cancel": "Vazgeç",
   "common.done": "Bitti",
@@ -393,6 +394,8 @@
   "signup.password.hint": "En az {n} karakter",
   "signup.title": "Hesabını oluştur",
   "title.continue_episode": "{n}. Bölüme Devam Et",
+  "title.created_by": "Yaratan: {names}",
+  "title.directed_by": "Yönetmen: {names}",
   "title.episode": "{n}. Bölüm",
   "title.episodes.count": "{n} bölüm",
   "title.episodes_more": "Bölümler ve Daha Fazlası",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n} dk",
   "title.more_like": "Benzerleri",
   "title.play_episode": "{n}. Bölümü Oynat",
+  "title.play_season_episode": "{s}. Sezon {e}. Bölümü Oynat",
   "title.rate": "Puanla",
   "title.resume": "Devam Et",
   "title.season.many": "{n} Sezon",
   "title.season.number": "{n}. Sezon",
   "title.season.one": "{n} Sezon",
-  "title.share": "Paylaş"
+  "title.share": "Paylaş",
+  "title.starring": "Oyuncular: {names}"
 }

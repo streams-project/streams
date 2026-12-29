@@ -4,6 +4,7 @@
   "badge.ranked": "#{rank}",
   "badge.top_10": "TOP 10",
   "badge.watch_now": "Assistir agora",
+  "browse.empty": "Ainda não há nada aqui.",
   "common.back": "Voltar",
   "common.cancel": "Cancelar",
   "common.done": "Pronto",
@@ -393,6 +394,8 @@
   "signup.password.hint": "Pelo menos {n} caracteres",
   "signup.title": "Crie sua conta",
   "title.continue_episode": "Continuar episódio {n}",
+  "title.created_by": "Criação: {names}",
+  "title.directed_by": "Direção: {names}",
   "title.episode": "Episódio {n}",
   "title.episodes.count": "{n} episódios",
   "title.episodes_more": "Episódios e mais",
@@ -407,10 +410,12 @@
   "title.length.minutes.one": "{n}min",
   "title.more_like": "Títulos semelhantes",
   "title.play_episode": "Assistir episódio {n}",
+  "title.play_season_episode": "Assistir à temporada {s}: episódio {e}",
   "title.rate": "Avaliar",
   "title.resume": "Continuar",
   "title.season.many": "{n} temporadas",
   "title.season.number": "Temporada {n}",
   "title.season.one": "{n} temporada",
-  "title.share": "Compartilhar"
+  "title.share": "Compartilhar",
+  "title.starring": "Elenco: {names}"
 }
