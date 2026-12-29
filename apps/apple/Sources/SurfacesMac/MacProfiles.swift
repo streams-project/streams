@@ -13,6 +13,9 @@ func macCanAddProfile(count: Int, hello: Hello?) -> Bool {
 struct MacProfilesView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
+    /// What the account pages sent the viewer here for, and the way back to them when it is done.
+    var sent: MacSent?
+    var goBack: () -> Void = {}
 
     @State private var managing = false
     @State private var hoveredId: String?
@@ -30,7 +33,9 @@ struct MacProfilesView: SwiftUI.View {
         Group {
             // A profile the account no longer has leaves the faces where they were.
             if let person = seen.profiles.first(where: { $0.id == opened }) {
-                MacProfileSettings(shell: shell, seen: seen, person: person, pinDigits: pinDigits) { opened = nil }
+                MacProfileSettings(shell: shell, seen: seen, person: person, pinDigits: pinDigits) {
+                    if sent == nil { opened = nil } else { goBack() }
+                }
             } else {
                 faces
             }
@@ -42,7 +47,17 @@ struct MacProfilesView: SwiftUI.View {
             MacPinSheet(shell: shell, seen: seen, profile: profile, digits: pinDigits) { pinTarget = nil }
         }
         .sheet(isPresented: $showAdd) {
-            MacAddProfileSheet(shell: shell, seen: seen) { showAdd = false }
+            MacAddProfileSheet(shell: shell, seen: seen) {
+                showAdd = false
+                if sent != nil { goBack() }
+            }
+        }
+        .onAppear {
+            switch sent {
+            case .profile(let id): opened = id
+            case .add: showAdd = true
+            case nil: break
+            }
         }
     }
 

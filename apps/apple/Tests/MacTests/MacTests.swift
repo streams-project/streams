@@ -1225,6 +1225,70 @@ final class MacTests: XCTestCase {
         XCTAssertTrue(requested)
     }
 
+    func testAHelpLinkOpensItsPageAndFoldedPartsShareACard() {
+        XCTAssertEqual(MacHelpView.leads("/help/article/sources")?.host, "article")
+        XCTAssertEqual(MacHelpView.leads("/help/article/sources")?.lastPathComponent, "sources")
+        XCTAssertEqual(MacHelpView.leads("/help/legal/privacy")?.host, "legal")
+        XCTAssertEqual(MacHelpView.leads("/help/contact"), MacHelpView.leads("/help"))
+        XCTAssertEqual(MacHelpView.leads("mailto:help@example.com")?.scheme, "mailto")
+        XCTAssertNil(MacHelpView.leads("/.well-known/security.txt"))
+        XCTAssertNil(MacHelpView.leads("javascript:alert(1)"))
+        let parts = [false, true, true, false, true].map { folded in HelpSection.with { $0.folded = folded } }
+        XCTAssertEqual(MacHelpView.runs(parts), [[0], [1, 2], [3], [4]])
+    }
+
+    func testAViewerHasOnlyTheirOwnPlacesOfTheAccountPages() {
+        XCTAssertEqual(MacPlace.shown(signedIn: true, kids: false), MacPlace.allCases)
+        XCTAssertEqual(MacPlace.shown(signedIn: true, kids: true), [.playback, .languages, .subtitles, .privacy])
+        XCTAssertEqual(MacPlace.shown(signedIn: false, kids: false), [.languages])
+    }
+
+    /// The style sheet is the one place these are decided.
+    func testTheAccountPagesStandWhereTheWebsDo() throws {
+        let sheet = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"), encoding: .utf8)
+        XCTAssertTrue(sheet.contains("--block: min(100% - 2 * var(--edge), max(77.5vw, 1000px), 1350px)"))
+        XCTAssertTrue(sheet.contains("grid-template-columns: 27.5% minmax(0, 1fr); column-gap: 32px;"))
+        XCTAssertEqual(MacAccount.block(960), 888, accuracy: 0.01)
+        XCTAssertEqual(MacAccount.block(1440), 1116, accuracy: 0.01)
+        XCTAssertEqual(MacAccount.block(1920), 1350, accuracy: 0.01)
+    }
+
+    func testAProfileMovesOnlyWhereTheServerWouldLetIt() {
+        func one(_ id: String, main: Bool) -> Profile { Profile(hasPin: false, id: id, kids: false, main: main, name: id) }
+        XCTAssertEqual(macMayMove([one("a", main: true), one("b", main: false)]).map(\.id), ["b"])
+        XCTAssertTrue(macMayMove([one("b", main: false)]).isEmpty, "the only profile stays")
+        XCTAssertEqual(macPlausibleEmail(" a@b.c "), "a@b.c")
+        for wrong in ["", "a", "@b", "a@", "a@b@c", "a b@c"] { XCTAssertNil(macPlausibleEmail(wrong), wrong) }
+    }
+
+    func testACopyOfTheAccountIsKeptBesideAnEarlierOne() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertTrue(macKeepFile("copy.json", Data("one".utf8), in: folder))
+        XCTAssertTrue(macKeepFile("copy.json", Data("two".utf8), in: folder))
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("copy.json"), encoding: .utf8), "one")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("copy-2.json"), encoding: .utf8), "two")
+        XCTAssertFalse(macKeepFile("copy.json", Data(), in: folder.appendingPathComponent("missing")))
+        XCTAssertEqual(macDay(Date(timeIntervalSince1970: 0)), "1970-01-01")
+    }
+
+    /// Nobody is asked for a password to change a language: the devices are asked for when their place
+    /// is opened and not before.
+    @MainActor
+    func testTheDevicesAreAskedForWhenTheirPlaceIsOpened() async throws {
+        for (place, asks) in [(MacPlace.languages, false), (.devices, true)] {
+            let shell = MacFakeShell()
+            shell.seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Alex")]
+            shell.seen.active = "p1"
+            let window = hosted(MacSettingsView(shell: shell, seen: shell.seen, place: .constant(place)), CGSize(width: 1000, height: 700))
+            defer { window.orderOut(nil) }
+            let read = try await until { shell.askedPaths.contains("/v1/languages") && (!asks || shell.askedPaths.contains("/v1/devices")) }
+            XCTAssertTrue(read)
+            XCTAssertEqual(shell.askedPaths.contains("/v1/devices"), asks)
+        }
+    }
+
     @MainActor
     func testViewerCopyKeepsEditorialDescriptionsAndOmitsConnectionDetails() throws {
         var title = TitleDetail.with {
@@ -1300,7 +1364,14 @@ final class MacTests: XCTestCase {
                 ]
             })
             seen.route = RouteTarget(screen: .settings, target: .screen)
-            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 1100), name: "mac-settings-devices-\(language)-1280x1100")
+            try await renderPNG(MacAppView(shell: shell), size: CGSize(width: 1280, height: 1100), name: "mac-settings-\(language)-1280x1100")
+            for place in MacPlace.allCases {
+                let page = MacShellScaffold(shell: shell, seen: seen, bleeds: true) {
+                    MacSettingsView(shell: shell, seen: seen, place: .constant(place))
+                }
+                .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
+                try await renderPNG(page, size: CGSize(width: 1280, height: 1100), name: "mac-settings-\(place)-\(language)-1280x1100")
+            }
         }
     }
 }

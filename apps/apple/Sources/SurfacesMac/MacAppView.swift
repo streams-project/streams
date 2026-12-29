@@ -13,6 +13,10 @@ public struct MacAppView: SwiftUI.View {
     @State private var email = ""
     /// Kept here, so what was found is still there after a title was opened from it.
     @State private var search = MacSearch()
+    /// The place of the account pages that is open, which a profile opened from them comes back to.
+    @State private var place = MacPlace.account
+    /// What the account pages sent the viewer to the page of faces for.
+    @State private var sent: MacSent?
     private let fillsScreen: Bool
 
     public init(shell: Shell, fillsScreen: Bool = false) {
@@ -54,6 +58,9 @@ public struct MacAppView: SwiftUI.View {
         .onChange(of: seen.route) { _, now in
             let stays = now?.target == .title || now?.target == .watch || now?.screen == .search
             if !stays { search.clear() }
+            // The account pages start from the first place, unless a profile was opened from them.
+            if now?.screen != .settings && !(now?.target == .profiles && sent != nil) { place = .account }
+            if now?.target != .profiles { sent = nil }
         }
         .onChange(of: seen.notices) { _, _ in
             guard let notice = seen.macNotice, !notice.isEmpty else { return }
@@ -78,7 +85,7 @@ public struct MacAppView: SwiftUI.View {
         case .activate:
             MacActivateView(shell: shell, seen: seen)
         case .profiles:
-            MacProfilesView(shell: shell, seen: seen)
+            MacProfilesView(shell: shell, seen: seen, sent: sent) { shell.back() }
         case .title:
             MacTitleView(shell: shell, seen: seen)
         case .watch:
@@ -127,7 +134,10 @@ public struct MacAppView: SwiftUI.View {
                 case .notifications:
                     MacNotificationsView(shell: shell, seen: seen)
                 case .settings:
-                    MacSettingsView(shell: shell, seen: seen)
+                    MacSettingsView(shell: shell, seen: seen, place: $place) { what in
+                        sent = what
+                        shell.go(Address.profiles)
+                    }
                 case .help:
                     MacHelpView(shell: shell, seen: seen)
                 default:
@@ -152,7 +162,7 @@ func macSaysItself(_ route: RouteTarget?) -> Bool {
 /// True for the pages of rows, whose first picture runs up under the chrome.
 func macBleeds(_ route: RouteTarget?) -> Bool {
     switch route?.screen {
-    case .search, .notifications, .settings, .help: false
+    case .search, .notifications: false
     default: true
     }
 }

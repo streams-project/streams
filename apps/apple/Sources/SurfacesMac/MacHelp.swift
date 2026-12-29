@@ -21,271 +21,369 @@ enum MacHelpPage: Equatable {
     }
 }
 
-private enum HelpContent {
-    case home(HelpHome), results(HelpResults), reading(String, [HelpSection], [Contract.HelpLink])
-    case loading, failed
-}
-
+/// Help: the centre's list of articles, one article, one policy, and what a search found. These are the
+/// web's own pages (`apps/web/src/surfaces/help.rs`), number for number, in the account pages' cards.
 struct MacHelpView: SwiftUI.View {
+    /// The most the column is, and what is between two parts of it.
+    private static let column: CGFloat = 880
+    private static let between: CGFloat = 24
+
     let shell: Shell
     let seen: Seen
     @State private var query = ""
-    @State private var history: [MacHelpPage] = []
-    @State private var content = HelpContent.loading
-    @State private var retry = 0
+    /// The pages opened over the first one, the last of them in view.
+    @State private var opened: [MacHelpPage] = []
+    @State private var home: HelpHome?
+    @State private var off = false
+    @State private var found: HelpResults?
+    @State private var reading: (title: String, updated: String, sections: [HelpSection], related: [Contract.HelpLink])?
+    @State private var missing = false
+    @State private var unfolded: Set<Int> = []
+    @State private var hello: Hello?
     @State private var checking = false
-    @State private var result: String?
+    @State private var checked: String?
+    @FocusState private var typing: Bool
 
-    private var page: MacHelpPage {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return history.last ?? (term.isEmpty ? .home : .results(term))
-    }
+    private var page: MacHelpPage { opened.last ?? .home }
 
     var body: some SwiftUI.View {
-        let request = page.path(language: seen.language)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if history.isEmpty {
-                    header
-                } else {
-                    Button { history.removeLast() } label: {
-                        Label(seen.say("help.back"), systemImage: "chevron.backward")
-                            .font(BrandFont.of(14, 600))
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
-                }
-
-                switch content {
-                case .home(let home):
-                    catalogue(home)
-                case .results(let matches):
-                    if matches.articles.isEmpty {
-                        Text(seen.say("error.not_found")).foregroundStyle(Muted)
+        GeometryReader { geo in
+            let wide = min(geo.size.width - 2 * macPageMargin(for: geo.size.width), Self.column)
+            MacAccountScroll {
+                VStack(alignment: .leading, spacing: 0) {
+                    MacMenuLine(drawing: .shared("icon_back"), word: seen.say("common.back"), act: back)
+                        .keyboardShortcut(.escape, modifiers: [])
+                        .padding(.leading, -12)
+                        .padding(.bottom, 16)
+                        .accessibilityIdentifier("help.back")
+                    MacPageName(words: reading?.title ?? seen.say("help.centre"))
+                    if page == .home {
+                        centre
+                    } else if missing {
+                        said("error.not_found")
+                    } else if let reading {
+                        if !reading.updated.isEmpty { intro(reading.updated) }
+                        article(reading.sections)
+                        if !reading.related.isEmpty { links(reading.related).padding(.top, 32) }
                     } else {
-                        panel { articles(matches.articles, summaries: true) }
-                    }
-                case .reading(let title, let sections, let related):
-                    Text(title).font(BrandFont.of(30, 800)).accessibilityAddTraits(.isHeader)
-                    reading(sections)
-                    if !related.isEmpty { panel { articles(related) } }
-                case .loading:
-                    ProgressView().frame(maxWidth: .infinity)
-                case .failed:
-                    Button(seen.say("problem.retry")) { retry += 1 }
-                }
-
-                HStack(spacing: 14) {
-                    Image(systemName: "wifi")
-                    Text(result ?? seen.say("help.network")).font(BrandFont.of(14, 500))
-                    Spacer()
-                    if checking { ProgressView().controlSize(.small) }
-                    Button(seen.say("help.check"), action: runCheck)
-                        .buttonStyle(.plain)
-                        .font(BrandFont.of(14, 700))
-                        .padding(.horizontal, 18)
-                        .frame(height: 38)
-                        .macGlass(Corner.button)
-                        .disabled(checking)
-                }
-                .padding(.vertical, 10)
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 24)
-            .frame(maxWidth: history.isEmpty ? 1040 : 800, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .id(history.last?.path(language: seen.language))
-        .task(id: "\(request)#\(retry)") {
-            let destination = page
-            content = .loading
-            let next: HelpContent?
-            switch destination {
-            case .home:
-                next = await shell.read(request, as: HelpHome.self).map(HelpContent.home)
-            case .results:
-                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-                next = await shell.read(request, as: HelpResults.self).map(HelpContent.results)
-            case .article:
-                next = await shell.read(request, as: HelpArticle.self).map { .reading($0.title, $0.sections, $0.related) }
-            case .policy:
-                next = await shell.read(request, as: HelpPolicy.self).map { .reading($0.title, $0.sections, []) }
-            }
-            guard !Task.isCancelled, page == destination else { return }
-            content = next ?? .failed
-        }
-    }
-
-    private var header: some SwiftUI.View {
-        VStack(spacing: 14) {
-            Text(seen.say("help.centre")).font(BrandFont.of(34, 800)).accessibilityAddTraits(.isHeader)
-            Text(seen.say("help.intro")).font(BrandFont.of(15, 400)).foregroundStyle(Muted)
-            HStack(spacing: 12) {
-                Icon("icon_search", 18, tint: Muted)
-                TextField(seen.say("nav.search"), text: $query).textFieldStyle(.plain).font(BrandFont.of(16, 500))
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).says(seen.say("common.cancel"))
-                }
-            }
-            .padding(.horizontal, 18)
-            .frame(maxWidth: 600, minHeight: 46)
-            .macGlass(Corner.button)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func panel<C: SwiftUI.View>(@ViewBuilder _ children: () -> C) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 12) { children() }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(white: 0.105), in: MacRounded(Corner.panel))
-            .macRim(Corner.panel)
-    }
-
-    private func catalogue(_ home: HelpHome) -> some SwiftUI.View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: 2), spacing: 18) {
-            if !home.popular.isEmpty {
-                panel {
-                    Text(seen.say("help.title")).font(BrandFont.of(18, 700)).accessibilityAddTraits(.isHeader)
-                    articles(home.popular)
-                }
-            }
-            ForEach(home.topics, id: \.id) { topic in
-                panel {
-                    Text(topic.title).font(BrandFont.of(18, 700)).accessibilityAddTraits(.isHeader)
-                    ForEach(topic.groups, id: \.id) { group in
-                        DisclosureGroup {
-                            articles(group.articles)
-                        } label: {
-                            Text(group.title).font(BrandFont.of(15, 500))
-                        }
-                        .disclosureGroupStyle(HelpDisclosureStyle())
+                        said("say.loading")
                     }
                 }
+                .frame(width: wide, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            if !home.policies.isEmpty {
-                panel {
-                    Text(seen.say("help.policies")).font(BrandFont.of(18, 700)).accessibilityAddTraits(.isHeader)
-                    ForEach(home.policies, id: \.id) { policy in
-                        row(policy.title, "", .policy(policy.id))
-                    }
-                }
-            }
+            .id(page.path(language: ""))
         }
-    }
-
-    private func articles(_ links: [Contract.HelpLink], summaries: Bool = false) -> some SwiftUI.View {
-        ForEach(links, id: \.slug) { link in
-            row(link.title, summaries ? link.summary : "", .article(link.slug))
+        .background(Back)
+        .task(id: seen.language) {
+            async let greeting = shell.read("/v1/hello", as: Hello.self)
+            home = await shell.read(MacHelpPage.home.path(language: seen.language), as: HelpHome.self)
+            off = home == nil
+            hello = await greeting
         }
-    }
-
-    private func row(_ title: String, _ summary: String, _ destination: MacHelpPage) -> some SwiftUI.View {
-        Button { history.append(destination) } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(BrandFont.of(14, 500))
-                    if !summary.isEmpty { Text(summary).font(BrandFont.of(13, 400)).foregroundStyle(Muted) }
-                }
-                Spacer()
-                Image(systemName: "chevron.forward").font(.caption).foregroundStyle(Muted)
-            }
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .says(title)
-    }
-
-    private func reading(_ sections: [HelpSection]) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                if section.hasTitle { Text(section.title).font(BrandFont.of(20, 700)).accessibilityAddTraits(.isHeader) }
-                ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
-                    ForEach(Array(block.lines.enumerated()), id: \.offset) { index, line in
-                        HStack(alignment: .firstTextBaseline) {
-                            if block.kind == .steps { Text(number(index + 1) + ".") }
-                            if block.kind == .list { Text("•") }
-                            Text(marked(line, heading: block.kind == .heading)).lineSpacing(4)
-                        }
-                    }
-                }
-            }
-        }
-        .textSelection(.enabled)
+        .task(id: page.path(language: seen.language)) { await read(page) }
         .environment(\.openURL, OpenURLAction { url in
-            if url.scheme == "streams-help" {
-                let key = url.lastPathComponent
-                history.append(url.host == "legal" ? .policy(key) : .article(key))
-                return .handled
+            guard url.scheme == Self.scheme else {
+                return ["https", "mailto"].contains(url.scheme) ? .systemAction : .discarded
             }
-            return ["https", "mailto"].contains(url.scheme) ? .systemAction : .discarded
+            let key = url.lastPathComponent
+            switch url.host {
+            case "article": open(.article(key))
+            case "legal": open(.policy(key))
+            default: opened = []
+            }
+            return .handled
         })
     }
 
-    private func marked(_ line: HelpLine, heading: Bool) -> AttributedString {
-        var text = AttributedString()
+    // MARK: Moving between the pages
+
+    private func open(_ next: MacHelpPage) {
+        guard next != page else { return }
+        reading = nil
+        missing = false
+        unfolded = []
+        opened.append(next)
+    }
+
+    /// A page goes back to the one it was opened from, what was found goes back to the whole list, and
+    /// the whole list goes back to where the viewer came from.
+    private func back() {
+        if !opened.isEmpty {
+            reading = nil
+            missing = false
+            unfolded = []
+            opened.removeLast()
+        } else if found != nil {
+            found = nil
+            query = ""
+        } else {
+            shell.back()
+        }
+    }
+
+    private func read(_ wanted: MacHelpPage) async {
+        let path = wanted.path(language: seen.language)
+        switch wanted {
+        case .home, .results: return
+        case .article:
+            let answer = await shell.read(path, as: HelpArticle.self)
+            guard !Task.isCancelled, page == wanted else { return }
+            reading = answer.map { ($0.title, "", $0.sections, $0.related) }
+        case .policy:
+            let answer = await shell.read(path, as: HelpPolicy.self)
+            guard !Task.isCancelled, page == wanted else { return }
+            reading = answer.map { ($0.title, $0.updated, $0.sections, []) }
+        }
+        missing = reading == nil
+    }
+
+    private func look() {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else {
+            found = nil
+            return
+        }
+        Task {
+            if let answer = await shell.read(MacHelpPage.results(words).path(language: seen.language), as: HelpResults.self) {
+                found = answer
+            }
+        }
+    }
+
+    // MARK: The first page
+
+    @ViewBuilder private var centre: some SwiftUI.View {
+        intro(seen.say("help.intro"))
+        search.padding(.vertical, Self.between)
+        if let found {
+            if found.articles.isEmpty { said("error.not_found") } else { links(found.articles) }
+        } else if off {
+            said("help.off")
+        } else if let home {
+            if !home.popular.isEmpty { links(home.popular) }
+            ForEach(home.topics, id: \.id) { topic in
+                MacPartName(words: topic.title)
+                ForEach(Array(topic.groups.enumerated()), id: \.element.id) { at, group in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !group.title.isEmpty {
+                            Text(group.title)
+                                .line(14, 500, high: 21)
+                                .foregroundStyle(.white.opacity(MacAccount.soft))
+                                .padding(.bottom, 12)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        links(group.articles)
+                    }
+                    .padding(.top, at > 0 ? Self.between : 0)
+                }
+            }
+            if !home.policies.isEmpty {
+                MacPartName(words: seen.say("help.policies"))
+                MacCard {
+                    ForEach(Array(home.policies.enumerated()), id: \.element.id) { at, policy in
+                        MacAccountRow(name: policy.title) { open(.policy(policy.id)) }.parted(at > 0)
+                    }
+                }
+            }
+        } else {
+            said("say.loading")
+        }
+        tools.padding(.top, 32)
+    }
+
+    private var search: some SwiftUI.View {
+        HStack(spacing: 16) {
+            MacDrawn(drawing: .shared("icon_search"))
+            TextField("", text: $query, prompt: Text(seen.say("nav.search")).foregroundStyle(Muted))
+                .textFieldStyle(.plain)
+                .font(BrandFont.of(17))
+                .foregroundStyle(.white)
+                .tint(.white)
+                .focused($typing)
+                .onSubmit(look)
+                .accessibilityLabel(seen.say("nav.search"))
+            MacSmallButton(word: seen.say("nav.search"), act: look)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .frame(height: 56)
+        .contentShape(Rectangle())
+        .onTapGesture { typing = true }
+        .overlay {
+            MacRounded(Corner.field)
+                .strokeBorder(typing ? Color.white : MacAccount.line, lineWidth: typing ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var tools: some SwiftUI.View {
+        let email = hello.map { $0.brand.supportEmail.trimmingCharacters(in: .whitespaces) } ?? ""
+        return MacCard {
+            MacAccountRow(drawing: .globe, name: seen.say("help.check"), help: checked ?? seen.say("help.check.hint"), act: check)
+                .disabled(checking)
+            MacRowWords(name: seen.say("help.contact")) {
+                MacDrawn(drawing: .mail)
+            } end: {
+                EmptyView()
+            } under: {
+                MacRowHelp(words: email.isEmpty
+                    ? Text(seen.say("help.contact.none"))
+                    : Text(macFallbackWord(seen, "help.contact.hint", "") + " ") + Text(address(email)))
+            }
+            .parted()
+        }
+    }
+
+    private func address(_ email: String) -> AttributedString {
+        var words = AttributedString("\u{2068}\(email)\u{2069}")
+        words.link = URL(string: "mailto:\(email)")
+        words.underlineStyle = .single
+        return words
+    }
+
+    private func links(_ all: [Contract.HelpLink]) -> some SwiftUI.View {
+        MacCard {
+            ForEach(Array(all.enumerated()), id: \.element.slug) { at, link in
+                MacAccountRow(name: link.title, help: link.summary) { open(.article(link.slug)) }.parted(at > 0)
+            }
+        }
+    }
+
+    private func intro(_ words: String) -> some SwiftUI.View {
+        Text(words)
+            .line(16, high: 24)
+            .foregroundStyle(.white.opacity(MacAccount.soft))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// One quiet line where a list would be.
+    private func said(_ key: String) -> some SwiftUI.View { intro(seen.say(key)).padding(.vertical, 8) }
+
+    // MARK: An article
+
+    /// The parts of a page one after the other. Folded ones that follow each other share a card.
+    private func article(_ sections: [HelpSection]) -> some SwiftUI.View {
+        ForEach(Self.runs(sections), id: \.first) { run in
+            if sections[run[0]].folded {
+                MacCard {
+                    ForEach(run, id: \.self) { at in
+                        let open = unfolded.contains(at)
+                        MacAccountRow(name: sections[at].title, end: .fold(open)) { unfolded.formSymmetricDifference([at]) }
+                            .parted(at != run[0])
+                        if open {
+                            text(sections[at], titled: false)
+                                .padding(.horizontal, MacAccount.side)
+                                .padding(.bottom, MacAccount.side)
+                        }
+                    }
+                }
+                .padding(.top, 32)
+            } else {
+                text(sections[run[0]], titled: true).padding(.top, Self.between)
+            }
+        }
+    }
+
+    /// The places of the parts, those that are folded together in one run.
+    static func runs(_ sections: [HelpSection]) -> [[Int]] {
+        sections.indices.reduce(into: []) { runs, at in
+            if sections[at].folded, let last = runs.last?.last, sections[last].folded {
+                runs[runs.count - 1].append(at)
+            } else {
+                runs.append([at])
+            }
+        }
+    }
+
+    private func text(_ section: HelpSection, titled: Bool) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 16) {
+            if titled, !section.title.isEmpty {
+                Text(section.title)
+                    .line(20, 600, high: 28)
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
+                switch block.kind {
+                case .heading:
+                    ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
+                        written(line, 18, 600, high: 27, strength: 1).padding(.top, 8).accessibilityAddTraits(.isHeader)
+                    }
+                case .steps, .list:
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(block.lines.enumerated()), id: \.offset) { at, line in
+                            HStack(alignment: .top, spacing: 0) {
+                                Text(block.kind == .steps ? number(at + 1) + "." : "•")
+                                    .line(16, high: 26)
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .frame(width: 28, alignment: .leading)
+                                written(line, 16, 400, high: 26)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                case .note:
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in written(line, 14, 400, high: 21) }
+                    }
+                    .padding(.horizontal, MacAccount.side)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(MacRounded(Corner.card).strokeBorder(MacAccount.line))
+                default:
+                    ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in written(line, 16, 400, high: 26) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    private static let scheme = "help-page"
+
+    private func written(_ line: HelpLine, _ size: CGFloat, _ weight: Int, high: CGFloat, strength: CGFloat = 0.85) -> some SwiftUI.View {
+        var words = AttributedString()
         for run in line.runs {
             var part = AttributedString(run.text)
-            part.font = BrandFont.of(heading ? 18 : 16, heading || run.bold ? 700 : 400)
-            if run.link.hasPrefix(Address.help + "/article/") || run.link.hasPrefix(Address.help + "/legal/") {
-                part.link = URL(string: "streams-help://" + run.link.dropFirst(Address.help.count + 1))
-            } else if run.link.hasPrefix("https://") || run.link.hasPrefix("mailto:") {
-                part.link = URL(string: run.link)
+            part.font = BrandFont.of(size, run.bold ? 600 : weight)
+            part.foregroundColor = .white.opacity(run.bold ? 1 : strength)
+            if let url = Self.leads(run.link) {
+                part.link = url
+                part.foregroundColor = .white
+                part.underlineStyle = .single
             }
-            text += part
+            words += part
         }
-        return text
+        return Text(words)
+            .line(size, weight, high: high)
+            .tint(.white)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func runCheck() {
+    /// Where a link in the help text leads: a page of Help, or out of the app.
+    static func leads(_ link: String) -> URL? {
+        if link == Address.help || link.hasPrefix(Address.help + "/") {
+            let rest = link.dropFirst(Address.help.count).drop { $0 == "/" }
+            return URL(string: "\(scheme)://" + (rest.contains("/") ? String(rest) : "centre"))
+        }
+        return link.hasPrefix("https://") || link.hasPrefix("mailto:") ? URL(string: link) : nil
+    }
+
+    private func check() {
+        guard !checking else { return }
         checking = true
-        result = nil
+        checked = nil
         let started = Date()
         Task {
-            let reply = await shell.read("/v1/ready")
+            let answered = await shell.read("/v1/hello") != nil
             let ms = max(1, Int(Date().timeIntervalSince(started) * 1000))
-            if reply != nil {
-                result = macFallbackWord(seen, "help.check.ok", "{brand} answered in {ms} ms.")
-                    .fill("brand", seen.brand)
-                    .fill("ms", ms)
-            } else {
-                result = macFallbackWord(seen, "help.check.fail", "{brand} did not answer.")
-                    .fill("brand", seen.brand)
-            }
+            checked = answered
+                ? macFallbackWord(seen, "help.check.ok", "").fill("ms", ms)
+                : macFallbackWord(seen, "help.check.fail", "")
             checking = false
-        }
-    }
-}
-
-private struct HelpDisclosureStyle: DisclosureGroupStyle {
-    func makeBody(configuration: Configuration) -> some SwiftUI.View {
-        Button {
-            configuration.isExpanded.toggle()
-        } label: {
-            HStack {
-                configuration.label
-                Spacer()
-                Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.forward")
-                    .font(.caption).foregroundStyle(Muted)
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityRepresentation {
-            DisclosureGroup(isExpanded: configuration.$isExpanded) {
-                EmptyView()
-            } label: {
-                configuration.label
-            }
-            .disclosureGroupStyle(.automatic)
-        }
-        if configuration.isExpanded {
-            configuration.content.padding(.leading, 14)
         }
     }
 }

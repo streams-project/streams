@@ -148,7 +148,8 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         return ZStack {
             HStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    if focused {
+                    // The account pages and Help have a way back of their own, over what they list.
+                    if searchField != nil {
                         mark("icon_back", says: macFallbackWord(seen, "common.back", "Back"), id: "nav.back") { shell.back() }
                     }
                     Button { shell.go(Address.home) } label: {

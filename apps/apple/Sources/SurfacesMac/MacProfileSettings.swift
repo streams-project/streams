@@ -188,23 +188,22 @@ struct MacProfileSettings: SwiftUI.View {
 
     private var all: some SwiftUI.View {
         VStack(alignment: .leading, spacing: 32) {
-            card {
+            MacCard {
                 row("edit", person.name, seen.say("profile.settings.edit"), act: { turn(.edit) }) {
                     face(person, 40)
                 }
-                line
                 row(
                     "lock",
                     seen.say(person.hasPin_p ? "profile.lock.remove" : "profile.lock"),
                     person.hasPin_p ? nil : seen.say("profile.settings.lock"),
                     act: { turn(.password) }
-                ) { mark(person.hasPin_p ? "lock.open" : "lock") }
+                ) { MacDrawn(drawing: .shared(person.hasPin_p ? "icon_lock_open" : "icon_locked")) }
+                    .parted()
             }
-            card {
-                row("language", seen.say("profile.language"), spoken, act: { turn(.language) }) { mark("globe") }
+            MacCard {
+                row("language", seen.say("profile.language"), spoken, act: { turn(.language) }) { MacDrawn(drawing: .globe) }
                 if let age {
-                    line
-                    row("age", age.name, age.help, act: nil) { mark("person") }
+                    row("age", age.name, age.help, act: nil) { MacDrawn(drawing: .shared("icon_person")) }.parted()
                 }
             }
             if let trouble { MacTrouble(words: trouble) }
@@ -341,26 +340,13 @@ struct MacProfileSettings: SwiftUI.View {
     private var speech: some SwiftUI.View {
         VStack(alignment: .leading, spacing: 24) {
             if let trouble { MacTrouble(words: trouble) }
-            card {
+            MacCard {
                 ForEach(Array(languages.enumerated()), id: \.element.code) { place, language in
                     let on = person.hasLanguage && person.language == language.code
-                    if place > 0 { line }
-                    Button {
+                    MacAccountRow(name: language.name, end: on ? .chosen : .nothing, pick: true) {
                         if on { turn(.all) } else { send(ProfileUpdate.with { $0.language = language.code }) }
-                    } label: {
-                        HStack {
-                            Text(language.name).brand(17, 500).foregroundStyle(.white)
-                            Spacer(minLength: 0)
-                            if on { Icon("icon_check", 18, tint: .white) }
-                        }
-                        .padding(.horizontal, 20)
-                        .frame(height: 60)
-                        .background(Color.white.opacity(hovered == language.code ? 0.05 : 0))
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .onHover { hovered = $0 ? language.code : nil }
-                    .says(language.name, on: on)
+                    .parted(place > 0)
                 }
             }
         }
@@ -518,55 +504,20 @@ struct MacProfileSettings: SwiftUI.View {
         )
     }
 
-    private func mark(_ name: String) -> some SwiftUI.View {
-        Image(systemName: name)
-            .font(.system(size: 20, weight: .regular))
-            .foregroundStyle(.white)
-            .frame(width: 40, height: 40)
-            .accessibilityHidden(true)
-    }
-
-    private var line: some SwiftUI.View {
-        Rectangle().fill(Color.white.opacity(0.10)).frame(height: 1).padding(.horizontal, 20)
-    }
-
-    private func card(@ViewBuilder _ rows: () -> some SwiftUI.View) -> some SwiftUI.View {
-        VStack(spacing: 0, content: rows)
-            .background(Plate)
-            .clipShape(MacRounded(Corner.card))
-            .overlay(MacRounded(Corner.card).strokeBorder(Color.white.opacity(0.08)))
-    }
-
     @ViewBuilder private func row(
         _ id: String, _ name: String, _ help: String?, act: (() -> Void)?,
         @ViewBuilder lead: () -> some SwiftUI.View
     ) -> some SwiftUI.View {
-        let drawn = HStack(spacing: 16) {
-            lead()
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name).brand(18, 500).foregroundStyle(.white).lineLimit(1)
-                if let help { Text(help).brand(14).foregroundStyle(Muted) }
-            }
-            Spacer(minLength: 0)
-            if act != nil {
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Muted)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(.horizontal, 20)
-        .frame(minHeight: 88)
-        .background(Color.white.opacity(act != nil && hovered == id ? 0.05 : 0))
-        .contentShape(Rectangle())
         if let act {
-            Button(action: act) { drawn }
-                .buttonStyle(.plain)
-                .onHover { hovered = $0 ? id : nil }
-                .saysItsWords()
-                .accessibilityIdentifier("profile.row.\(id)")
+            Button(action: act) {
+                MacRowWords(name: name, help: help, lead: lead) { MacRowMark(end: .onward) }
+            }
+            .buttonStyle(MacRowStyle())
+            .saysItsWords()
+            .accessibilityIdentifier("profile.row.\(id)")
         } else {
-            drawn
+            MacRowWords(name: name, help: help, lead: lead) { EmptyView() }
+                .accessibilityElement(children: .combine)
         }
     }
 
