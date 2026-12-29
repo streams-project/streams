@@ -375,7 +375,7 @@ impl<'a> PageContext<'a> {
         &self,
         mut cand_items: Vec<&'b CatalogItem>,
     ) -> Vec<(&'b CatalogItem, Vec<f32>)> {
-        server_catalog::quality::sort_by_quality(&mut cand_items);
+        self.catalog.sort_by_quality(&mut cand_items);
         cand_items.truncate(MEMBER_POOL);
         if !self.session.is_empty() && cand_items.len() > 60 {
             let kept: Vec<&CatalogItem> = cand_items

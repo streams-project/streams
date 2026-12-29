@@ -239,17 +239,59 @@ pub fn load_catalog(files: &crate::manifest::DataFiles) -> Result<CatalogMap> {
         }
     }
 
+    let mut shelves = load_shelves(&conn, id_col)?;
     apply_popularity_overlay(&mut map, files);
+    apply_popularity_overlay(&mut shelves.aside, files);
     apply_awards(&mut map, files);
     let judged = apply_categories(&mut map, files);
-    let mut catalog = Catalog::new(map);
+    let mut catalog = Catalog::with_shelves(map, shelves);
     catalog.judged = judged;
     info!(
-        "Catalog loaded: {} items, {} on the chart list",
+        "Catalog loaded: {} items, {} more for search, {} on the chart list",
         catalog.len(),
+        catalog.findable().count() - catalog.len(),
         catalog.chart_keys.len()
     );
     Ok(catalog)
+}
+
+/// What the builder decided: who vouches how strongly for a title, and what stands aside from the
+/// rows. A set without those columns or that view loads as before, with nothing aside.
+fn load_shelves(conn: &Connection, id_col: &str) -> Result<Shelves> {
+    let has = |sql: &str| conn.query_row(sql, [], |_| Ok(())).is_ok();
+    let mut shelves = Shelves::default();
+    if !has("SELECT 1 FROM pragma_table_info('catalog') WHERE name = 'proof'") {
+        return Ok(shelves);
+    }
+    let views: &[&str] = if has("SELECT 1 FROM sqlite_master WHERE name = 'catalog_search'") {
+        &["catalog", "catalog_search"]
+    } else {
+        &["catalog"]
+    };
+    for view in views {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT media_type, {id_col}, proof, shelf = 'soon' FROM {view} WHERE proof IS NOT NULL"
+        ))?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let key = item_key(row.get_ref(0)?.as_str()?, row.get::<_, i64>(1)? as u32);
+            shelves.proof.insert(key, row.get::<_, f64>(2)? as f32);
+            if row.get::<_, Option<bool>>(3)?.unwrap_or(false) {
+                shelves.soon.insert(key);
+            }
+        }
+    }
+    if views.len() == 2 {
+        let (sql, _) = catalog_sql(conn)?;
+        let sql = sql.replace("FROM catalog", "FROM catalog_search");
+        for item in read_catalog(conn, &sql, None)? {
+            // nothing adult is found by name either, whatever a set says
+            if !item.adult {
+                shelves.aside.insert(item.id, item);
+            }
+        }
+    }
+    Ok(shelves)
 }
 
 /// Create a shared, atomically-swappable catalog pointer.

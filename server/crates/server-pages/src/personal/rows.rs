@@ -168,9 +168,7 @@ impl<'a> PageContext<'a> {
                     None => 0.0,
                 };
                 Some((
-                    cosine_sim(taste, &v)
-                        + fit
-                        + 0.25 * (server_catalog::quality::item_quality(i) / 35.0).min(1.5),
+                    cosine_sim(taste, &v) + fit + 0.25 * (self.catalog.quality(i) / 35.0).min(1.5),
                     i,
                 ))
             })
@@ -282,7 +280,7 @@ impl<'a> PageContext<'a> {
             .values()
             .filter(|i| self.matches_filters(i) && self.member_ok(i) && self.reliable(i))
             .collect();
-        server_catalog::quality::sort_by_quality(&mut v);
+        self.catalog.sort_by_quality(&mut v);
         v.into_iter().take(SCOPE_POOL).map(|i| i.id).collect()
     }
 
@@ -649,6 +647,7 @@ impl<'a> PageContext<'a> {
             .filter_map(|k| self.catalog.get(k))
             .filter(|i| {
                 !taken.contains(&i.id)
+                    && self.catalog.new_or_coming(i.id)
                     && self.matches_filters(i)
                     && i.has_poster()
                     && i.has_overview()
@@ -692,7 +691,11 @@ impl<'a> PageContext<'a> {
                     .get(&server_catalog::catalog::item_key(&f.media_type, f.id))
             })
             .filter(|i| {
-                self.matches_filters(i) && i.has_poster() && i.has_overview() && self.reliable(i)
+                self.catalog.new_or_coming(i.id)
+                    && self.matches_filters(i)
+                    && i.has_poster()
+                    && i.has_overview()
+                    && self.reliable(i)
             })
             .collect();
         items.sort_by(|a, b| {
@@ -752,6 +755,7 @@ impl<'a> PageContext<'a> {
             })
             .filter(|i| {
                 !taken.contains(&i.id)
+                    && self.catalog.new_or_coming(i.id)
                     && self.matches_filters(i)
                     && i.has_poster()
                     && i.has_overview()

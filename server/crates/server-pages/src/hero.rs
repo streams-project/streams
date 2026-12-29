@@ -6,11 +6,15 @@ use crate::genre_spec::{GenreSpec, SpecFacts};
 use crate::noise::session_uniform;
 use crate::page::{Tier, eligible};
 use server_catalog::DataSet;
+use server_catalog::quality::settled_rating;
 
 /// Candidates kept per surface and genre before the draw.
 const POOL_SIZE: usize = 50;
 const MIN_VOTE_AVERAGE: f32 = 6.5;
+/// For a set that does not say who vouches for its titles.
 const MIN_POPULARITY: f32 = 15.0;
+/// A banner is the loudest place there is, so somebody must vouch for its title well.
+const MIN_PROOF: f32 = 0.5;
 /// Formats that make poor hero banners.
 const EXCLUDED_GENRES: [&str; 5] = ["News", "Talk", "Soap", "Reality", "Documentary"];
 /// Most titles in a hero.
@@ -148,8 +152,13 @@ impl HeroPool {
             .catalog
             .values()
             .filter(|item| {
-                item.vote_average >= MIN_VOTE_AVERAGE
-                    && item.popularity >= MIN_POPULARITY
+                let known = if data.catalog.is_vouched() {
+                    data.catalog.proof(item.id) >= MIN_PROOF
+                        && settled_rating(item) >= MIN_VOTE_AVERAGE
+                } else {
+                    item.vote_average >= MIN_VOTE_AVERAGE && item.popularity >= MIN_POPULARITY
+                };
+                known
                     && item.has_backdrop()
                     && item.has_poster()
                     && item.has_overview()

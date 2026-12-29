@@ -166,7 +166,7 @@ impl<'a> PageContext<'a> {
                         .iter()
                         .take(10)
                         .filter_map(|id| self.catalog.get(id))
-                        .map(|i| server_catalog::quality::item_quality(i) / 35.0)
+                        .map(|i| self.catalog.quality(i) / 35.0)
                         .sum::<f32>()
                     / hits.len().min(10) as f32;
                 let (ex, xp) = score_of[&idx];
@@ -438,7 +438,7 @@ impl<'a> PageContext<'a> {
             let mass: f32 = items
                 .iter()
                 .take(15)
-                .map(|i| server_catalog::quality::item_quality(i))
+                .map(|i| self.catalog.quality(i))
                 .sum::<f32>()
                 / 15.0;
             let score = if has_taste {

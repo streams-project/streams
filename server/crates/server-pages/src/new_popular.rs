@@ -133,7 +133,8 @@ pub fn new_popular_rows(data: &DataSet, tier: Tier, today_days: i64) -> Vec<Row>
         .filter_map(|fresh| {
             let key = server_catalog::catalog::item_key(&fresh.media_type, fresh.id);
             let item = data.catalog.get(&key)?;
-            (eligible(tier, item, &data.profiles)
+            (data.catalog.new_or_coming(key)
+                && eligible(tier, item, &data.profiles)
                 && item.has_poster()
                 && (kids || !is_childrens_title(&data.kids_channels, item)))
             .then(|| Candidate::read(item, fresh, today_days))

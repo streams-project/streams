@@ -35,15 +35,7 @@ pub fn member_quality_for(
     item: &CatalogItem,
     facts: &crate::genre_spec::SpecFacts<'_>,
 ) -> bool {
-    // reality and children's pages take the lower gate: reality shows and children's series rarely collect the votes scripted dramas do
-    let lower = spec.is_some_and(|s| {
-        s.is_judged(facts)
-            || matches!(
-                s,
-                crate::genre_spec::GenreSpec::Reality | crate::genre_spec::GenreSpec::Kids(_)
-            )
-    });
-    if lower {
+    if is_niche(spec, facts) {
         item.vote_average >= 5.5
             && item.popularity >= 0.5
             && item.has_overview()
@@ -51,6 +43,35 @@ pub fn member_quality_for(
             && (item.has_backdrop())
     } else {
         server_catalog::quality::passes_member_quality(item)
+    }
+}
+
+/// Reality and children's pages take the lower gate, as pages with chosen members do: reality shows and children's series rarely collect the votes scripted dramas do.
+fn is_niche(
+    spec: Option<&crate::genre_spec::GenreSpec>,
+    facts: &crate::genre_spec::SpecFacts<'_>,
+) -> bool {
+    spec.is_some_and(|s| {
+        s.is_judged(facts)
+            || matches!(
+                s,
+                crate::genre_spec::GenreSpec::Reality | crate::genre_spec::GenreSpec::Kids(_)
+            )
+    })
+}
+
+/// The quality gate of a page for this set: by who vouches for a title when the set says so, else
+/// `member_quality_for`.
+pub fn page_member(
+    catalog: &server_catalog::CatalogMap,
+    spec: Option<&crate::genre_spec::GenreSpec>,
+    item: &CatalogItem,
+    facts: &crate::genre_spec::SpecFacts<'_>,
+) -> bool {
+    if catalog.is_vouched() {
+        catalog.row_member(item, is_niche(spec, facts))
+    } else {
+        member_quality_for(spec, item, facts)
     }
 }
 
@@ -97,8 +118,11 @@ impl<'a> PageContext<'a> {
 
     /// Vote count floor: a rating from a handful of votes says nothing. Known only for pulled titles (all of the
     /// quality pool); genre pages use a lower floor so small collections survive.
+    /// A judged set needs no floor: somebody vouches for each of its titles, and a rating counts
+    /// only as far as the votes behind it (see `quality::settled_rating`).
     pub(crate) fn reliable(&self, item: &CatalogItem) -> bool {
-        meets_vote_floor(item, self.genre_spec.is_some() || self.language.is_some())
+        self.catalog.is_vouched()
+            || meets_vote_floor(item, self.genre_spec.is_some() || self.language.is_some())
     }
 
     /// News, talk and soap never fill default rows (a page that asks for them keeps them); seasonal titles only
@@ -159,6 +183,6 @@ impl<'a> PageContext<'a> {
 
     /// The quality gate of this page (see `member_quality_for`).
     pub(crate) fn member_ok(&self, item: &CatalogItem) -> bool {
-        member_quality_for(self.genre_spec, item, &self.facts())
+        page_member(self.catalog, self.genre_spec, item, &self.facts())
     }
 }

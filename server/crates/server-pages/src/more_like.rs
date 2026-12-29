@@ -87,7 +87,11 @@ pub fn more_like_keys(data: &DataSet, tier: Tier, anchor: u32, limit: usize) -> 
                 return None;
             }
             let near = dot(&centre, &centred(data, data.vectors.index_of(key)?));
-            let known = (other.popularity.ln_1p() / 100f32.ln_1p()).clamp(0.0, 1.0);
+            let known = if data.catalog.is_vouched() {
+                data.catalog.proof(key)
+            } else {
+                (other.popularity.ln_1p() / 100f32.ln_1p()).clamp(0.0, 1.0)
+            };
             let rated = ((other.vote_average - 5.0) / 4.0).clamp(0.0, 1.0);
             Some((
                 near + POPULARITY_WEIGHT * known + RATING_WEIGHT * rated,

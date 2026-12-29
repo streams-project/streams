@@ -78,7 +78,7 @@ impl<'a> PageContext<'a> {
                     .map(|v| cosine_sim(&v, &e.embedding))
                     .unwrap_or(0.0);
                 pool.push((
-                    sim + 0.15 * (server_catalog::quality::item_quality(item) / 35.0).min(1.5),
+                    sim + 0.15 * (self.catalog.quality(item) / 35.0).min(1.5),
                     item.id,
                 ));
             }

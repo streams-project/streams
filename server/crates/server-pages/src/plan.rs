@@ -5,8 +5,7 @@ use server_catalog::DataSet;
 
 use crate::genre_spec::{GenreSpec, SpecFacts};
 use crate::page::{
-    Tier, audience_fits, eligible, genre_ok_with, language_matches, meets_vote_floor,
-    member_quality_for,
+    Tier, audience_fits, eligible, genre_ok_with, language_matches, meets_vote_floor, page_member,
 };
 
 /// The most rows any page shows.
@@ -55,8 +54,8 @@ pub fn page_cap(
                         && language_matches(language, &i.original_language)
                         && audience_fits(true, tier, &data.profiles, i)
                         && eligible(tier, i, &data.profiles)
-                        && server_catalog::quality::passes_member_quality(i)
-                        && meets_vote_floor(i, true)
+                        && data.catalog.row_member(i, false)
+                        && (data.catalog.is_vouched() || meets_vote_floor(i, true))
                 })
                 .count();
             (pool / (ROW_TITLES * SESSION_TURNOVER)).min(ROWS_CAP)
@@ -71,8 +70,8 @@ pub fn page_cap(
                         && genre_ok_with(Some(rule), &data.profiles, i, &facts)
                         && audience_fits(keeps, tier, &data.profiles, i)
                         && eligible(tier, i, &data.profiles)
-                        && member_quality_for(Some(rule), i, &facts)
-                        && meets_vote_floor(i, true)
+                        && page_member(&data.catalog, Some(rule), i, &facts)
+                        && (data.catalog.is_vouched() || meets_vote_floor(i, true))
                 })
                 .count();
             // a composed row costs the pool its first screen, and a judged niche or a child's

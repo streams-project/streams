@@ -48,8 +48,7 @@ impl<'a> PageContext<'a> {
                         None => 0.0,
                     };
                     cand.push((
-                        fit + 0.5 * *score
-                            + 0.1 * (server_catalog::quality::item_quality(it) / 35.0).min(1.5),
+                        fit + 0.5 * *score + 0.1 * (self.catalog.quality(it) / 35.0).min(1.5),
                         it,
                     ));
                 }
