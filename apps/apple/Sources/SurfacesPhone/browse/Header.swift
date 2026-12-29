@@ -102,7 +102,6 @@ struct Chip: Identifiable {
 /// `chip_end_radius`), every other corner takes `chip_radius`. Start and end follow the reading
 /// direction, so the group mirrors in Arabic and Hebrew.
 struct ChipRow: View {
-    @Environment(\.layoutDirection) private var layoutDirection
     let chips: [Chip]
     let shown: CGFloat
 
@@ -111,15 +110,16 @@ struct ChipRow: View {
         let high = grown(outline ? outlineHigh : chipHigh)
         let inner = Corner.chip
         let outer = min(Corner.chipEnd, high / 2)
-        let isRTL = layoutDirection == .rightToLeft
 
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 6) {
                 ForEach(Array(chips.enumerated()), id: \.element.id) { index, chip in
                     let first = index == 0
                     let last = index == chips.count - 1
-                    let leadRadius = outline ? inner : (isRTL ? (last ? outer : inner) : (first ? outer : inner))
-                    let trailRadius = outline ? inner : (isRTL ? (first ? outer : inner) : (last ? outer : inner))
+                    // `UnevenRoundedRectangle`'s leading and trailing corners mirror automatically
+                    // in right-to-left layouts; swapping them manually inverted them a second time.
+                    let leadRadius = outline ? inner : (first ? outer : inner)
+                    let trailRadius = outline ? inner : (last ? outer : inner)
                     let shape = UnevenRoundedRectangle(
                         topLeadingRadius: leadRadius,
                         bottomLeadingRadius: leadRadius,

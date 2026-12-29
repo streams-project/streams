@@ -55,7 +55,7 @@ struct Door: View {
 
                 ViewThatFits(in: .vertical) {
                     lower(words)
-                    ScrollView { lower(words) }
+                    ScrollView(.vertical, showsIndicators: false) { lower(words) }
                 }
                 .frame(maxHeight: .infinity, alignment: .bottom)
             }
@@ -75,7 +75,7 @@ struct Door: View {
                     Text(words["door.trending"] ?? "").brand(14, 700).foregroundStyle(quietInk)
                     TitleWordmark(
                         shell.pictures, logoURL: logo(title.images), title: title.name,
-                        box: CGSize(width: 240, height: 84), fontSize: 30
+                        box: CGSize(width: 240, height: 84), fontSize: 30, stand: .bottom
                     )
                 }
                 .accessibilityElement(children: .combine)

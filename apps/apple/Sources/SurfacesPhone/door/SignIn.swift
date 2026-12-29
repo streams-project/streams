@@ -57,7 +57,7 @@ struct SignIn: View {
             }
             .frame(height: topBarHeight)
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(heading(words))
                         .brand(30, 700)

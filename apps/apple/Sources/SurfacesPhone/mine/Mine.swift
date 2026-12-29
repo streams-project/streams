@@ -30,7 +30,7 @@ struct Mine: View {
                 head
                 if let screen {
                     ScrollViewReader { reader in
-                        ScrollView {
+                        ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: 0) {
                                 Color.clear.frame(height: 10).id("top")
                                 shelf(screen.sections, words)
@@ -77,7 +77,7 @@ struct Mine: View {
             .says(sayBoth(person?.name, seen.words["profile.settings"]))
             .padding(.leading, 12)
             Spacer(minLength: 8)
-            Bell(shell: shell, seen: seen).padding(.trailing, 4)
+            if seen.active != nil { Bell(shell: shell, seen: seen).padding(.trailing, 4) }
         }
         .frame(height: topBarHeight)
         .overlay(alignment: .bottom) { hairline.frame(height: 1).opacity(scrolled ? 1 : 0) }

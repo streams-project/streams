@@ -173,6 +173,7 @@ public struct GateView: View {
         GeometryReader { geo in
             let totalW = geo.size.width
             let totalH = geo.size.height
+            let topInset = geo.safeAreaInsets.top
             let bottomInset = geo.safeAreaInsets.bottom
 
             let wc = widthClass(totalW)
@@ -188,8 +189,9 @@ public struct GateView: View {
                 // Background base color
                 Back.ignoresSafeArea()
 
-                // Background Art & Fade
-                artArea(width: totalW, height: artHeight)
+                // Background Art & Fade (extends under the status bar to the top edge)
+                artArea(width: totalW, height: artHeight + topInset)
+                    .offset(y: -topInset)
 
                 // Title Logo and Line Block
                 titleBlock(width: totalW, blockBottom: blockBottom)
@@ -197,14 +199,14 @@ public struct GateView: View {
                 // Profiles Choose / Manage Label
                 labelBlock(width: totalW, row1Top: row1Top)
 
-                // Arc Sheet Background
-                arcSheet(width: totalW, height: totalH, apexY: sheetApex)
+                // Arc Sheet Background (extends under the bottom safe area to the foot)
+                arcSheet(width: totalW, height: totalH + bottomInset, apexY: sheetApex)
 
                 // Profile Grid
                 profileGrid(width: totalW, row1Top: row1Top, widthClass: wc)
             }
             .frame(width: totalW, height: totalH, alignment: .top)
-            .accessibilityHidden(!steps.isEmpty)
+            .unread(!steps.isEmpty)
             .overlay {
                 ZStack {
                     ForEach(Array(steps.enumerated()), id: \.offset) { at, step in
@@ -212,7 +214,7 @@ public struct GateView: View {
                             withAnimation(.easeOut(duration: 0.22)) { _ = steps.popLast() }
                         }
                         .id(step)
-                        .accessibilityHidden(at < steps.count - 1)
+                        .unread(at < steps.count - 1)
                         .transition(comes(from: .trailing, still))
                         .zIndex(Double(at))
                     }
@@ -284,8 +286,9 @@ public struct GateView: View {
 
         VStack(spacing: 8.2) {
             if let logoUrl {
-                Art(shell.pictures, logoUrl, box: CGSize(width: 167.4, height: 72.2), fit: true, says: activeTitle?.tile.name ?? "")
-                    .frame(maxWidth: 167.4, maxHeight: 72.2)
+                TitleWordmark(shell.pictures, logoURL: logoUrl, title: activeTitle?.tile.name ?? "", box: CGSize(width: 167.4, height: 72.2), fontSize: 20, stand: .center)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 220)
             } else if let titleName = activeTitle?.tile.name {
                 // The gate's art carousel behind this is decoration: the title it shows is named
                 // here, by its treatment or by these words.

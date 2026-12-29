@@ -21,12 +21,12 @@ struct Games: View {
             VStack(spacing: 0) {
                 TopBar(
                     server: seen.server, name: name, back: { shell.back() },
-                    bell: { shell.go(Address.notifications) }, unreadCount: seen.unreadNotifications, words: words
+                    bell: nil, unreadCount: 0, words: words
                 )
                 if sections.isEmpty {
                     Problem(title: words["games.soon"] ?? "", art: .games)
                 } else {
-                    ScrollView {
+                    ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 12) {
                             ForEach(sections, id: \.id) { section in
                                 if section.hasNotice {

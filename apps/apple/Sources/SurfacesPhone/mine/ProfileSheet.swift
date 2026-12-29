@@ -28,7 +28,7 @@ struct ProfileSheet: View {
             .padding(.horizontal, 10)
             .frame(height: grown(56))
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 0) {
                     if let me { card(me, words) }
 

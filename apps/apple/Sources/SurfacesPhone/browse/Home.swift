@@ -59,7 +59,9 @@ struct Home: View {
 
         GeometryReader { proxy in
             let topInset = proxy.safeAreaInsets.top
-            let headerHigh = topBarHeight + grown(chipRowHeight)
+            let chips = makeChips(onHome: onHome, genre: genre, route: route)
+            let chipsHigh = chips.isEmpty ? 0 : grown(chipRowHeight)
+            let headerHigh = topBarHeight + chipsHigh
 
             ZStack(alignment: .top) {
                 if screen == nil {
@@ -100,14 +102,14 @@ struct Home: View {
                         server: seen.server,
                         name: title,
                         back: onHome ? nil : { shell.back() },
-                        bell: { shell.go(Address.notifications) },
+                        bell: onHome && seen.active != nil ? { shell.go(Address.notifications) } : nil,
                         unreadCount: seen.unreadNotifications,
                         words: words
                     )
                     .padding(.top, topInset)
 
-                    ChipRow(chips: makeChips(onHome: onHome, genre: genre, route: route), shown: chipsHidden ? 0 : 1)
-                        .frame(height: chipsHidden ? 0 : grown(chipRowHeight))
+                    ChipRow(chips: chips, shown: chipsHidden ? 0 : 1)
+                        .frame(height: chipsHidden ? 0 : chipsHigh)
                         .clipped()
                 }
                 .background(Back.opacity(headerSolid ? 0.97 : 0))
@@ -146,7 +148,7 @@ struct Home: View {
     }
 
     private func page(_ lead: Tile?, _ rows: [Contract.Section], _ words: [String: String], _ size: CGSize) -> some View {
-        ScrollView {
+        ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
                 // Before iOS 18 the offset is read from the content's own geometry. The reader stands
                 // outside the lazy stack: as the lazy stack's first child it is thrown away the moment
@@ -269,17 +271,19 @@ struct Home: View {
         let categories = Chip(word: genre ?? seen.say("nav.categories"), chosen: false, drops: true) {
             around?.show { Categories(shell: shell, seen: seen, chosen: route?.genre) }
         }
-        guard onHome else { return [categories] }
+        // With no genre to offer there is no menu to open.
+        let menu = seen.nav.contains { $0.screen == .genre } ? [categories] : []
+        guard onHome else { return menu }
         return chipScreens.compactMap { screen in
             seen.nav.first(where: { $0.screen == screen }).map { item in
                 Chip(word: item.label, chosen: false) { shell.go(Address.of(screen.word)) }
             }
-        } + [categories]
+        } + menu
     }
 }
 
-/// The menu of genres: a dark plate down the page's start, over the darkened page (reference: 260
-/// wide from the status bar to the foot, 8 from the edge, lines 56 apart).
+/// The menu of genres: a dark plate over the darkened page (reference: 260 wide at x 131.5 on a
+/// 421.5 phone, rows 56 apart, 20 pt white text). On wider screens it stays under the chip row.
 struct Categories: View {
     let shell: Shell
     let seen: Seen
@@ -291,34 +295,37 @@ struct Categories: View {
         let genres = seen.nav.filter { $0.screen == .genre }.sorted {
             $0.label.compare($1.label, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) == .orderedAscending
         }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(genres, id: \.id) { item in
-                    let on = item.genre == chosen
-                    Button {
-                        place?.close()
-                        if !on { shell.go(Address.genre + item.genre) }
-                    } label: {
-                        Text(item.label)
-                            .brand(17, on ? 700 : 400)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.leading)
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                            .background(on ? chosenFill : .clear)
+        GeometryReader { room in
+            let inset = min(max(12, room.size.width - 288), 360)
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(genres, id: \.id) { item in
+                        let on = item.genre == chosen
+                        Button {
+                            place?.close()
+                            if !on { shell.go(Address.genre + item.genre) }
+                        } label: {
+                            Text(item.label)
+                                .brand(19, on ? 700 : 400)
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.leading)
+                                .padding(.horizontal, 14)
+                                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                .background(on ? chosenFill : .clear)
+                        }
+                        .buttonStyle(Pressed())
+                        .saysItsWords(on: on)
                     }
-                    .buttonStyle(Pressed())
-                    .saysItsWords(on: on)
                 }
+                .padding(.vertical, 6)
             }
+            .frame(width: min(260, max(180, room.size.width - 24)))
+            .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.card))
+            .clipShape(RoundedRectangle(cornerRadius: Corner.card))
+            .padding(.leading, inset)
             .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(width: 260)
-        .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.card))
-        .clipShape(RoundedRectangle(cornerRadius: Corner.card))
-        .padding(.leading, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

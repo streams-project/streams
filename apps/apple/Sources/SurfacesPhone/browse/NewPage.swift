@@ -25,7 +25,7 @@ struct NewPage: View {
         VStack(spacing: 0) {
             TopBar(
                 server: seen.server, name: name, back: { shell.back() },
-                bell: { shell.go(Address.notifications) }, unreadCount: seen.unreadNotifications, words: words
+                bell: nil, unreadCount: 0, words: words
             )
             if screen == nil {
                 if place?.refused(seen) ?? seen.offline {
@@ -59,6 +59,8 @@ struct NewPage: View {
                 HStack(spacing: 8.5) {
                     ForEach(sections, id: \.id) { section in
                         let on = section.id == (chosen ?? sections.first?.id)
+                        let high = grown(36)
+                        let radius = min(Corner.button, high / 2)
                         Button {
                             travelling = true
                             chosen = section.id
@@ -69,9 +71,9 @@ struct NewPage: View {
                                 Text(section.title).brand(15, 700).foregroundStyle(on ? Back : .white).lineLimit(1)
                             }
                             .padding(.horizontal, 12)
-                            .frame(height: grown(36))
-                            .background(on ? .white : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 18)))
-                            .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 18)).strokeBorder(.white.opacity(on ? 0 : 0.4), lineWidth: 1))
+                            .frame(height: high)
+                            .background(on ? .white : .clear, in: RoundedRectangle(cornerRadius: radius))
+                            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(on ? 0 : 0.4), lineWidth: 1))
                             .frame(minHeight: 44)
                         }
                         .buttonStyle(Pressed())
@@ -95,7 +97,7 @@ struct NewPage: View {
     }
 
     private func cards(_ sections: [Contract.Section], _ words: [String: String]) -> some View {
-        ScrollView {
+        ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 17) {
                 Color.clear.frame(height: 0).id("top")
                 ForEach(sections, id: \.id) { section in
@@ -155,8 +157,8 @@ private struct NewCard: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if let logo = logo(tile.images) {
-                    Art(shell.pictures, logo, box: CGSize(width: 200, height: 58), fit: true, says: tile.name)
-                        .frame(maxWidth: 200, maxHeight: 58, alignment: .leading)
+                    TitleWordmark(shell.pictures, logoURL: logo, title: tile.name, box: CGSize(width: 200, height: 58), fontSize: 24, stand: .leading)
+                        .multilineTextAlignment(.leading)
                 } else {
                     Text(tile.name).brand(24, 800).foregroundStyle(.white).lineLimit(2)
                 }
@@ -211,14 +213,15 @@ private struct NewCard: View {
     }
 
     private func act(_ icon: String, _ word: String?, light: Bool, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) {
+        let high = grown(48)
+        return Button(action: go) {
             HStack(spacing: 8) {
                 Icon(icon, 22, tint: light ? Back : .white)
                 Text(word ?? "").brand(16, 700).foregroundStyle(light ? Back : .white).lineLimit(1)
             }
             .padding(.horizontal, 17)
-            .frame(minHeight: 48)
-            .background(light ? .white : .white.opacity(0.16), in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+            .frame(minHeight: high)
+            .background(light ? .white : .white.opacity(0.16), in: RoundedRectangle(cornerRadius: min(Corner.button, high / 2)))
         }
         .buttonStyle(Pressed())
         .saysItsWords()

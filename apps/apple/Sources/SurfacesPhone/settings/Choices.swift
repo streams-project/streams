@@ -253,7 +253,7 @@ struct CheckNetwork: View {
         VStack(spacing: 0) {
             PlainBar(title: words["help.check"] ?? "", backSays: words["common.back"] ?? "", back: back)
             GeometryReader { page in
-                ScrollView {
+                ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 0) {
                         Spacer(minLength: 24)
                         AntennaShape()

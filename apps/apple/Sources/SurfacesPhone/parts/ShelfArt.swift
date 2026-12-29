@@ -320,7 +320,7 @@ struct EmptyShelf: View {
     var go: () -> Void = {}
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: help.isEmpty && action.isEmpty ? .center : .top, spacing: 14) {
             ShelfArt(art).padding(.leading, 18)
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).brand(18, 700).foregroundStyle(.white).accessibilityAddTraits(.isHeader)

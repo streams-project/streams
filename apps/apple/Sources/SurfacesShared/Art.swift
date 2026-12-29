@@ -437,6 +437,8 @@ public struct TitleWordmark: SwiftUI.View {
     let line: CGFloat?
     let weight: Int
     let lines: Int
+    /// Where a treatment smaller than its box stands in it.
+    let stand: Alignment
 
     @State private var shown: SwiftUI.Image?
     @State private var shownFor: String?
@@ -450,8 +452,10 @@ public struct TitleWordmark: SwiftUI.View {
         fontSize: CGFloat,
         line: CGFloat? = nil,
         weight: Int = 800,
-        lines: Int = 2
+        lines: Int = 2,
+        stand: Alignment = .leading
     ) {
+        self.stand = stand
         self.line = line
         self.weight = weight
         self.lines = lines
@@ -474,7 +478,7 @@ public struct TitleWordmark: SwiftUI.View {
                 resolved
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: box.width, maxHeight: box.height, alignment: .leading)
+                    .frame(maxWidth: box.width, maxHeight: box.height, alignment: stand)
                     .accessibilityLabel(title)
             } else if let line {
                 Text(title).line(fontSize, weight, high: line).foregroundStyle(.white).lineLimit(lines)

@@ -104,8 +104,9 @@ struct Billboard: View {
     private func name(_ wide: CGFloat, _ broad: Bool) -> some View {
         let box = broad ? CGSize(width: min(wide * 0.42, 440), height: 130) : CGSize(width: wide * 0.705, height: 107.7)
         if let address = logo(tile.images) {
-            Art(shell.pictures, address, box: box, fit: true, says: tile.name)
-                .frame(maxWidth: box.width, maxHeight: box.height)
+            // A treatment that cannot be drawn leaves the name in words, never nothing.
+            TitleWordmark(shell.pictures, logoURL: address, title: tile.name, box: box, fontSize: broad ? 40 : 34, stand: broad ? .bottomLeading : .center)
+                .multilineTextAlignment(broad ? .leading : .center)
         } else {
             Text(tile.name)
                 .brand(broad ? 40 : 34, 800)

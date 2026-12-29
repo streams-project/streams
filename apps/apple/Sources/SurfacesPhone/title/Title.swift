@@ -413,7 +413,7 @@ private struct TitleMore: View {
             }
             .padding(.horizontal, 6)
             .frame(height: grown(56))
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 14) {
                     TitleFacts(data: data, words: words)
                     ForEach(data.genres, id: \.self) { genre in

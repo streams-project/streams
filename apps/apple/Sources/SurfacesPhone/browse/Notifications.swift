@@ -28,7 +28,7 @@ public struct NotificationsView: View {
         VStack(spacing: 0) {
             PlainBar(title: words["notifications.title"] ?? "", backSays: words["common.back"] ?? "") { shell.back() }
             if !items.isEmpty {
-                ScrollView(.vertical) {
+                ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(items, id: \.id) { item in
                             Button { open(item) } label: { NoticeLine(shell: shell, item: item, words: words, language: seen.language) }
@@ -75,6 +75,11 @@ public struct NotificationsView: View {
         shell.ask("/v1/notifications") { status, text in
             Task { @MainActor in
                 loading = false
+                if status == 401 || status == 403 {
+                    items = []
+                    failed = false
+                    return
+                }
                 guard (200...299).contains(status),
                       let parsed = try? Notifications(serializedBytes: text) else {
                     failed = true

@@ -116,24 +116,35 @@ struct EditProfile: View {
 
     private func nameField(_ words: [String: String]) -> some View {
         VStack(spacing: 8) {
-            TextField("", text: $name, prompt: Text(words["profile.name"] ?? "").foregroundStyle(quietInk))
-                .font(BrandFont.of(17, 400))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .textInputAutocapitalization(.words)
-                .submitLabel(.done)
-                .focused($naming)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: 301, minHeight: 56)
-                .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Corner.field))
-                .overlay { if naming || wrong != nil { RoundedRectangle(cornerRadius: Corner.field).stroke(wrong != nil ? Join : .white, lineWidth: 2) } }
-                .accessibilityLabel(words["profile.name"] ?? "")
-                .onChange(of: name) { _, typed in
-                    wrong = nil
-                    let most = Int(seen.limits.profileNameMax)
-                    if most > 0, typed.count > most { name = String(typed.prefix(most)) }
+            ZStack(alignment: .leading) {
+                if name.isEmpty {
+                    Text(words["profile.name"] ?? "")
+                        .font(BrandFont.of(17, 400))
+                        .foregroundStyle(quietInk)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .onChange(of: naming) { _, on in if !on { save() } }
+                TextField("", text: $name)
+                    .font(BrandFont.of(17, 400))
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(.white)
+                    .tint(.white)
+                    .textInputAutocapitalization(.words)
+                    .submitLabel(.done)
+                    .focused($naming)
+                    .accessibilityLabel(words["profile.name"] ?? "")
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: 301, minHeight: 56)
+            .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Corner.field))
+            .overlay { if naming || wrong != nil { RoundedRectangle(cornerRadius: Corner.field).stroke(wrong != nil ? Join : .white, lineWidth: 2) } }
+            .onChange(of: name) { _, typed in
+                wrong = nil
+                let most = Int(seen.limits.profileNameMax)
+                if most > 0, typed.count > most { name = String(typed.prefix(most)) }
+            }
+            .onChange(of: naming) { _, on in if !on { save() } }
             Wrong(word: wrong).frame(maxWidth: 301)
         }
     }

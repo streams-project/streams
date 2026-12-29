@@ -14,7 +14,7 @@ struct StepPage<Content: View, Foot: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             PlainBar(title: title, backSays: backSays, back: back)
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 content
                     .frame(maxWidth: settingsWide, alignment: .leading)
                     .frame(maxWidth: .infinity)
@@ -301,6 +301,7 @@ struct Typed: View {
                 if hidden { SecureField("", text: $text) } else { TextField("", text: $text) }
             }
             .font(BrandFont.of(16, 400))
+            .multilineTextAlignment(.leading)
             .foregroundStyle(.white)
             .tint(.white)
             .textContentType(kind)

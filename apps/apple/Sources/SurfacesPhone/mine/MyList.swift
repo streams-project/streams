@@ -55,6 +55,8 @@ struct MyList: View {
 
     private func pill(_ word: String?, _ kind: TitleKind) -> some View {
         let on = kinds.contains(kind)
+        let high = grown(32)
+        let radius = min(Corner.button, high / 2)
         return Button {
             withAnimation(.easeOut(duration: 0.2)) { if on { kinds.remove(kind) } else { kinds.insert(kind) } }
         } label: {
@@ -62,9 +64,9 @@ struct MyList: View {
                 .brand(15, 700)
                 .foregroundStyle(on ? Back : quietInk)
                 .padding(.horizontal, 12)
-                .frame(height: grown(32))
-                .background(on ? .white : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 16)))
-                .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 16)).strokeBorder(.white.opacity(on ? 0 : 0.4), lineWidth: 1))
+                .frame(height: high)
+                .background(on ? .white : .clear, in: RoundedRectangle(cornerRadius: radius))
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(on ? 0 : 0.4), lineWidth: 1))
                 .frame(minHeight: 44)
         }
         .buttonStyle(Pressed())
@@ -141,7 +143,7 @@ private struct TitleLines<End: View, Head: View, Empty: View>: View {
             } else if all.isEmpty {
                 empty()
             } else {
-                ScrollView {
+                ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 8.5) {
                         head()
                         ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
