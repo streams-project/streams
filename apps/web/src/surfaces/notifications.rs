@@ -11,7 +11,7 @@
 //! the two kinds that mean the title can be watched now (`:273-277`), and a dot for a notice not
 //! read yet.
 
-use contract::core_msg::HttpMethod;
+use contract::core_msg::{HttpMethod, SessionState};
 use contract::notification::{NoticeItem, NoticeKind, NotificationRead, Notifications};
 use contract::screen::ImageRole;
 use leptos::prelude::*;
@@ -53,6 +53,7 @@ struct Reading {
     cursor: Option<String>,
     asking: bool,
     started: bool,
+    failure: Option<u32>,
 }
 
 #[component]
@@ -60,48 +61,71 @@ pub fn Notices() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let items = RwSignal::new(Vec::<NoticeItem>::new());
     let reading = RwSignal::new(Reading::default());
+    let profile = Memo::new(move |_| {
+        shared.session.with(|session| {
+            session
+                .as_ref()
+                .filter(|session| session.state == SessionState::SignedIn)
+                .and_then(|session| session.profile.clone())
+        })
+    });
 
     let read_part = move |cursor: Option<String>, append: bool| {
+        let Some(viewer) = profile.get_untracked() else {
+            return;
+        };
         if reading.get_untracked().asking {
             return;
         }
         reading.update(|reading| {
             reading.asking = true;
             reading.started = true;
+            reading.failure = None;
         });
         let path = match &cursor {
             Some(cursor) => format!("/v1/notifications?cursor={cursor}"),
             None => String::from("/v1/notifications"),
         };
         host::ask(HttpMethod::Get, &path, None, move |status, text| {
+            if profile.try_get_untracked().flatten().as_ref() != Some(&viewer) {
+                return;
+            }
             let feed = (200..300)
                 .contains(&status)
                 .then(|| host::read::<Notifications>(&text))
                 .flatten();
-            // A part that does not arrive stops this page: asking the same cursor again would be a
-            // loop against a server that has already said no (`Paging.kt:93-95`).
+            let failure = feed.is_none().then_some(status);
             let next = feed
                 .as_ref()
-                .and_then(|feed| feed.has_more.then(|| feed.cursor.clone()).flatten());
+                .and_then(|feed| feed.has_more.then(|| feed.cursor.clone()).flatten())
+                .filter(|next| !next.is_empty() && Some(next) != cursor.as_ref());
             if let Some(feed) = feed {
-                items.update(|held| {
+                let _ = items.try_update(|held| {
                     if append {
-                        held.extend(feed.items);
+                        for item in feed.items {
+                            if !held.iter().any(|existing| existing.id == item.id) {
+                                held.push(item);
+                            }
+                        }
                     } else {
                         *held = feed.items;
                     }
                 });
             }
-            reading.set(Reading {
-                cursor: next,
+            let _ = reading.try_set(Reading {
+                cursor: if failure.is_some() { cursor } else { next },
                 asking: false,
                 started: true,
+                failure,
             });
         });
     };
 
     Effect::new(move |_| {
-        if !reading.with(|reading| reading.started) {
+        let viewer = profile.get();
+        items.set(Vec::new());
+        reading.set(Reading::default());
+        if viewer.is_some() {
             read_part(None, false);
         }
     });
@@ -131,8 +155,8 @@ pub fn Notices() -> impl IntoView {
         let left = total - (y + seen);
         let item_high = total / held as f64;
         if left <= item_high * READ_AHEAD as f64 {
-            let next = reading.get_untracked().cursor;
-            if next.is_some() {
+            let Reading { cursor: next, failure, .. } = reading.get_untracked();
+            if next.is_some() && failure.is_none() {
                 read_part(next, true);
             }
         }
@@ -151,9 +175,9 @@ pub fn Notices() -> impl IntoView {
             );
             let id = item.id.clone();
             items.update(|held| {
-                for held in held.iter_mut() {
-                    if held.id == id {
-                        held.unread = false;
+                if let Some(end) = held.iter().position(|item| item.id == id) {
+                    for item in &mut held[..=end] {
+                        item.unread = false;
                     }
                 }
             });
@@ -162,7 +186,8 @@ pub fn Notices() -> impl IntoView {
     };
 
     view! {
-        <div class="sheet">
+        <super::browse::Top/>
+        <main class="sheet notices-page">
             <header class="sheet-top">
                 <button
                     class="sheet-back"
@@ -175,19 +200,8 @@ pub fn Notices() -> impl IntoView {
             </header>
             {move || {
                 let held = items.get();
-                if held.is_empty() {
-                    let waiting = !reading.with(|reading| reading.started) || reading.with(|reading| reading.asking);
-                    // Nothing yet and nothing coming: the words, and no illustration, as the
-                    // phone draws it (`Notifications.kt:161-179` draws a bell it then marks as a
-                    // decoration, which on a page of text says nothing a reader can use).
-                    return (!waiting)
-                        .then(|| view! {
-                            <p class="sheet-empty">{label_text(shared, "notifications.empty")}</p>
-                        })
-                        .into_any();
-                }
                 held.into_iter().map(|item| {
-                    let poster = image(&item.tile.images, &[ImageRole::Poster, ImageRole::Backdrop]);
+                    let poster = image(&item.tile.images, &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster, ImageRole::Art]);
                     let kind = kind_label(item.kind).and_then(|label| maybe_text(shared, label));
                     let now = is_now(item.kind);
                     let unread = item.unread;
@@ -197,9 +211,13 @@ pub fn Notices() -> impl IntoView {
                     view! {
                         <button
                             class="notice-row"
+                            class:unread=unread
                             aria-describedby=unread.then_some("unread-said")
                             on:click=move |_| open(&chosen)
                         >
+                            <span class="notice-dot-slot">
+                                {unread.then(|| view! { <span class="dot" aria-hidden="true"></span> })}
+                            </span>
                             <span class="notice-art">
                                 {poster.map(|url| view! {
                                     // The title's name is drawn as words beside it, so the poster
@@ -214,16 +232,41 @@ pub fn Notices() -> impl IntoView {
                                 <strong>{name}</strong>
                                 <small>{day}</small>
                             </span>
-                            {unread.then(|| view! { <span class="dot" aria-hidden="true"></span> })}
                         </button>
                     }
                 }).collect_view().into_any()
+            }}
+            {move || {
+                let current = reading.get();
+                let empty = items.with(Vec::is_empty);
+                if current.asking || (profile.get().is_some() && !current.started) {
+                    return view! { <p class="sheet-empty" role="status">{label_text(shared, "say.loading")}</p> }.into_any();
+                }
+                if let Some(status) = current.failure {
+                    let message = if status == 0 { "problem.offline.help" } else { "problem-failed" };
+                    return view! {
+                        <div class="notice-status" role="status">
+                            <p>{label_text(shared, message)}</p>
+                            <button class="notice-btn" on:click=move |_| read_part(current.cursor.clone(), !empty)>
+                                {label_text(shared, "problem.retry")}
+                            </button>
+                        </div>
+                    }.into_any();
+                }
+                if empty {
+                    return view! { <p class="sheet-empty" role="status">{label_text(shared, "notifications.empty")}</p> }.into_any();
+                }
+                current.cursor.map(|cursor| view! {
+                    <button class="notice-btn notice-next" on:click=move |_| read_part(Some(cursor.clone()), true)>
+                        {label_text(shared, "common.next")}
+                    </button>
+                }).into_any()
             }}
             // One copy of the words for "not read yet", named by every unread notice above rather
             // than written into each one's label: the dot carries no words of its own, and the
             // phone says the same thing as the control's state (`Notifications.kt:243-245`).
             <span id="unread-said" hidden>{move || label_text(shared, "say.unread")}</span>
-        </div>
+        </main>
     }
 }
 
@@ -341,8 +384,13 @@ mod tests {
         let book = english();
         for label in [
             "common.back",
+            "common.next",
             "notifications.title",
             "notifications.empty",
+            "problem-failed",
+            "problem.offline.help",
+            "problem.retry",
+            "say.loading",
             "say.unread",
             "say.notifications_unread",
         ] {

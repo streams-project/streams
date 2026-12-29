@@ -31,18 +31,25 @@ public struct MacAppView: SwiftUI.View {
             routeView(seen)
 
             if let notice = seen.macNotice, !notice.isEmpty, toastVisible, !macSaysItself(seen.route) {
-                HStack(spacing: 10) {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(Accent)
+                HStack(spacing: 16) {
                     Text(notice)
-                        .brand(13, 500)
+                        .line(14, 500, high: 20)
                         .foregroundStyle(.white)
+                    Button {
+                        withAnimation(.easeIn(duration: 0.2)) { toastVisible = false }
+                    } label: {
+                        Text(macFallbackWord(seen, "say.close", "Close"))
+                            .brand(13, 500)
+                            .foregroundStyle(Muted)
+                    }
+                    .buttonStyle(.plain)
+                    .saysItsWords()
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Raised.opacity(0.96), in: MacRounded(Corner.button))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(Raised, in: MacRounded(Corner.button))
                 .overlay(MacRounded(Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
-                .padding(.bottom, seen.route?.target == .watch ? 136 : 24)
+                .padding(.bottom, seen.route?.target == .watch ? 136 : 32)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -86,33 +93,37 @@ public struct MacAppView: SwiftUI.View {
         case .notFound:
             VStack(spacing: 16) {
                 Text(macFallbackWord(seen, "problem.not_found", "Page Not Found"))
-                    .brand(28, 800)
+                    .line(28, 700, high: 34)
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 Text(macFallbackWord(seen, "problem.not_found.help", "We could not find that page."))
-                    .brand(15, 500)
+                    .line(16, 400, high: 24)
                     .foregroundStyle(Muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 460)
                 Button { shell.go(Address.home) } label: {
                     Text(macFallbackWord(seen, "nav.home", "Home"))
-                        .brand(14, 700)
+                        .brand(15, 600)
                         .foregroundStyle(Back)
-                        .padding(.horizontal, 22)
-                        .frame(height: 40)
+                        .padding(.horizontal, 28)
+                        .frame(height: 44)
                         .background(Color.white, in: MacRounded(Corner.button))
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
             }
+            .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .upgrade:
-            VStack(spacing: 14) {
-                Mark(56)
+            VStack(spacing: 16) {
                 Text(macFallbackWord(seen, "problem.upgrade", "Update Required"))
-                    .brand(28, 800)
+                    .line(28, 700, high: 34)
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                 Text(macFallbackWord(seen, "problem.upgrade.help", "Update this app to continue watching {brand}."))
-                    .brand(15, 500)
+                    .line(16, 400, high: 24)
                     .foregroundStyle(Muted)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 460)

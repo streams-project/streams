@@ -138,16 +138,27 @@ pub fn label_text(shared: Shared, label: &str) -> String {
 }
 
 /// A page the core named but this surface has nothing to draw for: its heading, the line under it,
-/// and the way home.
+/// and the way home when recovery is a navigation.
 #[component]
-fn Message(label: &'static str) -> impl IntoView {
+fn Message(label: &'static str, #[prop(default = true)] home: bool) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let help = format!("{label}.help");
     view! {
         <div class="message">
             <h1>{move || label_text(shared, label)}</h1>
             <p>{move || label_text(shared, &help)}</p>
-            <a class="glass" href=address::HOME>{move || label_text(shared, "nav.home")}</a>
+            {home.then(|| view! {
+                <a
+                    class="solid"
+                    href=address::HOME
+                    on:click=move |event| {
+                        event.prevent_default();
+                        host::go(address::HOME);
+                    }
+                >
+                    {move || label_text(shared, "nav.home")}
+                </a>
+            })}
         </div>
     }
 }
@@ -179,8 +190,11 @@ fn NoticeBar() -> impl IntoView {
             return None;
         }
         let text = notice_words(shared)?;
+        let on_watch = shared
+            .route
+            .with(|route| route.as_ref().is_some_and(|route| route.target == Target::Watch));
         Some(view! {
-            <div class="notice" role="status" aria-live="polite">
+            <div class="notice" class:notice-watch=on_watch role="status" aria-live="polite">
                 <span>{text}</span>
                 <button
                     class="plain"
@@ -240,7 +254,9 @@ pub fn App() -> impl IntoView {
             Some((Target::NotFound, _)) => {
                 view! { <Message label="problem.not_found"/> }.into_any()
             }
-            Some((Target::Upgrade, _)) => view! { <Message label="problem.upgrade"/> }.into_any(),
+            Some((Target::Upgrade, _)) => {
+                view! { <Message label="problem.upgrade" home=false/> }.into_any()
+            }
             Some(_) => view! { <browse::Browse/> }.into_any(),
         }
     };

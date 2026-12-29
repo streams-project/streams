@@ -92,57 +92,73 @@ struct MacBrowseView: SwiftUI.View {
 
         Group {
             if !screenMatches {
-                VStack(spacing: 14) {
+                Group {
                     if timedOut {
-                        Text(macFallbackWord(seen, "problem.offline.help", "Unable to load content."))
-                            .brand(16, 600)
-                            .foregroundStyle(Muted)
-                        Button {
-                            timedOut = false
-                            shell.retry()
-                        } label: {
-                            Text(macFallbackWord(seen, "problem.retry", "Try again"))
-                                .brand(14, 700)
-                                .foregroundStyle(Back)
-                                .padding(.horizontal, 20)
-                                .frame(height: 40)
-                                .background(Color.white, in: MacRounded(Corner.button))
+                        VStack(spacing: 16) {
+                            Text(macFallbackWord(seen, "problem.offline.help", "Check your connection and try again."))
+                                .line(16, 400, high: 20)
+                                .foregroundStyle(Muted)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 437)
+                            Button {
+                                timedOut = false
+                                shell.retry()
+                            } label: {
+                                Text(macFallbackWord(seen, "problem.retry", "Try Again"))
+                                    .brand(15, 500)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 20)
+                                    .frame(minWidth: 180, minHeight: 42)
+                                    .background(Raised, in: MacRounded(Corner.button))
+                            }
+                            .buttonStyle(.plain)
+                            .saysItsWords()
                         }
-                        .buttonStyle(.plain)
-                        .saysItsWords()
+                        .padding(.horizontal, 36)
+                        .padding(.top, 208)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     } else {
-                        ProgressView().tint(.white)
-                        Text(macFallbackWord(seen, "say.loading", "Loading…"))
-                            .brand(14, 500)
-                            .foregroundStyle(Muted)
+                        MacWaitingBrowse(withHero: !isMine)
+                            .accessibilityLabel(macFallbackWord(seen, "say.loading", "Loading"))
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .task(id: routeKey) {
                     timedOut = false
                     try? await Task.sleep(nanoseconds: 8_000_000_000)
                     if !macScreenHere(seen) { timedOut = true }
                 }
+            } else if isMine && hero == nil && rows.isEmpty {
+                Text(macFallbackWord(seen, "mine.empty", "Nothing saved yet."))
+                    .line(16, 400, high: 20)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 437)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 96)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else if hero == nil && rows.isEmpty {
-                VStack(spacing: 14) {
-                    Icon(isMine ? "icon_plus" : "icon_home", 40, tint: Muted.opacity(0.6))
-                    Text(macFallbackWord(seen, isMine ? "mine.empty" : "error.page_refused", isMine ? "Nothing saved yet." : "Nothing to show here yet."))
-                        .brand(16, 600)
+                VStack(spacing: 16) {
+                    Text(macFallbackWord(seen, "error.page_refused", "This page is not available on this profile."))
+                        .line(16, 400, high: 20)
                         .foregroundStyle(Muted)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 437)
                     Button {
-                        if isMine { shell.go(Address.home) } else { shell.retry() }
+                        shell.retry()
                     } label: {
-                        Text(isMine ? macFallbackWord(seen, "nav.home", "Home") : macFallbackWord(seen, "problem.retry", "Try again"))
-                            .brand(14, 700)
-                            .foregroundStyle(Back)
+                        Text(macFallbackWord(seen, "problem.retry", "Try Again"))
+                            .brand(15, 500)
+                            .foregroundStyle(.white)
                             .padding(.horizontal, 20)
-                            .frame(height: 40)
-                            .background(Color.white, in: MacRounded(Corner.button))
+                            .frame(minWidth: 180, minHeight: 42)
+                            .background(Raised, in: MacRounded(Corner.button))
                     }
                     .buttonStyle(.plain)
                     .saysItsWords()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 36)
+                .padding(.top, 208)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 GeometryReader { geo in
                     let layout = MacBrowseLayout(page: geo.size)
@@ -340,6 +356,48 @@ struct MacBrowseView: SwiftUI.View {
     }
 }
 
+/// Flat placeholder geometry while a browse screen is loading: hero block + rows at final tile size.
+private struct MacWaitingBrowse: SwiftUI.View {
+    let withHero: Bool
+
+    var body: some SwiftUI.View {
+        GeometryReader { geo in
+            let layout = MacBrowseLayout(page: geo.size)
+            VStack(alignment: .leading, spacing: 0) {
+                if withHero {
+                    MacRounded(Corner.panel)
+                        .fill(Plate)
+                        .frame(width: layout.hero.width, height: layout.hero.height)
+                        .padding(.horizontal, layout.margin)
+                        .padding(.bottom, layout.heroFoot)
+                }
+                ForEach(0..<4, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 0) {
+                        MacRounded(Corner.chip)
+                            .fill(Plate)
+                            .frame(width: layout.tile.width * 2, height: layout.rowName.high)
+                            .padding(.bottom, MacBrowseLayout.nameGap + MacBrowseLayout.tileAir)
+                        HStack(spacing: layout.gap) {
+                            ForEach(0..<layout.across, id: \.self) { _ in
+                                MacRounded(Corner.card)
+                                    .fill(Raised)
+                                    .frame(width: layout.tile.width, height: layout.tile.height)
+                            }
+                        }
+                        .padding(.bottom, MacBrowseLayout.tileAir + MacBrowseLayout.rowGap)
+                    }
+                    .padding(.horizontal, layout.margin)
+                }
+            }
+            .padding(.top, macChromeHeight + (withHero ? layout.heroTop : MacBrowseLayout.rowGap))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+            .background(Back)
+        }
+        .accessibilityElement(children: .ignore)
+    }
+}
+
 /// The grey a control over a picture is made of, at 40 of 100, and 60 under the pointer.
 let MacOverPicture = Color(red: 128 / 255.0, green: 128 / 255.0, blue: 128 / 255.0)
 
@@ -417,7 +475,9 @@ struct MacRow: SwiftUI.View {
 
     private func step(_ arrow: String, _ word: String, to place: Int, _ tiles: [Tile]) -> some SwiftUI.View {
         Button {
-            withAnimation(still ? nil : .easeInOut(duration: 0.4)) { first = tiles[place].title.rawValue }
+            withAnimation(still ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.75)) {
+                first = tiles[place].title.rawValue
+            }
         } label: {
             Text(arrow)
                 .brand(28, 400)
@@ -479,7 +539,7 @@ struct MacRow: SwiftUI.View {
             }
             if section.kind == .continue {
                 Button(role: .destructive) { remove(tile) } label: {
-                    Text(macFallbackWord(seen, "row.remove", "Remove from Row"))
+                    Text(macFallbackWord(seen, "row.continue.remove", "Remove from row"))
                 }
             }
         }
