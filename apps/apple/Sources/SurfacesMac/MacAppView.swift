@@ -34,7 +34,7 @@ public struct MacAppView: SwiftUI.View {
             Back.ignoresSafeArea()
             routeView(seen)
 
-            if let notice = seen.macNotice, !notice.isEmpty, toastVisible, !macSaysItself(seen.route) {
+            if let notice = seen.macNotice, !notice.isEmpty, toastVisible, !macSaysItself(seen) {
                 HStack(spacing: 16) {
                     Text(notice)
                         .line(14, 500, high: 20)
@@ -172,8 +172,13 @@ public struct MacAppView: SwiftUI.View {
 }
 
 /// True for the pages that say what went wrong beside the line it is about, so it is not said twice.
-func macSaysItself(_ route: RouteTarget?) -> Bool {
-    route?.target == .signIn || route?.target == .activate
+@MainActor func macSaysItself(_ seen: Seen) -> Bool {
+    switch seen.route?.target {
+    case .signIn, .activate: true
+    // The player's own card gives the reason a title does not play.
+    case .watch: seen.play?.state == .failed
+    default: false
+    }
 }
 
 /// True for the pages of rows, whose first picture runs up under the chrome.

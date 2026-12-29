@@ -51,8 +51,8 @@ use contract::account::{
 };
 use contract::command::{Command, SettingKey};
 use contract::core_msg::{
-    AccountStep, AccountStepState, AccountStepView, Action, DeviceSignInView, HttpMethod, PlayView,
-    RouteTarget, SessionState, SessionView, Target, View,
+    AccountStep, AccountStepState, AccountStepView, Action, DeviceSignInView, HttpMethod,
+    PlayState, PlayView, RouteTarget, SessionState, SessionView, Target, View,
 };
 use contract::driver::{DriverEvent, Track};
 use contract::error::{ErrorBody, ErrorCode, Notice};
@@ -350,6 +350,8 @@ pub struct Surface {
     profile_menu_open: bool,
     tracks_panel_open: bool,
     speed_panel_open: bool,
+    /// What comes up over a paused title nobody has touched for a while.
+    pause: watch::PauseScreen,
     /// Offline downloads state (strictly profile-scoped; cleared on profile switch / sign-out).
     downloads_open: bool,
     download_scope_prefix: String,
@@ -488,6 +490,7 @@ impl Surface {
             profile_menu_open: false,
             tracks_panel_open: false,
             speed_panel_open: false,
+            pause: watch::PauseScreen::default(),
             downloads_open: false,
             download_scope_prefix: String::new(),
             active_scope_key: None,
@@ -780,6 +783,7 @@ impl Surface {
 
     /// Handle a named keyboard key (`Tab`, `Shift+Tab`, `Escape`, `Enter`, ` `, `k`, `ArrowLeft`, `ArrowRight`).
     pub fn key(&mut self, key: &str) -> Vec<Ask> {
+        self.stir();
         if key == "Escape" && self.peek_escape() {
             return Vec::new();
         }
@@ -1736,6 +1740,21 @@ impl Surface {
             }
             self.play = Some(play.clone());
         }
+        let paused = self.is_paused();
+        self.pause.follow(paused, Instant::now());
+    }
+
+    fn is_paused(&self) -> bool {
+        self.face() == Face::Watch
+            && self
+                .play
+                .as_ref()
+                .is_some_and(|play| play.state == PlayState::Paused)
+    }
+
+    /// Any touch takes the pause screen down and starts its wait again. True when it was up.
+    pub(super) fn stir(&mut self) -> bool {
+        self.pause.stir(Instant::now())
     }
 
     /// The screen, laid out for a window this size.
@@ -1882,6 +1901,9 @@ impl Surface {
 
     /// A press at this place in a window this size.
     pub fn click(&mut self, window: Window, x: f64, y: f64) -> Vec<Ask> {
+        if self.stir() {
+            return Vec::new();
+        }
         let Some(touch) = self.draw(window).touch(x, y).cloned() else {
             return Vec::new();
         };
@@ -2826,7 +2848,11 @@ impl Surface {
             .values()
             .any(browse::RowPaging::moving)
             .then(|| Duration::from_millis(16));
-        [self.countdown(), due, peek, paging]
+        let pause = self.pause.due().map(|at| {
+            at.saturating_duration_since(now)
+                .max(Duration::from_millis(1))
+        });
+        [self.countdown(), due, peek, paging, pause]
             .into_iter()
             .flatten()
             .min()
@@ -2839,6 +2865,8 @@ impl Surface {
             page.advance(now);
         }
         let mut asks = self.peek_tick(now);
+        let busy = self.tracks_panel_open || self.speed_panel_open;
+        self.pause.tick(busy, now);
         if self.search.due().is_some_and(|at| at <= now) {
             asks.extend(self.search_now());
         }
@@ -2875,6 +2903,11 @@ impl Surface {
             Face::SignIn => self.sign_in_mode != SignInMode::Phone,
             Face::Activate => true,
             Face::Gate => self.opened.is_some() || self.adding,
+            // The player's own card gives the reason a title does not play.
+            Face::Watch => self
+                .play
+                .as_ref()
+                .is_some_and(|play| play.state == PlayState::Failed),
             _ => false,
         }
     }

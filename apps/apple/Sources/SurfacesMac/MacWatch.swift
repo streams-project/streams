@@ -573,9 +573,12 @@ struct MacWatchView: SwiftUI.View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                 }
-                HStack(spacing: 14) {
-                    if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
-                        Text("\(macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(ep.season)))  •  E\(number(Int(ep.episode)))")
+                if let ep = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
+                    ForEach([
+                        macFallbackWord(seen, "title.season.number", "Season {n}").fill("n", Int(ep.season)),
+                        macFallbackWord(seen, "title.episode", "Episode {n}").fill("n", Int(ep.episode)),
+                    ], id: \.self) { line in
+                        Text(line)
                             .brand(18, 600)
                             .foregroundStyle(.white.opacity(0.88))
                     }
@@ -599,7 +602,7 @@ struct MacWatchView: SwiftUI.View {
                 Spacer()
                 HStack {
                     Spacer()
-                    Text(macFallbackWord(seen, "say.pause", "Paused"))
+                    Text(macFallbackWord(seen, "player.paused", "Paused"))
                         .brand(15, 500)
                         .foregroundStyle(.white.opacity(0.75))
                 }
@@ -641,8 +644,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .padding(28)
-        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
-        .macGlass(Corner.panel)
+        .background(Plate.opacity(0.94), in: MacRounded(Corner.panel))
+        .overlay(MacRounded(Corner.panel).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
     }
 
     private func stillAskingOverlay(play: PlayView?) -> some SwiftUI.View {
@@ -682,8 +685,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .padding(28)
-        .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
-        .macGlass(Corner.panel)
+        .background(Plate.opacity(0.94), in: MacRounded(Corner.panel))
+        .overlay(MacRounded(Corner.panel).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
     }
 
     // MARK: - Full-Bleed Cinema Chrome

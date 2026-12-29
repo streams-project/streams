@@ -272,9 +272,9 @@ public struct Browse: SwiftUI.View {
                 page(data, width)
             } else if seen.offline {
                 VisionProblemView(
-                    heading: seen.say("error.offline.title"),
-                    detail: seen.say("error.offline.body"),
-                    actionWord: seen.say("common.try_again"),
+                    heading: seen.say("problem.offline"),
+                    detail: seen.say("problem.offline.help"),
+                    actionWord: seen.say("problem.retry"),
                     action: { shell.retry() }
                 )
             } else {

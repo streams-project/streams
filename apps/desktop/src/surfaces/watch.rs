@@ -7,6 +7,8 @@
 //! and web watch surfaces (`Moments.kt:33-34`, `Watch.kt:257-260,373-376,488-494`,
 //! `Watch.swift:209-211,277,400-403`).
 
+use std::time::{Duration, Instant};
+
 use contract::address;
 use contract::core_msg::{Action, PlayState, PlayView};
 use contract::play::{Cue, TimeWindow, WindowKind};
@@ -17,6 +19,50 @@ use super::downloads::DownloadStatus;
 use super::letters;
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{Ask, LocalMove, Surface, readable_language, sizes};
+
+/// How long a paused title is left alone before its pause screen comes up: the web's
+/// `PAUSE_SCREEN_IDLE_MS`.
+const PAUSE_SCREEN_IDLE: Duration = Duration::from_millis(7500);
+
+/// The page that names what is paused, once nobody has touched the window for a while.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct PauseScreen {
+    paused: bool,
+    due: Option<Instant>,
+    pub(super) up: bool,
+}
+
+impl PauseScreen {
+    pub(super) const fn due(self) -> Option<Instant> {
+        self.due
+    }
+
+    /// Start the wait when a title pauses, and drop everything when it plays on.
+    pub(super) fn follow(&mut self, paused: bool, now: Instant) {
+        if paused != self.paused {
+            *self = Self {
+                paused,
+                due: paused.then(|| now + PAUSE_SCREEN_IDLE),
+                up: false,
+            };
+        }
+    }
+
+    /// Someone touched the window. True when that took the screen down.
+    pub(super) fn stir(&mut self, now: Instant) -> bool {
+        let was_up = std::mem::take(&mut self.up);
+        self.due = self.paused.then(|| now + PAUSE_SCREEN_IDLE);
+        was_up
+    }
+
+    /// An open panel is being read: the wait starts again under it.
+    pub(super) fn tick(&mut self, busy: bool, now: Instant) {
+        if self.due.is_some_and(|at| at <= now) {
+            self.up = !busy;
+            self.due = busy.then(|| now + PAUSE_SCREEN_IDLE);
+        }
+    }
+}
 
 const RATE_STEPS: [(u32, &str); 6] = [
     (50, "0.5×"),
@@ -407,6 +453,71 @@ fn age_card(scene: &mut Scene, wide: f64, label: &str) {
 }
 
 /// The "Are you still watching?" card shown when several episodes autoplayed untouched.
+/// What is paused: "You're watching", its name, season and episode, and its story, with "Paused"
+/// in the far corner. The web's `.watch-pause-screen`.
+fn pause_screen(surface: &Surface, scene: &mut Scene, play: &PlayView) {
+    const AWAY: f64 = 112.0;
+    const APART: f64 = 10.0;
+    let (wide, high) = (scene.window.wide, scene.window.high);
+    scene.add(
+        Part::plate(Rect::new(0.0, 0.0, wide, high), Ink::Black, Corner::Square).opacity(0.50),
+    );
+    let across = 560.0_f64.min(wide - AWAY * 2.0);
+    let facts = surface.facts_of(play.title);
+    // Each line: its words, size, weight, line height, how many lines at most, and its strength.
+    let mut lines: Vec<(String, f64, u16, f64, usize, f64)> =
+        vec![(surface.text("player.watching"), 14.0, 500, 17.0, 1, 0.70)];
+    if let Some(facts) = facts {
+        lines.push((facts.name.clone(), 44.0, 800, 48.4, 2, 1.0));
+    }
+    if let Some(episode) = &play.episode {
+        for (key, n) in [
+            ("title.season.number", episode.season),
+            ("title.episode", episode.episode),
+        ] {
+            let said = surface
+                .text(key)
+                .replace("{n}", &surface.in_digits(&n.to_string()));
+            lines.push((said, 18.0, 600, 22.0, 1, 0.88));
+        }
+    }
+    if let Some(story) = facts.and_then(|facts| facts.overview.clone()) {
+        lines.push((story, 15.0, 400, 22.0, 3, 0.75));
+    }
+    lines.retain(|line| !line.0.is_empty());
+    let tall = |line: &(String, f64, u16, f64, usize, f64)| {
+        letters::lines_of(&line.0, line.1, line.2, across, line.4) as f64 * line.3
+    };
+    let all: f64 = lines.iter().map(tall).sum::<f64>() + APART * (lines.len().max(1) - 1) as f64;
+    let mut y = (high - all) / 2.0;
+    for line in &lines {
+        let line_high = tall(line);
+        scene.add(
+            Part::words(
+                Rect::new(AWAY, y, across, line_high),
+                Ink::Text,
+                line.0.clone(),
+                line.1,
+                line.2,
+            )
+            .leading(line.3)
+            .opacity(line.5),
+        );
+        y += line_high + APART;
+    }
+    scene.add(
+        Part::words(
+            Rect::new(wide - 44.0 - 200.0, high - 36.0 - 20.0, 200.0, 20.0),
+            Ink::Text,
+            surface.text("player.paused"),
+            15.0,
+            500,
+        )
+        .ending()
+        .opacity(0.75),
+    );
+}
+
 fn still_asking(surface: &Surface, scene: &mut Scene, play: &PlayView) {
     let yes_ask = match &play.next_episode {
         Some(episode) => Ask::Go(watch_address(play.title, episode)),
@@ -648,20 +759,26 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     // Pure black stage behind the player.
     let all = Rect::new(0.0, 0.0, wide, high);
-    scene.add(Part::plate(all, Ink::Background, Corner::Square));
+    scene.add(Part::plate(all, Ink::Black, Corner::Square));
 
     let failed = surface
         .play
         .as_ref()
         .is_some_and(|play| play.state == PlayState::Failed);
     if failed {
+        // The reason the server gave, by its words or its label, and the plain sentence without one.
         let said = surface
             .notice
             .as_ref()
-            .filter(|notice| !notice.text.is_empty())
-            .map(|notice| notice.text.clone())
-            .or_else(|| surface.maybe_text("error.no_source"))
-            .unwrap_or_default();
+            .map(|notice| {
+                if notice.text.is_empty() {
+                    surface.text(&notice.label)
+                } else {
+                    notice.text.clone()
+                }
+            })
+            .filter(|said| !said.is_empty())
+            .unwrap_or_else(|| surface.text("error.no_source"));
         let retry_label = surface.text("problem.retry");
         let retry = surface.play.as_ref().map(|play| {
             (
@@ -703,13 +820,20 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         })
     {
         scene.add(Part::picture(all, Corner::Square, still.url.clone()));
-        scene.add(Part::plate(all, Ink::Background, Corner::Square).opacity(0.18));
+        scene.add(Part::plate(all, Ink::Black, Corner::Square).opacity(0.18));
+    }
+
+    if surface.pause.up
+        && let Some(play) = &surface.play
+    {
+        pause_screen(surface, scene, play);
+        return;
     }
 
     // Top and bottom cinema vignette gradients so controls read crisply over any video frame.
     scene.add(Part::scrim(
         Rect::new(0.0, 0.0, wide, 112.0_f64.min(high * 0.28)),
-        Ink::Background,
+        Ink::Black,
         Corner::Square,
         ScrimDir::TopToBottom,
         0.72,
@@ -718,7 +842,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     let bottom_scrim_h = 180.0_f64.min(high * 0.42);
     scene.add(Part::scrim(
         Rect::new(0.0, (high - bottom_scrim_h).max(0.0), wide, bottom_scrim_h),
-        Ink::Background,
+        Ink::Black,
         Corner::Square,
         ScrimDir::BottomToTop,
         0.90,
@@ -1158,11 +1282,13 @@ mod tests {
     use contract::play::{TimeWindow, WindowKind};
     use contract::{EpisodeRef, TitleKey, TitleKind};
 
+    use std::time::{Duration, Instant};
+
     use super::super::reading::english;
     use super::super::scene::{Ink, Mark};
     use super::super::tests::route;
     use super::super::{Ask, Face, Surface, Window};
-    use super::{SkipOffer, SkipTarget, skip_offer, window_now};
+    use super::{PAUSE_SCREEN_IDLE, SkipOffer, SkipTarget, skip_offer, window_now};
     use crate::host::Turn;
 
     const WINDOWS: [(f64, f64); 5] = [
@@ -1368,6 +1494,73 @@ mod tests {
         );
     }
 
+    /// A paused title left alone says what it is, and any touch gives the controls back without
+    /// doing anything else.
+    #[test]
+    fn a_paused_title_left_alone_shows_what_is_paused() {
+        let window = Window::new(1440.0, 900.0);
+        let book = english();
+        let mut play = sample_play();
+        play.state = PlayState::Paused;
+        let mut surface = watching(play.clone());
+        let paused = &book["player.paused"];
+        let now = Instant::now();
+        surface.tick(now);
+        assert!(!surface.draw(window).says(paused), "up too soon");
+        surface.tick(now + PAUSE_SCREEN_IDLE + Duration::from_secs(1));
+        let scene = surface.draw(window);
+        for words in [
+            book["player.watching"].clone(),
+            paused.clone(),
+            book["title.season.number"].replace("{n}", "1"),
+            book["title.episode"].replace("{n}", "2"),
+        ] {
+            assert!(scene.says(&words), "{words}");
+        }
+        assert!(surface.click(window, 720.0, 450.0).is_empty());
+        assert!(
+            !surface.draw(window).says(paused),
+            "a touch did not take it down"
+        );
+
+        // Playing on takes it down, and it never comes up over a title that plays.
+        surface.tick(Instant::now() + PAUSE_SCREEN_IDLE + Duration::from_secs(1));
+        play.state = PlayState::Playing;
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            play: Some(play),
+            ..View::default()
+        });
+        surface.apply(&turn);
+        surface.tick(Instant::now() + PAUSE_SCREEN_IDLE * 3);
+        assert!(!surface.draw(window).says(paused));
+    }
+
+    /// The card says the reason the server gave, once.
+    #[test]
+    fn a_title_that_does_not_play_gives_the_server_s_reason_once() {
+        let window = Window::new(1440.0, 900.0);
+        let book = english();
+        let mut play = sample_play();
+        play.state = PlayState::Failed;
+        let mut surface = watching(play);
+        let mut turn = Turn::default();
+        turn.notices.push(contract::error::Notice {
+            label: "notice.off.playback".to_owned(),
+            text: String::new(),
+            action_label: None,
+            action_address: None,
+        });
+        surface.apply(&turn);
+        let scene = surface.draw(window);
+        let reason = &book["notice.off.playback"];
+        assert_eq!(
+            scene.words().iter().filter(|said| *said == reason).count(),
+            1
+        );
+        assert!(!scene.says(&book["error.no_source"]));
+    }
+
     #[test]
     fn every_label_this_player_names_is_in_the_strings_file() {
         let book = english();
@@ -1384,11 +1577,13 @@ mod tests {
             "player.forward_10",
             "player.next",
             "player.next_subtitle",
+            "player.paused",
             "player.restart",
             "player.skip_intro",
             "player.skip_recap",
             "player.speed",
             "player.still",
+            "player.watching",
             "player.still.no",
             "player.still.yes",
             "player.subtitles",

@@ -475,12 +475,12 @@ int main() {
 
         streams::gate::ProfileMenu menu(adult, {adult, kid, other}, true);
         ok(menu.entries().size() == 6 &&
-               menu.saying(book, "Streams") == "Switch Profiles",
+               menu.saying(book, "Bramble") == "Switch Profiles",
            "adult ProfileMenu has Switch + 2 others + Settings + Help + Exit");
         ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::SwitchProfiles,
            "OK on first ProfileMenu entry opens Switch Profiles");
         ok(menu.press(Word::Down) == streams::gate::ProfileMenu::MenuDid::Moved &&
-               menu.saying(book, "Streams") == "Kids",
+               menu.saying(book, "Bramble") == "Kids",
            "Down moves to first other profile");
         ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::PickProfile &&
                menu.picked() != nullptr && menu.picked()->id == "p2",
@@ -493,8 +493,8 @@ int main() {
         ok(menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::OpenHelp,
            "Help opens Get Help");
         menu.press(Word::Down); // Exit
-        const std::string exitLabel = menu.saying(book, "Streams");
-        ok(exitLabel == "Exit Streams" && exitLabel.find('{') == std::string::npos &&
+        const std::string exitLabel = menu.saying(book, "Bramble");
+        ok(exitLabel == "Exit Bramble" && exitLabel.find('{') == std::string::npos &&
                menu.press(Word::Ok) == streams::gate::ProfileMenu::MenuDid::ExitApp,
            "Exit fills {brand} and triggers ExitApp");
         ok(menu.press(Word::Left) == streams::gate::ProfileMenu::MenuDid::Went &&

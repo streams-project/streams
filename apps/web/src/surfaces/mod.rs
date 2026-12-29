@@ -22,7 +22,7 @@ mod watch;
 pub mod words;
 
 use contract::address;
-use contract::core_msg::Target;
+use contract::core_msg::{PlayState, Target};
 use contract::screen::{Image, ImageRole, ScreenName};
 use contract::{EpisodeRef, TitleKey};
 use leptos::prelude::*;
@@ -187,6 +187,18 @@ fn NoticeBar() -> impl IntoView {
                 .is_some_and(|route| says_trouble_itself(route.target))
         });
         if said_there {
+            return None;
+        }
+        // The player's own card gives the reason a title does not play.
+        let on_the_card = shared.route.with(|route| {
+            route
+                .as_ref()
+                .is_some_and(|route| route.target == Target::Watch)
+        }) && shared.play.with(|play| {
+            play.as_ref()
+                .is_some_and(|play| play.state == PlayState::Failed)
+        });
+        if on_the_card {
             return None;
         }
         let text = notice_words(shared)?;

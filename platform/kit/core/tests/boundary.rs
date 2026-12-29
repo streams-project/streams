@@ -101,7 +101,10 @@ const SIZE_CEILING: u64 = 526_783;
 /// 2026-12-07: down from 194_324 to 145_607 (-48_717 bytes / -25.1%) after decision 82 D7
 /// removed serde_json and the JSON boundary from core, offline, and bridge-wasm (ABI 2).
 /// 2026-12-28: from 145_607, for the features written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 153_067;
+/// 2026-12-29: from 153_067, for 1 byte. The module is the same 526_783 bytes; 5 of them differ,
+/// the line numbers of panic places in the generated validators, which moved when a title gained
+/// its cast and who made it. No code was added.
+const GZIP_CEILING: u64 = 153_068;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

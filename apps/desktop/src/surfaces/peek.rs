@@ -133,14 +133,18 @@ impl Surface {
             return false;
         }
         self.peek.at = at;
+        let stirred = self.stir();
         let Some((x, y)) = at else {
-            let had = self.peek.open.is_some() || self.peek.rate_open || self.peek.tip.is_some();
+            let had = stirred
+                || self.peek.open.is_some()
+                || self.peek.rate_open
+                || self.peek.tip.is_some();
             self.shut_peek();
             return had;
         };
         // The page is laid out from the left and turned over whole.
         let along = if self.rtl { window.wide - x } else { x };
-        let mut changed = false;
+        let mut changed = stirred;
         if let Some(shown) = &self.peek.open
             && !place(shown.x, shown.wide, shown.foot, window)
                 .0

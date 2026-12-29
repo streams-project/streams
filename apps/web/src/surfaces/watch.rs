@@ -1345,14 +1345,19 @@ pub fn Watch() -> impl IntoView {
                 .filter(|t| !t.is_empty())
         })
     };
+    // The reason the server gave, by its words or its label, and the plain sentence without one.
     let failed_message = move || {
         shared
             .notice
-            .with(|n| {
-                n.as_ref()
-                    .filter(|n| !n.text.is_empty())
-                    .map(|n| n.text.clone())
+            .get()
+            .map(|notice| {
+                if notice.text.is_empty() {
+                    label_text(shared, &notice.label)
+                } else {
+                    notice.text
+                }
             })
+            .filter(|said| !said.is_empty())
             .unwrap_or_else(|| label_text(shared, "error.no_source"))
     };
     // The flag draws for a signed-in viewer on a server that has its words: the server keeps
@@ -1456,15 +1461,23 @@ pub fn Watch() -> impl IntoView {
                 let name = detail.as_ref().map(|d| d.name.clone()).unwrap_or_default();
                 let synopsis = detail.as_ref().and_then(|d| d.overview.clone()).unwrap_or_default();
                 let ep = shared.play.with(|p| p.as_ref().and_then(|p| p.episode.clone()));
-                let ep_text = ep.map(|e| episode_code(e.season, e.episode, &shared.digits.get()));
+                let ep_lines = ep.map_or_else(Vec::new, |e| {
+                    [("title.season.number", e.season), ("title.episode", e.episode)]
+                        .map(|(key, n)| {
+                            let n = in_digits(&n.to_string(), &shared.digits.get());
+                            label_text(shared, key).replace("{n}", &n)
+                        })
+                        .to_vec()
+                });
                 view! {
                     <div class="watch-pause-screen" on:click=move |_| wake()>
                         <div class="watch-pause-meta">
+                            <p class="watch-pause-eyebrow">{move || label_text(shared, "player.watching")}</p>
                             {(!name.is_empty()).then(|| view! { <h1 class="watch-pause-title">{name}</h1> })}
-                            {ep_text.map(|text| view! { <p class="watch-pause-episode">{text}</p> })}
+                            {ep_lines.into_iter().map(|text| view! { <p class="watch-pause-episode">{text}</p> }).collect_view()}
                             {(!synopsis.is_empty()).then(|| view! { <p class="watch-pause-synopsis">{synopsis}</p> })}
                         </div>
-                        <span class="watch-pause-badge">{move || label_text(shared, "say.pause")}</span>
+                        <span class="watch-pause-badge">{move || label_text(shared, "player.paused")}</span>
                     </div>
                 }
             })}
@@ -2093,11 +2106,13 @@ mod tests {
             "player.full_screen",
             "player.next",
             "player.next_subtitle",
+            "player.paused",
             "player.restart",
             "player.skip_intro",
             "player.skip_recap",
             "player.speed",
             "player.still",
+            "player.watching",
             "player.still.no",
             "player.still.yes",
             "player.subtitles",

@@ -80,6 +80,9 @@ import streams.shared.Brand
 import streams.shared.BrandFont
 import streams.shared.Speaking
 
+/** The name in the pictures. The product's own is stated in `brand.json` alone. */
+private const val BRAND = "Bramble"
+
 /**
  * Renders every Android TV screen and state with synthetic test artwork and writes PNG captures
  * when `-Dstreams.captureFidelity=true` and `-Dstreams.captureDir=<path>` are set.
@@ -90,8 +93,8 @@ import streams.shared.Speaking
 class TvFidelityCaptureTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val enBook: Map<String, String> by lazy { readWords(File(repoRoot(), "strings/en.json")) }
-    private val arBook: Map<String, String> by lazy { readWords(File(repoRoot(), "strings/ar.json")) }
+    private val enBook: Map<String, String> by lazy { readWords(File(repoRoot(), "strings/en.json")).mapValues { (_, said) -> said.replace("{brand}", BRAND) } }
+    private val arBook: Map<String, String> by lazy { readWords(File(repoRoot(), "strings/ar.json")).mapValues { (_, said) -> said.replace("{brand}", BRAND) } }
     private val memArt = HashMap<String, Bitmap>()
 
     @Before fun start() {
@@ -258,7 +261,7 @@ class TvFidelityCaptureTest {
         tab("films", words.getValue("nav.films"), ScreenName.SCREEN_NAME_FILMS),
         tab("new", words.getValue("nav.new"), ScreenName.SCREEN_NAME_NEW),
         tab("games", words.getValue("nav.games"), ScreenName.SCREEN_NAME_GAMES),
-        tab("mine", words.getValue("nav.mine").replace("{brand}", "Streams"), ScreenName.SCREEN_NAME_MINE),
+        tab("mine", words.getValue("nav.mine"), ScreenName.SCREEN_NAME_MINE),
     )
 
     private fun sampleProfiles() = listOf(
@@ -479,7 +482,7 @@ class TvFidelityCaptureTest {
             sampleDetail(20, "Signal 20", "tv", "http://box/row.png", "http://box/row.png").toByteArray(),
         ) { it == "/v1/titles/tv/20" }
         settle()
-        // Move UP to Top Bar ("My Streams" active/focused)
+        // Move UP to Top Bar (the viewer's own page active/focused)
         press(KeyEvent.KEYCODE_DPAD_UP)
         save("05-my-streams-topbar-focus-1920x1080.png")
 
@@ -671,7 +674,7 @@ class TvFidelityCaptureTest {
         settle()
         save("15-loading-waiting-1920x1080.png")
 
-        // Empty (My Streams empty)
+        // Empty (the viewer's own page, empty)
         val emptySeen = Seen(
             words = enBook,
             language = "en",

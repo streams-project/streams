@@ -814,7 +814,7 @@ button { cursor: pointer; border: 0; background: none; }
   height: 9px;
   margin: 6px 0;
   border-radius: var(--radius-chip);
-  background: rgb(115 115 115);
+  background: rgb(255 255 255 / 45%);
 }
 .watch-speed-stop.chosen .watch-speed-dot {
   width: 14px;
