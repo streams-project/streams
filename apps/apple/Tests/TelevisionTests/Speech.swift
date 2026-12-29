@@ -386,6 +386,20 @@ final class SpeechTests: XCTestCase {
         )
     }
 
+    func testAdultProfileMenuIncludesSettingsBeforeHelpAndKidsHidesIt() {
+        let adult = person("Alex", "p1")
+        let other = person("Samira", "p2")
+        let kid = Profile(hasPin: false, id: "p3", kids: true, main: false, name: "Kids")
+        XCTAssertEqual(
+            profileMenuPicks(profiles: [adult, other, kid], current: adult),
+            [.switchProfiles, .other(other), .other(kid), .settings, .help]
+        )
+        XCTAssertEqual(
+            profileMenuPicks(profiles: [adult, kid], current: kid),
+            [.switchProfiles, .other(adult), .help]
+        )
+    }
+
     // MARK: - Settings
 
     /// A settings row draws two things that mean two things: what the setting is, and how it stands.
