@@ -53,6 +53,7 @@ import { eligible } from "../tier";
 import { textWide } from "../type";
 import { KEY, fill, number as formatNumber, say } from "../words";
 import { PosterGrid } from "./PosterGrid";
+import { ProfileMenu } from "./ProfileMenu";
 import { TopBar, tabsOf } from "./TopBar";
 import { scaledFont, screenRemote } from "./remote";
 
@@ -179,6 +180,7 @@ export function Search(props: { shell: Shell }) {
   const search = state;
 
   const [tick, setTick] = createSignal(0);
+  const [menuOpen, setMenuOpen] = createSignal(false);
   const bump = (): void => {
     setTick((n) => n + 1);
   };
@@ -320,7 +322,7 @@ export function Search(props: { shell: Shell }) {
         fetchSearch(did.query, true);
         return true;
       case "open_who":
-        props.shell.go(ADDRESS.PROFILES);
+        setMenuOpen(true);
         return true;
       case "open_notifications":
         props.shell.go(ADDRESS.NOTIFICATIONS);
@@ -344,7 +346,7 @@ export function Search(props: { shell: Shell }) {
     }
   }
 
-  const { ref } = screenRemote({
+  const { ref, focus: focusSearch } = screenRemote({
     read,
     rtl: () => seen().rtl,
     says: () => {
@@ -545,6 +547,16 @@ export function Search(props: { shell: Shell }) {
             rtl={rtl()}
           />
         </Show>
+      </Show>
+      <Show when={menuOpen()}>
+        <ProfileMenu
+          shell={props.shell}
+          person={person()}
+          leave={() => {
+            setMenuOpen(false);
+            focusSearch();
+          }}
+        />
       </Show>
     </group>
   );

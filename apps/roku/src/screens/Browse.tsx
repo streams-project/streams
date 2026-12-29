@@ -29,6 +29,7 @@ import { eligible } from "../tier";
 import { KEY, say, sayBoth } from "../words";
 import type { Word } from "../keys";
 import { Hero } from "./Hero";
+import { ProfileMenu } from "./ProfileMenu";
 import { NextRow, OpenRow } from "./Rows";
 import { TopBar, tabsOf } from "./TopBar";
 import { scaledFont, screenRemote } from "./remote";
@@ -38,6 +39,7 @@ export function Browse(props: { shell: Shell }) {
   const growth = new PageGrowth();
   const [extra, setExtra] = createSignal<Section[]>([]);
   const [detail, setDetail] = createSignal<TitleDetail | null>(null);
+  const [menuOpen, setMenuOpen] = createSignal(false);
 
   const current = createMemo(() => screenOf(seen().route?.screen));
   const asked = createMemo(() => seen().route?.screen ?? null);
@@ -149,7 +151,7 @@ export function Browse(props: { shell: Shell }) {
     const choice = focus.choose(lead());
     switch (choice.kind) {
       case "who":
-        props.shell.go(ADDRESS.PROFILES);
+        setMenuOpen(true);
         return;
       case "search":
         props.shell.go(tabAddress("search"));
@@ -205,7 +207,7 @@ export function Browse(props: { shell: Shell }) {
     return false;
   }
 
-  const { ref } = screenRemote({
+  const { ref, focus: focusBrowse } = screenRemote({
     read,
     rtl: () => seen().rtl,
     says: () => here(),
@@ -363,6 +365,16 @@ export function Browse(props: { shell: Shell }) {
             />
           )}
         </Show>
+      </Show>
+      <Show when={menuOpen()}>
+        <ProfileMenu
+          shell={props.shell}
+          person={person()}
+          leave={() => {
+            setMenuOpen(false);
+            focusBrowse();
+          }}
+        />
       </Show>
     </group>
   );

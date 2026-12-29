@@ -1,16 +1,18 @@
-// Who's watching: the Profile chooser Gate (`target === "profiles"`), with Kids badges, featured
-// gate backdrop, 4-digit PIN entry for locked profiles, and Sign Out.
-//
-// Port of `apps/android/surfaces/tv/src/main/kotlin/streams/tv/profiles/Profiles.kt` on 1920x1080.
+// Who's watching: TV vertical Profile Gate (`side-profiles.jpg`, `Profiles.kt`, `ProfileRow.kt`,
+// `android-tv.md`): left vertical column of profiles growing from 130x130 to 194x194 in focus with
+// white 4 px outline, Kids badge on kids profiles, lock icon on PIN profiles, and right full-bleed
+// featured backdrop with title logo/name + gate line bottom-end.
 
-import { For, Show, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
-import { wide } from "../art";
-import { ADDRESS, type Profile, type ProfileGate } from "../contract";
-import { decodeProfileGate } from "../decode";
+import { logo, wide } from "../art";
+import type { GateTitle, Profile, ProfileGate, Tile } from "../contract";
+import { decodeProfileGate, decodeTile } from "../decode";
+import { GATE_LAYOUT, GateFocus, PIN_KEYS, gateLineText } from "../focus";
+import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
-import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
+import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE, across, lineStart } from "../numbers";
 import { black, white } from "../parts";
 import type { Pictures, Shell } from "../ports";
 import { KEY, number as localizedDigits, say } from "../words";
@@ -24,21 +26,19 @@ const AVATAR_SWATCHES = [
   "0x9b2c2cff",
 ] as const;
 
-const PIN_DIGITS = 4;
-const PIN_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
-
 export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
   const seen = () => props.shell.seen();
   const pictureOf = (url: string | null | undefined): string | null =>
     props.pictures !== undefined ? props.pictures.of(url) : (url ?? null);
 
+  const focus = new GateFocus();
+  const [tick, setTick] = createSignal(0);
+  const bump = (): void => {
+    setTick((n) => n + 1);
+  };
+
   const [gate, setGate] = createSignal<ProfileGate | null>(null);
-  const [index, setIndex] = createSignal(0);
-  const [onSignOut, setOnSignOut] = createSignal(false);
-  const [footAt, setFootAt] = createSignal<0 | 1 | 2>(0);
-  const [locked, setLocked] = createSignal<Profile | null>(null);
-  const [pin, setPin] = createSignal("");
-  const [pinKeyAt, setPinKeyAt] = createSignal(0);
+  const [features, setFeatures] = createSignal<Record<string, Tile>>({});
 
   onMount(() => {
     props.shell.ask(ROUTE.profileGate(), (status, body) => {
@@ -51,308 +51,352 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
     });
   });
 
-  function chooseProfile(person: Profile): void {
-    if (person.has_pin) {
-      setLocked(person);
-      setPin("");
-      setPinKeyAt(0);
-      return;
-    }
-    props.shell.speak(person.language ?? null);
-    props.shell.act({ action: "enter_profile", profile: person.id });
-  }
-
-  function appendPinDigit(digit: string): void {
-    const person = locked();
-    if (person === null) return;
-    const nextPin = (pin() + digit).slice(0, PIN_DIGITS);
-    setPin(nextPin);
-    if (nextPin.length === PIN_DIGITS) {
-      setLocked(null);
-      setPin("");
-      props.shell.speak(person.language ?? null);
-      props.shell.act({ action: "enter_profile", profile: person.id, pin: nextPin });
-    }
-  }
+  // Fetch per-profile featured tile from `/v1/profiles/{id}/feature` as focus moves (`ProfileFeature.kt`).
+  createEffect(() => {
+    void tick();
+    const list = seen().profiles;
+    const person = list[focus.at];
+    if (person === undefined) return;
+    if (features()[person.id] !== undefined) return;
+    props.shell.ask(ROUTE.profileFeature(person.id), (status, body) => {
+      if (status < 200 || status > 299) return;
+      try {
+        const tile = decodeTile(body);
+        setFeatures((prev) => ({ ...prev, [person.id]: tile }));
+      } catch {
+        // Fallback to `/v1/profiles/gate` below.
+      }
+    });
+  });
 
   function read(word: Word): boolean {
-    const list = seen().profiles;
-
-    if (locked() !== null) {
-      // 12 PIN stops: 0..9 digits, 10 = Delete, 11 = Cancel
-      switch (word) {
-        case "back":
-          setLocked(null);
-          setPin("");
-          return true;
-        case "left":
-          if (pinKeyAt() > 0) setPinKeyAt(pinKeyAt() - 1);
-          return true;
-        case "right":
-          if (pinKeyAt() < 11) setPinKeyAt(pinKeyAt() + 1);
-          return true;
-        case "ok":
-          if (pinKeyAt() < 10) {
-            appendPinDigit(PIN_KEYS[pinKeyAt()] ?? "0");
-          } else if (pinKeyAt() === 10) {
-            setPin(pin().slice(0, -1));
-          } else {
-            setLocked(null);
-            setPin("");
-          }
-          return true;
-        default:
-          return true;
-      }
-    }
-
-    if (word === "back") {
-      if (seen().active !== null) {
+    const did = focus.press(word, seen().profiles, seen().active !== null);
+    bump();
+    switch (did.kind) {
+      case "enter":
+        props.shell.speak(did.person.language ?? null);
+        props.shell.act(
+          did.pin !== undefined
+            ? { action: "enter_profile", profile: did.person.id, pin: did.pin }
+            : { action: "enter_profile", profile: did.person.id },
+        );
+        return true;
+      case "back":
         props.shell.back();
-      }
-      return true;
-    }
-
-    if (onSignOut()) {
-      if (word === "up") {
-        setOnSignOut(false);
-      } else if (word === "left" && footAt() > 0) {
-        setFootAt((footAt() - 1) as 0 | 1 | 2);
-      } else if (word === "right" && footAt() < 2) {
-        setFootAt((footAt() + 1) as 0 | 1 | 2);
-      } else if (word === "ok") {
-        if (footAt() === 0) props.shell.act({ action: "sign_out", everywhere: false });
-        else if (footAt() === 1) props.shell.go(ADDRESS.SETTINGS);
-        else props.shell.go(ADDRESS.HELP);
-      }
-      return true;
-    }
-
-    switch (word) {
-      case "left":
-        if (index() > 0) setIndex(index() - 1);
         return true;
-      case "right":
-        if (index() + 1 < list.length) setIndex(index() + 1);
-        return true;
-      case "down":
-        setOnSignOut(true);
-        return true;
-      case "ok": {
-        const person = list[index()];
-        if (person !== undefined) chooseProfile(person);
-        return true;
-      }
       default:
         return true;
     }
   }
 
   function says(): string {
+    void tick();
     const words = seen().words;
-    const lockedPerson = locked();
-    if (lockedPerson !== null) {
-      if (pinKeyAt() < 10) return PIN_KEYS[pinKeyAt()] ?? "";
-      return say(words, pinKeyAt() === 10 ? KEY.sayDelete : KEY.cancel);
+    if (focus.locked !== null) {
+      if (focus.pinKeyAt < 10) return PIN_KEYS[focus.pinKeyAt] ?? "";
+      return say(words, focus.pinKeyAt === 10 ? KEY.sayDelete : KEY.cancel);
     }
-    if (onSignOut()) {
-      return say(
-        words,
-        footAt() === 0 ? KEY.menuSignOut : footAt() === 1 ? KEY.helpSettings : KEY.doorHelp,
-      );
-    }
-    const person = seen().profiles[index()];
-    if (!person) return say(words, KEY.profilesChoose);
+    const person = seen().profiles[focus.at];
+    if (person === undefined) return say(words, KEY.profilesChoose);
     return person.kids ? `${person.name}\n${say(words, KEY.profileBadgeKids)}` : person.name;
   }
 
   const { ref } = screenRemote({ read, rtl: () => seen().rtl, says });
 
+  const rtl = (): boolean => seen().rtl;
   const scale = (): string => seen().words[KEY.textScale] ?? "1";
   const digits = (): string => seen().words[KEY.digits] ?? "latn";
 
-  const featuredBackdrop = (): string | null => {
-    const titles = gate()?.titles ?? [];
-    if (titles.length === 0) return null;
-    const match = titles[index() % titles.length] ?? titles[0];
-    return pictureOf(wide(match?.tile.images));
+  const activeIndex = (): number => {
+    void tick();
+    const list = seen().profiles;
+    return Math.max(0, Math.min(focus.at, Math.max(0, list.length - 1)));
   };
 
-  const CARD_SIZE = 228;
-  const CARD_GAP = 44;
+  const currentGateEntry = (): GateTitle | null => {
+    const titles = gate()?.titles ?? [];
+    if (titles.length === 0) return null;
+    return titles[activeIndex() % titles.length] ?? titles[0] ?? null;
+  };
 
-  const rowStartX = (): number => {
-    const count = Math.max(1, seen().profiles.length);
-    const total = count * CARD_SIZE + (count - 1) * CARD_GAP;
-    return Math.max(PAGE_EDGE, Math.round((SCREEN_WIDE - total) / 2));
+  const activeFeature = (): { tile: Tile; line: string } | null => {
+    const person = seen().profiles[activeIndex()];
+    const perProfile = person !== undefined ? features()[person.id] : undefined;
+    const entry = currentGateEntry();
+    const tile = perProfile ?? entry?.tile ?? null;
+    if (tile === null) return null;
+    const line = gateLineText(entry?.line, tile.title, seen().words);
+    return { tile, line };
+  };
+
+  const rowLayout = (): { person: Profile; index: number; y: number; focused: boolean }[] => {
+    const list = seen().profiles;
+    const cur = activeIndex();
+    const maxStart = Math.max(0, list.length - GATE_LAYOUT.visibleRows);
+    const start = Math.max(0, Math.min(cur - 1, maxStart));
+    const end = Math.min(list.length, start + GATE_LAYOUT.visibleRows);
+    const out: { person: Profile; index: number; y: number; focused: boolean }[] = [];
+    let y = GATE_LAYOUT.columnY;
+    for (let i = start; i < end; i++) {
+      const focused = i === cur;
+      out.push({ person: list[i]!, index: i, y, focused });
+      y += (focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall) + GATE_LAYOUT.rowGap;
+    }
+    return out;
+  };
+
+  const lockedPerson = (): Profile | null => {
+    void tick();
+    return focus.locked;
   };
 
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
 
-      <Show when={featuredBackdrop()} keyed>
-        {(url: string) => (
-          <poster
-            width={SCREEN_WIDE}
-            height={SCREEN_HIGH}
-            loadDisplayMode="scaleToZoom"
-            uri={url}
-            opacity={0.34}
-          />
+      {/* Right 2/3 full-bleed featured backdrop (`side-profiles.jpg`, `ProfileFeature.kt`). */}
+      <Show when={activeFeature()} keyed>
+        {(feat: { tile: Tile; line: string }) => (
+          <group>
+            <Show when={pictureOf(wide(feat.tile.images))} keyed>
+              {(url: string) => (
+                <poster
+                  translation={[across(GATE_LAYOUT.backdropX, SCREEN_WIDE - GATE_LAYOUT.backdropX, rtl(), SCREEN_WIDE), 0]}
+                  width={SCREEN_WIDE - GATE_LAYOUT.backdropX}
+                  height={SCREEN_HIGH}
+                  loadDisplayMode="scaleToZoom"
+                  uri={url}
+                />
+              )}
+            </Show>
+            {/* Leading dark fade merging column into backdrop + foot fade for title/tag legibility. */}
+            <rectangle
+              translation={[across(GATE_LAYOUT.backdropX - 60, 720, rtl(), SCREEN_WIDE), 0]}
+              width={720}
+              height={SCREEN_HIGH}
+              color={COLOUR.none}
+              effect={
+                <effect
+                  gradientStyle="linear"
+                  gradientAngle={rtl() ? 180 : 0}
+                  gradientColors={["0x141414ff", "0x141414d9", "0x14141400"]}
+                  gradientStops={[0, 0.45, 1]}
+                />
+              }
+            />
+            <rectangle
+              translation={[0, SCREEN_HIGH - 340]}
+              width={SCREEN_WIDE}
+              height={340}
+              color={COLOUR.none}
+              effect={
+                <effect
+                  gradientStyle="linear"
+                  gradientAngle={90}
+                  gradientColors={["0x00000000", black(78)]}
+                />
+              }
+            />
+            {/* Featured title logo/name + gate line at bottom trailing corner. */}
+            <Show
+              when={pictureOf(logo(feat.tile.images))}
+              keyed
+              fallback={
+                <label
+                  text={feat.tile.name}
+                  translation={[
+                    across(SCREEN_WIDE - PAGE_EDGE - 640, 640, rtl(), SCREEN_WIDE),
+                    SCREEN_HIGH - (feat.line !== "" ? 168 : 124),
+                  ]}
+                  width={640}
+                  horizAlign={rtl() ? "left" : "right"}
+                  maxLines={2}
+                  wrap={true}
+                  font={scaledFont("xlarge", true, scale())}
+                  color={COLOUR.text}
+                />
+              }
+            >
+              {(logoUrl: string) => (
+                <poster
+                  translation={[
+                    across(SCREEN_WIDE - PAGE_EDGE - 420, 420, rtl(), SCREEN_WIDE),
+                    SCREEN_HIGH - (feat.line !== "" ? 228 : 184),
+                  ]}
+                  width={420}
+                  height={130}
+                  loadDisplayMode="scaleToFit"
+                  audioGuideText={feat.tile.name}
+                  uri={logoUrl}
+                />
+              )}
+            </Show>
+            <Show when={feat.line !== ""}>
+              <label
+                text={feat.line}
+                translation={[
+                  across(SCREEN_WIDE - PAGE_EDGE - 640, 640, rtl(), SCREEN_WIDE),
+                  SCREEN_HIGH - 86,
+                ]}
+                width={640}
+                horizAlign={rtl() ? "left" : "right"}
+                maxLines={1}
+                font={scaledFont("medium", true, scale())}
+                color={white(85)}
+              />
+            </Show>
+          </group>
         )}
       </Show>
 
-      <rectangle
-        width={SCREEN_WIDE}
-        height={SCREEN_HIGH}
-        color={black(62)}
-        effect={
-          <effect
-            gradientStyle="linear"
-            gradientAngle={270}
-            gradientColors={["0x141414aa", "0x141414cc", "0x141414f5"]}
-          />
-        }
-      />
+      {/* Top-left brand mark + Choose a Profile heading (`Profiles.kt:149-157`). */}
+      <group
+        translation={[
+          across(GATE_LAYOUT.markX - 30, GATE_LAYOUT.headWide, rtl(), SCREEN_WIDE),
+          GATE_LAYOUT.markY,
+        ]}
+      >
+        <poster
+          uri={`${seen().server}/mark.png`}
+          width={GATE_LAYOUT.markSize}
+          height={GATE_LAYOUT.markSize}
+          translation={[Math.round((GATE_LAYOUT.headWide - GATE_LAYOUT.markSize) / 2), 0]}
+        />
+        <label
+          text={say(seen().words, KEY.profilesChoose)}
+          translation={[0, GATE_LAYOUT.markSize + 8]}
+          width={GATE_LAYOUT.headWide}
+          horizAlign="center"
+          maxLines={1}
+          font={scaledFont("small", true, scale())}
+          color={COLOUR.text}
+        />
+      </group>
 
-      <label
-        text={say(seen().words, KEY.profilesChoose)}
-        translation={[360, 180]}
-        width={1200}
-        horizAlign="center"
-        font={scaledFont("xlarge", true, scale())}
-        color={COLOUR.text}
-      />
-
+      {/* Error / PIN wrong notice if set */}
       <Show when={seen().notice} keyed>
         {(msg: string) => (
           <label
             text={msg}
-            translation={[360, 266]}
-            width={1200}
-            horizAlign="center"
+            translation={[across(GATE_LAYOUT.nameX, 760, rtl(), SCREEN_WIDE), 68]}
+            width={760}
+            horizAlign={lineStart(rtl())}
+            maxLines={2}
+            wrap={true}
             font={scaledFont("medium", true, scale())}
             color={COLOUR.join}
           />
         )}
       </Show>
 
-      {/* Horizontal row of profile avatar tiles */}
-      <For each={seen().profiles}>
-        {(person: Profile, idx: () => number) => {
-          const focused = () => locked() === null && !onSignOut() && index() === idx();
-          const slotIndex = () => (seen().rtl ? seen().profiles.length - 1 - idx() : idx());
-          const x = () => rowStartX() + slotIndex() * (CARD_SIZE + CARD_GAP);
-          const swatch = () => AVATAR_SWATCHES[idx() % AVATAR_SWATCHES.length] ?? COLOUR.accent;
-
+      {/* Left vertical column of profiles (`ProfileRow.kt`). */}
+      <For each={rowLayout()}>
+        {(entry: { person: Profile; index: number; y: number; focused: boolean }) => {
+          const size = entry.focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall;
+          const rawX = entry.focused ? GATE_LAYOUT.faceLargeX : GATE_LAYOUT.faceSmallX;
+          const faceRadius = Math.round(size * 0.16);
+          const swatch = AVATAR_SWATCHES[entry.index % AVATAR_SWATCHES.length] ?? COLOUR.accent;
+          const avatarUrl = pictureOf(entry.person.avatar);
+          const kidsWide = Math.round(size * 0.56);
           return (
-            <group translation={[x(), 356]}>
-              <Show when={focused()}>
+            <group translation={[0, entry.y]}>
+              <group translation={[across(rawX, size, rtl(), SCREEN_WIDE), 0]}>
                 <rectangle
-                  translation={[-6, -6]}
-                  width={CARD_SIZE + 12}
-                  height={CARD_SIZE + 12}
-                  color={COLOUR.focus}
-                  effect={<effect borderRadius={ROUND.panel + 6} />}
+                  width={size}
+                  height={size}
+                  color={swatch}
+                  effect={<effect borderRadius={faceRadius} />}
                 />
-              </Show>
-              <rectangle
-                width={CARD_SIZE}
-                height={CARD_SIZE}
-                color={swatch()}
-                effect={<effect borderRadius={ROUND.panel} />}
-              />
-              <Show
-                when={pictureOf(person.avatar)}
-                keyed
-                fallback={
-                  <label
-                    text={(person.name || "•").slice(0, 1).toUpperCase()}
-                    width={CARD_SIZE}
-                    height={CARD_SIZE}
-                    horizAlign="center"
-                    vertAlign="center"
-                    font={scaledFont("xlarge", true, scale())}
-                    color={COLOUR.text}
-                  />
-                }
-              >
-                {(avatarUrl: string) => (
-                  <poster
-                    width={CARD_SIZE}
-                    height={CARD_SIZE}
-                    loadDisplayMode="scaleToZoom"
-                    effect={<effect borderRadius={ROUND.panel} />}
-                    uri={avatarUrl}
-                  />
-                )}
-              </Show>
-
-              <Show when={person.kids}>
-                <group translation={[16, CARD_SIZE - 48]}>
+                <Show
+                  when={avatarUrl}
+                  keyed
+                  fallback={
+                    <label
+                      text={(entry.person.name || "•").slice(0, 1).toUpperCase()}
+                      width={size}
+                      height={size}
+                      horizAlign="center"
+                      vertAlign="center"
+                      font={scaledFont(entry.focused ? "xlarge" : "large", true, scale())}
+                      color={COLOUR.text}
+                    />
+                  }
+                >
+                  {(url: string) => (
+                    <poster
+                      width={size}
+                      height={size}
+                      loadDisplayMode="scaleToZoom"
+                      shaderCompatible={true}
+                      effect={<effect borderRadius={faceRadius} />}
+                      uri={url}
+                    />
+                  )}
+                </Show>
+                <Show when={entry.person.kids}>
+                  <group
+                    translation={[
+                      across(size - kidsWide - 10, kidsWide, rtl(), size),
+                      size - 36,
+                    ]}
+                  >
+                    <rectangle
+                      width={kidsWide}
+                      height={28}
+                      color={black(78)}
+                      effect={<effect borderRadius={ROUND.chip} />}
+                    />
+                    <label
+                      text={say(seen().words, KEY.profileBadgeKids)}
+                      width={kidsWide}
+                      height={28}
+                      horizAlign="center"
+                      vertAlign="center"
+                      maxLines={1}
+                      font={scaledFont("small", true, scale())}
+                      color={COLOUR.text}
+                    />
+                  </group>
+                </Show>
+                <Show when={entry.focused && lockedPerson() === null}>
                   <rectangle
-                    width={CARD_SIZE - 32}
-                    height={34}
-                    color={black(76)}
-                    effect={<effect borderRadius={ROUND.chip} />}
+                    width={size}
+                    height={size}
+                    color={COLOUR.none}
+                    effect={<effect borderRadius={faceRadius} borderWidth={4} borderColor={COLOUR.focus} />}
                   />
+                </Show>
+              </group>
+
+              {/* Profile name + lock icon beside the focused avatar (`ProfileRow.kt:64-82`). */}
+              <Show when={entry.focused}>
+                <group translation={[across(GATE_LAYOUT.nameX, 460, rtl(), SCREEN_WIDE), GATE_LAYOUT.nameY]}>
                   <label
-                    text={say(seen().words, KEY.profileBadgeKids)}
-                    width={CARD_SIZE - 32}
-                    height={34}
-                    horizAlign="center"
-                    vertAlign="center"
-                    font={scaledFont("small", true, scale())}
+                    text={entry.person.name}
+                    width={entry.person.has_pin ? 404 : 460}
+                    horizAlign={lineStart(rtl())}
+                    maxLines={1}
+                    font={scaledFont("large", true, scale())}
                     color={COLOUR.text}
                   />
+                  <Show when={entry.person.has_pin}>
+                    <poster
+                      width={32}
+                      height={32}
+                      translation={[across(416, 32, rtl(), 460), 10]}
+                      blendColor={COLOUR.muted}
+                      uri={icon(ICON.locked)}
+                    />
+                  </Show>
                 </group>
               </Show>
-
-              <label
-                text={person.name}
-                translation={[-16, CARD_SIZE + 22]}
-                width={CARD_SIZE + 32}
-                horizAlign="center"
-                maxLines={1}
-                font={scaledFont("medium", focused(), scale())}
-                color={focused() ? COLOUR.text : COLOUR.muted}
-              />
             </group>
           );
         }}
       </For>
 
-      {/* Bottom utility strip: Sign Out, Settings, Get Help */}
-      <For each={[0, 1, 2] as const}>
-        {(slot: 0 | 1 | 2) => {
-          const visualSlot = () => (seen().rtl ? 2 - slot : slot);
-          const focused = () => onSignOut() && locked() === null && footAt() === slot;
-          const labelKey = slot === 0 ? KEY.menuSignOut : slot === 1 ? KEY.helpSettings : KEY.doorHelp;
-          return (
-            <group translation={[476 + visualSlot() * 336, 824]}>
-              <rectangle
-                width={304}
-                height={72}
-                color={focused() ? COLOUR.focus : COLOUR.tabHere}
-                effect={<effect borderRadius={ROUND.button(72)} />}
-              />
-              <label
-                text={say(seen().words, labelKey)}
-                width={304}
-                height={72}
-                horizAlign="center"
-                vertAlign="center"
-                font={scaledFont("medium", true, scale())}
-                color={focused() ? COLOUR.background : COLOUR.text}
-              />
-            </group>
-          );
-        }}
-      </For>
-
-      {/* 4-digit PIN entry modal for locked profiles (`PinPanel` in `Profiles.kt`) */}
-      <Show when={locked()} keyed>
+      {/* 4-digit PIN entry modal for locked profiles (`PinPanel.kt`). */}
+      <Show when={lockedPerson()} keyed>
         {(person: Profile) => (
           <group>
             <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={black(84)} />
@@ -361,7 +405,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                 width={1100}
                 height={620}
                 color={COLOUR.surface}
-                effect={<effect borderRadius={ROUND.panel} />}
+                effect={<effect borderRadius={ROUND.panel} borderWidth={1} borderColor={white(16)} />}
               />
               <label
                 text={person.name}
@@ -373,25 +417,29 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
               />
               <label
                 text={say(seen().words, KEY.profilePinEnter)}
-                translation={[80, 128]}
+                translation={[80, 132]}
                 width={940}
                 horizAlign="center"
                 font={scaledFont("medium", false, scale())}
                 color={COLOUR.muted}
               />
-
-              {/* 4 PIN boxes */}
               <For each={[0, 1, 2, 3]}>
                 {(slot: number) => {
-                  const filled = () => pin().length > slot;
-                  const current = () => pin().length === slot;
+                  const filled = () => (tick(), focus.pin.length > slot);
+                  const current = () => (tick(), focus.pin.length === slot);
                   return (
                     <group translation={[354 + slot * 104, 224]}>
                       <rectangle
                         width={84}
                         height={96}
                         color={current() ? white(24) : COLOUR.raised}
-                        effect={<effect borderRadius={ROUND.field} />}
+                        effect={
+                          <effect
+                            borderRadius={ROUND.field}
+                            borderWidth={current() ? 2 : 0}
+                            borderColor={COLOUR.focus}
+                          />
+                        }
                       />
                       <label
                         text={filled() ? "•" : ""}
@@ -406,11 +454,9 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                   );
                 }}
               </For>
-
-              {/* 0-9 + Delete + Cancel strip */}
-              <For each={PIN_KEYS}>
+              <For each={[...PIN_KEYS]}>
                 {(digit: string, kIdx: () => number) => {
-                  const focused = () => pinKeyAt() === kIdx();
+                  const focused = () => (tick(), focus.pinKeyAt === kIdx());
                   return (
                     <group translation={[86 + kIdx() * 76, 396]}>
                       <rectangle
@@ -432,36 +478,40 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                   );
                 }}
               </For>
-
-              <For
-                each={[
-                  { at: 10, x: 854, w: 164, key: KEY.sayDelete },
-                  { at: 11, x: 430, y: 500, w: 240, key: KEY.cancel },
-                ]}
-              >
-                {(btn) => {
-                  const focused = () => pinKeyAt() === btn.at;
-                  return (
-                    <group translation={[btn.x, btn.y ?? 396]}>
-                      <rectangle
-                        width={btn.w}
-                        height={68}
-                        color={focused() ? COLOUR.focus : COLOUR.tabHere}
-                        effect={<effect borderRadius={ROUND.button(68)} />}
-                      />
-                      <label
-                        text={say(seen().words, btn.key)}
-                        width={btn.w}
-                        height={68}
-                        horizAlign="center"
-                        vertAlign="center"
-                        font={scaledFont("small", true, scale())}
-                        color={focused() ? COLOUR.background : COLOUR.text}
-                      />
-                    </group>
-                  );
-                }}
-              </For>
+              {/* Erase key with icon */}
+              <group translation={[854, 396]}>
+                <rectangle
+                  width={164}
+                  height={68}
+                  color={(tick(), focus.pinKeyAt === 10) ? COLOUR.focus : COLOUR.tabHere}
+                  effect={<effect borderRadius={ROUND.button(68)} />}
+                />
+                <poster
+                  width={34}
+                  height={34}
+                  translation={[65, 17]}
+                  blendColor={(tick(), focus.pinKeyAt === 10) ? COLOUR.background : COLOUR.text}
+                  uri={icon(ICON.erase)}
+                />
+              </group>
+              {/* Cancel pill */}
+              <group translation={[430, 500]}>
+                <rectangle
+                  width={240}
+                  height={68}
+                  color={(tick(), focus.pinKeyAt === 11) ? COLOUR.focus : COLOUR.tabHere}
+                  effect={<effect borderRadius={ROUND.button(68)} />}
+                />
+                <label
+                  text={say(seen().words, KEY.cancel)}
+                  width={240}
+                  height={68}
+                  horizAlign="center"
+                  vertAlign="center"
+                  font={scaledFont("small", true, scale())}
+                  color={(tick(), focus.pinKeyAt === 11) ? COLOUR.background : COLOUR.text}
+                />
+              </group>
             </group>
           </group>
         )}

@@ -10,8 +10,8 @@
 // time, and only a root page leaves the app
 // (`notes/187-tv-navigation-per-page-2026-11-08.md:16-19`, and its row "Browse" at line 44).
 
-import type { NavItem, Screen, Section, Tile, TitleKey } from "./contract";
-import { KEY, number as formatNumber, say } from "./words";
+import type { GateLine, NavItem, Profile, Screen, Section, Tile, TitleKey } from "./contract";
+import { KEY, fill, number as formatNumber, say } from "./words";
 import type { Word } from "./keys";
 import { REACH } from "./numbers";
 
@@ -978,6 +978,200 @@ export class SearchState {
         return this.suggestions[this.suggestion] ?? "";
       case "results":
         return this.shown()[this.result]?.name ?? "";
+    }
+  }
+}
+
+// ----------------------------------------------------------------------- Profile Gate & Menu
+
+/** Measured 1920x1080 Profile Gate layout (`side-profiles.jpg`, `Profiles.kt`, `ProfileRow.kt`, `android-tv.md`). */
+export const GATE_LAYOUT = {
+  markX: 190,
+  markY: 44,
+  markSize: 68,
+  headWide: 260,
+  columnY: 168,
+  rowGap: 26,
+  faceLarge: 194,
+  faceSmall: 130,
+  faceLargeX: 193,
+  faceSmallX: 225,
+  nameX: 420,
+  nameY: 72,
+  backdropX: 480,
+  visibleRows: 5,
+} as const;
+
+/** Measured 1920x1080 Profile Menu card layout anchored over the top-bar avatar (`ProfileMenu.kt`). */
+export const PROFILE_MENU_LAYOUT = {
+  inset: 12,
+  linePad: 16,
+  lineHigh: 84,
+  face: 60,
+  wide: 470,
+  x: 38,
+  y: 14,
+} as const;
+
+/** Formats a server `GateLine` into localized text without raw placeholders. */
+export function gateLineText(
+  line: GateLine | undefined,
+  titleKey: string,
+  words: Record<string, string>,
+): string {
+  if (line === undefined) return "";
+  const digits = words[KEY.digits] ?? "latn";
+  switch (line.kind) {
+    case "ranked":
+      return line.rank !== undefined
+        ? fill(
+            say(words, titleKey.startsWith("tv:") ? KEY.gateRankedSeries : KEY.gateRankedFilms),
+            "rank",
+            formatNumber(line.rank, digits),
+          )
+        : "";
+    case "coming":
+      return line.date !== undefined
+        ? fill(say(words, KEY.gateComing), "date", line.date)
+        : "";
+    case "seasons_coming":
+      return say(words, KEY.gateSeasonsComing);
+    default:
+      return "";
+  }
+}
+
+export type ProfileMenuPick =
+  | { kind: "switch" }
+  | { kind: "other"; person: Profile }
+  | { kind: "settings" }
+  | { kind: "help" };
+
+export type ProfileMenuDid =
+  | { kind: "moved" }
+  | { kind: "leave" }
+  | { kind: "choose"; pick: ProfileMenuPick };
+
+/** Pure state machine for the anchored Profile Menu overlay (`ProfileMenu.kt`). */
+export class ProfileMenuFocus {
+  at = 0;
+  readonly picks: ProfileMenuPick[];
+
+  constructor(profiles: readonly Profile[], current: Profile | null) {
+    const others = profiles.filter((p) => p.id !== current?.id);
+    const showSettings = profiles.length > 0 && current?.kids !== true;
+    const picks: ProfileMenuPick[] = [{ kind: "switch" }];
+    for (const person of others) picks.push({ kind: "other", person });
+    if (showSettings) picks.push({ kind: "settings" });
+    picks.push({ kind: "help" });
+    this.picks = picks;
+  }
+
+  get current(): ProfileMenuPick {
+    return this.picks[Math.max(0, Math.min(this.at, this.picks.length - 1))]!;
+  }
+
+  press(word: Word): ProfileMenuDid {
+    switch (word) {
+      case "up":
+        if (this.at > 0) this.at -= 1;
+        return { kind: "moved" };
+      case "down":
+        if (this.at < this.picks.length - 1) this.at += 1;
+        return { kind: "moved" };
+      case "ok":
+        return { kind: "choose", pick: this.current };
+      case "left":
+      case "back":
+        return { kind: "leave" };
+      default:
+        return { kind: "moved" };
+    }
+  }
+}
+
+export type GateDid =
+  | { kind: "none" }
+  | { kind: "moved" }
+  | { kind: "enter"; person: Profile; pin?: string }
+  | { kind: "back" };
+
+export const PIN_DIGITS = 4;
+export const PIN_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
+
+/** Vertical TV Profile Gate + 4-digit PIN state machine (`Profiles.kt`, `side-profiles.jpg`). */
+export class GateFocus {
+  at = 0;
+  locked: Profile | null = null;
+  pin = "";
+  pinKeyAt = 0;
+
+  press(word: Word, profiles: readonly Profile[], canBack: boolean): GateDid {
+    if (this.locked !== null) {
+      switch (word) {
+        case "back":
+          this.locked = null;
+          this.pin = "";
+          return { kind: "moved" };
+        case "left":
+          if (this.pinKeyAt > 0) this.pinKeyAt -= 1;
+          return { kind: "moved" };
+        case "right":
+          if (this.pinKeyAt < 11) this.pinKeyAt += 1;
+          return { kind: "moved" };
+        case "ok":
+          if (this.pinKeyAt < 10) {
+            const digit = PIN_KEYS[this.pinKeyAt] ?? "0";
+            this.pin = (this.pin + digit).slice(0, PIN_DIGITS);
+            if (this.pin.length === PIN_DIGITS) {
+              const person = this.locked;
+              const entered = this.pin;
+              this.locked = null;
+              this.pin = "";
+              return { kind: "enter", person, pin: entered };
+            }
+            return { kind: "moved" };
+          }
+          if (this.pinKeyAt === 10) {
+            this.pin = this.pin.slice(0, -1);
+            return { kind: "moved" };
+          }
+          this.locked = null;
+          this.pin = "";
+          return { kind: "moved" };
+        default:
+          return { kind: "none" };
+      }
+    }
+
+    switch (word) {
+      case "up":
+        if (this.at > 0) {
+          this.at -= 1;
+          return { kind: "moved" };
+        }
+        return { kind: "none" };
+      case "down":
+        if (this.at + 1 < profiles.length) {
+          this.at += 1;
+          return { kind: "moved" };
+        }
+        return { kind: "none" };
+      case "ok": {
+        const person = profiles[this.at];
+        if (person === undefined) return { kind: "none" };
+        if (person.has_pin) {
+          this.locked = person;
+          this.pin = "";
+          this.pinKeyAt = 0;
+          return { kind: "moved" };
+        }
+        return { kind: "enter", person };
+      }
+      case "back":
+        return canBack ? { kind: "back" } : { kind: "none" };
+      default:
+        return { kind: "none" };
     }
   }
 }
