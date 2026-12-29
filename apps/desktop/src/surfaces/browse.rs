@@ -1192,6 +1192,19 @@ fn drawn(surface: &Surface) -> Vec<&Section> {
     })
 }
 
+fn my_streams(surface: &Surface) -> Option<ScreenName> {
+    surface
+        .page_behind()
+        .and_then(|route| route.screen)
+        .filter(|name| matches!(name, ScreenName::Mine | ScreenName::MyList))
+}
+
+fn my_streams_waiting(surface: &Surface) -> bool {
+    my_streams(surface).is_some_and(|name| {
+        !surface.screen.as_ref().is_some_and(|screen| screen.name == name)
+    })
+}
+
 /// Height occupied by one notice card section (including vertical spacing).
 fn notice_pitch(wide: f64) -> f64 {
     let (_, box_high) = sizes::row_title(wide);
@@ -1264,6 +1277,9 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
         Some(ScreenName::Search) => return super::search::page_high(surface, window),
         _ => {}
     }
+    if my_streams_waiting(surface) {
+        return window.high;
+    }
     let wide = window.wide;
     let sections = drawn(surface);
     let mut high = page_top(&sections);
@@ -1330,7 +1346,24 @@ fn page(surface: &Surface, scene: &mut Scene) {
         super::peek::draw(surface, scene);
         return;
     }
-    let sections = drawn(surface);
+    let waiting_for_mine = my_streams_waiting(surface);
+    let sections = if waiting_for_mine { Vec::new() } else { drawn(surface) };
+    if !waiting_for_mine && my_streams(surface).is_some() && sections.is_empty() {
+        let wide = sizes::content(scene.window.wide).min(437.0);
+        let words = surface.text("mine.empty");
+        let height = 20.0 * lines(&words, 16.0, wide, f64::from(u16::MAX));
+        scene.add(
+            Part::words(
+                Rect::new((scene.window.wide - wide) / 2.0, 96.0, wide, height),
+                Ink::Text,
+                words,
+                16.0,
+                400,
+            )
+            .leading(20.0)
+            .middle(),
+        );
+    }
     let mut y = page_top(&sections) - surface.down;
     for section in sections {
         let kind = section.kind.drawn_as();
@@ -1342,7 +1375,7 @@ fn page(surface: &Surface, scene: &mut Scene) {
             y += row(surface, scene, section, y);
         }
     }
-    if surface.screen.is_none() {
+    if surface.screen.is_none() || waiting_for_mine {
         waiting(surface, scene);
     }
     bar(surface, scene);
@@ -1398,7 +1431,7 @@ mod tests {
     use crate::surfaces::reading::on_the_wire;
     use crate::surfaces::reading::{flat, source};
     use contract::core_msg::{Action, Target};
-    use contract::screen::{Nav, Screen};
+    use contract::screen::{Nav, Screen, ScreenName};
     use std::time::{Duration, Instant};
 
     const WINDOWS: [(f64, f64); 5] = [
@@ -1774,6 +1807,26 @@ mod tests {
             asks,
             vec![Ask::Go(format!("{}movie-11", contract::address::TITLE))]
         );
+    }
+
+    #[test]
+    fn my_streams_identifies_an_empty_answer_without_showing_previous_rows() {
+        let mut surface = browsing();
+        let window = Window::new(1440.0, 900.0);
+        route(&mut surface, Target::Screen);
+        surface.route.as_mut().unwrap().screen = Some(ScreenName::Mine);
+        let waiting = surface.draw(window);
+        assert!(!waiting.says("New Releases"));
+        assert!(!waiting.says(&english()["mine.empty"]));
+
+        let mut empty = Turn::default();
+        empty.pages.push(contract::core_msg::ScreenBody {
+            request: "page".into(),
+            body: on_the_wire::<Screen>(r#"{"name":"mine","ttl_s":60,"sections":[]}"#).into(),
+            stale: false,
+        });
+        surface.apply(&empty);
+        assert!(surface.draw(window).says(&english()["mine.empty"]));
     }
 
     /// A page with nothing in it yet draws the shape of the page that is coming, and nothing of it

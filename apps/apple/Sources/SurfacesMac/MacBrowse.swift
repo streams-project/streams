@@ -123,16 +123,25 @@ struct MacBrowseView: SwiftUI.View {
                     try? await Task.sleep(nanoseconds: 8_000_000_000)
                     if !macScreenHere(seen) { timedOut = true }
                 }
+            } else if isMine && hero == nil && rows.isEmpty {
+                Text(macFallbackWord(seen, "mine.empty", "Nothing saved yet."))
+                    .line(16, 400, high: 20)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 437)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 96)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else if hero == nil && rows.isEmpty {
                 VStack(spacing: 14) {
-                    Icon(isMine ? "icon_plus" : "icon_home", 40, tint: Muted.opacity(0.6))
-                    Text(macFallbackWord(seen, isMine ? "mine.empty" : "error.page_refused", isMine ? "Nothing saved yet." : "Nothing to show here yet."))
+                    Icon("icon_home", 40, tint: Muted.opacity(0.6))
+                    Text(macFallbackWord(seen, "error.page_refused", "Nothing to show here yet."))
                         .brand(16, 600)
                         .foregroundStyle(Muted)
                     Button {
-                        if isMine { shell.go(Address.home) } else { shell.retry() }
+                        shell.retry()
                     } label: {
-                        Text(isMine ? macFallbackWord(seen, "nav.home", "Home") : macFallbackWord(seen, "problem.retry", "Try again"))
+                        Text(macFallbackWord(seen, "problem.retry", "Try again"))
                             .brand(14, 700)
                             .foregroundStyle(Back)
                             .padding(.horizontal, 20)
