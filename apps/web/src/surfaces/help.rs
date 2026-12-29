@@ -52,7 +52,7 @@ impl Place {
 
     /// The page an address written in the help text leads to. `None` for one outside Help.
     fn led_to(link: &str) -> Option<Self> {
-        let rest = link.strip_prefix("/help")?;
+        let rest = link.strip_prefix(route_address::HELP)?;
         match rest.trim_matches('/').split_once('/') {
             Some(("article", slug)) => Some(Self::Article(slug.to_owned())),
             Some(("legal", id)) => Some(Self::Policy(id.to_owned())),
@@ -504,16 +504,17 @@ mod tests {
 
     #[test]
     fn a_link_in_the_help_text_opens_the_page_it_names() {
+        let base = contract::address::HELP;
         assert_eq!(
-            Place::led_to("/help/article/sources"),
+            Place::led_to(&format!("{base}/article/sources")),
             Some(Place::Article(String::from("sources")))
         );
         assert_eq!(
-            Place::led_to("/help/legal/privacy"),
+            Place::led_to(&format!("{base}/legal/privacy")),
             Some(Place::Policy(String::from("privacy")))
         );
-        assert_eq!(Place::led_to("/help"), Some(Place::Home));
-        assert_eq!(Place::led_to("/help/contact"), Some(Place::Home));
+        assert_eq!(Place::led_to(base), Some(Place::Home));
+        assert_eq!(Place::led_to(&format!("{base}/contact")), Some(Place::Home));
         assert_eq!(Place::led_to("mailto:help@example.com"), None);
         assert_eq!(Place::led_to("/.well-known/security.txt"), None);
     }

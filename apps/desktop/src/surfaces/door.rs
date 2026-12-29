@@ -100,30 +100,25 @@ pub(super) fn wash(scene: &mut Scene) {
     ));
 }
 
-/// The row at the top of a page of signing in: Back, and whose service this is.
+/// The row at the top of a page of signing in: whose service this is, where the website has it. A
+/// window has no Back of its own, so on a page after the door the logo leads there.
 pub(super) fn bar(surface: &Surface, scene: &mut Scene, back: Option<Ask>) {
-    let mut x = sizes::margin(scene.window.wide);
-    if let Some(ask) = back {
-        let round = Rect::new(x, (sizes::BAR_HIGH - 32.0) / 2.0, 32.0, 32.0);
-        scene.add(
-            Part::plate(round, Ink::Text, Corner::Button)
-                .opacity(0.10)
-                .touched(Touch::Does(ask))
-                .saying(surface.text("common.back")),
-        );
-        scene.add(Part::glyph(
-            Rect::new(round.x + 8.0, round.y + 8.0, 16.0, 16.0),
-            Ink::Text,
-            Glyph::Back,
-        ));
-        x += 32.0 + 14.0;
-    }
     let mut lockup = Part::plate(
-        Rect::new(x, (sizes::BAR_HIGH - LOCKUP.1) / 2.0, LOCKUP.0, LOCKUP.1),
+        Rect::new(
+            sizes::margin(scene.window.wide),
+            (sizes::BAR_HIGH - LOCKUP.1) / 2.0,
+            LOCKUP.0,
+            LOCKUP.1,
+        ),
         Ink::Text,
         Corner::Square,
     );
     lockup.mark = Mark::Lockup;
+    if let Some(ask) = back {
+        lockup = lockup
+            .touched(Touch::Does(ask))
+            .saying(surface.text("common.back"));
+    }
     scene.add(lockup);
 }
 

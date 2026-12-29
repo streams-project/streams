@@ -100,41 +100,11 @@ public struct MacAppView: SwiftUI.View {
         case .watch:
             MacWatchView(shell: shell, seen: seen)
         case .notFound:
-            VStack(spacing: 16) {
-                Text(macFallbackWord(seen, "problem.not_found", "Page Not Found"))
-                    .brand(28, 800)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text(macFallbackWord(seen, "problem.not_found.help", "We could not find that page."))
-                    .brand(15, 500)
-                    .foregroundStyle(Muted)
-                Button { shell.go(Address.home) } label: {
-                    Text(macFallbackWord(seen, "nav.home", "Home"))
-                        .brand(14, 700)
-                        .foregroundStyle(Back)
-                        .padding(.horizontal, 22)
-                        .frame(height: 40)
-                        .background(Color.white, in: MacRounded(Corner.button))
-                }
-                .buttonStyle(.plain)
-                .saysItsWords()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            MacMessage(shell: shell, seen: seen, label: "problem.not_found", english: "Page Not Found",
+                       help: "We could not find that page.")
         case .upgrade:
-            VStack(spacing: 14) {
-                Mark(56)
-                Text(macFallbackWord(seen, "problem.upgrade", "Update Required"))
-                    .brand(28, 800)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text(macFallbackWord(seen, "problem.upgrade.help", "Update this app to continue watching {brand}."))
-                    .brand(15, 500)
-                    .foregroundStyle(Muted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 460)
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            MacMessage(shell: shell, seen: seen, label: "problem.upgrade", english: "Update Required",
+                       help: "Update this app to continue watching {brand}.")
         case .screen where seen.route?.screen == .search:
             MacSearchView(shell: shell, seen: seen, search: search)
         case .home, .kidsHome, .screen:
@@ -157,6 +127,45 @@ public struct MacAppView: SwiftUI.View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// A page that is only a message, as the web has it: what is wrong, a line about it and the way home,
+/// one under another in the middle of the window.
+private struct MacMessage: SwiftUI.View {
+    let shell: Shell
+    let seen: Seen
+    let label: String
+    let english: String
+    let help: String
+    @State private var hovered = false
+
+    var body: some SwiftUI.View {
+        VStack(spacing: 16) {
+            Text(macFallbackWord(seen, label, english))
+                .line(32, 700, high: 38.5)
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            Text(macFallbackWord(seen, label + ".help", help))
+                .line(16, high: 19.5)
+                .foregroundStyle(.white)
+            Button { shell.go(Address.home) } label: {
+                Text(macFallbackWord(seen, "nav.home", "Home"))
+                    .line(16, 600, high: 19.5)
+                    .foregroundStyle(hovered ? Back : .white)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 10)
+                    .background(Color.white.opacity(hovered ? 1 : 0.16), in: MacRounded(Corner.button))
+                    .contentShape(MacRounded(Corner.button))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .saysItsWords()
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
     }
 }
 

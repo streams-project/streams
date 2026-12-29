@@ -704,6 +704,11 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     ctx.restoreGraphicsState()
 }
 
+/// How the light over the pages of signing in falls off, as the web's `--wash` has it.
+let washStops: [(at: CGFloat, strength: CGFloat)] = [
+    (0, 1), (0.38, 0.476), (0.68, 0.119), (0.88, 0), (1, 0),
+]
+
 func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, marked: [[Int]] = [], markedColor: NSColor = .white, spaced: CGFloat = 0, underline: Bool = false) {
     let para = NSMutableParagraphStyle()
     para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
@@ -1253,11 +1258,6 @@ func artGlowPixels(_ picture: CGImage) -> [UInt8]? {
     }
     return drawn ? pixels : nil
 }
-
-/// How the light over the pages of signing in falls off, as the web's `--wash` has it.
-let washStops: [(at: CGFloat, strength: CGFloat)] = [
-    (0, 1), (0.38, 0.476), (0.68, 0.119), (0.88, 0), (1, 0),
-]
 
 /// How strong the glow is down its own height, read off the reference's page on 2026-12-28.
 let artGlowStops: [(at: CGFloat, strength: CGFloat)] = [

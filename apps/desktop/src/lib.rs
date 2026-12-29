@@ -16,7 +16,6 @@
 //! so the bridge would only turn typed messages into bytes and back for no reader.
 
 mod adapters;
-mod captions;
 pub mod games;
 mod host;
 mod ports;

@@ -213,6 +213,7 @@ button { cursor: pointer; border: 0; background: none; }
 @keyframes arrive { from { opacity: 0; } }
 
 .go, .quiet { width: 100%; min-height: 56px; padding: calc(var(--unit) * 2) calc(var(--unit) * 5); border-radius: var(--radius-button); font-size: 17px; font-weight: 600; transition: background-color 120ms linear; }
+.door .go, .door .quiet { min-height: 56px; }
 .go { margin-top: 20px; background: var(--accent); color: var(--accent-text);
   &:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
   &.working { opacity: 0.55; }

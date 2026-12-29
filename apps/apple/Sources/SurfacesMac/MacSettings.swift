@@ -71,7 +71,7 @@ func macPlausibleEmail(_ raw: String) -> String? {
 /// Keep these words as a file of this name in the viewer's own Downloads folder, beside and never over
 /// one that is there. False where it could not be written.
 func macKeepFile(_ name: String, _ body: Data, in folder: URL? = nil) -> Bool {
-    guard let folder = folder ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return false }
+    let folder = folder ?? URL.downloadsDirectory
     let stem = (name as NSString).deletingPathExtension, end = (name as NSString).pathExtension
     for copy in 1..<100 {
         let file = folder.appendingPathComponent(copy == 1 ? name : "\(stem)-\(copy).\(end)")

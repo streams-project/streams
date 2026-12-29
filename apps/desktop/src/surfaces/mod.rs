@@ -23,6 +23,7 @@
 //! adapter and no address of its own.
 
 mod browse;
+mod captions;
 mod cards;
 mod door;
 mod downloads;
@@ -64,8 +65,8 @@ use contract::play::{
 use contract::screen::{Nav, NavItem, PublicTitles, Screen, ScreenName, Season, TitleDetail};
 use contract::{EpisodeRef, TitleKey};
 
-pub use crate::captions::Caption;
 use crate::host::{Turn, WIRE};
+pub use captions::Caption;
 pub use downloads::{DownloadItem, DownloadStatus};
 pub use report::ReportMove;
 pub use scene::Ticket;
@@ -1733,8 +1734,8 @@ impl Surface {
             Face::Browse => browse::draw(self, &mut scene),
             Face::Watch => watch::draw(self, &mut scene),
             Face::Activate => door::activate(self, &mut scene),
-            Face::NotFound => self.message_card("problem.not_found", "nav.home", &mut scene),
-            Face::Upgrade => self.message_card("problem.upgrade", "common.back", &mut scene),
+            Face::NotFound => self.message("problem.not_found", &mut scene),
+            Face::Upgrade => self.message("problem.upgrade", &mut scene),
             Face::Waiting => browse::waiting(self, &mut scene),
         }
         if let Some(notice) = self.notice.as_ref().filter(|_| !self.says_trouble_itself()) {
@@ -1770,27 +1771,31 @@ impl Surface {
         scene
     }
 
-    fn message_card(&self, heading_key: &str, button_key: &str, scene: &mut Scene) {
-        let wide = scene.window.wide;
-        let (_, head_high) = sizes::row_title(wide);
-        let pill = sizes::pill(wide);
-        let inset = sizes::hero_inset(wide);
-        let card = cards::card(scene, head_high + pill + sizes::GUTTER + 2.0 * inset);
-        let mut at = Rect::new(
-            card.x + inset,
-            card.y + inset,
-            (card.wide - 2.0 * inset).max(0.0),
-            0.0,
+    /// A page that is only a message, as the web has it: what is wrong, a line about it and the
+    /// way home, one under another in the middle of the window.
+    fn message(&self, label: &str, scene: &mut Scene) {
+        let (window, home) = (scene.window, self.text("nav.home"));
+        let margin = sizes::margin(window.wide);
+        let across = sizes::content(window.wide);
+        let (head, line, press, gap) = (38.5, 19.5, 39.5, 16.0);
+        let mut y = (window.high - head - line - press - 2.0 * gap) / 2.0;
+        for (words, size, weight, high) in [
+            (self.text(label), 32.0, 700, head),
+            (self.text(&format!("{label}.help")), 16.0, 400, line),
+        ] {
+            let at = Rect::new(margin, y, across, high);
+            scene.add(Part::words(at, Ink::Text, words, size, weight).middle());
+            y += high + gap;
+        }
+        let wide = letters::wide_of(&home, 16.0, 600) + 56.0;
+        let at = Rect::new((window.wide - wide) / 2.0, y, wide, press);
+        scene.add(
+            Part::plate(at, Ink::Text, Corner::Button)
+                .opacity(0.16)
+                .touched(Touch::Does(Ask::Go(contract::address::HOME.to_owned())))
+                .saying(home.clone()),
         );
-        at.y += cards::heading(scene, at, &self.text(heading_key)) + sizes::GUTTER;
-        cards::button(
-            scene,
-            at,
-            Ink::Accent,
-            Ink::AccentText,
-            &self.text(button_key),
-            Ask::Go(contract::address::HOME.to_owned()),
-        );
+        scene.add(Part::words(at, Ink::Text, home, 16.0, 600).middle());
     }
 
     /// A press at this place in a window this size.

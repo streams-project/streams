@@ -3,6 +3,7 @@
 //! These are the web's own pages (`apps/web/src/surfaces/help.rs`, and `.help-frame` in its style
 //! sheet), number for number, in the account pages' cards (`settings.rs`).
 
+use contract::address;
 use contract::help::{HelpBlockKind, HelpLine, HelpLink, HelpSection};
 
 use super::letters::wide_of;
@@ -28,7 +29,7 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
 /// The page an address written in the help text leads to. `None` for one outside Help, which stays
 /// as words here: this window has no way to open a browser.
 fn led_to(link: &str) -> Option<Ask> {
-    let rest = link.strip_prefix("/help")?;
+    let rest = link.strip_prefix(address::HELP)?;
     let to = match rest.trim_matches('/').split_once('/') {
         Some(("article", slug)) => LocalMove::OpenHelpArticle(slug.to_owned()),
         Some(("legal", id)) => LocalMove::OpenHelpPolicy(id.to_owned()),
@@ -765,28 +766,30 @@ mod tests {
         let window = Window::new(1440.0, 900.0);
         let (mut surface, _) = open_help();
         let mut turn = Turn::default();
+        let policy_link = format!("{}/legal/privacy", contract::address::HELP);
+        let article_json = format!(
+            r#"{{
+                    "slug": "a",
+                    "title": "An article",
+                    "sections": [
+                        {{"folded": false, "blocks": [
+                            {{"kind": "paragraph", "lines": [{{"runs": [
+                                {{"text": "Choose "}}, {{"text": "Save", "bold": true}},
+                                {{"text": ". See "}}, {{"text": "the policy", "link": "{policy_link}"}}
+                            ]}}]}},
+                            {{"kind": "steps", "lines": [{{"runs": [{{"text": "First"}}]}}, {{"runs": [{{"text": "Second"}}]}}]}}
+                        ]}},
+                        {{"title": "It did not work", "folded": true, "blocks": [
+                            {{"kind": "paragraph", "lines": [{{"runs": [{{"text": "Try again."}}]}}]}}
+                        ]}}
+                    ]
+                }}"#
+        );
         turn.replies.push(Reply {
             request: "surface.help.article".to_owned(),
             status: 200,
             elapsed_ms: 8,
-            body: on_the_wire::<HelpArticle>(
-                r#"{
-                    "slug": "a",
-                    "title": "An article",
-                    "sections": [
-                        {"folded": false, "blocks": [
-                            {"kind": "paragraph", "lines": [{"runs": [
-                                {"text": "Choose "}, {"text": "Save", "bold": true},
-                                {"text": ". See "}, {"text": "the policy", "link": "/help/legal/privacy"}
-                            ]}]},
-                            {"kind": "steps", "lines": [{"runs": [{"text": "First"}]}, {"runs": [{"text": "Second"}]}]}
-                        ]},
-                        {"title": "It did not work", "folded": true, "blocks": [
-                            {"kind": "paragraph", "lines": [{"runs": [{"text": "Try again."}]}]}
-                        ]}
-                    ]
-                }"#,
-            ),
+            body: on_the_wire::<HelpArticle>(&article_json),
         });
         let _ = surface.apply(&turn);
         let scene = surface.draw(window);

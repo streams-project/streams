@@ -16,13 +16,13 @@ use contract::command::{Command, SettingKey};
 use contract::core_msg::{Action, HttpMethod};
 use contract::hello::Language;
 
+use super::captions::{COLOURS, Caption, GROUNDS, SIZES};
 use super::letters::{lines_of, wide_of};
 use super::scene::{Corner, Field, Glyph, Ink, Part, Rect, Scene, ScrimDir, Touch};
 use super::{
     Ask, FAILED, Face, LocalMove, Surface, Window, door, gate, is_step_up_403, refusal_notice,
     sizes, url_encode,
 };
-use crate::captions::{COLOURS, Caption, GROUNDS, SIZES};
 use crate::host::{Reply, WIRE};
 
 /// The places of these pages, in the order the menu lists them.
@@ -416,7 +416,7 @@ impl Surface {
     /// The form that is up takes Enter.
     pub(super) fn settings_submit(&self) -> Option<Ask> {
         (self.held.moving == Moving::Form && self.confirm_action.is_none())
-            .then(|| Ask::Local(LocalMove::Settings(SettingsMove::MoveNext)))
+            .then_some(Ask::Local(LocalMove::Settings(SettingsMove::MoveNext)))
     }
 
     /// The profile the form shows as chosen: the viewer's own choice while it can still move, else
@@ -480,7 +480,8 @@ impl Surface {
                 self.held.exporting = false;
                 self.held.export_trouble = Some(refused(reply));
             }
-        } else if let Some(id) = reply.request.strip_prefix(TRANSFER_PREFIX) {
+        } else {
+            let id = reply.request.strip_prefix(TRANSFER_PREFIX)?;
             if ok {
                 self.settings_turned();
                 self.held.moved = true;
@@ -496,8 +497,6 @@ impl Surface {
             } else if reply.status != 401 {
                 self.held.move_trouble = Some(refused(reply));
             }
-        } else {
-            return None;
         }
         Some(Vec::new())
     }
@@ -701,8 +700,10 @@ pub(super) enum Item<'a> {
     /// Which profile moves, and to whom.
     Transfer,
     /// What a row above it opened. It draws itself from the top of the box and says how high it is.
-    Opened(Box<dyn FnOnce(&mut Scene, Rect) -> f64 + 'a>),
+    Opened(DrawOpened<'a>),
 }
+
+type DrawOpened<'a> = Box<dyn FnOnce(&mut Scene, Rect) -> f64 + 'a>;
 
 impl From<Row> for Item<'_> {
     fn from(row: Row) -> Self {

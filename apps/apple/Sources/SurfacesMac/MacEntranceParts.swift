@@ -286,7 +286,8 @@ struct MacWordButton: View {
     }
 }
 
-/// The row at the top of a page of signing in: Back, and whose service this is.
+/// The row at the top of a page of signing in: whose service this is, where the website has it. A
+/// window has no Back of its own, so on a page after the door the logo leads there.
 struct MacEntranceBar<End: View>: View {
     @Environment(\.macWindowButtons) private var windowButtons
     let brand: String
@@ -301,19 +302,15 @@ struct MacEntranceBar<End: View>: View {
             let start = rtl ? margin : max(margin, windowButtons)
             HStack(spacing: 14) {
                 if let back {
-                    Button(action: back.act) {
-                        Icon("icon_back", 16, tint: .white)
-                            .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.10), in: MacRounded(Corner.button))
-                            .contentShape(MacRounded(Corner.button))
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .says(back.word)
+                    Button(action: back.act) { Lockup(32).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.escape, modifiers: [])
+                        .says(back.word)
+                } else {
+                    Lockup(32)
+                        .accessibilityElement()
+                        .accessibilityLabel(brand)
                 }
-                Lockup(32)
-                    .accessibilityElement()
-                    .accessibilityLabel(brand)
                 Spacer(minLength: 0)
                 end
             }
