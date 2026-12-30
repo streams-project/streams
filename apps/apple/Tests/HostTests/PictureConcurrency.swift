@@ -83,4 +83,35 @@ final class PictureConcurrencyTests: XCTestCase {
         _ = pictures.fetch(nearby) { _ in hit.fulfill() }
         wait(for: [hit], timeout: 2)
     }
+
+    func testAVisibleTileSharesItsWarmDecodeAfterTheFirstReaderStops() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let gate = Gate()
+        let started = expectation(description: "warm decode entered")
+        let visible = expectation(description: "visible tile got its picture")
+        let pictures = UrlPictures { _, _ in
+            let (_, call) = gate.enter()
+            defer { gate.leave() }
+            XCTAssertEqual(call, 1, "Both readers use the same decode")
+            if call == 1 { started.fulfill() }
+            XCTAssertTrue(gate.waitForRelease())
+            return PlatformImage()
+        }
+        let first = Want(url: file.absoluteString, wide: 100, high: 80)
+        let second = Want(url: file.absoluteString, wide: 110, high: 80, pixels: true)
+        let stopped = pictures.fetch(first) { _ in XCTFail("Stopped reader got a picture") }
+        wait(for: [started], timeout: 5)
+        _ = pictures.fetch(second) { answer in
+            guard case .painted = answer else { return XCTFail("Visible tile lost its picture") }
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertNotNil(pictures.kept(first))
+            visible.fulfill()
+        }
+        stopped.stop()
+        gate.release()
+        wait(for: [visible], timeout: 5)
+    }
 }

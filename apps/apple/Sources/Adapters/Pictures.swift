@@ -38,6 +38,14 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     private let lock = NSLock()
     private var pictures: [Want: PlatformImage] = [:]
     private var order: [Want] = []
+    private var flights: [Want: Flight] = [:]
+
+    // The adapter lock guards the task and its listeners. The flight's identity also lets us
+    // discard a result that arrives after every listener has left and another read has begun.
+    private final class Flight: @unchecked Sendable {
+        var task: URLSessionDataTask?
+        var listeners: [UUID: @Sendable (Ports.Picture) -> Void] = [:]
+    }
 
     /// - Parameters:
     ///   - memoryBytes: what the fetch keeps in memory, encoded. 64 MB, which is what both entry
@@ -107,44 +115,82 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         @Sendable func deliver(_ result: Ports.Picture) {
             once.deliver(result, to: done)
         }
-        if let picture = remembered(want) {
+        let key = Self.key(want)
+        let id = UUID()
+        lock.lock()
+        if let picture = pictures[key] {
+            lock.unlock()
             deliver(.painted(picture))
             return Stop { once.close() }
         }
-        guard let address = URL(string: want.url), address.scheme != nil else {
-            deliver(.unpainted(reason: "bad_url"))
-            return Stop { once.close() }
-        }
-        let task = session.dataTask(with: address) { [self] data, response, error in
-            guard once.open else { return }
-            if let error {
-                deliver(.unpainted(reason: (error as? URLError)?.code == .timedOut ? "timeout" : "offline"))
-            } else if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                deliver(.unpainted(reason: "status_\(http.statusCode)"))
-            } else if let data {
-                // Keep ImageIO off the serial session callback queue. A warm request may
-                // have filled this rung by the time a worker is free.
-                decodes.addOperation { [self] in
-                    guard once.open else { return }
-                    if let cached = remembered(want) {
-                        deliver(.painted(cached))
-                    } else if let image = decoder(data, Self.key(want)) {
-                        guard once.open else { return }
-                        remember(want, image)
-                        deliver(.painted(image))
-                    } else {
-                        deliver(.unpainted(reason: "not_a_picture"))
-                    }
-                }
-            } else {
-                deliver(.unpainted(reason: "not_a_picture"))
+        if let flight = flights[key] {
+            flight.listeners[id] = deliver
+            lock.unlock()
+        } else {
+            guard let address = URL(string: want.url), address.scheme != nil else {
+                lock.unlock()
+                deliver(.unpainted(reason: "bad_url"))
+                return Stop { once.close() }
             }
+            let flight = Flight()
+            flight.listeners[id] = deliver
+            let task = session.dataTask(with: address) { [self, weak flight] data, response, error in
+                guard let flight else { return }
+                self.received(data, response, error, key: key, flight: flight)
+            }
+            flight.task = task
+            flights[key] = flight
+            lock.unlock()
+            task.resume()
         }
-        task.resume()
-        return Stop {
+        return Stop { [weak self] in
             once.close()
-            task.cancel()
+            self?.cancel(key, listener: id)
         }
+    }
+
+    private func received(_ data: Data?, _ response: URLResponse?, _ error: Error?, key: Want, flight: Flight) {
+        if let error {
+            finish(key, flight, .unpainted(reason: (error as? URLError)?.code == .timedOut ? "timeout" : "offline"))
+        } else if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            finish(key, flight, .unpainted(reason: "status_\(http.statusCode)"))
+        } else if let data {
+            // Keep ImageIO off the serial session callback queue. One job feeds every live
+            // listener at this rung, even when a visible tile joins its prefetch mid-decode.
+            decodes.addOperation { [self, weak flight] in
+                guard let flight else { return }
+                let result = self.decoder(data, key).map { Ports.Picture.painted($0) }
+                self.finish(key, flight, result ?? .unpainted(reason: "not_a_picture"))
+            }
+        } else {
+            finish(key, flight, .unpainted(reason: "not_a_picture"))
+        }
+    }
+
+    private func finish(_ key: Want, _ flight: Flight, _ result: Ports.Picture) {
+        lock.lock()
+        guard flights[key] === flight else {
+            lock.unlock()
+            return
+        }
+        flights.removeValue(forKey: key)
+        if case .painted(let held) = result, let picture = held as? PlatformImage {
+            rememberLocked(key, picture)
+        }
+        let listeners = flight.listeners.values
+        lock.unlock()
+        for deliver in listeners { deliver(result) }
+    }
+
+    private func cancel(_ key: Want, listener: UUID) {
+        lock.lock()
+        let flight = flights[key]
+        let removed = flight?.listeners.removeValue(forKey: listener)
+        let task = removed != nil && flight?.listeners.isEmpty == true
+            ? flights.removeValue(forKey: key)?.task
+            : nil
+        lock.unlock()
+        task?.cancel()
     }
 
     public func warm(_ want: Want, done: @escaping () -> Void) {
@@ -189,6 +235,10 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         let key = Self.key(want)
         lock.lock()
         defer { lock.unlock() }
+        rememberLocked(key, picture)
+    }
+
+    private func rememberLocked(_ key: Want, _ picture: PlatformImage) {
         if pictures[key] == nil {
             order.append(key)
             if order.count > most { pictures.removeValue(forKey: order.removeFirst()) }
@@ -201,12 +251,6 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
 private final class Once: @unchecked Sendable {
     private let lock = NSLock()
     private var spent = false
-
-    var open: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return !spent
-    }
 
     func deliver(_ result: Ports.Picture, to done: @escaping (Ports.Picture) -> Void) {
         DispatchQueue.main.async { if self.raise() { done(result) } }
