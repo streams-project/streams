@@ -43,7 +43,26 @@ pub struct Catalog {
     pub topic_keys: HashMap<String, Vec<u32>>,
     /// True when judged page memberships were loaded
     pub judged: bool,
+    /// Titles that share their kind and name with another, each under the first key of its name.
+    namesakes: HashMap<u32, u32>,
     shelves: Shelves,
+}
+
+/// The titles whose kind and name, as `people::normalise` reads it, are also another title's.
+fn namesakes<'a>(titles: impl Iterator<Item = &'a CatalogItem>) -> HashMap<u32, u32> {
+    let mut by_name = HashMap::<(bool, String), Vec<u32>>::default();
+    for item in titles {
+        let name = crate::people::normalise(&item.title);
+        let named = by_name.entry((item.media_type == "tv", name)).or_default();
+        named.push(item.id);
+    }
+    let shared = by_name.into_values().filter(|keys| keys.len() > 1);
+    shared
+        .flat_map(|keys| {
+            let first = keys.iter().copied().min().unwrap_or_default();
+            keys.into_iter().map(move |key| (key, first))
+        })
+        .collect()
 }
 
 impl Catalog {
@@ -130,6 +149,7 @@ impl Catalog {
                 (slug, v.into_iter().map(|i| i.id).collect())
             })
             .collect();
+        let namesakes = namesakes(items.values().chain(shelves.aside.values()));
         Self {
             items,
             chart_keys,
@@ -140,6 +160,7 @@ impl Catalog {
             gem_keys,
             topic_keys,
             judged: false,
+            namesakes,
             shelves,
         }
     }
@@ -162,6 +183,13 @@ impl Catalog {
     #[must_use]
     pub fn get(&self, key: &u32) -> Option<&CatalogItem> {
         self.items.get(key).or_else(|| self.shelves.aside.get(key))
+    }
+
+    /// One key for every title of this title's kind and name: a remake, or the same film released
+    /// again. A title with a name of its own answers with its own key.
+    #[must_use]
+    pub fn namesake(&self, key: u32) -> u32 {
+        self.namesakes.get(&key).copied().unwrap_or(key)
     }
 
     /// Whether the set holds this title at all.

@@ -7,6 +7,14 @@ impl<'a> PageContext<'a> {
         self.data.nearest(query, k)
     }
 
+    /// The titles of these row items, in their order.
+    pub(crate) fn titles<'r>(
+        &'r self,
+        items: &'r [RowItem],
+    ) -> impl Iterator<Item = &'a CatalogItem> + 'r {
+        items.iter().filter_map(|item| self.catalog.get(&item.id))
+    }
+
     /// The titles of a list of keys that this page may show, best quality first; `any_genre` skips the page's genre rule.
     pub(crate) fn eligible(
         &self,

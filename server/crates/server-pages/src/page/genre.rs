@@ -474,7 +474,11 @@ impl<'a> PageContext<'a> {
             }
             let mut row_items = row_items;
             if self.surface == "both" {
-                let majority_tv = row_items.iter().filter(|r| r.media_type == "tv").count() * 2
+                let majority_tv = self
+                    .titles(&row_items)
+                    .filter(|r| r.media_type == "tv")
+                    .count()
+                    * 2
                     >= row_items.len();
                 let other = if majority_tv { "movie" } else { "tv" };
                 let in_row: HashSet<u32> = row_items.iter().map(|r| r.id).collect();
@@ -527,17 +531,13 @@ impl<'a> PageContext<'a> {
             if row_idx >= rows.len() {
                 break;
             }
-            let era = dominant_era(&rows[row_idx].items);
+            let era = dominant_era(self.titles(&rows[row_idx].items));
             let dom = majority_genre(
-                rows[row_idx]
-                    .items
-                    .iter()
+                self.titles(&rows[row_idx].items)
                     .map(|item| item.genres.as_slice()),
             );
             let second = second_genre(
-                rows[row_idx]
-                    .items
-                    .iter()
+                self.titles(&rows[row_idx].items)
                     .map(|item| item.genres.as_slice()),
                 &dom,
             );
@@ -568,7 +568,9 @@ impl<'a> PageContext<'a> {
                 &dom,
                 second.as_deref(),
                 era.as_deref(),
-                rows[row_idx].items.first().map(|i| i.title.as_str()),
+                self.titles(&rows[row_idx].items)
+                    .next()
+                    .map(|i| i.title.as_str()),
                 None,
             ));
             // the name of the group the row is built from, or of the group most of its titles belong to, comes first when it keeps its promise
@@ -641,7 +643,12 @@ impl<'a> PageContext<'a> {
         if row.is_empty() || cands.is_empty() {
             return;
         }
-        let have_other = row.iter().filter(|r| r.media_type == other).count();
+        let is_other = |r: &RowItem| {
+            self.catalog
+                .get(&r.id)
+                .is_some_and(|i| i.media_type == other)
+        };
+        let have_other = row.iter().filter(|r| is_other(r)).count();
         let target = ((ROW_SIZE as f32) * TARGET_SHARE).round() as usize;
         if have_other >= target {
             return;
@@ -650,7 +657,7 @@ impl<'a> PageContext<'a> {
         let mut own: Vec<(usize, f32)> = row
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.media_type != other)
+            .filter(|(_, r)| !is_other(r))
             .filter_map(|(i, r)| {
                 let idx = self.vectors.index_of(r.id)?;
                 Some((i, cosine_sim(centroid, &self.vectors.get_f32(idx))))
@@ -676,11 +683,7 @@ impl<'a> PageContext<'a> {
 
         // compose: own items by relevance, then the other type, spread evenly through the row
         own.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        let other_existing: Vec<RowItem> = row
-            .iter()
-            .filter(|r| r.media_type == other)
-            .cloned()
-            .collect();
+        let other_existing: Vec<RowItem> = row.iter().filter(|r| is_other(r)).copied().collect();
         let other_new: Vec<RowItem> = picks
             .iter()
             .filter_map(|id| self.catalog.get(id).map(RowItem::from_catalog))
@@ -688,19 +691,15 @@ impl<'a> PageContext<'a> {
         let n_other = other_existing.len() + other_new.len();
         let new_len = ROW_SIZE.min(row.len() + other_new.len());
         let keep_own = new_len.saturating_sub(n_other).min(own.len());
-        let own_items: Vec<RowItem> = own
-            .iter()
-            .take(keep_own)
-            .map(|&(i, _)| row[i].clone())
-            .collect();
+        let own_items: Vec<RowItem> = own.iter().take(keep_own).map(|&(i, _)| row[i]).collect();
         let other_items: Vec<RowItem> = other_existing.into_iter().chain(other_new).collect();
         let mut keyed: Vec<(f32, RowItem)> =
             Vec::with_capacity(own_items.len() + other_items.len());
         for (rank, it) in own_items.iter().enumerate() {
-            keyed.push(((rank as f32 + 0.5) / own_items.len() as f32, it.clone()));
+            keyed.push(((rank as f32 + 0.5) / own_items.len() as f32, *it));
         }
         for (rank, it) in other_items.iter().enumerate() {
-            keyed.push(((rank as f32 + 0.25) / other_items.len() as f32, it.clone()));
+            keyed.push(((rank as f32 + 0.25) / other_items.len() as f32, *it));
         }
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         *row = keyed.into_iter().map(|(_, it)| it).collect();
@@ -787,11 +786,15 @@ mod probe_tests {
         let cands = context.other_type_neighbours(&centroid, "tv", &exclude);
         println!("candidates {}", cands.len());
         context.blend_other_type(&mut row, &centroid, "tv", cands);
-        let series = row.iter().filter(|r| r.media_type == "tv").count();
+        let series = context
+            .titles(&row)
+            .filter(|r| r.media_type == "tv")
+            .count();
         println!("row {} of which series {}", row.len(), series);
         println!(
             "genres {:?}",
-            row.iter()
+            context
+                .titles(&row)
                 .map(|r| (r.media_type.clone(), r.genres.clone()))
                 .collect::<Vec<_>>()
         );

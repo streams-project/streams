@@ -14,6 +14,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::error::ApiError;
 use crate::guard::guard;
+use crate::pressed::Pressed;
 use crate::routes::{
     account, auth, commands, devices, help, mail, notifications, ops, pages, play, profiles, start,
     titles,
@@ -167,6 +168,10 @@ pub fn router(state: Shared) -> Router {
         .fallback(nothing_here)
         .layer(CatchPanicLayer::custom(panicked))
         .layer(from_fn_with_state(state.clone(), guard))
+        .layer(from_fn_with_state(
+            Pressed::default(),
+            crate::pressed::layer,
+        ))
         .layer(CompressionLayer::new())
         .layer(cors())
         .with_state(state)

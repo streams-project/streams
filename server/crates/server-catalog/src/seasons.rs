@@ -39,14 +39,12 @@ fn filled(text: Option<String>) -> Option<String> {
     text.filter(|text| !text.is_empty())
 }
 
-/// The numbered seasons of a series. Season 0 holds specials, which no menu lists. A set built
-/// without episodes answers none.
+/// The numbered seasons of a series. Season 0 holds specials, which no menu lists. None when the
+/// file could not be read for them, as one built without episodes cannot.
 #[must_use]
-pub fn seasons_of(db: &Path, series: u32) -> Vec<SeasonFact> {
+pub fn seasons_of(db: &Path, series: u32) -> Option<Vec<SeasonFact>> {
+    let conn = open(db)?;
     let read = || -> rusqlite::Result<Vec<SeasonFact>> {
-        let Some(conn) = open(db) else {
-            return Ok(Vec::new());
-        };
         let mut statement = conn.prepare(
             "SELECT season_number, count(*) FROM episodes
              WHERE media_type = 'tv' AND title_id = ?1 AND season_number > 0
@@ -60,17 +58,15 @@ pub fn seasons_of(db: &Path, series: u32) -> Vec<SeasonFact> {
         })?;
         rows.collect()
     };
-    read().unwrap_or_default()
+    read().ok()
 }
 
 /// Seasons after the first that start after `after` and on or before `until` (both YYYY-MM-DD),
-/// earliest first: a series coming back. A set built without seasons answers none.
+/// earliest first: a series coming back. None when the file could not be read for them.
 #[must_use]
-pub fn seasons_starting(db: &Path, after: &str, until: &str) -> Vec<SeasonStart> {
+pub fn seasons_starting(db: &Path, after: &str, until: &str) -> Option<Vec<SeasonStart>> {
+    let conn = open(db)?;
     let read = || -> rusqlite::Result<Vec<SeasonStart>> {
-        let Some(conn) = open(db) else {
-            return Ok(Vec::new());
-        };
         let mut statement = conn.prepare(
             "SELECT title_id, season_number, air_date FROM seasons
              WHERE media_type = 'tv' AND season_number > 1 AND air_date > ?1 AND air_date <= ?2
@@ -85,7 +81,7 @@ pub fn seasons_starting(db: &Path, after: &str, until: &str) -> Vec<SeasonStart>
         })?;
         rows.collect()
     };
-    read().unwrap_or_default()
+    read().ok()
 }
 
 /// The episode after this one in the set's order, across seasons. Specials sit in season 0 and
@@ -104,13 +100,10 @@ pub fn next_episode(db: &Path, series: u32, season: u32, episode: u32) -> Option
         .ok()
 }
 
-/// One season's name and episodes, or none when the set does not have it.
+/// One season's name and episodes, or none inside when the set does not have it. None when the file
+/// could not be read for it.
 #[must_use]
-pub fn episodes_of(
-    db: &Path,
-    series: u32,
-    season: u32,
-) -> Option<(Option<String>, Vec<EpisodeFact>)> {
+pub fn episodes_of(db: &Path, series: u32, season: u32) -> Option<crate::kept::Season> {
     let conn = open(db)?;
     let name = conn
         .query_row(
@@ -139,5 +132,5 @@ pub fn episodes_of(
         })
         .ok()?;
     let episodes: Vec<EpisodeFact> = rows.collect::<rusqlite::Result<_>>().ok()?;
-    (!episodes.is_empty()).then_some((name, episodes))
+    Some((!episodes.is_empty()).then_some((name, episodes)))
 }

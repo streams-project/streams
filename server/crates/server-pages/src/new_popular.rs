@@ -249,7 +249,7 @@ mod tests {
     fn ids(rows: &[Row], title: &str) -> Vec<u32> {
         rows.iter()
             .find(|row| row.title == title)
-            .map(|row| row.items.iter().map(|item| item.title_id).collect())
+            .map(|row| row.items.iter().map(|item| item.id & !(1 << 31)).collect())
             .unwrap_or_default()
     }
 

@@ -63,6 +63,8 @@ pub struct DataSet {
     pub texts: Arc<crate::texts::TitleTexts>,
     /// Index searches that failed and fell back to the exact scan.
     pub index_errors: AtomicU64,
+    /// Reads of the catalogue file, kept.
+    pub(crate) kept: crate::kept::Kept,
 }
 
 /// Per title facts of a video, as lines of JSON keyed by title key.
@@ -198,6 +200,7 @@ impl DataSet {
             dropped,
             texts,
             index_errors: AtomicU64::new(0),
+            kept: crate::kept::Kept::default(),
         })
     }
 

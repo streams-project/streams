@@ -9,7 +9,7 @@ mod themes;
 mod titles;
 mod words;
 
-pub use fit::name_fits;
+pub use fit::{Promise, name_fits};
 pub(crate) use themes::THEMES;
 pub use titles::{candidates, mark_animated, theme_title, tone_title};
 pub(crate) use words::*;

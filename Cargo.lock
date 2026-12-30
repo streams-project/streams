@@ -3393,6 +3393,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "brotli",
  "contract",
  "contract-proto",
  "ed25519-dalek",

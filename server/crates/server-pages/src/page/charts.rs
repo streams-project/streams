@@ -65,7 +65,7 @@ impl<'a> PageContext<'a> {
         }
         // topic rows of one genre do not follow each other on a page of no genre
         let mut plain = if self.genre.is_none() {
-            spread_by_genre(plain)
+            spread_by_genre(self.catalog, plain)
         } else {
             plain
         };

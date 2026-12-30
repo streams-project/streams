@@ -355,7 +355,7 @@ impl<'a> PageContext<'a> {
         // mix movies and series where the theme has both (surfaces that show both types)
         if self.surface == "both" {
             let majority_tv =
-                items.iter().filter(|r| r.media_type == "tv").count() * 2 >= items.len();
+                self.titles(&items).filter(|r| r.media_type == "tv").count() * 2 >= items.len();
             let other = if majority_tv { "movie" } else { "tv" };
             let mut exclude = state.used_ids.clone();
             exclude.extend(items.iter().map(|r| r.id));
@@ -455,18 +455,14 @@ impl<'a> PageContext<'a> {
             let dominant_genre = match prebaked {
                 Some(pre) => pre.dominant_genre.clone(),
                 None => majority_genre(
-                    rows[row_idx]
-                        .items
-                        .iter()
+                    self.titles(&rows[row_idx].items)
                         .map(|item| item.genres.as_slice()),
                 ),
             };
             let taxonomy_title = taxonomy_titles.get(ti).and_then(|t| t.clone());
-            let era = dominant_era(&rows[row_idx].items);
+            let era = dominant_era(self.titles(&rows[row_idx].items));
             let second = second_genre(
-                rows[row_idx]
-                    .items
-                    .iter()
+                self.titles(&rows[row_idx].items)
                     .map(|item| item.genres.as_slice()),
                 &dominant_genre,
             );
@@ -475,7 +471,9 @@ impl<'a> PageContext<'a> {
                 &dominant_genre,
                 second.as_deref(),
                 era.as_deref(),
-                rows[row_idx].items.first().map(|i| i.title.as_str()),
+                self.titles(&rows[row_idx].items)
+                    .next()
+                    .map(|i| i.title.as_str()),
                 taxonomy_title,
             );
             let row_catalog: Vec<&CatalogItem> = rows[row_idx]

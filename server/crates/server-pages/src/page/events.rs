@@ -353,7 +353,7 @@ impl<'a> PageContext<'a> {
         }
         let images: Vec<&str> = rows
             .iter()
-            .flat_map(|r| r.items.iter())
+            .flat_map(|r| self.titles(&r.items))
             .filter_map(|i| i.backdrop_path.as_deref())
             .filter(|p| !p.is_empty())
             .take(8)
@@ -455,7 +455,7 @@ impl<'a> PageContext<'a> {
         }
         let images: Vec<String> = rows
             .iter()
-            .flat_map(|r| r.items.iter())
+            .flat_map(|r| self.titles(&r.items))
             .filter_map(|i| i.backdrop_path.clone())
             .filter(|p| !p.is_empty())
             .take(8)

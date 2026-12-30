@@ -13,6 +13,7 @@ pub mod events;
 pub mod fresh;
 pub mod groups;
 pub mod index;
+pub mod kept;
 pub mod manifest;
 pub mod people;
 pub mod profiles;

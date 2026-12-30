@@ -1,0 +1,144 @@
+//! What was read from the catalogue file, kept for as long as its set is in service. The file never
+//! changes under a set, so a title's cast and seasons are read when its page is first opened and
+//! not again. A read that failed is not kept: the next request tries again.
+
+use std::sync::Arc;
+
+use moka::sync::Cache;
+
+use crate::dataset::DataSet;
+use crate::manifest::role;
+use crate::people::cast_of;
+use crate::seasons::{
+    EpisodeFact, SeasonFact, SeasonStart, episodes_of, seasons_of, seasons_starting,
+};
+
+/// Titles whose cast and list of seasons are kept.
+const TITLES: u64 = 8192;
+/// Memory for kept episodes.
+const EPISODE_BYTES: u64 = 8 * 1024 * 1024;
+/// What an episode costs beside its words.
+const EPISODE_LEAST: usize = 120;
+/// Spans of days kept: each asker has its own, and it moves once a day.
+const SPANS: u64 = 8;
+
+/// A season's name and episodes, or none for a season the set does not have.
+pub type Season = Option<(Option<String>, Vec<EpisodeFact>)>;
+
+/// One set's kept reads.
+pub(crate) struct Kept {
+    cast: Cache<u32, Arc<[String]>>,
+    seasons: Cache<u32, Arc<[SeasonFact]>>,
+    episodes: Cache<(u32, u32), Arc<Season>>,
+    starting: Cache<(String, String), Arc<[SeasonStart]>>,
+}
+
+fn weigh(season: &Season) -> u32 {
+    let words = |text: &Option<String>| text.as_ref().map_or(0, String::len);
+    let episodes = season.iter().flat_map(|(_, episodes)| episodes);
+    let bytes: usize = episodes
+        .map(|one| EPISODE_LEAST + one.name.len() + words(&one.overview) + words(&one.still))
+        .sum();
+    u32::try_from(EPISODE_LEAST + bytes).unwrap_or(u32::MAX)
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self {
+            cast: Cache::new(TITLES),
+            seasons: Cache::new(TITLES),
+            episodes: Cache::builder()
+                .max_capacity(EPISODE_BYTES)
+                .weigher(|_, season: &Arc<Season>| weigh(season))
+                .build(),
+            starting: Cache::new(SPANS),
+        }
+    }
+}
+
+impl DataSet {
+    /// The best known of a title's cast in billing order.
+    #[must_use]
+    pub fn cast_of(&self, key: u32) -> Arc<[String]> {
+        let read = || cast_of(self.files.get(role::CATALOG)?, key).map(Arc::from);
+        let kept = self.kept.cast.optionally_get_with(key, read);
+        kept.unwrap_or_else(|| Arc::from([]))
+    }
+
+    /// The numbered seasons of a series.
+    #[must_use]
+    pub fn seasons_of(&self, series: u32) -> Arc<[SeasonFact]> {
+        let read = || seasons_of(self.files.get(role::CATALOG)?, series).map(Arc::from);
+        let kept = self.kept.seasons.optionally_get_with(series, read);
+        kept.unwrap_or_else(|| Arc::from([]))
+    }
+
+    /// One season's name and episodes.
+    #[must_use]
+    pub fn episodes_of(&self, series: u32, season: u32) -> Arc<Season> {
+        let read = || episodes_of(self.files.get(role::CATALOG)?, series, season).map(Arc::new);
+        let key = (series, season);
+        let kept = self.kept.episodes.optionally_get_with(key, read);
+        kept.unwrap_or_default()
+    }
+
+    /// Seasons after the first that start after `after` and on or before `until`, earliest first.
+    #[must_use]
+    pub fn seasons_starting(&self, after: String, until: String) -> Arc<[SeasonStart]> {
+        let read = || seasons_starting(self.files.get(role::CATALOG)?, &after, &until);
+        let key = (after.clone(), until.clone());
+        let read = || read().map(Arc::from);
+        let kept = self.kept.starting.optionally_get_with(key, read);
+        kept.unwrap_or_else(|| Arc::from([]))
+    }
+}
+
+#[cfg(all(test, feature = "sample"))]
+mod tests {
+    use super::*;
+    use crate::sample::{sample_trust, write_sample};
+
+    #[test]
+    fn a_series_is_read_once_and_a_failed_read_is_tried_again() {
+        let dir = std::env::temp_dir().join(format!("catalog_kept_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let set = DataSet::load(&write_sample(&dir), &sample_trust()).expect("sample set");
+        let file = set
+            .files
+            .get(role::CATALOG)
+            .expect("a catalogue")
+            .to_owned();
+        let away = file.with_extension("away");
+        let series: Vec<u32> = set
+            .catalog
+            .values()
+            .filter(|item| item.media_type == "tv")
+            .map(|item| item.title_id)
+            .collect();
+        let with_seasons = series
+            .iter()
+            .copied()
+            .find(|id| seasons_of(&file, *id).is_some_and(|found| !found.is_empty()))
+            .expect("a series with seasons");
+        let there = seasons_of(&file, with_seasons).expect("seasons");
+        let first = there[0].number;
+
+        std::fs::rename(&file, &away).expect("moved away");
+        assert!(set.seasons_of(with_seasons).is_empty());
+        assert!(set.episodes_of(with_seasons, first).is_none());
+
+        std::fs::rename(&away, &file).expect("moved back");
+        assert_eq!(set.seasons_of(with_seasons)[..], there[..]);
+        let season = set.episodes_of(with_seasons, first);
+        assert_eq!(
+            Some((*season).clone()),
+            episodes_of(&file, with_seasons, first)
+        );
+        assert!(season.is_some());
+
+        std::fs::rename(&file, &away).expect("moved away");
+        assert_eq!(set.seasons_of(with_seasons)[..], there[..]);
+        assert_eq!(set.episodes_of(with_seasons, first), season);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

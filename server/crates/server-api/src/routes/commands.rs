@@ -40,11 +40,9 @@ struct CatalogFacts(Option<std::sync::Arc<DataSet>>);
 
 impl TitleFacts for CatalogFacts {
     fn genres(&self, title: TitleKey) -> Vec<String> {
-        let found = self
-            .0
-            .as_ref()
-            .and_then(|set| set.catalog.get(&packed(title)).cloned());
-        found.map_or_else(Vec::new, |item| item.genres)
+        let set = self.0.as_ref();
+        let found = set.and_then(|set| set.catalog.get(&packed(title)));
+        found.map_or_else(Vec::new, |item| item.genres.clone())
     }
 }
 

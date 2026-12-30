@@ -105,7 +105,6 @@ impl SharedPagePool {
 use crate::mmr::{filter_outliers, greedy_mmr, mean_pairwise_cosine};
 use crate::titles::{byw_title, clamp_words, derive_title};
 use rayon::prelude::*;
-use serde::Serialize;
 use server_catalog::DataSet;
 use server_catalog::catalog::CatalogMap;
 use server_catalog::centroid::CentroidVault;

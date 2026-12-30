@@ -12,7 +12,7 @@ use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
 use server_catalog::manifest::role;
-use server_catalog::seasons::{episodes_of, next_episode, seasons_of};
+use server_catalog::seasons::next_episode;
 use server_catalog::{DataSet, item_key};
 use server_library::Reached;
 use server_rules::age::{RatingSystem, system_of_country};
@@ -194,10 +194,8 @@ fn season_list(set: &DataSet, key: TitleKey) -> Vec<SeasonSummary> {
     if key.kind() != TitleKind::Tv {
         return Vec::new();
     }
-    catalogue(set)
-        .map(|db| seasons_of(db, key.id()))
-        .unwrap_or_default()
-        .into_iter()
+    set.seasons_of(key.id())
+        .iter()
         .map(|season| SeasonSummary {
             number: season.number,
             episode_count: season.episodes,
@@ -221,22 +219,23 @@ pub async fn season(
         .viewer
         .see(set.as_ref(), packed(key))
         .ok_or_else(|| ApiError::refused("title_refused"))?;
-    let (name, facts) = catalogue(&set)
-        .filter(|_| key.kind() == TitleKind::Tv)
-        .and_then(|db| episodes_of(db, key.id(), number))
-        .ok_or_else(ApiError::not_found)?;
+    if key.kind() != TitleKind::Tv {
+        return Err(ApiError::not_found());
+    }
+    let season = set.episodes_of(key.id(), number);
+    let (name, facts) = season.as_ref().as_ref().ok_or_else(ApiError::not_found)?;
     let episodes = facts
-        .into_iter()
+        .iter()
         .map(|fact| Episode {
             number: fact.number,
-            name: fact.name,
-            overview: fact.overview,
+            name: fact.name.clone(),
+            overview: fact.overview.clone(),
             runtime_min: fact.runtime,
             images: state.pages.still(fact.still.as_deref()),
             percent: None,
         })
         .collect();
-    let page = SafeSeason::new(visible, number, name, episodes);
+    let page = SafeSeason::new(visible, number, name.clone(), episodes);
     send_cleared(&headers, &page, Keep::Private)
 }
 
@@ -398,8 +397,10 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
             if key.kind() != TitleKind::Tv {
                 return Some(page);
             }
-            let stills = catalogue(&set)
-                .and_then(|db| episodes_of(db, key.id(), 1))
+            let stills = set
+                .episodes_of(key.id(), 1)
+                .as_ref()
+                .as_ref()
                 .map(|(_, episodes)| {
                     episodes
                         .iter()

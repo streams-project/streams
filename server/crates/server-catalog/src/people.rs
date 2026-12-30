@@ -9,22 +9,20 @@ const CAST_PER_TITLE: usize = 6;
 const CAST_SHOWN: usize = 10;
 
 /// The best known of a title's cast in billing order, read when its page is opened. A set built
-/// without them, or a title nobody is named for, answers none.
+/// without them cannot be read for one; a title nobody is named for has an empty list.
 #[must_use]
-pub fn cast_of(db_path: &std::path::Path, key: u32) -> Vec<String> {
-    let read = || -> rusqlite::Result<Option<String>> {
-        let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
-            return Ok(None);
-        };
-        conn.query_row(
+pub fn cast_of(db_path: &std::path::Path, key: u32) -> Option<Vec<String>> {
+    let conn = crate::sqlite::open_read_only(db_path).ok()?;
+    let line: Option<String> = conn
+        .query_row(
             "SELECT cast_members FROM catalog WHERE id = ?1",
             [key],
             |row| row.get(0),
         )
-    };
-    let mut cast = names_in(&read().ok().flatten().unwrap_or_default());
+        .ok()?;
+    let mut cast = names_in(&line.unwrap_or_default());
     cast.truncate(CAST_SHOWN);
-    cast
+    Some(cast)
 }
 
 /// The names in a line the data build joined with commas. "Sammy Davis, Jr." is one person.
@@ -307,7 +305,7 @@ mod tests {
 
     #[test]
     fn a_set_built_without_a_cast_names_nobody() {
-        assert!(cast_of(std::path::Path::new("/nowhere/catalog.db"), 1).is_empty());
+        assert!(cast_of(std::path::Path::new("/nowhere/catalog.db"), 1).is_none());
     }
 
     #[test]

@@ -139,7 +139,7 @@ pub fn varying(mut response: Response, names: &'static str) -> Response {
     response
 }
 
-fn accepts_brotli(headers: &HeaderMap) -> bool {
+pub(crate) fn accepts_brotli(headers: &HeaderMap) -> bool {
     let Some(raw) = headers
         .get(axum::http::header::ACCEPT_ENCODING)
         .and_then(|v| v.to_str().ok())

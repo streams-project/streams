@@ -443,7 +443,10 @@ fn s89_a_composed_row_holds_its_minimum_runs_deep_and_keeps_animation_to_a_share
         .filter(|row| row.archetype == "thematic")
         .collect();
     assert!(made.len() >= 8, "a composed page of rows: {}", rows.len());
-    let animated = |item: &RowItem| item.genres.iter().any(|g| g == "Animation");
+    let animated = |item: &RowItem| {
+        let title = data.catalog.get(&item.id).unwrap();
+        title.genres.iter().any(|g| g == "Animation")
+    };
     let mut about_animation = 0;
     for row in made {
         let held = row.items.len();

@@ -100,7 +100,7 @@ impl<'a> PageContext<'a> {
                             &label,
                             &names.join(", "),
                             event_target(ev),
-                            &r,
+                            self.titles(&r.items),
                         ));
                         r.items.iter().for_each(|i| {
                             used.insert(i.id);
@@ -124,7 +124,7 @@ impl<'a> PageContext<'a> {
                             "Collection",
                             &topic.definition,
                             json!({ "collection": format!("topic_{slug}") }),
-                            &r,
+                            self.titles(&r.items),
                         ));
                         r.items.iter().for_each(|i| {
                             used.insert(i.id);
@@ -148,7 +148,7 @@ impl<'a> PageContext<'a> {
                             "For Every Feeling",
                             &names.join(", "),
                             json!({ "collection": m.id }),
-                            &r,
+                            self.titles(&r.items),
                         ));
                         r.items.iter().for_each(|i| {
                             used.insert(i.id);
@@ -255,17 +255,15 @@ pub fn event_header(
     )
 }
 
-pub(crate) fn collection_meta(
+pub(crate) fn collection_meta<'a>(
     id: &str,
     label_key: &str,
     label: &str,
     description: &str,
     target: serde_json::Value,
-    row: &Row,
+    titles: impl Iterator<Item = &'a CatalogItem>,
 ) -> serde_json::Value {
-    let images: Vec<&str> = row
-        .items
-        .iter()
+    let images: Vec<&str> = titles
         .filter_map(|i| i.backdrop_path.as_deref().or(i.poster_path.as_deref()))
         .take(8)
         .collect();

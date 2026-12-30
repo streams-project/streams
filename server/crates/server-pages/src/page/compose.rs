@@ -147,20 +147,17 @@ impl<'a> PageContext<'a> {
         self.layer_personal_with_pool(&mut rows, Some(pool));
         self.layer_hygiene(&mut rows);
         rows = self.place_charts_with(rows, Some(&pool.charts));
-        Self::dedup_remakes(&mut rows);
+        self.dedup_remakes(&mut rows);
         rows
     }
 
-    fn dedup_remakes(rows: &mut [Row]) {
+    fn dedup_remakes(&self, rows: &mut [Row]) {
         // another version of the same title (a remake, a re-release) is not a second suggestion in one row
+        let mut seen: HashSet<u32> = HashSet::default();
         for row in rows {
-            let mut seen: HashSet<(String, String)> = HashSet::default();
-            row.items.retain(|i| {
-                seen.insert((
-                    i.media_type.clone(),
-                    server_catalog::people::normalise(&i.title),
-                ))
-            });
+            seen.clear();
+            row.items
+                .retain(|i| seen.insert(self.catalog.namesake(i.id)));
         }
     }
 
@@ -169,7 +166,7 @@ impl<'a> PageContext<'a> {
     pub fn build_page(&self) -> Vec<Row> {
         let rows = self.build_page_rows();
         let mut rows = self.place_charts(rows);
-        Self::dedup_remakes(&mut rows);
+        self.dedup_remakes(&mut rows);
         rows
     }
 
