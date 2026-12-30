@@ -8,6 +8,7 @@ import android.provider.Settings
 import streams.ports.text
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -88,6 +89,7 @@ import contract.v1.Cue
 import contract.v1.PlayState
 import contract.v1.PlayView
 import contract.v1.SubtitleBody
+import contract.v1.TitleDetail
 import contract.v1.TimeWindow
 import contract.v1.Track
 import contract.v1.WindowKind
@@ -304,6 +306,9 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var locked by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
+    var showEpisodes by remember(play?.title, play?.episode) { mutableStateOf(false) }
+    var resumeAfterEpisodes by remember(play?.title, play?.episode) { mutableStateOf(false) }
+    val panelOpen = showTracks || showSpeed || showEpisodes
     var sidecarCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     var activeCueText by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
@@ -319,6 +324,22 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
     val focus = remember { FocusRequester() }
+    val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    var exploring by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
+    DisposableEffect(accessibility) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { exploring = it }
+        accessibility?.addTouchExplorationStateChangeListener(listener)
+        onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
+    }
+
+    val title = play?.takeIf { it.hasTitle() }?.title
+    var detail by remember(title) { mutableStateOf<TitleDetail?>(null) }
+    LaunchedEffect(title, seen.detail) {
+        if (title != null) {
+            detail = seen.detail?.takeIf { it.title == title }
+                ?: shell.read("/v1/titles/${title.text.replace(':', '/')}", TitleDetail::parseFrom)
+        }
+    }
 
     DisposableEffect(context) {
         val activity = findActivity(context)
@@ -391,11 +412,9 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     }
     val activeSubtitleFile = play?.takeIf { it.hasActiveSubtitleFile() }?.activeSubtitleFile?.takeIf { it.isNotBlank() }
     LaunchedEffect(activeSubtitleFile) {
-        if (activeSubtitleFile == null) {
-            sidecarCues = emptyList()
-            activeCueText = null
-            return@LaunchedEffect
-        }
+        sidecarCues = emptyList()
+        activeCueText = null
+        if (activeSubtitleFile == null) return@LaunchedEffect
         val body = shell.read("/v1/subtitles/$activeSubtitleFile", SubtitleBody::parseFrom)
         sidecarCues = body?.cuesList.orEmpty()
     }
@@ -432,13 +451,13 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             pendingSeekMs = null
         }
     }
-    LaunchedEffect(woke, playing, dragging, showTracks, showSpeed, locked) {
+    LaunchedEffect(woke, playing, dragging, panelOpen, locked, exploring) {
         if (locked) {
             shown = false
             return@LaunchedEffect
         }
         shown = true
-        if (playing && !dragging && !showTracks && !showSpeed) {
+        if (playing && !dragging && !panelOpen && !exploring) {
             delay(CONTROLS_MS)
             shown = false
         }
@@ -463,7 +482,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     val latestLive by rememberUpdatedState(live)
     val latestActiveMs by rememberUpdatedState(activeMs)
     val latestLengthMs by rememberUpdatedState(seen.lengthMs)
-    val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !showTracks && !showSpeed && !stillAsking)
+    val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !panelOpen && !stillAsking)
 
     BackHandler(enabled = showTracks || showSpeed || locked) {
         if (showSpeed) {
@@ -491,7 +510,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             .focusRequester(focus)
             .focusable()
             .onKeyEvent { event ->
-                if (locked || showTracks || showSpeed || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (locked || panelOpen || failed || stillAsking || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 woke += 1
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> toggle()
@@ -502,7 +521,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                 true
             }
             .then(
-                if (!locked && !shown && !showTracks && !showSpeed) {
+                if (!locked && !shown && !panelOpen && !failed && !stillAsking) {
                     Modifier
                         .clickable {
                             woke += 1
@@ -550,7 +569,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             }
         }
 
-        if (!tv && !locked && !failed && !showTracks && !showSpeed && !stillAsking) {
+        if (!tv && !locked && !failed && !panelOpen && !stillAsking) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -562,7 +581,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                     shown = false
                                 } else {
                                     woke += 1
-                                    shell.act(if (latestPlaying) ActionPause else ActionUnpause)
                                 }
                             },
                             onDoubleTap = { offset ->
@@ -791,7 +809,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             }
         }
 
-        if (shown && !locked && !failed && !stillAsking) {
+        if (shown && !panelOpen && !locked && !failed && !stillAsking) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -826,7 +844,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     )
                 }
                 Column(Modifier.weight(1f)) {
-                    seen.detail?.name?.takeIf { it.isNotBlank() }?.let { titleName ->
+                    (detail ?: seen.detail?.takeIf { it.title == title })?.name?.takeIf { it.isNotBlank() }?.let { titleName ->
                         Text(
                             titleName,
                             color = Color.White,
@@ -1073,7 +1091,31 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             )
                         }
                     }
-                    if (!live && play?.hasNextEpisode() == true) {
+                    if (!live && play?.hasEpisode() == true && detail != null) {
+                        Row(
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                                .clickable {
+                                    resumeAfterEpisodes = playing
+                                    if (playing) shell.act(ActionPause)
+                                    showEpisodes = true
+                                }
+                                .saysItsWords()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(painterResource(R.drawable.icon_episodes), null, Modifier.size(20.dp), tint = Color.White)
+                            Text(
+                                words["title.episodes_more"].orEmpty(),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    if (!live && play?.hasNextEpisode() == true && (closing == null || part != null)) {
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(Corner.BUTTON.dp))
@@ -1177,7 +1219,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             tint = Color.White,
                         )
                         Text(
-                            words["player.subtitles"].orEmpty(),
+                            words["player.audio_subtitles"].orEmpty(),
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -1264,7 +1306,7 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
         }
 
         // TimeWindow skip marks (visible even when transport controls auto-hide; hidden when locked)
-        if (!locked && !showTracks && !showSpeed && !stillAsking && !skipWord.isNullOrEmpty()) {
+        if (!locked && !panelOpen && !stillAsking && !skipWord.isNullOrEmpty()) {
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -1332,6 +1374,16 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
+            }
+        }
+
+        val episodeDetail = detail
+        if (showEpisodes && !locked && !failed && !stillAsking && play != null && episodeDetail != null) {
+            WatchEpisodes(shell, seen, episodeDetail, play.episode) { resume ->
+                showEpisodes = false
+                if (resume && resumeAfterEpisodes) shell.act(ActionUnpause)
+                resumeAfterEpisodes = false
+                woke += 1
             }
         }
 

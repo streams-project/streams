@@ -56,6 +56,7 @@ public struct Watch: View {
     @State private var dragging = false
     @State private var scrubMs: Double = 0
     @State private var detail: TitleDetail?
+    @State private var resumeAfterEpisodes = false
     @State private var kept: ProfileSettings?
     /// Which side was tapped twice, and how many times in a row.
     @State private var leapt: (forward: Bool, count: Int)?
@@ -72,7 +73,7 @@ public struct Watch: View {
         let asking = play?.stillAsking == true
         let displayMs = dragging ? Int64(scrubMs.rounded()) : seen.positionMs
         let position = positionWords(seen, at: displayMs)
-        let offer = activeSkipOffer(play: play, positionMs: seen.positionMs)
+        let offer = seen.lengthMs > 0 ? activeSkipOffer(play: play, positionMs: seen.positionMs) : nil
 
         GeometryReader { room in
             let wide = room.size.width >= 560
@@ -128,19 +129,24 @@ public struct Watch: View {
             if !Task.isCancelled { shown = false }
         }
         .task(id: play?.title) {
+            detail = nil
             guard let key = play?.title else { return }
+            let found: TitleDetail?
             if let have = seen.detail, have.title == key {
-                detail = have
+                found = have
             } else {
-                detail = await shell.read("/v1/titles/" + key.rawValue.replacingOccurrences(of: ":", with: "/"), as: TitleDetail.self)
+                found = await shell.read("/v1/titles/" + key.rawValue.replacingOccurrences(of: ":", with: "/"), as: TitleDetail.self)
             }
+            guard !Task.isCancelled, found?.title == key else { return }
+            detail = found
         }
         .task { kept = await shell.read("/v1/profiles/me/settings", as: ProfileSettings.self) }
         .onChange(of: kept) { _, now in
             let look = SubtitleStyleConfig(from: now?.subtitleStyle)
             shell.player.wordsLook(size: look.sizeIndex, color: look.colorHex, background: look.background)
         }
-        .onChange(of: play?.hasEpisode == true ? play?.episode : nil) { _, _ in over = nil }
+        .onChange(of: play?.title) { _, _ in resetPanel() }
+        .onChange(of: play?.hasEpisode == true ? play?.episode : nil) { _, _ in resetPanel() }
         .task(id: "\(play?.state.word ?? "") \(asking)") {
             guard play?.state == .ended && !asking else { return }
             try? await Task.sleep(for: .seconds(endedWait))
@@ -169,7 +175,17 @@ public struct Watch: View {
 
     private func open(_ what: Over) {
         woke += 1
+        if what == .episodes {
+            resumeAfterEpisodes = playing
+            if playing { shell.act(.pause(ActionPause())) }
+        }
         over = what
+    }
+
+    private func resetPanel() {
+        over = nil
+        resumeAfterEpisodes = false
+        woke += 1
     }
 
     /// The film itself: one tap shows or hides the controls, two at a side go ten seconds that way.
@@ -376,16 +392,16 @@ public struct Watch: View {
 
     @ViewBuilder
     private func panel(_ what: Over) -> some View {
-        let close = {
-            over = nil
-            woke += 1
-        }
+        let close = { resetPanel() }
         switch what {
         case .tracks: WatchTrackSheet(shell: shell, seen: seen, onDismiss: close)
         case .speed: SpeedPanel(shell: shell, seen: seen, close: close)
         case .episodes:
             if let detail, let play = seen.play, play.hasEpisode {
-                EpisodesPanel(shell: shell, seen: seen, detail: detail, playing: play.episode, close: close)
+                EpisodesPanel(shell: shell, seen: seen, detail: detail, playing: play.episode) { resume in
+                    if resume && resumeAfterEpisodes { shell.act(.unpause(ActionUnpause())) }
+                    resetPanel()
+                }
             }
         }
     }
