@@ -275,48 +275,44 @@ export const TITLE_TAB_PAD: number = P_TITLE_TAB_PAD_X;
 export const TITLE_TAB_LINE: number = P_TITLE_TAB_BAR_HEIGHT;
 export const TITLE_TAB_TYPE: number = P_TITLE_TAB_TEXT_SIZE;
 
-/** The profile gate's tiles: 72 avatars, names 14.8 under them. `profiles/GateGrid.kt:63,141,167,176,225`. */
+/** The profile gate's tiles: 72 avatars, and names 14.8 under them, 3.4 of it the line's own. `profiles/GateGrid.kt:51,191,201`. */
 export const FACE_BOX: number = 72;
-export const FACE_NAME_GAP: number = 14.8;
+export const FACE_NAME_GAP: number = 11.4;
 export const FACE_LETTER_TYPE: number = 32;
-/** Between the gate's columns and between its rows. `profiles/GateGrid.kt:76,81`. */
-export const GATE_ROW_GAP: number = 49.2;
+/** A gate face's corner. `profiles/GateGrid.kt:73`. */
+export const FACE_CORNER: number = 10.8;
+/** Between the gate's columns, and from one row's faces to the next's. `profiles/GateGrid.kt:93,94`. */
+export const GATE_ROW_PITCH: number = 121.3;
 export const GATE_COLUMN_GAP: number = 40;
-/** The gate's grid is three across. `profiles/GateGrid.kt:72,84`. */
+/** The gate's grid is three across. `profiles/GateGrid.kt:97`. */
 export const GATE_ACROSS: number = 3;
 
 /**
- * Where the gate's first row of faces sits, and the arc sheet under it. `profiles/Gate.kt:153-158`,
- * which calls these "Responsive positioning matching Pixel 8": the default top is 669.7, held to at
- * least 340 and to the screen less 240, the sheet's apex is 15.9 below it, the title block's bottom
- * is 65.2 above it, and the art fills down to it.
+ * Where the gate's first row of faces sits, and the arc sheet under it. `profiles/Gate.kt:336-340`,
+ * which has them off the reference: the default top is 669.7, held to at least 340 and to the
+ * screen less the system's bar and 241.4, which two rows and their names take. The sheet's apex is
+ * 15.9 below it, the title block's bottom is 65.2 above it, and the art fills down to it.
  */
 export const GATE_ROW_TOP: number = 669.7;
 export const GATE_ROW_TOP_LEAST: number = 340;
-export const GATE_ROW_TOP_ROOM: number = 240;
-/** Two rows of faces need 320 vp of vertical room so row 2 names stay visible. `profiles/Gate.kt:309`. */
-export const GATE_TWO_ROW_ROOM: number = 320;
+export const GATE_ROW_TOP_ROOM: number = 241.4;
 export const GATE_SHEET_DROP: number = 15.9;
 export const GATE_BLOCK_LIFT: number = 65.2;
-/** The arc of the sheet. `profiles/Gate.kt:191`. */
-export const GATE_SHEET_SAG: number = 15.2;
+/** The arc of the sheet. `profiles/Gate.kt:375`. */
 export const GATE_SHEET_RADIUS: number = 1465;
-/** The gate's "who is watching" line, 25 above the first row, at 14. `profiles/Gate.kt:205,210-211`. */
-export const GATE_LABEL_LIFT: number = 25;
+/** The gate's "who is watching" line, 29.2 above the first row, at 14. `profiles/Gate.kt:386,391-392`. */
+export const GATE_LABEL_LIFT: number = 29.2;
 export const GATE_LABEL_TYPE: number = 14;
 export const GATE_LABEL_EDGE: number = 24;
-/** The faces sit 8 under the first row's top, and the title block 45 above its own. `profiles/Gate.kt:176,218`. */
-export const GATE_GRID_DROP: number = 8;
-export const GATE_BLOCK_DROP: number = 45;
 
-/** The gate's carousel: a still every 3850 ms, zooming to 1.08 across it. `profiles/Gate.kt:55-56`. */
+/** The gate's carousel: a still every 3850 ms, zooming to 1.08 across it. `profiles/Gate.kt:68-69`. */
 export const GATE_EVERY_MS: number = 3850;
 export const GATE_ZOOM: number = 1.08;
-/** Stills the carousel runs through. `profiles/Gate.kt:100`. */
+/** Stills the carousel runs through. `profiles/Gate.kt:114`. */
 export const GATE_STILLS: number = 3;
-/** The crossfade between two of them. `profiles/Gate.kt:172`. */
+/** The crossfade between two of them. `profiles/Gate.kt:357`. */
 export const GATE_FADE_MS: number = 350;
-/** Profiles a server allows when its answer does not say. `profiles/Gate.kt:54`. */
+/** Profiles a server allows when its answer does not say. `profiles/Gate.kt:67`. */
 export const PROFILES_MAX: number = 5;
 
 /** The chips slide away in 220 ms and the page's tint follows in 600. `browse/Home.kt:130,129`. */
@@ -479,21 +475,23 @@ export const CHIP_CARET_GAP: number = 4;
 export const CHIP_CARET: number = 18;
 
 /**
- * The kids badge on a face: 9 extra bold, cornered 2, 4 by 1 inside, and inset 4 from the corner
- * it sits in. `profiles/GateGrid.kt:194-202`.
+ * The kids badge on a face: 8 bold in a pill with a white edge, 4 by 1.5 inside, and inset 4.7
+ * from the corner it sits in. `profiles/GateGrid.kt:209-217`.
  */
-export const KIDS_BADGE_TYPE: number = 9;
-export const KIDS_BADGE_CORNER: number = 2;
+export const KIDS_BADGE_TYPE: number = 8;
+export const KIDS_BADGE_EDGE: number = 0.75;
 export const KIDS_BADGE_PAD_SIDE: number = 4;
-export const KIDS_BADGE_PAD_TOP: number = 1;
-export const BADGE_INSET: number = 4;
+export const KIDS_BADGE_PAD_TOP: number = 1.5;
+export const BADGE_INSET: number = 4.7;
+/** The same badge beside a name, which is square: a third of a chip's corner. `mine/Mine.kt:287`. */
+export const KIDS_BADGE_CORNER: number = 2;
 
-/** The pencil over a face in manage mode. `profiles/GateGrid.kt:218`. */
+/** The pencil over a face in manage mode. `profiles/GateGrid.kt:236`. */
 export const GATE_PENCIL: number = 26;
 
 /**
- * A face's name, and the padlock under it when the profile has a PIN: 14, four under the name.
- * `profiles/GateGrid.kt:228,240-246,287`.
+ * A face's name, and the padlock under it when the profile has a PIN: 12, two under the name.
+ * `profiles/GateGrid.kt:248,258-263,307`.
  *
  * CORRECTED 2026-11-13. This surface drew the name at 13 and the padlock at 16 laid over the
  * face's bottom corner. The Kotlin draws the name at 14 and the padlock at 14 BELOW the name, and
@@ -501,8 +499,8 @@ export const GATE_PENCIL: number = 26;
  * citation check could not see it, because the sizes were not in this file at all.
  */
 export const FACE_NAME_TYPE: number = 14;
-export const FACE_LOCK: number = 14;
-export const FACE_LOCK_GAP: number = 4;
+export const FACE_LOCK: number = 12;
+export const FACE_LOCK_GAP: number = 2;
 
 /** Between the billboard and the first row. `browse/Home.kt:232`. */
 export const BILLBOARD_GAP: number = 16;

@@ -8,14 +8,15 @@
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { Profile } from '../../contract/contract';
-import { Pictures } from '../../ports/Ports';
+import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { SKIP_ALL } from './Heard';
 import { FACE_RING, FACE_WHOLE } from './Sizes';
-import { ACCENT, CORNER_CARD, INK, JOIN } from './Theme';
+import { brandFont, ACCENT, CORNER_CARD, INK, JOIN } from './Theme';
 
 @ComponentV2
 export struct Face {
+  @Require @Param seen: Seen;
   @Param person: Profile | null = null;
   @Require @Param server: string;
   @Require @Param pictures: Pictures;
@@ -40,6 +41,7 @@ export struct Face {
         })
       } else {
         Text(this.letter())
+          .fontFamily(brandFont(this.seen, 800))
           .fontSize(this.letterType)
           .fontWeight(FontWeight.Bolder)
           .fontColor(INK)

@@ -273,6 +273,7 @@ export struct DownloadSheet {
             .layoutWeight(1)
           Stack() {
             Text('×')
+              .fontFamily(brandFont(this.seen))
               .fontSize(PAGE_NAME_TYPE)
               .fontColor(INK)
               .accessibilityLevel(SKIP_ALL)

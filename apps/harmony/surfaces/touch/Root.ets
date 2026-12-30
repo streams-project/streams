@@ -182,7 +182,7 @@ export struct Root {
     if (this.target() === 'wait' || this.target() === '') {
       WaitingScreen({ seen: this.seen, shell: this.shell })
     } else if (this.target() === 'upgrade') {
-      ProblemScreen({ title: word(this.seen, 'problem.upgrade'), message: word(this.seen, 'problem.upgrade.help') })
+      ProblemScreen({ seen: this.seen, title: word(this.seen, 'problem.upgrade'), message: word(this.seen, 'problem.upgrade.help') })
     } else if (this.target() === 'profiles') {
       Gate({
         shell: this.shell,
@@ -190,6 +190,7 @@ export struct Root {
         pictures: this.shell.pictures,
         screenWide: this.wide,
         screenHigh: this.high,
+        bottomInset: this.bottomInset,
       })
     } else if (this.target() === 'start') {
       DoorScreen({
@@ -264,6 +265,7 @@ export struct Root {
       })
     } else {
       ProblemScreen({
+        seen: this.seen,
         title: word(this.seen, 'problem.not_found'),
         message: word(this.seen, 'problem.not_found.help'),
         action: word(this.seen, 'nav.home'),

@@ -23,22 +23,40 @@ export const BRAND_FONT_700: string = 'inter-700';
 export const BRAND_FONT_800: string = 'inter-800';
 export const BRAND_FONT: string = BRAND_FONT_400;
 
-export function brandFont(seen: Seen, weight: number = 400): string {
+let judgedWords: Record<string, string> | null = null;
+let judgedRtl: boolean = false;
+let judged: boolean = true;
+
+/** Whether our own type has every letter these words use. Judged once per set of words, not per line drawn. */
+function typeHolds(seen: Seen): boolean {
+  if (judgedWords !== seen.words || judgedRtl !== seen.rtl) {
+    judgedWords = seen.words;
+    judgedRtl = seen.rtl;
+    judged = lettersHeld(seen);
+  }
+  return judged;
+}
+
+function lettersHeld(seen: Seen): boolean {
   const keys = Object.keys(seen.words);
   if (keys.length === 0) {
-    if (seen.rtl) {
-      return '';
-    }
-  } else {
-    for (const key of keys) {
-      const value = seen.words[key];
-      for (let i = 0; i < value.length; i++) {
-        const code = value.charCodeAt(i);
-        if (code > 0xFF && (code < 0x2000 || code > 0x206F)) {
-          return '';
-        }
+    return !seen.rtl;
+  }
+  for (const key of keys) {
+    const value = seen.words[key];
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code > 0xFF && (code < 0x2000 || code > 0x206F)) {
+        return false;
       }
     }
+  }
+  return true;
+}
+
+export function brandFont(seen: Seen, weight: number = 400): string {
+  if (!typeHolds(seen)) {
+    return '';
   }
   if (weight >= 800) {
     return BRAND_FONT_800;

@@ -745,6 +745,7 @@ export struct SettingsScreen {
         .fontColor(INK)
         .width('100%')
       TextInput({ text: this.password, placeholder: word(this.seen, 'signin.password') })
+        .fontFamily(brandFont(this.seen))
         .type(InputType.Password)
         .width('100%')
         .height(WIDE_BUTTON_HIGH)
@@ -757,6 +758,7 @@ export struct SettingsScreen {
         .accessibilityText(word(this.seen, 'settings.confirm_identity'))
       Row({ space: ROW_GAP }) {
         Button(word(this.seen, 'common.cancel'))
+          .fontFamily(brandFont(this.seen))
           .layoutWeight(1)
           .height(WIDE_BUTTON_HIGH)
           .backgroundColor(RAISED)
@@ -764,6 +766,7 @@ export struct SettingsScreen {
           .fontColor(INK)
           .onClick(() => this.cancelStepUp())
         Button(word(this.seen, 'common.done'))
+          .fontFamily(brandFont(this.seen))
           .layoutWeight(1)
           .height(WIDE_BUTTON_HIGH)
           .backgroundColor(ACCENT)

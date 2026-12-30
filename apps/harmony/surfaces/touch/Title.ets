@@ -1005,6 +1005,7 @@ export struct Title {
 
       Stack() {
         Text('×')
+          .fontFamily(brandFont(this.seen))
           .fontSize(SEASON_CLOSE_GLYPH_TYPE)
           .fontColor(BLACK)
           .accessibilityLevel(SKIP_ALL)

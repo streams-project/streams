@@ -73,6 +73,7 @@ export struct ProfilePin {
         .fontColor(MUTED)
         .width('100%')
       TextInput({ text: this.pin, placeholder: word(this.seen, 'profile.pin.enter') })
+        .fontFamily(brandFont(this.seen))
         .type(InputType.NUMBER_PASSWORD)
         .defaultFocus(true)
         .height(BAR_BOX)
@@ -91,6 +92,7 @@ export struct ProfilePin {
       }
       Row({ space: ROW_GAP }) {
         Button(word(this.seen, 'common.cancel'))
+          .fontFamily(brandFont(this.seen))
           .layoutWeight(1)
           .height(BAR_BOX)
           .backgroundColor(RAISED)
@@ -98,6 +100,7 @@ export struct ProfilePin {
           .fontColor(INK)
           .onClick(this.cancel)
         Button(word(this.seen, 'common.done'))
+          .fontFamily(brandFont(this.seen))
           .layoutWeight(1)
           .height(BAR_BOX)
           .backgroundColor(ACCENT)
@@ -429,6 +432,7 @@ export struct ProfileMenu {
       Stack({ alignContent: Alignment.Center }) {
         Column({ space: SHEET_HERO_GAP }) {
           Face({
+            seen: this.seen,
             person: person,
             server: this.seen.server,
             pictures: this.pictures,
@@ -486,6 +490,7 @@ export struct ProfileMenu {
     Column({ space: SHEET_OTHER_GAP }) {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Face({
+          seen: this.seen,
           person: person,
           server: this.seen.server,
           pictures: this.pictures,

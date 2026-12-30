@@ -57,6 +57,7 @@ export struct TopBar {
       if (this.person !== null) {
         Row({ space: MINE_HEADER_GAP }) {
           Face({
+            seen: this.seen,
             person: this.person,
             server: this.seen.server,
             pictures: this.pictures,

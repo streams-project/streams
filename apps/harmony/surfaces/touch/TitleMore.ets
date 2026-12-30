@@ -35,6 +35,7 @@ export struct TitleMore {
           Stack() {
             Stack() {
               Text('×').fontSize(MORE_CLOSE_GLYPH).fontColor(INK).accessibilityLevel(SKIP_ALL)
+                .fontFamily(brandFont(this.seen))
             }
             .width(MORE_CLOSE)
             .height(MORE_CLOSE)

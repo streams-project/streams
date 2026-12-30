@@ -205,6 +205,7 @@ export struct AddProfileScreen {
 
           Column({ space: NOTICE_DATE_GAP }) {
             TextInput({ text: this.name, placeholder: word(this.seen, 'profile.name') })
+              .fontFamily(brandFont(this.seen))
               .width('100%')
               .constraintSize({ maxWidth: EDIT_NAME_MAX })
               .height(EDIT_NAME_HIGH)
@@ -696,6 +697,7 @@ export struct EditProfileScreen {
               // Centered 108 vp avatar + white 26 vp rounded-square pencil badge (capture 161811).
               Stack({ alignContent: Alignment.BottomEnd }) {
                 Face({
+                  seen: this.seen,
                   person: previewOf(this.start, this.name.length > 0 ? this.name : this.start.name, this.kids, this.avatar),
                   server: this.seen.server,
                   pictures: this.pictures,
@@ -731,6 +733,7 @@ export struct EditProfileScreen {
               // Centered 301 x 56 vp name field (capture 161811).
               Column({ space: NOTICE_DATE_GAP }) {
                 TextInput({ text: this.name, placeholder: word(this.seen, 'profile.name') })
+                  .fontFamily(brandFont(this.seen))
                   .width('100%')
                   .constraintSize({ maxWidth: EDIT_NAME_MAX })
                   .height(EDIT_NAME_HIGH)
@@ -1647,6 +1650,7 @@ export struct EditProfileScreen {
             .fontColor(MUTED)
             .width('100%')
           TextInput({ text: this.lockPassword, placeholder: word(this.seen, 'signin.password') })
+            .fontFamily(brandFont(this.seen))
             .type(InputType.Password)
             .width('100%')
             .height(WIDE_BUTTON_HIGH)
@@ -1667,6 +1671,7 @@ export struct EditProfileScreen {
             .fontColor(MUTED)
             .width('100%')
           TextInput({ text: this.lockFirstPin, placeholder: word(this.seen, 'say.pin') })
+            .fontFamily(brandFont(this.seen))
             .type(InputType.NUMBER_PASSWORD)
             .maxLength(this.pinDigits)
             .width('100%')
@@ -1687,6 +1692,7 @@ export struct EditProfileScreen {
             .fontColor(MUTED)
             .width('100%')
           TextInput({ text: this.lockSecondPin, placeholder: word(this.seen, 'say.pin') })
+            .fontFamily(brandFont(this.seen))
             .type(InputType.NUMBER_PASSWORD)
             .maxLength(this.pinDigits)
             .width('100%')
@@ -1713,6 +1719,7 @@ export struct EditProfileScreen {
 
         Row({ space: ROW_GAP }) {
           Button(word(this.seen, 'common.cancel'))
+            .fontFamily(brandFont(this.seen))
             .layoutWeight(1)
             .height(WIDE_BUTTON_HIGH)
             .backgroundColor(RAISED)
@@ -1720,6 +1727,7 @@ export struct EditProfileScreen {
             .fontColor(INK)
             .onClick(() => this.closeLockFlow())
           Button(word(this.seen, this.lockStage === LockStage.PinFirst ? 'common.next' : 'common.done'))
+            .fontFamily(brandFont(this.seen))
             .layoutWeight(1)
             .height(WIDE_BUTTON_HIGH)
             .backgroundColor(ACCENT)

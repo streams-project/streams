@@ -35,7 +35,7 @@ import { tall, titleAddress } from './Pick';
 import { dayWords, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE, RAISED, round,
+  brandFont, ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE, RAISED, round,
 } from './Theme';
 import { ICON_BACK, ICON_BELL } from './Icons';
 import {
@@ -217,6 +217,7 @@ export struct NotificationsScreen {
       .accessibilityText(word(this.seen, 'common.back'))
 
       Text(word(this.seen, 'notifications.title'))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(NOTICE_TITLE_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
@@ -255,12 +256,14 @@ export struct NotificationsScreen {
         .accessibilityLevel(SKIP_ALL)
 
       Text(word(this.seen, 'error.try_again'))
+        .fontFamily(brandFont(this.seen))
         .fontSize(NOTICE_EMPTY_TYPE)
         .fontColor(MUTED)
         .textAlign(TextAlign.Center)
 
       Row() {
         Text(word(this.seen, 'say.try_again'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(WIDE_BUTTON_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -295,6 +298,7 @@ export struct NotificationsScreen {
       Stack().height(NOTICE_EMPTY_GAP)
 
       Text(word(this.seen, 'notifications.empty'))
+        .fontFamily(brandFont(this.seen))
         .fontSize(NOTICE_EMPTY_TYPE)
         .fontColor(MUTED)
     }
@@ -355,6 +359,7 @@ export struct NotificationsScreen {
       Column() {
         if (kindKey(item.kind).length > 0) {
           Text(word(this.seen, kindKey(item.kind)))
+            .fontFamily(brandFont(this.seen, 500))
             .fontSize(NOTICE_KIND_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)
@@ -371,6 +376,7 @@ export struct NotificationsScreen {
         }
 
         Text(item.tile.name)
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -380,6 +386,7 @@ export struct NotificationsScreen {
         Stack().height(NOTICE_DATE_GAP)
 
         Text(dayWords(this.seen, item.date))
+          .fontFamily(brandFont(this.seen))
           .fontSize(NOTICE_DATE_TYPE)
           .fontColor(MUTED)
       }

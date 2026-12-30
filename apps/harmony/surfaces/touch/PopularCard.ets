@@ -17,7 +17,7 @@ import {
   TITLE_LOGO_SHARE, TITLE_PLAY_HIGH, TITLE_PLAY_ICON, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES,
   TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_GAP, WIDE_BUTTON_TYPE,
 } from './Sizes';
-import { argb, BLACK, CORNER_BUTTON, CORNER_CARD, INK, MUTED, PLATE, RAISED, round } from './Theme';
+import { brandFont, argb, BLACK, CORNER_BUTTON, CORNER_CARD, INK, MUTED, PLATE, RAISED, round } from './Theme';
 
 @ComponentV2
 export struct PopularCard {
@@ -124,6 +124,7 @@ export struct PopularCard {
               .height(TITLE_LOGO_HIGH)
           } else {
             Text(this.tile.name)
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(GRID_TITLE_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -133,6 +134,7 @@ export struct PopularCard {
           }
           if (this.detail?.available_from !== undefined) {
             Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, this.detail.available_from)))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(TITLE_COMING_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -140,6 +142,7 @@ export struct PopularCard {
           }
           if (this.detail?.overview !== undefined && this.detail.overview.length > 0) {
             Text(this.detail.overview)
+              .fontFamily(brandFont(this.seen))
               .fontSize(TITLE_SYNOPSIS_TYPE)
               .lineHeight(TITLE_SYNOPSIS_LINE)
               .fontColor(MUTED)
@@ -165,6 +168,7 @@ export struct PopularCard {
             .fillColor(this.reminded ? INK : BLACK)
             .accessibilityLevel(SKIP_ALL)
           Text(word(this.seen, this.reminded ? 'remind.set' : 'remind.me'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WIDE_BUTTON_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.reminded ? INK : BLACK)
@@ -191,6 +195,7 @@ export struct PopularCard {
               .fillColor(BLACK)
               .accessibilityLevel(SKIP_ALL)
             Text(word(this.seen, 'common.play'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WIDE_BUTTON_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(BLACK)
@@ -212,6 +217,7 @@ export struct PopularCard {
                 .fillColor(INK)
                 .accessibilityLevel(SKIP_ALL)
               Text(word(this.seen, this.saved ? 'list.added' : 'list.add'))
+                .fontFamily(brandFont(this.seen, 500))
                 .fontSize(WIDE_BUTTON_TYPE)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(INK)

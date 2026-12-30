@@ -298,6 +298,7 @@ export struct Home {
                 .width('100%')
               if (this.onMine()) {
                 Button(word(this.seen, 'nav.home'))
+                  .fontFamily(brandFont(this.seen))
                   .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
                   .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
                   .backgroundColor(RAISED)
@@ -544,6 +545,7 @@ export struct Home {
           .each((held: RepeatItem<NavItem>) => {
             ListItem() {
               Text(this.genreName(held.item))
+                .fontFamily(brandFont(this.seen, this.chosenGenre(held.item) ? 700 : 400))
                 .fontSize(GENRES_TYPE)
                 .fontWeight(this.chosenGenre(held.item) ? FontWeight.Bold : FontWeight.Normal)
                 .fontColor(INK)

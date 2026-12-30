@@ -1,6 +1,7 @@
 package streams.phone.profiles
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -21,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +46,12 @@ import streams.shared.R
 
 // Measured reference grey for edit/action tiles on chooser screen
 private val TileGrey = Color(0xFF333333)
+
+/** From a face to its name: 14.8 to the top of the letters, which stand 3.4 down in their line. */
+private val NAME_GAP = 11.4.dp
+
+/** The tile that adds a profile, over whatever colour the sheet has taken. */
+private val AddTile = Color.White.copy(alpha = 0.16f)
 
 /** A 3-column grid of profile tiles on the chooser screen. */
 @Composable
@@ -75,11 +85,12 @@ fun GateGrid(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(49.2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         for (rowIndex in 0 until rows) {
+            // From one row's faces to the next's: 121.3 on the reference. Larger type makes it more.
             Row(
+                modifier = Modifier.heightIn(min = 121.3.dp),
                 horizontalArrangement = Arrangement.spacedBy(40.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -112,6 +123,7 @@ fun GateGrid(
                                     iconRes = R.drawable.icon_plus,
                                     label = words["profile.add"].orEmpty(),
                                     iconSize = 28,
+                                    tileColor = AddTile,
                                     onClick = onAddProfile,
                                 )
                             }
@@ -177,6 +189,7 @@ private fun ProfileTile(
         Box(
             Modifier
                 .size(72.dp)
+                .shadow(8.dp, avatarShape)
                 .clip(avatarShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -193,15 +206,17 @@ private fun ProfileTile(
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .offset(x = (-4).dp, y = (-4).dp)
-                        .background(Join, RoundedCornerShape(2.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .offset(x = (-4.7).dp, y = (-4.7).dp)
+                        .background(Join, CircleShape)
+                        .border(0.75.dp, Color.White, CircleShape)
+                        .padding(horizontal = 4.dp, vertical = 1.5.dp),
                 ) {
                     Text(
                         words["profile.badge.kids"] ?: "kids",
                         color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 8.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
@@ -225,12 +240,13 @@ private fun ProfileTile(
             }
         }
 
-        Spacer(Modifier.height(14.8.dp))
+        Spacer(Modifier.height(NAME_GAP))
 
         Text(
             person.name,
             color = Color.White,
             fontSize = 14.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -239,13 +255,13 @@ private fun ProfileTile(
         )
 
         if (!manageMode && person.hasPin) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             // Said by the tile above, as its whole label.
             Icon(
                 painterResource(R.drawable.icon_locked),
                 null,
-                Modifier.size(14.dp).decoration(),
-                tint = Color.White,
+                Modifier.size(12.dp).decoration(),
+                tint = Color.White.copy(alpha = 0.8f),
             )
         }
     }
@@ -258,7 +274,7 @@ private fun ActionTile(
     iconRes: Int,
     label: String,
     iconSize: Int,
-    tileColor: Color = TileGrey,
+    tileColor: Color,
     onClick: () -> Unit,
 ) {
     Column(
@@ -283,12 +299,13 @@ private fun ActionTile(
             )
         }
 
-        Spacer(Modifier.height(14.8.dp))
+        Spacer(Modifier.height(NAME_GAP))
 
         Text(
             label,
             color = Color.White,
             fontSize = 14.sp,
+            lineHeight = 17.sp,
             fontWeight = FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

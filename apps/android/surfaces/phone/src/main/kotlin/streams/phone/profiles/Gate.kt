@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -327,15 +330,18 @@ fun Gate(shell: Shell, seen: Seen) {
                     }
 
                     else -> {
-                        // Responsive positioning keeping both rows and labels inside the viewport.
-                        val needsTwoRows = (seen.profiles.size + 1) > 3
-                        val gridFootprint = if (needsTwoRows) 320.dp else 160.dp
+                        // The first row stands where the reference has it (669.7 of 936.6), and higher on a
+                        // shorter phone, so two rows and their names stay over the system's own bar.
+                        val foot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         val defaultRow1Top = 669.7.dp
-                        val maxRow1Top = maxOf(340.dp, screenHeight - gridFootprint)
+                        val maxRow1Top = maxOf(340.dp, screenHeight - foot - 241.4.dp)
                         val row1Top = minOf(defaultRow1Top, maxRow1Top)
                         val sheetApex = row1Top + 15.9.dp
                         val blockBottom = row1Top - 65.2.dp
                         val artHeight = row1Top
+
+                        // The strip between the art's foot and the arc is the band's colour, not the page's.
+                        Box(Modifier.fillMaxSize().background(tintState.bandColor))
 
                         // 1. Background Art Area with Ken Burns Zoom & Fade
                         GateArtArea(
@@ -352,12 +358,11 @@ fun Gate(shell: Shell, seen: Seen) {
                             label = "gateTitleCrossfade",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset(y = blockBottom - 45.dp),
+                                .height(blockBottom),
                         ) { title ->
-                            GateTitleBlock(
-                                title = title,
-                                seen = seen,
-                            )
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                                GateTitleBlock(title = title, seen = seen)
+                            }
                         }
 
                         // 3. Arc Sheet Background
@@ -383,7 +388,7 @@ fun Gate(shell: Shell, seen: Seen) {
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset(y = row1Top - 25.dp)
+                                .offset(y = row1Top - 29.2.dp)
                                 .padding(horizontal = 24.dp),
                         )
 
@@ -391,7 +396,7 @@ fun Gate(shell: Shell, seen: Seen) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset(y = row1Top + 8.dp),
+                                .offset(y = row1Top),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             GateGrid(

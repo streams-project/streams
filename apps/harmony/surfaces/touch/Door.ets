@@ -17,7 +17,7 @@ import { SKIP_ALL } from './Heard';
 import { ICON_BACK } from './Icons';
 import { word } from './Words';
 import {
-  ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, JOIN, MUTED, PLATE, RAISED,
+  brandFont, ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, JOIN, MUTED, PLATE, RAISED,
   round,
 } from './Theme';
 import {
@@ -29,6 +29,7 @@ import {
 
 @ComponentV2
 struct DoorButton {
+  @Require @Param seen: Seen;
   @Require @Param label: string;
   @Param primary: boolean = true;
   @Event tap: () => void = () => {};
@@ -36,6 +37,7 @@ struct DoorButton {
   build() {
     Row() {
       Text(this.label)
+        .fontFamily(brandFont(this.seen, this.primary ? 700 : 500))
         .fontSize(WIDE_BUTTON_TYPE)
         .fontWeight(this.primary ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(INK)
@@ -75,6 +77,7 @@ export struct DoorScreen {
   build() {
     Column() {
       Text(this.seen.brand)
+        .fontFamily(brandFont(this.seen, 800))
         .fontSize(DOOR_BRAND_TYPE)
         .fontWeight(FontWeight.Bolder)
         .fontColor(INK)
@@ -83,6 +86,7 @@ export struct DoorScreen {
       Stack().height(DOOR_BRAND_GAP)
 
       DoorButton({
+        seen: this.seen,
         label: word(this.seen, 'door.sign_in'),
         primary: true,
         tap: () => this.shell.go(ADDRESS.SIGN_IN),
@@ -91,6 +95,7 @@ export struct DoorScreen {
       Stack().height(DOOR_BUTTON_GAP)
 
       DoorButton({
+        seen: this.seen,
         label: word(this.seen, 'door.help'),
         primary: false,
         tap: () => this.shell.go(ADDRESS.HELP),
@@ -300,6 +305,7 @@ export struct SignInScreen {
       Scroll() {
         Column() {
           Text(this.heading())
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(SIGNIN_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -310,6 +316,7 @@ export struct SignInScreen {
             text: this.email,
             placeholder: word(this.seen, 'signin.email'),
           })
+            .fontFamily(brandFont(this.seen))
             .type(InputType.Email)
             .enterKeyType(EnterKeyType.Next)
             .width('100%')
@@ -341,6 +348,7 @@ export struct SignInScreen {
               text: this.code,
               placeholder: word(this.seen, 'signin.code'),
             })
+              .fontFamily(brandFont(this.seen))
               .type(InputType.Normal)
               .enterKeyType(EnterKeyType.Done)
               .width('100%')
@@ -369,6 +377,7 @@ export struct SignInScreen {
               text: this.firstName,
               placeholder: word(this.seen, 'profile.name'),
             })
+              .fontFamily(brandFont(this.seen))
               .type(InputType.Normal)
               .enterKeyType(EnterKeyType.Next)
               .width('100%')
@@ -399,6 +408,7 @@ export struct SignInScreen {
               text: this.password,
               placeholder: word(this.seen, 'signin.password'),
             })
+              .fontFamily(brandFont(this.seen))
               .type(InputType.Password)
               .enterKeyType(EnterKeyType.Done)
               .width('100%')
@@ -429,6 +439,7 @@ export struct SignInScreen {
                 text: this.code,
                 placeholder: word(this.seen, 'signin.code'),
               })
+                .fontFamily(brandFont(this.seen))
                 .type(InputType.Normal)
                 .enterKeyType(EnterKeyType.Next)
                 .width('100%')
@@ -459,6 +470,7 @@ export struct SignInScreen {
                 text: this.newPassword,
                 placeholder: word(this.seen, 'signin.new_password'),
               })
+                .fontFamily(brandFont(this.seen))
                 .type(InputType.Password)
                 .enterKeyType(EnterKeyType.Done)
                 .width('100%')
@@ -489,6 +501,7 @@ export struct SignInScreen {
               text: this.password,
               placeholder: word(this.seen, 'signin.password'),
             })
+              .fontFamily(brandFont(this.seen))
               .type(InputType.Password)
               .enterKeyType(EnterKeyType.Done)
               .width('100%')
@@ -517,6 +530,7 @@ export struct SignInScreen {
           Stack().height(SIGNIN_GAP)
 
           DoorButton({
+            seen: this.seen,
             label: this.primaryLabel(),
             primary: true,
             tap: () => this.submit(),
@@ -526,6 +540,7 @@ export struct SignInScreen {
             Stack().height(SIGNIN_NOTICE_GAP)
 
             Text(this.statusMessage)
+              .fontFamily(brandFont(this.seen))
               .fontSize(TITLE_SYNOPSIS_TYPE)
               .fontColor(INK)
           }
@@ -534,12 +549,14 @@ export struct SignInScreen {
             Stack().height(SIGNIN_NOTICE_GAP)
 
             Text(this.errorMessage)
+              .fontFamily(brandFont(this.seen))
               .fontSize(TITLE_SYNOPSIS_TYPE)
               .fontColor(JOIN)
           } else if (this.seen.notice !== null && this.seen.notice.length > 0) {
             Stack().height(SIGNIN_NOTICE_GAP)
 
             Text(this.seen.notice)
+              .fontFamily(brandFont(this.seen))
               .fontSize(TITLE_SYNOPSIS_TYPE)
               .fontColor(JOIN)
           }
@@ -548,6 +565,7 @@ export struct SignInScreen {
 
           if (this.mode !== MODE_CODE) {
             DoorButton({
+              seen: this.seen,
               label: word(this.seen, 'signin.code.send'),
               primary: false,
               tap: () => this.requestCode(),
@@ -556,6 +574,7 @@ export struct SignInScreen {
             Stack().height(DOOR_BUTTON_GAP)
           } else {
             DoorButton({
+              seen: this.seen,
               label: word(this.seen, 'signin.password'),
               primary: false,
               tap: () => this.switchMode(MODE_PASSWORD),
@@ -566,6 +585,7 @@ export struct SignInScreen {
 
           if (this.mode !== MODE_RECOVER) {
             DoorButton({
+              seen: this.seen,
               label: word(this.seen, 'signin.forgot'),
               primary: false,
               tap: () => this.switchMode(MODE_RECOVER),
@@ -576,6 +596,7 @@ export struct SignInScreen {
 
           if (this.mode !== MODE_SIGN_UP) {
             DoorButton({
+              seen: this.seen,
               label: word(this.seen, 'door.join'),
               primary: false,
               tap: () => this.switchMode(MODE_SIGN_UP),
@@ -585,6 +606,7 @@ export struct SignInScreen {
           }
 
           DoorButton({
+            seen: this.seen,
             label: word(this.seen, 'door.help'),
             primary: false,
             tap: () => this.shell.go(ADDRESS.HELP),
@@ -676,6 +698,7 @@ export struct ActivateScreen {
       Scroll() {
         Column({ space: SIGNIN_GAP }) {
           Text(word(this.seen, 'settings.pair_tv'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(SIGNIN_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -684,17 +707,20 @@ export struct ActivateScreen {
           Column({ space: SIGNIN_FIELD_GAP }) {
             if (this.done) {
               Text(word(this.seen, 'common.done'))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(TITLE_SYNOPSIS_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
                 .width('100%')
               DoorButton({
+                seen: this.seen,
                 label: word(this.seen, 'common.back'),
                 primary: true,
                 tap: () => this.shell.back(),
               })
             } else {
               Text(word(this.seen, 'signin.step2'))
+                .fontFamily(brandFont(this.seen))
                 .fontSize(TITLE_SYNOPSIS_TYPE)
                 .fontColor(MUTED)
                 .width('100%')
@@ -703,6 +729,7 @@ export struct ActivateScreen {
                 text: this.code,
                 placeholder: word(this.seen, 'signin.code'),
               })
+                .fontFamily(brandFont(this.seen))
                 .type(InputType.Normal)
                 .enterKeyType(EnterKeyType.Done)
                 .width('100%')
@@ -730,18 +757,21 @@ export struct ActivateScreen {
 
               if (this.errorMessage.length > 0) {
                 Text(this.errorMessage)
+                  .fontFamily(brandFont(this.seen))
                   .fontSize(TITLE_SYNOPSIS_TYPE)
                   .fontColor(JOIN)
                   .width('100%')
               }
 
               DoorButton({
+                seen: this.seen,
                 label: word(this.seen, 'common.done'),
                 primary: true,
                 tap: () => this.decide('/v1/auth/device/approve'),
               })
 
               DoorButton({
+                seen: this.seen,
                 label: word(this.seen, 'common.cancel'),
                 primary: false,
                 tap: () => this.decide('/v1/auth/device/deny'),

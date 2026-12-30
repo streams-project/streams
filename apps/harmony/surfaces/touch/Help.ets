@@ -21,7 +21,7 @@ import { ICON_BACK, ICON_INFO } from './Icons';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import { fill, word } from './Words';
 import {
-  ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, INK, JOIN, MUTED, PLATE, RAISED, round,
+  brandFont, ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, INK, JOIN, MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
   BAR_BOX, BAR_ICON, CARD_PAD, CHIP_PAD, NOTICE_BAR, NOTICE_BAR_EDGE, NOTICE_DATE_GAP,
@@ -265,6 +265,7 @@ export struct HelpScreen {
       .accessibilityText(word(this.seen, 'help.back'))
 
       Text(this.readerTitle.length > 0 ? this.readerTitle : word(this.seen, 'help.title'))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(NOTICE_TITLE_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
@@ -284,6 +285,7 @@ export struct HelpScreen {
       Column({ space: ROW_GAP }) {
         ForEach(this.readerLines, (line: string, idx: number) => {
           Text(line)
+            .fontFamily(brandFont(this.seen))
             .fontSize(NOTICE_NAME_TYPE)
             .fontColor(INK)
             .width('100%')
@@ -316,6 +318,7 @@ export struct HelpScreen {
               .fillColor(ACCENT)
               .accessibilityLevel(SKIP_ALL)
             Text(word(this.seen, 'help.network'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(NOTICE_NAME_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -324,16 +327,19 @@ export struct HelpScreen {
 
           if (this.seen.server.length > 0) {
             Text(word(this.seen, 'help.server') + ': ' + this.seen.server)
+              .fontFamily(brandFont(this.seen))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(MUTED)
           }
           if (this.checkResult.length > 0) {
             Text(this.checkResult)
+              .fontFamily(brandFont(this.seen))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(INK)
           }
           Row() {
             Text(this.checkingNetwork ? word(this.seen, 'say.loading') : word(this.seen, 'help.check'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WIDE_BUTTON_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -362,6 +368,7 @@ export struct HelpScreen {
         // Help Centre articles and server policies (`/v1/help`)
         Column({ space: NOTICE_DATE_GAP }) {
           Text(word(this.seen, 'help.centre'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(NOTICE_NAME_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -374,12 +381,14 @@ export struct HelpScreen {
               .accessibilityText(word(this.seen, 'say.loading'))
           } else if (this.helpFailed || helpEntries(this.helpHome).length === 0) {
             Text(word(this.seen, 'help.off'))
+              .fontFamily(brandFont(this.seen))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(MUTED)
           } else {
             ForEach(helpEntries(this.helpHome), (entry: HelpEntry) => {
               Row() {
                 Text(entry.title)
+                  .fontFamily(brandFont(this.seen))
                   .fontSize(NOTICE_NAME_TYPE)
                   .fontColor(INK)
                   .maxLines(2)
@@ -414,24 +423,28 @@ export struct HelpScreen {
         // Diagnostics summary
         Column({ space: NOTICE_DATE_GAP }) {
           Text(word(this.seen, 'help.device'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(NOTICE_NAME_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
 
           if (this.seen.language.length > 0) {
             Text(word(this.seen, 'help.language') + ': ' + this.seen.language)
+              .fontFamily(brandFont(this.seen))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(MUTED)
               .width('100%')
           }
           if (this.signedIn() && this.activeProfileName().length > 0) {
             Text(word(this.seen, 'help.profile_name') + ': ' + this.activeProfileName())
+              .fontFamily(brandFont(this.seen))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(MUTED)
               .width('100%')
           }
           if (this.signedIn() && this.account !== null && this.account.email.length > 0) {
             Text(word(this.seen, 'help.account_email') + ': ' + this.account.email)
+              .fontFamily(brandFont(this.seen))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(MUTED)
               .width('100%')
@@ -451,6 +464,7 @@ export struct HelpScreen {
         if (this.canOpenSettings()) {
           Row() {
             Text(word(this.seen, 'help.settings'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WIDE_BUTTON_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -468,6 +482,7 @@ export struct HelpScreen {
 
         Row() {
           Text(fill(word(this.seen, 'help.reload'), 'brand', this.seen.brand))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WIDE_BUTTON_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -486,11 +501,13 @@ export struct HelpScreen {
           if (this.askSignOut) {
             Column({ space: NOTICE_DATE_GAP }) {
               Text(fill(word(this.seen, 'help.sign_out.hint'), 'brand', this.seen.brand))
+                .fontFamily(brandFont(this.seen))
                 .fontSize(NOTICE_NAME_TYPE)
                 .fontColor(INK)
               Row({ space: ROW_GAP }) {
                 Row() {
                   Text(word(this.seen, 'common.cancel'))
+                    .fontFamily(brandFont(this.seen))
                     .fontSize(WIDE_BUTTON_TYPE)
                     .fontColor(INK)
                 }
@@ -505,6 +522,7 @@ export struct HelpScreen {
                 })
                 Row() {
                   Text(word(this.seen, 'menu.sign_out'))
+                    .fontFamily(brandFont(this.seen, 700))
                     .fontSize(WIDE_BUTTON_TYPE)
                     .fontWeight(FontWeight.Bold)
                     .fontColor(INK)
@@ -534,6 +552,7 @@ export struct HelpScreen {
           } else {
             Row() {
               Text(word(this.seen, 'menu.sign_out'))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(WIDE_BUTTON_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)

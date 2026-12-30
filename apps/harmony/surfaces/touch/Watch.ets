@@ -24,7 +24,7 @@ import { watchEpisodeAddress } from './Pick';
 import { fill, number, word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_CHIP, CORNER_FIELD, CORNER_PANEL, INK, JOIN, MUTED,
+  brandFont, ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_CHIP, CORNER_FIELD, CORNER_PANEL, INK, JOIN, MUTED,
   PLATE, round,
 } from './Theme';
 import {
@@ -633,6 +633,7 @@ export struct Watch {
       Column() {
         if (this.seen.detail !== null && this.seen.detail.name.length > 0) {
           Text(this.seen.detail.name)
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WATCH_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -641,6 +642,7 @@ export struct Watch {
         }
         if (this.seen.play?.episode !== undefined) {
           Text(number(this.seen.play.episode.season.toString()) + ':' + number(this.seen.play.episode.episode.toString()))
+            .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_EPISODE_TYPE)
             .fontColor(argb(INK, 0.75))
             .maxLines(1)
@@ -736,6 +738,7 @@ export struct Watch {
     Row() {
       Row() {
         Text(word(this.seen, window.kind === 'intro' ? 'player.skip_intro' : 'player.skip_recap'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(SEASON_CHIP_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -768,6 +771,7 @@ export struct Watch {
           .fillColor(INK)
           .accessibilityLevel(SKIP_ALL)
         Text(word(this.seen, 'player.next'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(WATCH_CLOCK_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -805,6 +809,7 @@ export struct Watch {
           .fillColor(INK)
           .accessibilityLevel(SKIP_ALL)
         Text(word(this.seen, 'player.unlock'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(WATCH_CLOCK_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -844,6 +849,7 @@ export struct Watch {
               .borderRadius(round(CORNER_BUTTON, WATCH_BAR_HIGH))
               .backgroundColor(JOIN)
             Text(word(this.seen, 'player.live'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WATCH_CLOCK_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -862,6 +868,7 @@ export struct Watch {
 
           if (this.activePositionMs() > 0) {
             Text(clock(this.activePositionMs()))
+              .fontFamily(brandFont(this.seen))
               .fontSize(WATCH_CLOCK_TYPE)
               .fontColor(argb(INK, 0.85))
           }
@@ -877,10 +884,12 @@ export struct Watch {
       } else {
         Row() {
           Text(clock(this.activePositionMs()))
+            .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontColor(INK)
           Blank()
           Text(clock(this.seen.lengthMs))
+            .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontColor(argb(INK, 0.78))
         }
@@ -920,10 +929,12 @@ export struct Watch {
         if (canSeek(this.seen)) {
           Row({ space: WATCH_ACTION_ICON_GAP }) {
             Text(formatRate(activeRatePercent(this.seen.play)))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WATCH_CLOCK_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(activeRatePercent(this.seen.play) !== 100 ? ACCENT : INK)
             Text(word(this.seen, 'player.speed'))
+              .fontFamily(brandFont(this.seen, 500))
               .fontSize(WATCH_CLOCK_TYPE)
               .fontWeight(FontWeight.Medium)
               .fontColor(INK)
@@ -953,6 +964,7 @@ export struct Watch {
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
           Text(word(this.seen, 'player.lock'))
+            .fontFamily(brandFont(this.seen, 500))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)
@@ -984,6 +996,7 @@ export struct Watch {
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
           Text(word(this.seen, 'player.audio_subtitles'))
+            .fontFamily(brandFont(this.seen, 500))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)
@@ -1013,6 +1026,7 @@ export struct Watch {
               .fillColor(INK)
               .accessibilityLevel(SKIP_ALL)
             Text(word(this.seen, 'player.next'))
+              .fontFamily(brandFont(this.seen, 500))
               .fontSize(WATCH_CLOCK_TYPE)
               .fontWeight(FontWeight.Medium)
               .fontColor(INK)
@@ -1056,6 +1070,7 @@ export struct Watch {
           Blank()
           Row() {
             Text(word(this.seen, 'say.close'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WATCH_OPTION_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -1082,6 +1097,7 @@ export struct Watch {
           Scroll() {
             Column() {
               Text(word(this.seen, 'player.audio'))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(WATCH_EPISODE_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(MUTED)
@@ -1104,6 +1120,7 @@ export struct Watch {
           Scroll() {
             Column() {
               Text(word(this.seen, 'player.subtitles'))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(WATCH_EPISODE_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(MUTED)
@@ -1159,6 +1176,7 @@ export struct Watch {
   trackOptionRow(label: string, chosen: boolean, pick: () => void) {
     Row() {
       Text(label)
+        .fontFamily(brandFont(this.seen, chosen ? 700 : 400))
         .fontSize(WATCH_OPTION_TYPE)
         .fontWeight(chosen ? FontWeight.Bold : FontWeight.Normal)
         .fontColor(chosen ? ACCENT : INK)
@@ -1202,12 +1220,14 @@ export struct Watch {
       Column() {
         Row() {
           Text(word(this.seen, 'player.speed'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WATCH_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
           Blank()
           Row() {
             Text(word(this.seen, 'say.close'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(WATCH_OPTION_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
@@ -1236,6 +1256,7 @@ export struct Watch {
             ListItem() {
               Row() {
                 Text(formatRate(percent))
+                  .fontFamily(brandFont(this.seen, activeRatePercent(this.seen.play) === percent ? 700 : 500))
                   .fontSize(WATCH_OPTION_TYPE)
                   .fontWeight(activeRatePercent(this.seen.play) === percent ? FontWeight.Bold : FontWeight.Medium)
                   .fontColor(activeRatePercent(this.seen.play) === percent ? BLACK : INK)
@@ -1286,6 +1307,7 @@ export struct Watch {
     Row() {
       Row() {
         Text(this.activeCue())
+          .fontFamily(brandFont(this.seen, 500))
           .fontSize(WATCH_TITLE_TYPE)
           .fontWeight(FontWeight.Medium)
           .fontColor(INK)
@@ -1314,6 +1336,7 @@ export struct Watch {
   failedOverlay() {
     Column({ space: WATCH_ACTIONS_GAP }) {
       Text(this.seen.notice ?? word(this.seen, 'error.no_source'))
+        .fontFamily(brandFont(this.seen, 500))
         .fontSize(WATCH_TITLE_TYPE)
         .fontWeight(FontWeight.Medium)
         .fontColor(INK)
@@ -1322,6 +1345,7 @@ export struct Watch {
       Row({ space: WATCH_BAR_GAP }) {
         Row() {
           Text(word(this.seen, 'problem.retry'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -1340,6 +1364,7 @@ export struct Watch {
 
         Row() {
           Text(word(this.seen, 'player.back'))
+            .fontFamily(brandFont(this.seen, 500))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)
@@ -1369,6 +1394,7 @@ export struct Watch {
   stillWatchingOverlay() {
     Column({ space: WATCH_ACTIONS_GAP }) {
       Text(word(this.seen, 'player.still'))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(WATCH_TITLE_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
@@ -1377,6 +1403,7 @@ export struct Watch {
       Row({ space: WATCH_BAR_GAP }) {
         Row() {
           Text(word(this.seen, 'player.still.yes'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(BLACK)
@@ -1401,6 +1428,7 @@ export struct Watch {
 
         Row() {
           Text(word(this.seen, 'player.still.no'))
+            .fontFamily(brandFont(this.seen, 500))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)

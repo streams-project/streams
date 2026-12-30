@@ -257,6 +257,7 @@ export struct SearchScreen {
           if (this.typed.length > 0) {
             Stack() {
               Text('×')
+                .fontFamily(brandFont(this.seen))
                 .fontSize(TITLE_CLOSE_GLYPH_TYPE)
                 .fontColor(INK)
                 .accessibilityLevel(SKIP_ALL)
@@ -361,11 +362,13 @@ export struct SearchScreen {
           .accessibilityText(word(this.seen, 'say.loading'))
       } else {
         Text(state === SearchState.Failed ? word(this.seen, 'error.try_again') : empty)
+          .fontFamily(brandFont(this.seen))
           .fontSize(ROW_NAME_TYPE)
           .fontColor(MUTED)
           .width('100%')
         if (state === SearchState.Failed) {
           Button(word(this.seen, 'say.try_again'))
+            .fontFamily(brandFont(this.seen))
             .backgroundColor(RAISED)
             .fontColor(INK)
             .onClick(retry)

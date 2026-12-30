@@ -3,25 +3,12 @@
 // `.../profiles/GateGrid.kt`.
 //
 // "background art carousel, Ken Burns zoom, title logo, localized gate lines, arc sheet with
-// dynamic tint model, manage mode, and PIN flow" (`profiles/Gate.kt:58-61`).
-//
-// Two things are deliberately not here, and both are named in the note rather than half built:
-//
-//   * The ARC of the sheet. `profiles/Gate.kt:191` clips it with `ArcSheetShape(sagDp = 15.2,
-//     radiusDp = 1465)` -- a 15.2 sag on a 1465 radius, which on a phone's width is a very shallow
-//     curve. Reproducing it on ArkUI wants `clipShape` with a `Path`, and neither the attribute's
-//     exact form nor the path syntax was read off the reference here, so the sheet is drawn with its
-//     top corners rounded instead. The measured numbers are in `Sizes.ets` and the shape is an open
-//     item; what is drawn now is the right colour and the right height in the wrong curve.
-//   * Adding, editing and deleting a profile. `profiles/EditProfile.kt` is 1194 lines and
-//     `profiles/AddProfile.kt` 311, and the gate's manage mode opens them. They are a screen each
-//     and this file raises the taps for them; what it does with those taps today is nothing, which
-//     is said in the open items rather than drawn as a control that dies.
+// dynamic tint model, manage mode, and PIN flow" (`profiles/Gate.kt:71-74`).
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { ProfilePin } from './ProfileMenu';
 import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
-import { LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics, PathShape } from '@kit.ArkUI';
 import { GateTitle, Profile } from '../../contract/contract';
 import { enterProfileAction } from '../../contract/effects';
 import { good, readHello, readProfileGate } from '../../contract/read';
@@ -32,20 +19,20 @@ import { Face } from './Face';
 import { logo } from './Pick';
 import { dayWords, fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BACK, BLACK, CORNER_CARD, INK, JOIN } from './Theme';
+import { brandFont, argb, BACK, BLACK, INK, JOIN } from './Theme';
 import { ICON_CHECK, ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
 import { GateTint } from './GateTint';
 import {
-  BADGE_INSET, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP, FACE_NAME_GAP,
-  FACE_NAME_TYPE, GATE_ACROSS, GATE_BLOCK_DROP, GATE_BLOCK_LIFT, GATE_COLUMN_GAP, GATE_EVERY_MS,
-  GATE_FADE_MS, GATE_GRID_DROP, GATE_LABEL_EDGE, GATE_LABEL_LIFT, GATE_LABEL_TYPE, GATE_LINE_GAP,
+  BADGE_INSET, FACE_BOX, FACE_CORNER, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP, FACE_NAME_GAP,
+  FACE_NAME_TYPE, GATE_ACROSS, GATE_BLOCK_LIFT, GATE_COLUMN_GAP, GATE_EVERY_MS,
+  GATE_FADE_MS, GATE_LABEL_EDGE, GATE_LABEL_LIFT, GATE_LABEL_TYPE, GATE_LINE_GAP,
   GATE_LINE_TYPE, GATE_LOGO_HIGH, GATE_LOGO_WIDE, GATE_NAME_TYPE, GATE_NAME_WIDE, GATE_PENCIL,
-  GATE_ROW_GAP, GATE_ROW_TOP, GATE_ROW_TOP_LEAST, GATE_ROW_TOP_ROOM, GATE_SHEET_DROP,
-  GATE_SHEET_SAG, GATE_STILLS, GATE_TWO_ROW_ROOM, GATE_ZOOM, KIDS_BADGE_CORNER,
+  GATE_ROW_PITCH, GATE_ROW_TOP, GATE_ROW_TOP_LEAST, GATE_ROW_TOP_ROOM, GATE_SHEET_DROP,
+  GATE_SHEET_RADIUS, GATE_STILLS, GATE_ZOOM, KIDS_BADGE_EDGE,
   KIDS_BADGE_PAD_SIDE, KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, PROFILES_MAX,
 } from './Sizes';
 
-/** What one cell of the grid is. The grid is profiles, then the actions. `profiles/GateGrid.kt:66-72`. */
+/** What one cell of the grid is. The grid is profiles, then the actions. `profiles/GateGrid.kt:78-82`. */
 enum Cell {
   PROFILE = 'profile',
   ADD = 'add',
@@ -71,6 +58,8 @@ export struct Gate {
   @Require @Param pictures: Pictures;
   @Require @Param screenWide: number;
   @Require @Param screenHigh: number;
+  /** The room the system's own bar takes at the foot. */
+  @Param bottomInset: number = 0;
 
   @Local titles: GateTitle[] = [];
   @Local at: number = 0;
@@ -116,7 +105,7 @@ export struct Gate {
 
   /**
    * The carousel: a still every 3850 ms, zooming to 1.08 across it, crossfading in 350.
-   * `profiles/Gate.kt:90-103`.
+   * `profiles/Gate.kt:101-117`.
    *
    * The Kotlin runs an `Animatable` in a loop and the ArkUI answer is an attribute that animates
    * itself, so the zoom is set and `.animation()` carries it. A `Swiper` is not used: nobody swipes
@@ -149,17 +138,26 @@ export struct Gate {
 
   // --- where everything sits ---------------------------------------------------------------------
   //
-  // `profiles/Gate.kt:152-158`, which calls these "Responsive positioning matching Pixel 8".
+  // `profiles/Gate.kt:333-341`, which has them off the reference.
 
   private rowTop(): number {
-    const needsTwoRows = this.rows().length > 1;
-    const room = this.screenHigh - (needsTwoRows ? GATE_TWO_ROW_ROOM : GATE_ROW_TOP_ROOM);
+    const room = this.screenHigh - this.bottomInset - GATE_ROW_TOP_ROOM;
     const most = room > GATE_ROW_TOP_LEAST ? room : GATE_ROW_TOP_LEAST;
     return GATE_ROW_TOP < most ? GATE_ROW_TOP : most;
   }
 
   private sheetApex(): number {
     return this.rowTop() + GATE_SHEET_DROP;
+  }
+
+  /** The sheet's edge: its top is an arc, highest in the middle, in real pixels. */
+  private sheetEdge(): string {
+    const px = (vp: number): number => this.getUIContext().vp2px(vp);
+    const w = px(this.screenWide);
+    const h = px(this.sheetHigh());
+    const r = px(GATE_SHEET_RADIUS);
+    const sag = r - Math.sqrt(r * r - w * w / 4);
+    return `M0 ${sag} A${r} ${r} 0 0 1 ${w} ${sag} L${w} ${h} L0 ${h} Z`;
   }
 
   private sheetHigh(): number {
@@ -233,6 +231,7 @@ export struct Gate {
             .constraintSize({ maxWidth: GATE_LOGO_WIDE, maxHeight: GATE_LOGO_HIGH })
         } else if (this.title() !== null) {
           Text(this.title()!.tile.name)
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(GATE_NAME_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -243,6 +242,7 @@ export struct Gate {
         }
         if (this.gateLine().length > 0) {
           Text(this.gateLine())
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(GATE_LINE_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -253,12 +253,12 @@ export struct Gate {
         }
       }
       .width('100%')
-      .offset({ y: this.rowTop() - GATE_BLOCK_LIFT - GATE_BLOCK_DROP })
+      .height(this.rowTop() - GATE_BLOCK_LIFT)
+      .justifyContent(FlexAlign.End)
       .alignItems(HorizontalAlign.Center)
       .animation({ duration: GATE_FADE_MS })
 
-      // 3. The arc sheet. Its colour and height are measured; its curve is not reproduced -- see
-      //    the note at the head of this file.
+      // 3. The arc sheet.
       Stack() {
         Stack()
           .width('100%')
@@ -269,15 +269,12 @@ export struct Gate {
       .height(this.sheetHigh())
       .offset({ y: this.sheetApex() })
       .linearGradient({ angle: 180, colors: this.tint.sheet(this.sheetHigh()) })
-      .borderRadius({
-        topStart: LengthMetrics.vp(GATE_SHEET_SAG * 2),
-        topEnd: LengthMetrics.vp(GATE_SHEET_SAG * 2),
-      })
-      .clip(true)
+      .clipShape(new PathShape({ commands: this.sheetEdge() }))
       .accessibilityLevel(SKIP_ALL)
 
       // 4. Who is watching, or Manage profiles.
       Text(this.heading())
+        .fontFamily(brandFont(this.seen))
         .fontSize(GATE_LABEL_TYPE)
         .fontColor(argb(INK, 0.7))
         .textAlign(TextAlign.Center)
@@ -286,7 +283,7 @@ export struct Gate {
         .padding({ start: LengthMetrics.vp(GATE_LABEL_EDGE), end: LengthMetrics.vp(GATE_LABEL_EDGE) })
 
       // 5. The grid of faces.
-      Column({ space: GATE_ROW_GAP }) {
+      Column() {
         Repeat<Place[]>(this.rows())
           .each((row: RepeatItem<Place[]>) => {
             Row({ space: GATE_COLUMN_GAP }) {
@@ -297,11 +294,12 @@ export struct Gate {
                 .key((place: Place, index: number) => place.kind + '|' + (place.person?.id ?? index.toString()))
             }
             .alignItems(VerticalAlign.Top)
+            .constraintSize({ minHeight: GATE_ROW_PITCH })
           })
           .key((row: Place[], index: number) => index.toString())
       }
       .width('100%')
-      .offset({ y: this.rowTop() + GATE_GRID_DROP })
+      .offset({ y: this.rowTop() })
       .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
@@ -311,7 +309,8 @@ export struct Gate {
       backgroundColor: BACK,
       onDisappear: () => { this.locked = null; },
     })
-    .backgroundColor(BLACK)
+    // The strip between the art's foot and the arc is the band's colour, not the page's.
+    .backgroundColor(this.tint.band())
     }
   }
 
@@ -338,27 +337,30 @@ export struct Gate {
     }
   }
 
-  /** One profile: its face, a kids badge, a padlock, and a pencil in manage mode. `profiles/GateGrid.kt:149-230`. */
+  /** One profile: its face, a kids badge, a padlock, and a pencil in manage mode. `profiles/GateGrid.kt:163-267`. */
   @Builder
   profileCell(person: Profile) {
     Column() {
       Stack() {
         Face({
+          seen: this.seen,
           person: person,
           server: this.seen.server,
           pictures: this.pictures,
           box: FACE_BOX,
           letterType: FACE_LETTER_TYPE,
+          cornerOverride: FACE_CORNER,
         })
 
         if (!this.manage && person.kids) {
           Stack({ alignContent: Alignment.BottomEnd }) {
             Text(word(this.seen, 'profile.badge.kids'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontSize(KIDS_BADGE_TYPE)
-              .fontWeight(FontWeight.Bolder)
+              .fontWeight(FontWeight.Bold)
               .fontColor(INK)
               .backgroundColor(JOIN)
-              .borderRadius(KIDS_BADGE_CORNER)
+              .border({ width: KIDS_BADGE_EDGE, color: INK, radius: KIDS_BADGE_TYPE })
               .padding({
                 start: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
                 end: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
@@ -389,12 +391,14 @@ export struct Gate {
       }
       .width(FACE_BOX)
       .height(FACE_BOX)
-      .borderRadius(CORNER_CARD)
+      .borderRadius(FACE_CORNER)
       .clip(true)
+      .shadow({ radius: 8, color: argb(BLACK, 0.24), offsetY: 7 })
 
       Stack().height(FACE_NAME_GAP)
 
       Text(person.name)
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(FACE_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
@@ -402,7 +406,7 @@ export struct Gate {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
 
       // CORRECTED 2026-11-13. The padlock was drawn over the face's bottom corner at 16, beside
-      // the kids badge. `profiles/GateGrid.kt:240-246` draws it UNDER the name, at 14, four down
+      // the kids badge. `profiles/GateGrid.kt:257-265` draws it UNDER the name
       // -- and nothing in this folder recorded a reason to differ, so it was a transcription and
       // not a decision. The reader's side was already right: the tile says the padlock as part of
       // its own label (`profiles/GateGrid.kt:159-162`), which is why the picture is decoration.
@@ -411,7 +415,7 @@ export struct Gate {
         Image(ICON_LOCKED)
           .width(FACE_LOCK)
           .height(FACE_LOCK)
-          .fillColor(INK)
+          .fillColor(argb(INK, 0.8))
           .accessibilityLevel(SKIP_ALL)
       }
     }
@@ -429,7 +433,7 @@ export struct Gate {
     )
   }
 
-  /** Edit, Done or Add. `profiles/GateGrid.kt:106-137`. */
+  /** Edit, Done or Add. `profiles/GateGrid.kt:122-151`. */
   @Builder
   actionCell(kind: Cell) {
     Column() {
@@ -442,13 +446,14 @@ export struct Gate {
       }
       .width(FACE_BOX)
       .height(FACE_BOX)
-      .backgroundColor(kind === Cell.ADD ? argb(INK, 0.1) : this.tint.editTile())
-      .borderRadius(CORNER_CARD)
+      .backgroundColor(kind === Cell.ADD ? argb(INK, 0.16) : this.tint.editTile())
+      .borderRadius(FACE_CORNER)
       .clip(true)
 
       Stack().height(FACE_NAME_GAP)
 
       Text(this.actionWord(kind))
+        .fontFamily(brandFont(this.seen))
         .fontSize(FACE_NAME_TYPE)
         .fontColor(INK)
         .maxLines(1)
@@ -466,7 +471,7 @@ export struct Gate {
     return kind === Cell.DONE ? ICON_CHECK : ICON_PENCIL;
   }
 
-  /** 28 for Add, 24 for Done, 23 for Edit. `profiles/GateGrid.kt:112,123,133`. */
+  /** 28 for Add, 24 for Done, 23 for Edit. `profiles/GateGrid.kt:128,140,149`. */
   private actionIconSize(kind: Cell): number {
     if (kind === Cell.ADD) {
       return 28;

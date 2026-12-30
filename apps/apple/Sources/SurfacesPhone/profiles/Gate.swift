@@ -145,6 +145,9 @@ private func formatGateDate(_ dateStr: String?, _ lang: String) -> String {
 
 // MARK: - Gate View
 
+/// From a face to its name: 14.8 to the top of the letters, which stand 3.4 down in their line.
+private let nameGap: CGFloat = 11.4
+
 /// The Apple twin of the Phone Gate Chooser. Displays background art carousel with Ken
 /// Burns zoom, title logo, localized gate lines, arc sheet with dynamic tint model,
 /// 3-column profile grid with Kids badge and lock icons, manage mode, and PIN entry sheet.
@@ -178,8 +181,10 @@ public struct GateView: View {
 
             let wc = widthClass(totalW)
             let isTablet = wc != .compact
-            let defaultRow1Top: CGFloat = isTablet ? totalH * 0.56 : 669.7
-            let maxRow1Top = max(340.0, totalH - bottomInset - 48.0 - 72.0 - 121.4)
+            // Measured from the top of the glass on the reference, 669.7 of 936.6, and higher on a
+            // shorter phone, so two rows and their names stay over the system's own bar.
+            let defaultRow1Top: CGFloat = isTablet ? totalH * 0.56 : 669.7 - topInset
+            let maxRow1Top = max(340.0 - topInset, totalH - 241.4)
             let row1Top = min(defaultRow1Top, maxRow1Top)
             let sheetApex = row1Top + 15.9
             let blockBottom = row1Top - 65.2
@@ -188,6 +193,8 @@ public struct GateView: View {
             ZStack(alignment: .top) {
                 // Background base color
                 Back.ignoresSafeArea()
+                // The strip between the art's foot and the arc is the band's colour, not the page's.
+                tintState.bandColor.ignoresSafeArea()
 
                 // Background Art & Fade (extends under the status bar to the top edge)
                 artArea(width: totalW, height: artHeight + topInset)
@@ -307,8 +314,7 @@ public struct GateView: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: width)
-        .position(x: width / 2.0, y: blockBottom - 45.0)
+        .frame(width: width, height: blockBottom, alignment: .bottom)
         .transition(.opacity)
         .id(currentIndex)
     }
@@ -323,7 +329,7 @@ public struct GateView: View {
             .brand(14, 400)
             .foregroundStyle(Color.white.opacity(0.70))
             .lineLimit(1)
-            .position(x: width / 2.0, y: row1Top - 25.0)
+            .position(x: width / 2.0, y: row1Top - 20.7)
             // This line is what the whole page is for, so a reader can jump to it.
             .accessibilityAddTraits(.isHeader)
     }
@@ -364,18 +370,18 @@ public struct GateView: View {
         case .expanded: min(680, width - 80)
         }
 
-        LazyVGrid(columns: columns, alignment: .center, spacing: 20) {
+        LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
             ForEach(seen.profiles, id: \.id) { profile in
-                profileCell(profile).frame(height: grown(101.3), alignment: .top)
+                profileCell(profile).frame(height: grown(121.3), alignment: .top)
             }
 
             // Manage mode: Add Profile tile
             if isManaging && seen.profiles.count < Int(seen.limits.profilesMax) {
-                addProfileCell().frame(height: grown(101.3), alignment: .top)
+                addProfileCell().frame(height: grown(121.3), alignment: .top)
             }
 
             // Edit tile / Done button
-            actionCell().frame(height: grown(101.3), alignment: .top)
+            actionCell().frame(height: grown(121.3), alignment: .top)
         }
         .frame(width: gridWidth)
         .padding(.top, row1Top)
@@ -394,7 +400,7 @@ public struct GateView: View {
                 shell.act(.enterProfile(ActionEnterProfile(profile: profile.id)))
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: nameGap) {
                 ZStack(alignment: .bottomTrailing) {
                     // Avatar box
                     ZStack {
@@ -409,7 +415,7 @@ public struct GateView: View {
                         // Dimming + pencil overlay in manage mode
                         if isManaging {
                             Color.black.opacity(0.50)
-                            Icon("icon_pencil", 24, tint: .white)
+                            Icon("icon_pencil", 26, tint: .white)
                         }
                     }
                     .frame(width: 72, height: 72)
@@ -439,7 +445,7 @@ public struct GateView: View {
                 // Lock icon
                 if profile.hasPin_p {
                     Icon("icon_locked", 12, tint: .white.opacity(0.80))
-                        .offset(y: -2)
+                        .padding(.top, 2 - nameGap)
                 }
             }
         }
@@ -459,10 +465,10 @@ public struct GateView: View {
         Button {
             open(.addProfile)
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: nameGap) {
                 ZStack {
                     Color.white.opacity(0.16)
-                    Icon("icon_plus", 24, tint: .white)
+                    Icon("icon_plus", 28, tint: .white)
                 }
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: Corner.card * 100.0 / 130.0))
@@ -479,6 +485,16 @@ public struct GateView: View {
         .saysItsWords()
     }
 
+    /// What Edit and Done stand on: the art's own colour, lighter.
+    @ViewBuilder
+    private var doneTile: some View {
+        if tintState != .neutral {
+            tintState.editTileColor.overlay(Color.white.opacity(0.20))
+        } else {
+            Color.white.opacity(0.16)
+        }
+    }
+
     @ViewBuilder
     private func actionCell() -> some View {
         Button {
@@ -486,19 +502,14 @@ public struct GateView: View {
                 isManaging.toggle()
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: nameGap) {
                 ZStack {
                     if isManaging {
-                        Color.white.opacity(0.16)
-                        Icon("icon_check", 22, tint: .white)
+                        doneTile
+                        Icon("icon_check", 24, tint: .white)
                     } else {
-                        if tintState != .neutral {
-                            tintState.editTileColor
-                                .overlay(Color.white.opacity(0.20))
-                        } else {
-                            Color.white.opacity(0.16)
-                        }
-                        Icon("icon_pencil", 22.6, tint: .white)
+                        doneTile
+                        Icon("icon_pencil", 23, tint: .white)
                     }
                 }
                 .frame(width: 72, height: 72)
@@ -506,7 +517,7 @@ public struct GateView: View {
 
                 let editLabel = isManaging ? seen.say("common.done") : seen.say("profiles.edit")
                 Text(editLabel)
-                    .brand(14, isManaging ? 700 : 400)
+                    .brand(14, 400)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .frame(maxWidth: 88)

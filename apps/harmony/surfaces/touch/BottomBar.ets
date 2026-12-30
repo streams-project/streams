@@ -86,6 +86,7 @@ export function phoneBar(shell: Shell, seen: Seen, here: string, again: (() => v
 
 @ComponentV2
 export struct BottomBar {
+  @Require @Param seen: Seen;
   @Require @Param items: BarItem[];
   @Require @Param server: string;
   @Require @Param pictures: Pictures;
@@ -122,6 +123,7 @@ export struct BottomBar {
     Column() {
       if (item.face !== null) {
         Face({
+          seen: this.seen,
           person: item.face,
           server: this.server,
           pictures: this.pictures,
@@ -183,6 +185,7 @@ export struct BarAtFoot {
   build() {
     Row() {
       BottomBar({
+        seen: this.seen,
         items: this.items,
         server: this.seen.server,
         pictures: this.pictures,
