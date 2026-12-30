@@ -2,9 +2,9 @@
 #include "brand_shape.h"
 
 #include <algorithm>
-#include <cctype>
+#include <array>
 #include <cmath>
-#include <string>
+#include <string_view>
 
 namespace streams::paint {
 
@@ -116,18 +116,7 @@ float bezier(float t, float a, float b) {
     return 3.0f * u * u * t * a + 3.0f * u * t * t * b + t * t * t;
 }
 
-} // namespace
-
-float at(float x) {
-    if (x <= 0.0f) {
-        return 0.0f;
-    }
-    if (x >= 1.0f) {
-        return 1.0f;
-    }
-    // x is monotone in t for control points inside [0, 1], so bisection cannot miss. Sixteen
-    // halvings take the parameter to 1/65536, which is finer than a reference pixel is in a 1920
-    // wide canvas by a factor of 34.
+float solveBezierY(float x) {
     float low = 0.0f;
     float high = 1.0f;
     for (int i = 0; i < 16; ++i) {
@@ -139,6 +128,43 @@ float at(float x) {
         }
     }
     return bezier((low + high) * 0.5f, Y1, Y2);
+}
+
+constexpr int LUT_STEPS = 256;
+
+const std::array<float, LUT_STEPS + 1> &glideLut() {
+    static const std::array<float, LUT_STEPS + 1> table = [] {
+        std::array<float, LUT_STEPS + 1> built{};
+        built[0] = 0.0f;
+        for (int i = 1; i < LUT_STEPS; ++i) {
+            built[static_cast<std::size_t>(i)] =
+                solveBezierY(static_cast<float>(i) / static_cast<float>(LUT_STEPS));
+        }
+        built[LUT_STEPS] = 1.0f;
+        return built;
+    }();
+    return table;
+}
+
+} // namespace
+
+float at(float x) {
+    if (x <= 0.0f) {
+        return 0.0f;
+    }
+    if (x >= 1.0f) {
+        return 1.0f;
+    }
+    const auto &lut = glideLut();
+    const float scaled = x * static_cast<float>(LUT_STEPS);
+    const int idx = static_cast<int>(scaled);
+    if (idx >= LUT_STEPS) {
+        return 1.0f;
+    }
+    const float frac = scaled - static_cast<float>(idx);
+    const float y0 = lut[static_cast<std::size_t>(idx)];
+    const float y1 = lut[static_cast<std::size_t>(idx + 1)];
+    return y0 + (y1 - y0) * frac;
 }
 
 float remaining(int elapsedMs) {
@@ -158,49 +184,64 @@ namespace AgeInk {
 
 namespace {
 
-std::string normalizeLabel(std::string_view raw) {
-    std::size_t from = 0;
-    while (from < raw.size() && std::isspace(static_cast<unsigned char>(raw[from]))) {
-        from += 1;
-    }
-    std::size_t to = raw.size();
-    while (to > from && std::isspace(static_cast<unsigned char>(raw[to - 1]))) {
-        to -= 1;
-    }
-    std::string out;
-    out.reserve(to - from);
-    for (std::size_t i = from; i < to; ++i) {
-        out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(raw[i]))));
-    }
-    return out;
+inline bool isAsciiSpace(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
 }
 
 } // namespace
 
 Pair ofLabel(std::string_view label) {
-    const std::string key = normalizeLabel(label);
-    if (key == "U" || key == "G" || key == "TV-Y" || key == "TV-G" || key == "ALL") {
-        return GREEN;
+    std::size_t from = 0;
+    while (from < label.size() && isAsciiSpace(static_cast<unsigned char>(label[from]))) {
+        from += 1;
     }
-    if (key == "PG" || key == "TV-PG" || key == "TV-Y7" || key == "TV-Y7-FV" || key == "8+") {
-        return YELLOW;
+    std::size_t to = label.size();
+    while (to > from && isAsciiSpace(static_cast<unsigned char>(label[to - 1]))) {
+        to -= 1;
     }
-    if (key == "12" || key == "12A" || key == "PG-13" || key == "TV-14" || key == "12+") {
-        return ORANGE;
+    const std::size_t len = to - from;
+    if (len == 0 || len > 8) {
+        return GREY;
     }
-    if (key == "15" || key == "15+") {
-        return PINK;
+    char buf[8];
+    for (std::size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(label[from + i]);
+        buf[i] = (c >= 'a' && c <= 'z') ? static_cast<char>(c - ('a' - 'A')) : static_cast<char>(c);
     }
-    if (key == "18" || key == "R" || key == "TV-MA" || key == "16+" || key == "18+") {
-        return RED;
+    const std::string_view key(buf, len);
+    switch (len) {
+    case 1:
+        if (key == "U" || key == "G") return GREEN;
+        if (key == "R") return RED;
+        return GREY;
+    case 2:
+        if (key == "PG" || key == "8+") return YELLOW;
+        if (key == "12") return ORANGE;
+        if (key == "15") return PINK;
+        if (key == "18") return RED;
+        return GREY;
+    case 3:
+        if (key == "ALL") return GREEN;
+        if (key == "12A" || key == "12+") return ORANGE;
+        if (key == "15+") return PINK;
+        if (key == "16+" || key == "18+") return RED;
+        if (key == "R18") return BLUE;
+        return GREY;
+    case 4:
+        if (key == "TV-Y" || key == "TV-G") return GREEN;
+        return GREY;
+    case 5:
+        if (key == "TV-PG" || key == "TV-Y7") return YELLOW;
+        if (key == "PG-13" || key == "TV-14") return ORANGE;
+        if (key == "TV-MA") return RED;
+        if (key == "NC-17") return DARK_RED;
+        return GREY;
+    case 8:
+        if (key == "TV-Y7-FV") return YELLOW;
+        return GREY;
+    default:
+        return GREY;
     }
-    if (key == "NC-17") {
-        return DARK_RED;
-    }
-    if (key == "R18") {
-        return BLUE;
-    }
-    return GREY;
 }
 
 Pair ofTone(std::string_view tone, std::string_view label) {
@@ -235,10 +276,14 @@ Pair ofTone(std::string_view tone, std::string_view label) {
 
 namespace Rtl {
 
-std::vector<TilePlace> rowPlaces(int count, int at, bool rtl, bool ranked, bool row_focused) {
-    std::vector<TilePlace> out;
+void rowPlacesInto(int count, int at, bool rtl, bool ranked, bool row_focused,
+                   std::vector<TilePlace> &out) {
+    out.clear();
     if (count <= 0) {
-        return out;
+        return;
+    }
+    if (out.capacity() < 8) {
+        out.reserve(8);
     }
     const int focus = std::min(std::max(at, 0), count - 1);
     const int lead = ranked ? Top10::LEAD : Row::CARD_X;
@@ -300,14 +345,22 @@ std::vector<TilePlace> rowPlaces(int count, int at, bool rtl, bool ranked, bool 
         }
         out.push_back(tile);
     }
+}
 
+std::vector<TilePlace> rowPlaces(int count, int at, bool rtl, bool ranked, bool row_focused) {
+    std::vector<TilePlace> out;
+    rowPlacesInto(count, at, rtl, ranked, row_focused, out);
     return out;
 }
 
-std::vector<TilePlace> nextRowPlaces(int count, int at, bool rtl, bool ranked, int top_y) {
-    std::vector<TilePlace> out;
+void nextRowPlacesInto(int count, int at, bool rtl, bool ranked, int top_y,
+                       std::vector<TilePlace> &out) {
+    out.clear();
     if (count <= 0) {
-        return out;
+        return;
+    }
+    if (out.capacity() < 8) {
+        out.reserve(8);
     }
     const int start = std::min(std::max(at, 0), count - 1);
     const int lead = ranked ? Top10::LEAD : Row::CARD_X;
@@ -332,6 +385,11 @@ std::vector<TilePlace> nextRowPlaces(int count, int at, bool rtl, bool ranked, i
         }
         out.push_back(tile);
     }
+}
+
+std::vector<TilePlace> nextRowPlaces(int count, int at, bool rtl, bool ranked, int top_y) {
+    std::vector<TilePlace> out;
+    nextRowPlacesInto(count, at, rtl, ranked, top_y, out);
     return out;
 }
 

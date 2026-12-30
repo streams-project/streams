@@ -207,9 +207,11 @@ public:
     // compare equal, so it answers a place the row does not have. Unreachable today and still a
     // bounds answer rather than a focus answer, so the port does not carry the hole across.
     int columnOf(const std::string &id, const std::vector<std::string> &titles) const;
+    int columnOf(const std::string &id, const std::vector<Feed::Card> &cards) const;
 
     // Keeps a row's place and the title on it. `Browse.kt:100-103`.
     void keep(const std::string &id, const std::vector<std::string> &titles, int at);
+    void keep(const std::string &id, const std::vector<Feed::Card> &cards, int at);
 
     // True when this row has a kept place, which is not the same as its place being 0.
     bool knows(const std::string &id) const;

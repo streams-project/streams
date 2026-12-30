@@ -28,9 +28,10 @@ bool filled(const contract::Section &section) {
     return section.tiles.has_value() && !section.tiles->empty();
 }
 
-void addFilled(std::vector<contract::Section> &into, const std::vector<contract::Section> &from) {
+void addFilledRows(std::vector<contract::Section> &into,
+                   const std::vector<contract::Section> &from) {
     for (const contract::Section &section : from) {
-        if (filled(section)) {
+        if (filled(section) && isRow(section.kind)) {
             into.push_back(section);
         }
     }
@@ -62,18 +63,15 @@ std::vector<contract::Section> rowsOn(const std::string &current,
                                       const std::string &answerName,
                                       const std::vector<contract::Section> &answer,
                                       const std::vector<contract::Section> &extra) {
-    std::vector<contract::Section> held;
-    if (current != Games) {
-        addFilled(held, answer);
-    }
-    if (answerIsThisPage(current, asked, answerName)) {
-        addFilled(held, extra);
-    }
     std::vector<contract::Section> out;
-    for (const contract::Section &section : held) {
-        if (isRow(section.kind)) {
-            out.push_back(section);
-        }
+    const bool includeAnswer = current != Games;
+    const bool includeExtra = answerIsThisPage(current, asked, answerName);
+    out.reserve((includeAnswer ? answer.size() : 0) + (includeExtra ? extra.size() : 0));
+    if (includeAnswer) {
+        addFilledRows(out, answer);
+    }
+    if (includeExtra) {
+        addFilledRows(out, extra);
     }
     return out;
 }
@@ -161,12 +159,13 @@ place::Feed::Card cardOf(const contract::Tile &tile) {
         card.episode = tile.episode->episode;
     }
     if (tile.badges.has_value()) {
+        card.badges.reserve(tile.badges->size());
         for (const contract::Badge &badge : *tile.badges) {
             place::Feed::Card::Mark mark;
             mark.kind = badge.kind.value;
             mark.has_rank = badge.rank.has_value();
             mark.rank = badge.rank.value_or(0);
-            card.badges.push_back(mark);
+            card.badges.push_back(std::move(mark));
         }
     }
     return card;
@@ -178,11 +177,12 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
                    const std::optional<contract::Tile> &lead, const std::string &empty,
                    int unread) {
     place::Feed feed;
+    feed.tabs.reserve(bar.size());
     for (const contract::NavItem &item : bar) {
         place::Feed::Tab tab;
         tab.label = item.label;
         tab.screen = item.screen.value;
-        feed.tabs.push_back(tab);
+        feed.tabs.push_back(std::move(tab));
     }
     feed.active = active;
     if (person.has_value()) {
@@ -194,6 +194,7 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
         feed.who.kids = person->kids;
     }
     feed.server = server;
+    feed.rows.reserve(rows.size());
     for (const contract::Section &section : rows) {
         place::Feed::Row row;
         row.id = section.id;
@@ -201,11 +202,12 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
         row.kind = section.kind.value;
         row.cursor = section.cursor.value_or(std::string());
         if (section.tiles.has_value()) {
+            row.cards.reserve(section.tiles->size());
             for (const contract::Tile &tile : *section.tiles) {
                 row.cards.push_back(cardOf(tile));
             }
         }
-        feed.rows.push_back(row);
+        feed.rows.push_back(std::move(row));
     }
     if (lead.has_value()) {
         feed.has_hero = true;
