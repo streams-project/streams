@@ -295,8 +295,9 @@ final class BackgroundDownloadsTests: XCTestCase {
         nonisolated(unsafe) var said: [TransferState] = []
         nonisolated(unsafe) var size: Int64?
         nonisolated(unsafe) var finished = false
-        port.listen { _, state, bytes in
-            guard !finished else { return }
+        port.listen { whose, state, bytes in
+            // A file an earlier run in the same folder brought home is told too, and is not this one.
+            guard !finished, whose == key else { return }
             said.append(state)
             size = bytes
             if last.contains(state) {
