@@ -141,7 +141,8 @@ public struct Profiles: View {
                         person: profile, on: index == at, pencil: pencil && index == at,
                         server: seen.server,
                         pencilWord: seen.say("profile.edit"),
-                        lockedWord: seen.say("say.profile_locked").fill("name", profile.name)
+                        lockedWord: seen.say("say.profile_locked").fill("name", profile.name),
+                        kidsWord: seen.say("profile.badge.kids")
                     )
                 }
                 if canAdd { AddProfileRow(word: seen.say("profile.add"), on: at == list.count) }

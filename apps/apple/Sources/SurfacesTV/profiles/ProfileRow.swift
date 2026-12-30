@@ -21,6 +21,7 @@ struct ProfileRow: View {
     let server: String
     var pencilWord: String = ""
     var lockedWord: String = ""
+    var kidsWord: String = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -33,9 +34,22 @@ struct ProfileRow: View {
                     .overlay(Icon("icon_pencil", 30, tint: pencil ? Back : Muted))
                     .offset(x: 111.ref, y: 67.ref)
             }
-            Face(pictures, person, size, server)
-                .overlay(shapeOf(Round.face(size)).stroke(.white, lineWidth: on && !pencil ? 4.ref : 0))
-                .offset(x: (on ? 193 : 225).ref)
+            ZStack(alignment: .bottomTrailing) {
+                Face(pictures, person, size, server)
+                if person.kids, !kidsWord.isEmpty {
+                    Text(kidsWord.uppercased())
+                        .brand(on ? 18 : 14, 800)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 8.ref)
+                        .padding(.vertical, 2.ref)
+                        .background(Color.black.opacity(0.72), in: shapeOf(Round.chip))
+                        .padding(8.ref)
+                        .decoration()
+                }
+            }
+            .overlay(shapeOf(Round.face(size)).stroke(.white, lineWidth: on && !pencil ? 4.ref : 0))
+            .offset(x: (on ? 193 : 225).ref)
             if on {
                 HStack(spacing: 16.ref) {
                     Text(person.name).brand(40, 700).foregroundStyle(.white)

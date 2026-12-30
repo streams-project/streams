@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Contract
 import Heard
 import Ports
 import Stand
@@ -425,11 +426,26 @@ final class SpeechTests: XCTestCase {
             ("Pill", heard(Pill("More Info", on: false), size: tv)),
             ("Menu", heard(Menu(lines: [MenuLine(word: "Go back", icon: "icon_back"), MenuLine(word: "Episodes")], focus: 1), size: tv)),
             ("PageHead", heard(PageHead(title: "Settings", help: "Help."), size: tv)),
+            ("Reactions", heard(Reactions(chosen: nil, focus: 1, left: 90, top: 504, words: tvWords), size: tv)),
+            ("KidsRow", heard(ProfileRow(pictures: ToldPictures(), person: Profile(hasPin: false, id: "k1", kids: true, main: false, name: "Mina"), on: false, pencil: false, server: "", kidsWord: tvWords["profile.badge.kids"]!), size: tv)),
         ]
         for (name, found) in parts {
             XCTAssertEqual(silent(found), [], "\(name) has an element with nothing to read")
             XCTAssertEqual(assetNames(found), [], "\(name) must not read icon asset names aloud")
         }
+        let reactions = heard(Reactions(chosen: nil, focus: 1, left: 90, top: 504, words: tvWords), size: tv)
+        XCTAssertEqual(reactions.count, 3, "the floating reaction tooltip must be decoration so the 3 circles stay 3 stops")
+    }
+
+    func testWatchChoicesIncludePlaybackSpeedInBottomStrip() {
+        let seen = Seen()
+        seen.words = tvWords
+        seen.language = "en"
+        seen.lengthMs = 7_200_000
+        seen.audio = [Track(id: "a1", label: "English", lang: "en", selected: true)]
+        seen.text = [Track(id: "s1", label: "English", lang: "en", selected: true)]
+        let choices = choicesOf(seen, [])
+        XCTAssertTrue(choices.contains { $0.speed && $0.word.contains("1.0x") }, "bottom track strip must carry playback speed")
     }
 }
 #endif

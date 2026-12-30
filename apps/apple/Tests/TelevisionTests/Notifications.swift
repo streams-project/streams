@@ -610,8 +610,12 @@ final class NoticesTests: XCTestCase {
             "the remote is not on the newest notice, alone"
         )
         XCTAssertTrue(
+            words(found).contains(seen.words["notifications.title"]!),
+            "the page head does not say Notifications"
+        )
+        XCTAssertFalse(
             words(found).contains(seen.words["say.notifications_unread"]!.fill("n", 1)),
-            "the page head does not say how many notices have not been read"
+            "the page head must match Android TV and Roku with no extra unread subtitle"
         )
     }
 

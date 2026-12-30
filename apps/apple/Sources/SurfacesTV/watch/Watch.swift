@@ -15,7 +15,7 @@ private let wordsLow: Float = 0
 private let wordsHigh: Float = 0.2
 
 private enum Reach { case top, rate, bar, tracks }
-private enum Control { case back, restart, speed, nextSubtitle, next }
+private enum Control { case back, restart, next }
 
 private let shade = LinearGradient(
     stops: [
@@ -62,8 +62,6 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
     switch control {
     case .back: return seen.say("player.back")
     case .restart: return seen.say("player.restart")
-    case .speed: return seen.say("player.speed")
-    case .nextSubtitle: return seen.say("player.next_subtitle")
     case .next: return seen.say("player.next")
     }
 }
@@ -71,7 +69,6 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
 private struct TopIcons: View {
     let controls: [Control]
     let focus: Int
-    let ratePercent: UInt32
     let seen: Seen
 
     var body: some View {
@@ -80,25 +77,15 @@ private struct TopIcons: View {
                 let on = index == focus
                 let x = CGFloat(120 + index * 124)
                 let label = controlWord(control, seen)
+                let iconName: String = switch control {
+                case .back: "icon_back"
+                case .restart: "icon_restart"
+                case .next: "icon_next"
+                }
                 Circle()
                     .fill(on ? Color.white : .clear)
                     .frame(width: 72.ref, height: 72.ref)
-                    .overlay {
-                        if control == .speed {
-                            Text(playbackRateLabel(ratePercent))
-                                .brand(22, 700)
-                                .foregroundStyle(on ? Back : .white)
-                        } else {
-                            let iconName: String = switch control {
-                            case .back: "icon_back"
-                            case .restart: "icon_restart"
-                            case .nextSubtitle: "icon_subtitles"
-                            case .next: "icon_next"
-                            case .speed: "icon_play"
-                            }
-                            Icon(iconName, 46, tint: on ? Back : .white)
-                        }
-                    }
+                    .overlay(Icon(iconName, 46, tint: on ? Back : .white))
                     .offset(x: x.ref, y: 112.ref)
                     // The word under the icon is drawn only for the one in focus, so two of the
                     // three are pictures with nothing beside them at any moment: each is given its
@@ -230,10 +217,10 @@ public struct Watch: View {
         let next = play.flatMap { $0.hasNextEpisode ? $0.nextEpisode : nil }
         let closing = next != nil ? seen.windowNow([.credits]) : nil
         let age = seen.windowNow([.ageCard])?.text
-        let ratePercent = currentRatePercent(for: play)
-        var controls: [Control] = [.back, .restart, .speed]
-        if activeSidecarHasMultipleFiles(for: play) { controls.append(.nextSubtitle) }
-        if next != nil { controls.append(.next) }
+        let live = isLiveStream(seen)
+        var controls: [Control] = [.back]
+        if !live { controls.append(.restart) }
+        if !live && next != nil { controls.append(.next) }
 
         func toggle() { shell.act(paused ? .unpause(ActionUnpause()) : .pause(ActionPause())) }
 
@@ -258,6 +245,14 @@ public struct Watch: View {
         }
 
         func choose(_ choice: Choice) {
+            if choice.speed {
+                panel.showSpeed(seen)
+                return
+            }
+            if choice.nextSubtitle {
+                shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                return
+            }
             if choice.other {
                 panel.show(seen)
                 return
@@ -348,12 +343,6 @@ public struct Watch: View {
                         switch selected {
                         case .back: leave()
                         case .restart: shell.act(.seek(ActionSeek(toMs: 0)))
-                        case .speed:
-                            let idx = playbackRates.firstIndex(of: ratePercent) ?? playbackRates.firstIndex(of: 100) ?? 2
-                            let nextRate = playbackRates[(idx + 1) % playbackRates.count]
-                            shell.act(.setRate(ActionSetRate(percent: nextRate)))
-                        case .nextSubtitle:
-                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
                         case .next: goNext()
                         }
                     }
@@ -411,7 +400,7 @@ public struct Watch: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shown {
                 shade
-                TopIcons(controls: controls, focus: zone == .top ? top : -1, ratePercent: ratePercent, seen: seen)
+                TopIcons(controls: controls, focus: zone == .top ? top : -1, seen: seen)
                 // What is playing: the title's name, and which episode under it. Read as one thing,
                 // because the two lines are one answer to one question and the second is a
                 // shorthand - "S2: E4" - that means nothing read on its own.
