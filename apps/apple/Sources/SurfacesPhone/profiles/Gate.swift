@@ -650,6 +650,25 @@ private func makeLineText(_ line: GateLine, _ seen: Seen) -> String? {
     return said.isEmpty ? seen.say("error.pin_wrong") : said
 }
 
+/// One PIN submission at a time. A notice that was already visible cannot finish it.
+struct ProfilePinAttempt {
+    private var noticeCount: Int?
+
+    var waiting: Bool { noticeCount != nil }
+
+    mutating func begin(at notices: Int) -> Bool {
+        guard !waiting else { return false }
+        noticeCount = notices
+        return true
+    }
+
+    mutating func refused(at notices: Int) -> Bool {
+        guard let noticeCount, notices > noticeCount else { return false }
+        self.noticeCount = nil
+        return true
+    }
+}
+
 /// Asks for the PIN of a locked profile: whose it is, a box for each digit, and why not when it is
 /// not right. The last digit sends it.
 public struct PinSheet: View {
@@ -659,9 +678,7 @@ public struct PinSheet: View {
     let onDismiss: () -> Void
 
     @State private var pin = ""
-    /// How many notices had been said when a PIN was last sent. The notice slot is the whole app's,
-    /// so one is this sheet's answer only when the count has moved past this.
-    @State private var before: Int?
+    @State private var attempt = ProfilePinAttempt()
     @State private var wrong: String?
 
     public init(profile: Profile, shell: Shell, seen: Seen, onDismiss: @escaping () -> Void) {
@@ -687,7 +704,13 @@ public struct PinSheet: View {
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            PinBoxes(digits: pinDigits(seen), pin: $pin, wrong: wrong != nil, says: seen.say("say.pin"), full: send)
+            PinBoxes(
+                digits: pinDigits(seen),
+                pin: Binding(get: { pin }, set: { if !attempt.waiting { pin = $0 } }),
+                wrong: wrong != nil,
+                says: seen.say("say.pin"),
+                full: send
+            )
             Wrong(word: wrong).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 16)
@@ -703,20 +726,19 @@ public struct PinSheet: View {
         .frame(maxHeight: .infinity, alignment: .bottom)
         .onChange(of: seen.notices) { _, now in
             // One that was already there is somebody else's.
-            guard let before, now > before else { return }
-            self.before = nil
+            guard attempt.refused(at: now) else { return }
             pin = ""
             wrong = pinRefusal(seen)
         }
         // A sheet opened over the page the profile lands on is not taken away by the page moving.
         .onChange(of: seen.active) { _, now in
-            if before != nil, now == profile.id { onDismiss() }
+            if attempt.waiting, now == profile.id { onDismiss() }
         }
     }
 
     private func send(_ typed: String) {
+        guard attempt.begin(at: seen.notices) else { return }
         wrong = nil
-        before = seen.notices
         shell.act(.enterProfile(ActionEnterProfile(pin: typed, profile: profile.id)))
     }
 }

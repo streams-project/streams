@@ -131,6 +131,8 @@ private val AvatarBox = 72.dp
 
 private enum class LockStep { PASSWORD, FIRST, SECOND }
 
+private class NameSave(val value: String)
+
 private val SubtitlePreviewBackdrop = Brush.verticalGradient(
     0f to Color(0xFF1F3859),
     0.52f to Color(0xFF17273F),
@@ -176,7 +178,7 @@ fun EditProfile(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
     /** The name on its way to the server, the last one it refused, and whether the page closes once it is kept. */
-    var naming by remember { mutableStateOf<String?>(null) }
+    var naming by remember { mutableStateOf<NameSave?>(null) }
     var refusedName by remember { mutableStateOf<String?>(null) }
     var closing by remember { mutableStateOf(false) }
     var gone by remember { mutableStateOf(false) }
@@ -268,17 +270,18 @@ fun EditProfile(
     fun saveName() {
         val typed = name.trim().take(nameMax)
         when (typed) {
-            person.name, naming -> return
+            naming?.value ?: person.name -> return
             "" -> {
                 refusedName = typed
                 nameError = words["error.name"]
                 closing = false
             }
             else -> {
-                naming = typed
+                val request = NameSave(typed)
+                naming = request
                 send({ setName(typed) }) { kept ->
                     // A later name is already on its way, and its answer is the one that counts.
-                    if (naming != typed) return@send
+                    if (naming !== request) return@send
                     naming = null
                     if (kept) {
                         if (closing) out()
@@ -298,7 +301,7 @@ fun EditProfile(
      */
     fun close() {
         val typed = name.trim().take(nameMax)
-        if (closing || typed == person.name || typed == refusedName) {
+        if (closing || (naming == null && typed == person.name) || typed == refusedName) {
             out()
         } else {
             closing = true
