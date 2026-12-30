@@ -1,44 +1,47 @@
 package streams.shared
 
+import android.app.ActivityManager
+import android.app.UiModeManager
+import android.content.res.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
+import coil3.request.allowRgb565
 import coil3.size.Precision
 import java.util.concurrent.atomic.AtomicBoolean
 import okio.Path.Companion.toOkioPath
 
 /**
- * One loader for every picture on the phone.
- *
- * Without this each screen that wanted a bitmap of its own built an `ImageLoader` where it stood, so
- * the gate downloaded artwork the rows already held, and nothing was kept between runs: no memory
- * cache was sized and no disk cache was configured at all.
- *
- * It is installed from `phone/app/Root.kt`, so every `Art` and `AsyncImage` the phone surface draws
- * reads through it. The television surface of this same APK has its own entry (`Main.kt` calls
- * `Television()` without passing through `Root`) and does not install it, so that surface still runs
- * on the toolkit's default loader. Installing it there is the television surface's change to make.
+ * One loader for every picture on Android, sized by device class so low-RAM TV sticks keep bitmap
+ * heap pressure low while phones retain a larger scrolling cache.
  */
+data class ImageCacheBudget(
+    val memoryShare: Double,
+    val diskBytes: Long,
+    val allowRgb565: Boolean,
+)
+
+private const val LOW_RAM_MEMORY_SHARE = 0.10
+private const val LOW_RAM_DISK_BYTES = 24L * 1024 * 1024
+
+private const val TV_MEMORY_SHARE = 0.12
+private const val TV_DISK_BYTES = 36L * 1024 * 1024
+
+private const val PHONE_MEMORY_SHARE = 0.18
+private const val PHONE_DISK_BYTES = 64L * 1024 * 1024
+
+/** Pure device-class picture cache budget, tested directly on host without an Android device. */
+fun imageCacheBudget(isLowRam: Boolean, isTelevision: Boolean): ImageCacheBudget = when {
+    isLowRam -> ImageCacheBudget(LOW_RAM_MEMORY_SHARE, LOW_RAM_DISK_BYTES, allowRgb565 = true)
+    isTelevision -> ImageCacheBudget(TV_MEMORY_SHARE, TV_DISK_BYTES, allowRgb565 = false)
+    else -> ImageCacheBudget(PHONE_MEMORY_SHARE, PHONE_DISK_BYTES, allowRgb565 = false)
+}
 
 /**
- * What the pictures may keep on disk. The reference's phone Home is 23 rows of up to 70 titles
- * (`netflix-reference/00-gaps.md:10,41`), which is 1,610 poster slots at the w342 this project
- * serves tiles from (`server/crates/server-rules/src/answer.rs`). What one of those posters weighs
- * has not been measured here, so this budget is a round 64 MB and not an arithmetic result.
- */
-private const val DISK_BYTES = 48L * 1024 * 1024
-
-/**
- * What they may keep in memory: capped at 15% of app heap so modest Android TV hardware keeps
- * graphics/bitmap pressure low while retaining the active viewport and adjacent rows.
- */
-private const val MEMORY_SHARE = 0.15
-
-/**
- * Points every picture on the phone at one loader, once per process.
+ * Points every picture in this process at one loader, once per process.
  *
  * `setSafe` is not the no-op its name suggests: it ignores a second call only while nothing has
  * asked for the singleton yet, and throws `IllegalStateException` once anything has. Moving this
@@ -56,15 +59,24 @@ fun installLoader() {
 
 private val installed = AtomicBoolean(false)
 
-private fun loader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
-    .memoryCache { MemoryCache.Builder().maxSizePercent(context, MEMORY_SHARE).build() }
-    .diskCache {
-        DiskCache.Builder()
-            .directory(context.cacheDir.resolve("art").toOkioPath())
-            .maxSizeBytes(DISK_BYTES)
-            .build()
-    }
-    .build()
+private fun loader(context: PlatformContext): ImageLoader {
+    val activityManager = context.getSystemService(ActivityManager::class.java)
+    val uiModeManager = context.getSystemService(UiModeManager::class.java)
+    val budget = imageCacheBudget(
+        isLowRam = activityManager?.isLowRamDevice == true,
+        isTelevision = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION,
+    )
+    return ImageLoader.Builder(context)
+        .allowRgb565(budget.allowRgb565)
+        .memoryCache { MemoryCache.Builder().maxSizePercent(context, budget.memoryShare).build() }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(context.cacheDir.resolve("art").toOkioPath())
+                .maxSizeBytes(budget.diskBytes)
+                .build()
+        }
+        .build()
+}
 
 /**
  * A picture asked for at the size of the box it will fill.

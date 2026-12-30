@@ -44,7 +44,7 @@ fun TrackStrip(choices: List<Choice>, focus: Int) {
         modifier = Modifier.offset(STRIP_X.ref, STRIP_Y.ref).width((1920 - STRIP_X - PAGE_EDGE).ref),
         horizontalArrangement = Arrangement.spacedBy(14.ref),
     ) {
-        itemsIndexed(choices) { index, choice ->
+        itemsIndexed(choices, key = { index, choice -> "$index:${choice.word}" }) { index, choice ->
             val on = index == focus
             val ink = if (on) Back else Color.White
             Row(

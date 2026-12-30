@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,24 +58,26 @@ fun PosterGrid(tiles: List<Tile>, focus: Int, left: Int, top: Int, words: Map<St
             tiles.forEachIndexed { index, tile ->
                 val row = index / POSTERS_ACROSS
                 if (row in line - 1..line + 2) {
-                    Box(
-                        Modifier
-                            .offset((left + index % POSTERS_ACROSS * (WIDE + GAP_X)).ref, (row * (HIGH + GAP_Y)).ref)
-                            .size(WIDE.ref, HIGH.ref)
-                            .clip(shape)
-                            .background(Raised)
-                            .says(tile.name, index == focus),
-                    ) {
-                        Art(
-                            tall(tile.imagesList),
-                            Modifier.fillMaxSize(),
-                            WIDE.ref,
-                            HIGH.ref,
-                            fallbackTitle = tile.name,
-                            fallbackTextSize = 26.refType,
-                        )
-                        TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref), words = words)
-                        if (index == focus) Box(Modifier.fillMaxSize().border(4.ref, Color.White, shape))
+                    key(tile.title) {
+                        Box(
+                            Modifier
+                                .offset((left + index % POSTERS_ACROSS * (WIDE + GAP_X)).ref, (row * (HIGH + GAP_Y)).ref)
+                                .size(WIDE.ref, HIGH.ref)
+                                .clip(shape)
+                                .background(Raised)
+                                .says(tile.name, index == focus),
+                        ) {
+                            Art(
+                                tall(tile.imagesList),
+                                Modifier.fillMaxSize(),
+                                WIDE.ref,
+                                HIGH.ref,
+                                fallbackTitle = tile.name,
+                                fallbackTextSize = 26.refType,
+                            )
+                            TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref), words = words)
+                            if (index == focus) Box(Modifier.fillMaxSize().border(4.ref, Color.White, shape))
+                        }
                     }
                 }
             }

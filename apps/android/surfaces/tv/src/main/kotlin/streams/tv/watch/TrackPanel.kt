@@ -283,7 +283,7 @@ private fun TrackColumn(
                 contentPadding = PaddingValues(vertical = 6.ref),
                 userScrollEnabled = false,
             ) {
-                itemsIndexed(lines) { index, label ->
+                itemsIndexed(lines, key = { index, label -> "$index:$label" }) { index, label ->
                     val on = index == clampedFocus
                     val isKept = index == kept
                     val ink = if (on) Back else Color.White

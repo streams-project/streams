@@ -197,7 +197,12 @@ private fun TitleCard(title: TitleDetail, words: Map<String, String>, current: B
 /** Fetches a picture ahead, so a card already has it when it comes into view. */
 private fun fetchAhead(context: Context, url: String, done: () -> Unit = {}) {
     SingletonImageLoader.get(context).enqueue(
-        ImageRequest.Builder(context).data(url).listener(onSuccess = { _, _ -> done() }, onError = { _, _ -> done() }).build(),
+        ImageRequest.Builder(context)
+            .data(url)
+            .size(1920, 1080)
+            .precision(coil3.size.Precision.INEXACT)
+            .listener(onSuccess = { _, _ -> done() }, onError = { _, _ -> done() })
+            .build(),
     )
 }
 
