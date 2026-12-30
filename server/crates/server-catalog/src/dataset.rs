@@ -557,11 +557,12 @@ impl DataSlot {
     }
 
     /// Read the manifest again. A changed set is validated and loaded first; a refused one leaves
-    /// the current set in place. True when the set changed.
+    /// the current set in place. `ready` is handed the new set before anyone is served from it, so
+    /// what takes seconds to work out makes nobody wait. True when the set changed.
     ///
     /// # Errors
     /// The new set was refused: a bad signature or file, or a set older than the one in service.
-    pub fn reload(&self) -> Result<bool, SwapError> {
+    pub fn reload(&self, ready: impl FnOnce(&DataSet)) -> Result<bool, SwapError> {
         let swap = self
             .swap_lock
             .lock()
@@ -574,7 +575,9 @@ impl DataSlot {
         // Refuse an older set before reading a whole one off disk. The manifest is unsigned at
         // this point, which only ever refuses: `adopt` checks the signed one again.
         refuse_older(&offered, &serving.manifest)?;
-        self.adopt(&swap, DataSet::load(&self.manifest_path, &self.trust)?)
+        let next = DataSet::load(&self.manifest_path, &self.trust)?;
+        ready(&next);
+        self.adopt(&swap, next)
     }
 
     /// Put a loaded set in service, or refuse it. Every swap goes through here, so the age rule

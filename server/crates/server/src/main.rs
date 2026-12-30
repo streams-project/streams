@@ -252,8 +252,13 @@ async fn serve(config: Config) -> Result<()> {
             }
         });
     }
-    let waiting = state.clone();
-    tokio::task::spawn_blocking(move || server_api::jobs::ready_set(&waiting));
+    if let Some(set) = state.data.as_ref().map(|slot| slot.load()) {
+        // Nobody is let in before the pages can be made. The index may take minutes the first time,
+        // so that one does not hold the door.
+        state.pages.ready(&set);
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || server_api::jobs::ready_index(&state, &set));
+    }
     server_api::jobs::start(&state);
     let app = server_api::router(state);
     let app = match web_root {
@@ -294,15 +299,8 @@ fn check_pages(config: &Config) -> Result<()> {
     let slot = DataSlot::open(manifest, data_trust(config)?)?;
     let set = slot.load();
     let pages = Pages::new(Images::new(None));
-    let tiers = [
-        Tier::Adult,
-        Tier::Fifteen,
-        Tier::Twelve,
-        Tier::OlderKids,
-        Tier::LittleKids,
-    ];
     let mut out = std::io::stdout().lock();
-    for tier in tiers {
+    for tier in Tier::ALL.into_iter().rev() {
         for line in pages.check_pages(&set, tier) {
             writeln!(
                 out,

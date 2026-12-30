@@ -1,7 +1,7 @@
 //! From a screen name to a safe answer. Rows are built and kept per surface, genre, tier and class;
 //! the viewer's blocked names apply last, per request, when each title is turned into a tile.
 
-use std::collections::HashMap as StdMap;
+use std::collections::{HashMap as StdMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -122,9 +122,18 @@ pub struct ScreenAsk {
     pub language: String,
 }
 
+/// The facts of one data set, or of one being read. Whoever asks for a set waits for its own facts
+/// only, so a set made ready holds up nobody served from the one before.
+struct SetSlot {
+    hash: String,
+    facts: OnceLock<Arc<SetFacts>>,
+}
+
+/// Sets whose facts are held: the one in service, and the one before it or after it.
+const SETS: usize = 2;
+
 /// Facts built once per data set.
 struct SetFacts {
-    hash: String,
     requests: RequestStore,
     search: OnceLock<(TitleIndex, Vec<Vec<String>>)>,
     /// What a search found, for a word many people type.
@@ -205,7 +214,7 @@ pub struct Pages {
     tiles: Cache<TileCacheKey, Option<CachedTile>>,
     caps: Cache<String, usize>,
     gates: Cache<String, Arc<Vec<crate::gate::GatePick>>>,
-    set: Mutex<Option<Arc<SetFacts>>>,
+    sets: Mutex<VecDeque<Arc<SetSlot>>>,
     games_enabled: Option<bool>,
 }
 
@@ -334,7 +343,7 @@ impl Pages {
                 .max_capacity(64)
                 .time_to_live(Duration::from_secs(u64::from(GATE_TTL_S)))
                 .build(),
-            set: Mutex::new(None),
+            sets: Mutex::default(),
             games_enabled: None,
         }
     }
@@ -398,32 +407,47 @@ impl Pages {
     /// Read what is read once for a set, so the first to ask does not wait for it.
     pub fn ready(&self, data: &DataSet) {
         self.facts(data).searched(data);
+        // The menu asks how full each genre's page is.
+        for tier in Tier::ALL {
+            let _menu = self.nav(data, tier, "");
+        }
     }
 
     fn facts(&self, data: &DataSet) -> Arc<SetFacts> {
-        let mut held = self
-            .set
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(facts) = held.as_ref().filter(|facts| facts.hash == data.data_hash) {
-            return facts.clone();
-        }
+        let slot = {
+            let mut sets = self
+                .sets
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(slot) = sets.iter().find(|slot| slot.hash == data.data_hash) {
+                slot.clone()
+            } else {
+                let slot = Arc::new(SetSlot {
+                    hash: data.data_hash.clone(),
+                    facts: OnceLock::new(),
+                });
+                sets.push_front(slot.clone());
+                sets.truncate(SETS);
+                slot
+            }
+        };
+        slot.facts.get_or_init(|| Self::read_facts(data)).clone()
+    }
+
+    fn read_facts(data: &DataSet) -> Arc<SetFacts> {
         let requests = data
             .files
             .get(role::REQUESTS)
             .map_or_else(RequestStore::default, |path| {
                 RequestStore::load(path, &data.catalog, &data.vectors, &data.mean, &data.events)
             });
-        let facts = Arc::new(SetFacts {
-            hash: data.data_hash.clone(),
+        Arc::new(SetFacts {
             requests,
             search: OnceLock::new(),
             found: Cache::new(KEPT_SEARCHES),
             more_like: Cache::new(KEPT_MORE_LIKE),
             new_rows: Cache::new(KEPT_NEW),
-        });
-        *held = Some(facts.clone());
-        facts
+        })
     }
 
     fn shape(data: &DataSet, viewer: &Viewer, ask: &ScreenAsk) -> Result<Shape, PageError> {
@@ -1751,6 +1775,26 @@ mod tests {
             blocked_rows: Vec::new(),
             language: String::new(),
         }
+    }
+
+    #[test]
+    fn a_set_made_ready_leaves_the_facts_of_the_one_in_service() {
+        let pages = Pages::new(Images::default());
+        let set = |name: &str| {
+            let mut data = sample_data(&format!("ready_{name}"));
+            data.data_hash = name.to_owned();
+            data
+        };
+        let (first, second, third) = (set("first"), set("second"), set("third"));
+        pages.ready(&first);
+        let held = pages.facts(&first);
+        assert!(held.search.get().is_some(), "search waits for nobody");
+        pages.ready(&second);
+        assert!(Arc::ptr_eq(&held, &pages.facts(&first)));
+        assert!(!Arc::ptr_eq(&held, &pages.facts(&second)));
+        pages.ready(&third);
+        assert_eq!(pages.sets.lock().expect("sets").len(), SETS);
+        assert!(!Arc::ptr_eq(&held, &pages.facts(&first)), "let go of");
     }
 
     #[test]

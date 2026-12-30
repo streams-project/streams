@@ -4,9 +4,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use server_catalog::DataSet;
 use tracing::{info, warn};
 
-use crate::state::Shared;
+use crate::state::{AppState, Shared};
 
 /// How often the manifest is read again.
 const RELOAD_EVERY: Duration = Duration::from_secs(300);
@@ -18,14 +19,9 @@ const FEED_DAYS: u64 = 180;
 /// Device reports are kept this long.
 const REPORT_DAYS: u64 = 30;
 
-/// Get the set in service ready for its first askers: the index of what lies near what, and the
-/// words titles are searched by. Until then each is worked out for whoever asks. Takes seconds, so
-/// call on a blocking thread.
-pub fn ready_set(state: &Shared) {
-    let Some(set) = state.data.as_ref().map(|slot| slot.load()) else {
-        return;
-    };
-    state.pages.ready(&set);
+/// Open the index of what lies near what, or build it. Until then a scan of everything serves.
+/// Takes seconds, so call on a blocking thread.
+pub fn ready_index(state: &AppState, set: &DataSet) {
     if let Some(path) = &state.config.index_path
         && !set.open_index(path)
         && let Err(error) = set.build_index(path)
@@ -35,18 +31,17 @@ pub fn ready_set(state: &Shared) {
 }
 
 /// Read the manifest again. A refused set leaves the last good one in place, and a new one is made
-/// ready in the background.
+/// ready before it takes over.
 pub async fn reload_data(state: &Shared) {
     let Some(slot) = state.data.clone() else {
         return;
     };
     let state = state.clone();
     let done = tokio::task::spawn_blocking(move || {
-        let changed = slot.reload();
-        if matches!(changed, Ok(true)) {
-            ready_set(&state);
-        }
-        changed
+        slot.reload(|set| {
+            state.pages.ready(set);
+            ready_index(&state, set);
+        })
     })
     .await;
     match done {
