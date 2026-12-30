@@ -384,6 +384,7 @@ def suite_runtime() -> None:
     notif_src = no_comments((TOUCH / "Notifications.ets").read_text(encoding="utf-8"))
     page_src = no_comments((TOUCH / "Page.ets").read_text(encoding="utf-8"))
     settings_src = no_comments((TOUCH / "Settings.ets").read_text(encoding="utf-8"))
+    release_days_src = no_comments((TOUCH / "ReleaseDays.ts").read_text(encoding="utf-8"))
     words_src = no_comments((TOUCH / "Words.ets").read_text(encoding="utf-8"))
 
     def py_is_browse(target: str, screen: str | None = None) -> bool:
@@ -421,6 +422,7 @@ def suite_runtime() -> None:
         extract_fn(page_src, "together"),
         extract_fn(page_src, "lineOf"),
         extract_fn(settings_src, "canManageAccount"),
+        release_days_src,
         words_src,
     ]
     harness = (
