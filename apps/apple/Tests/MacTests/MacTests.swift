@@ -1361,6 +1361,44 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testHoverCardOpensDismissesAndMatchesGeometry() async throws {
+        let size = CGSize(width: 1440, height: 900)
+        let tileWide: CGFloat = 262.4
+        let tileHigh: CGFloat = tileWide * 0.5614
+        let tileX: CGFloat = 48 + tileWide + 8
+        let tileFoot: CGFloat = 425 + tileHigh
+        let place = MacPeekSize.place(x: tileX, wide: tileWide, foot: tileFoot, window: size)
+        XCTAssertEqual(place.card.width, tileWide * 1.5, accuracy: 0.01)
+        XCTAssertEqual(place.card.height, place.card.width * 9 / 16 + 166, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(place.card.minX, 48)
+        XCTAssertLessThanOrEqual(place.card.maxX, size.width - 48)
+        XCTAssertGreaterThanOrEqual(place.card.minY, 8)
+        XCTAssertLessThanOrEqual(place.card.maxY, size.height - 8)
+
+        let tile = Tile(images: img("card2"), name: "Second Show", percent: 65, tags: ["Sci-Fi"], title: try TitleKey("tv:11"))
+        let peek = MacPeek()
+        peek.window = size
+        peek.picture = CGRect(x: tileX, y: 425, width: tileWide, height: tileHigh)
+        peek.over(tile, at: CGPoint(x: tileX + tileWide / 2, y: 425 + tileHigh / 2), ranked: false, rtl: false, remove: {})
+        XCTAssertTrue(peek.cards.isEmpty, "hover card waits 400ms before opening")
+        try await Task.sleep(nanoseconds: 480_000_000)
+        XCTAssertEqual(peek.cards.count, 1, "hover card opens after resting on a tile")
+        XCTAssertEqual(peek.cards.first?.tile.title, tile.title)
+
+        // Moving outside the card dismisses it cleanly.
+        peek.moved(CGPoint(x: 4, y: 4))
+        XCTAssertEqual(peek.cards.first?.leaving, true)
+        try await Task.sleep(nanoseconds: 320_000_000)
+        XCTAssertTrue(peek.cards.isEmpty, "hover card clears after leave animation")
+
+        // Narrow windows below 960pt do not open hover cards.
+        peek.window = CGSize(width: 900, height: 900)
+        peek.over(tile, at: CGPoint(x: tileX + 20, y: 450), ranked: false, rtl: false, remove: nil)
+        try await Task.sleep(nanoseconds: 480_000_000)
+        XCTAssertTrue(peek.cards.isEmpty)
+    }
+
+    @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }
         struct Row: SwiftUI.View {
