@@ -1130,6 +1130,35 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testTheCapsuleKeepsOnlyPrimaryTabsWhenGenresArePresent() {
+        let seen = Seen()
+        let primary: [(String, ScreenName, String)] = [
+            ("home", .home, "Home"),
+            ("series", .series, "Series"),
+            ("films", .films, "Films"),
+            ("new", .new, "New & Popular"),
+            ("games", .games, "Games"),
+            ("mine", .mine, "My Streams"),
+        ]
+        var items: [NavItem] = primary.map { id, screen, label in
+            NavItem.with { $0.id = id; $0.screen = screen; $0.label = label }
+        }
+        for idx in 0..<30 {
+            items.append(NavItem.with {
+                $0.id = "film.g\(idx)"
+                $0.screen = .genre
+                $0.genre = "film.g\(idx)"
+                $0.label = "Genre \(idx)"
+            })
+        }
+        seen.nav = items
+        XCTAssertEqual(macBarTabs(seen.nav).count, 6)
+        let capsule = MacCapsule(seen, wide: 1440, from: 237, to: 1200)
+        XCTAssertEqual(capsule.wides.count, 6)
+        XCTAssertGreaterThan(capsule.wides[0], 70)
+    }
+
+    @MainActor
     func testTheMenuHoldsWhatTheWebsDoes() throws {
         func words(_ signedIn: Bool, kids: Bool = false, mayMove: Bool = true) -> [String] {
             MacMenuItem.shown(signedIn: signedIn, kids: kids, mayMove: mayMove).map(\.word)

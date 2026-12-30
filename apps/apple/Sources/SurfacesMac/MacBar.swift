@@ -217,8 +217,9 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     }
 
     private func places(_ capsule: MacCapsule, wide: CGFloat) -> some SwiftUI.View {
-        HStack(spacing: MacCapsule.gap) {
-            ForEach(Array(zip(seen.nav, capsule.wides)), id: \.0.id) { item, itsWidth in
+        let tabs = macBarTabs(seen.nav)
+        return HStack(spacing: MacCapsule.gap) {
+            ForEach(Array(zip(tabs, capsule.wides)), id: \.0.id) { item, itsWidth in
                 let on = macNavHere(seen.route, item)
                 let shape = MacRounded(Corner.button)
                 Button { shell.go(macNavAddress(item)) } label: {
@@ -442,6 +443,12 @@ let macBellBadgeColor = Accent
 /// Where the capsule stands and how wide each place in it is: in the middle of the window, or as near
 /// it as the brand and the viewer's controls leave, and squeezed only when the room runs out. The
 /// desktop window's rule (`browse.rs`, `bar`).
+/// The primary destinations that fit the bar. Genre pages come from `/v1/nav` alongside them
+/// (thirty or more on a real catalogue) and live on their own pages, matching Vision and TV.
+func macBarTabs(_ nav: [NavItem]) -> [NavItem] {
+    nav.filter { $0.screen != .genre }
+}
+
 struct MacCapsule: Equatable {
     static let gap: CGFloat = 2
     static let beside: CGFloat = 6
@@ -463,7 +470,7 @@ struct MacCapsule: Equatable {
     }
 
     @MainActor init(_ seen: Seen, wide: CGFloat, from: CGFloat, to: CGFloat) {
-        let words = seen.nav.map { BrandFont.wide($0.label, Self.type(wide).size, macNavHere(seen.route, $0) ? 600 : 500) }
+        let words = macBarTabs(seen.nav).map { BrandFont.wide($0.label, Self.type(wide).size, macNavHere(seen.route, $0) ? 600 : 500) }
         self.init(words: words, wide: wide, from: from, to: to)
     }
 }

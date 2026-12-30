@@ -496,6 +496,13 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     }
 
     // The places to go: one capsule in the middle of the window, or as near it as the two ends leave.
+    // Genre pages come from `/v1/nav` alongside the primary tabs (thirty or more on a real
+    // catalogue); keep only primary destinations in the bar, matching Web, Mac, Vision, and TV.
+    let tabs: Vec<&NavItem> = surface
+        .nav
+        .iter()
+        .filter(|item| item.screen != ScreenName::Genre)
+        .collect();
     let (nav_type, beside) = if wide <= 1140.0 {
         NAV_TYPE_CLOSE
     } else {
@@ -505,9 +512,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     let weight_of = |item: &NavItem| if on_it(item) { 600 } else { 500 };
     let from = margin + logo_wide + 12.0;
     let room = (right_cursor - from).max(0.0);
-    let gaps = surface.nav.len().saturating_sub(1) as f64 * NAV_GAP;
-    let wides: Vec<f64> = surface
-        .nav
+    let gaps = tabs.len().saturating_sub(1) as f64 * NAV_GAP;
+    let wides: Vec<f64> = tabs
         .iter()
         .map(|item| wide_of(&item.label, nav_type, weight_of(item)) + 2.0 * beside)
         .collect();
@@ -526,7 +532,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         );
         scene.add(Part::glass(capsule, Corner::Button));
         let mut x = left + CAPSULE_BESIDE;
-        for (item, own) in surface.nav.iter().zip(wides) {
+        for (item, own) in tabs.iter().zip(wides) {
             let w = own * squeeze;
             let rect = Rect::new(x, (sizes::BAR_HIGH - NAV_HIGH) / 2.0, w, NAV_HIGH);
             let on = on_it(item);
@@ -1848,6 +1854,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn genre_pages_do_not_squeeze_the_capsule_tabs() {
+        let mut surface = browsing();
+        for n in 0..30 {
+            surface.nav.push(contract::screen::NavItem {
+                id: format!("film.g{n}"),
+                label: format!("Genre {n}"),
+                screen: ScreenName::Genre,
+                genre: Some(format!("film.g{n}")),
+            });
+        }
+        let scene = surface.draw(Window::new(1440.0, 900.0));
+        assert!(
+            scene
+                .parts
+                .iter()
+                .all(|part| part.text() != Some("Genre 0")),
+            "genre items must not appear inside the top-bar capsule"
+        );
+        let home = scene
+            .parts
+            .iter()
+            .find(|part| part.text() == Some("Home"))
+            .expect("Home tab");
+        assert!(
+            home.rect.wide >= 60.0,
+            "Home tab must not be squeezed: got {}",
+            home.rect.wide
+        );
     }
 
     /// A row pages by a full page of tiles, which is the content box and one gutter.

@@ -54,6 +54,16 @@ fn address_of(item: &NavItem) -> String {
     address::of_screen(item.screen, item.genre.as_deref())
 }
 
+/// The top-level destinations that belong in the bar. Genre pages come from `/v1/nav` alongside
+/// them (thirty or more on a real catalogue) and live on their own pages rather than overflowing
+/// the computer bar, matching Vision and TV (`tabsOf`).
+fn bar_tabs(nav: &[NavItem]) -> Vec<NavItem> {
+    nav.iter()
+        .filter(|item| item.screen != ScreenName::Genre)
+        .cloned()
+        .collect()
+}
+
 /// The nav item the viewer is on, which the bar draws filled and at weight 500.
 /// Home and the kids' home are a target of their own and carry no screen name, so they are read
 /// back here; every other page names its screen.
@@ -557,7 +567,7 @@ pub(super) fn Top(#[prop(optional)] bare: bool) -> impl IntoView {
             // page in view is marked with `aria-current` as well as by its fill.
             {(!bare).then(|| view! {
             <nav aria-label=move || label_text(shared, "nav.home")>
-                {move || shared.nav.get().into_iter().map(|item| {
+                {move || bar_tabs(&shared.nav.get()).into_iter().map(|item| {
                     let address = address_of(&item);
                     let behind = behind.get();
                     let on_it = shared.route.with(|route| {
@@ -1732,6 +1742,24 @@ mod tests {
             Some(ScreenName::Home),
             &home
         ));
+    }
+
+    #[test]
+    fn bar_tabs_keep_primary_places_and_leave_genre_pages_out() {
+        let mut nav = vec![
+            item(ScreenName::Home, None),
+            item(ScreenName::Series, None),
+            item(ScreenName::Films, None),
+            item(ScreenName::New, None),
+            item(ScreenName::Games, None),
+            item(ScreenName::Mine, None),
+        ];
+        for n in 0..25 {
+            nav.push(item(ScreenName::Genre, Some(&format!("film.g{n}"))));
+        }
+        let shown = super::bar_tabs(&nav);
+        assert_eq!(shown.len(), 6);
+        assert!(shown.iter().all(|i| i.screen != ScreenName::Genre));
     }
 
     #[test]

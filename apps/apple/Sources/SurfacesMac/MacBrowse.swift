@@ -184,7 +184,7 @@ struct MacBrowseView: SwiftUI.View {
                     let layout = MacBrowseLayout(page: geo.size)
 
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
                             if let hero {
                                 heroCard(hero, layout: layout)
                                     .padding(.horizontal, layout.margin)
@@ -592,7 +592,7 @@ struct MacRow: SwiftUI.View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 // By their tops: a tile with a bar under it is taller than one without.
-                HStack(alignment: .top, spacing: layout.gap) {
+                LazyHStack(alignment: .top, spacing: layout.gap) {
                     ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
                         card(tile, rankFallback: index + 1).zIndex(hovered == tile.title.rawValue ? 1 : 0)
                     }
