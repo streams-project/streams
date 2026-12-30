@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use super::browse::Top;
 use super::door::{Arrival, Field, put_on};
 use super::watch::{CaptionBg, CaptionColor, CaptionSize, CaptionStyle};
-use super::{brand_name, focus, icons, label_text, on_window, privacy, profile};
+use super::{brand_name, focus, icons, label_text, maybe_text, on_window, privacy, profile};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -329,6 +329,14 @@ where
     }
 }
 
+/// The question itself. A question that names a television has a second form for every other device,
+/// under the same label with `_here` after it, and that one is asked wherever this server has it.
+fn asked(say: impl Fn(&str) -> Option<String>, prompt: &str) -> String {
+    say(&format!("{prompt}_here"))
+        .or_else(|| say(prompt))
+        .unwrap_or_default()
+}
+
 /// The question before something, in the place it was asked from. `grave` is for what cannot be
 /// taken back.
 #[component]
@@ -339,9 +347,10 @@ pub(super) fn ConfirmRow(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
+    let prompt = move || asked(|label| maybe_text(shared, label), prompt_key);
     view! {
-        <div class="settings-confirm" role="group" aria-label=move || label_text(shared, prompt_key)>
-            <p class="settings-confirm-text">{move || label_text(shared, prompt_key)}</p>
+        <div class="settings-confirm" role="group" aria-label=prompt>
+            <p class="settings-confirm-text">{prompt}</p>
             <div class="row-of-buttons">
                 <button class="solid" class:grave=grave type="button" on:click=move |_| on_confirm.run(())>
                     {move || label_text(shared, "common.done")}
@@ -1425,5 +1434,19 @@ mod tests {
                 "{modifier} must follow .settings-card so its margin-top is not reset to 0"
             );
         }
+    }
+
+    #[test]
+    fn a_question_that_names_a_television_is_asked_in_its_other_form_where_there_is_one() {
+        use super::asked;
+        let mut words = english();
+        let label = "settings.sign_out_everywhere.ask";
+        words.remove(&format!("{label}_here"));
+        assert_eq!(asked(|key| words.get(key).cloned(), label), words[label]);
+        words.insert(format!("{label}_here"), "Sign out here?".into());
+        assert_eq!(
+            asked(|key| words.get(key).cloned(), label),
+            "Sign out here?"
+        );
     }
 }

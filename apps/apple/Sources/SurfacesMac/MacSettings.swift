@@ -206,7 +206,7 @@ struct MacSettingsView: SwiftUI.View {
     }
 
     private func confirm(_ key: String, grave: Bool = false, go: @escaping () -> Void) -> some SwiftUI.View {
-        MacConfirm(ask: seen.say(key), yes: seen.say("common.done"), no: seen.say("common.cancel"), grave: grave) {
+        MacConfirm(ask: macAsked(seen, key), yes: seen.say("common.done"), no: seen.say("common.cancel"), grave: grave) {
             asking = nil
             go()
         } leave: {
@@ -876,6 +876,14 @@ struct MacSwitchStyle: ToggleStyle {
             .onHover { hovered = $0 }
         }
     }
+}
+
+/// The question itself. A question that names a television has a second form for every other device,
+/// under the same label with `_here` after it, and that one is asked wherever this server has it.
+@MainActor
+func macAsked(_ seen: Seen, _ prompt: String) -> String {
+    let here = seen.say(prompt + "_here")
+    return here.isEmpty ? seen.say(prompt) : here
 }
 
 /// What a device is called. A sign-in with a password carries no name of the device's own, only the

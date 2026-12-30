@@ -1442,6 +1442,17 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testAQuestionThatNamesATelevisionIsAskedInItsOtherFormWhereThereIsOne() throws {
+        let seen = Seen()
+        seen.words = try Self.loadStrings("en")
+        let label = "settings.sign_out_everywhere.ask"
+        seen.words[label + "_here"] = nil
+        XCTAssertEqual(macAsked(seen, label), seen.words[label])
+        seen.words[label + "_here"] = "Sign out here?"
+        XCTAssertEqual(macAsked(seen, label), "Sign out here?")
+    }
+
+    @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }
         struct Row: SwiftUI.View {
