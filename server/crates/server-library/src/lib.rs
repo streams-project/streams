@@ -1,6 +1,7 @@
 //! Commands, changes, list, rating, position and taste. Clients send commands and read results.
 
 mod apply;
+mod kept;
 mod memory;
 mod model;
 mod postgres;
@@ -9,6 +10,7 @@ mod store;
 mod taste;
 
 pub use apply::{Library, TitleFacts};
+pub use kept::KeptLibrary;
 pub use memory::MemoryLibrary;
 pub use model::{
     Continue, EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, Limits,

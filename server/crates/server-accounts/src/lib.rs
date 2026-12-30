@@ -6,6 +6,7 @@ mod clock;
 mod door;
 pub mod flows;
 pub mod hybrid_token;
+mod kept;
 pub mod mail;
 mod memory;
 mod pin;
@@ -26,6 +27,7 @@ pub use hybrid_token::{
     HybridTokenError, KeyRing, MemoryRevocationSyncSource, PgRevocationSyncSource, RevocationCache,
     RevocationSignal, RevocationState, RevocationSyncSource,
 };
+pub use kept::KeptAccounts;
 pub use memory::MemoryStore;
 pub use pin::{
     BcryptError, BcryptLimiter, DEFAULT_BCRYPT_PERMITS, configure_bcrypt, shared_bcrypt_limiter,

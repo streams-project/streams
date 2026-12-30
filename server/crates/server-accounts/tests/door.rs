@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
-use server_accounts::{Door, Member, MemoryStore, StepUpMethod, new_account_id, new_session_id};
+use server_accounts::{
+    Door, KeptAccounts, Member, MemoryStore, StepUpMethod, new_account_id, new_session_id,
+};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{
-    AccountId, Consent, DoorError, IssuedTokens, ManualClock, NewAccount, ProfileId, ProfileKind,
-    ProfileLimitsRow, ProfilePatch,
+    AccountId, AccountStore, Consent, DoorError, IssuedTokens, ManualClock, NewAccount, ProfileId,
+    ProfileKind, ProfileLimitsRow, ProfilePatch,
 };
 
 struct Bench {
@@ -16,10 +18,16 @@ struct Bench {
     account: AccountId,
 }
 
+/// The door as the server runs it: in front of a store that remembers.
 async fn bench() -> Bench {
     let store = Arc::new(MemoryStore::new());
+    let kept = Arc::new(KeptAccounts::new(store.clone()));
+    bench_on(store, kept).await
+}
+
+async fn bench_on(store: Arc<MemoryStore>, asked: Arc<dyn AccountStore>) -> Bench {
     let clock = Arc::new(ManualClock::new(1_000_000));
-    let door = Door::new(store.clone(), clock.clone(), DEFAULT_LIMITS);
+    let door = Door::new(asked, clock.clone(), DEFAULT_LIMITS);
     let account = NewAccount {
         id: new_account_id(),
         email: "ada@example.test".into(),
@@ -270,7 +278,8 @@ async fn s38_five_profiles_kids_included_and_names_are_unique() {
 
 #[tokio::test]
 async fn tmt10_an_outage_is_not_a_sign_out() {
-    let bench = bench().await;
+    let store = Arc::new(MemoryStore::new());
+    let bench = bench_on(store.clone(), store).await;
     let (_, tokens) = bench.sign_in().await;
     bench.store.set_down(true);
     assert!(matches!(

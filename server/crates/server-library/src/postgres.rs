@@ -223,6 +223,18 @@ const fn setting_column(key: SettingKey) -> Option<&'static str> {
     }
 }
 
+/// Names the profile whose library this statement wrote to every server on this database, as
+/// `writer|l|profile`. It leaves with the commit of the write itself, or not at all.
+macro_rules! heard {
+    ($id:literal) => {
+        concat!(
+            "pg_notify('writes', current_setting('application_name') || '|l|' || ",
+            $id,
+            "::text)"
+        )
+    };
+}
+
 struct PgTx {
     tx: Transaction<'static, Postgres>,
     profile: ProfileId,
@@ -231,9 +243,10 @@ struct PgTx {
 #[async_trait]
 impl LibraryTx for PgTx {
     async fn next_seq(&mut self) -> Row<u64> {
-        let row = sqlx::query(
-            "update profile_library set seq = seq + 1 where profile_id = $1 returning seq",
-        )
+        let row = sqlx::query(concat!(
+            "update profile_library set seq = seq + 1 where profile_id = $1 returning seq, ",
+            heard!("profile_id")
+        ))
         .bind(self.profile.0)
         .fetch_one(&mut *self.tx)
         .await
@@ -702,12 +715,13 @@ impl LibraryTx for PgTx {
         merged.extend(ids.iter().cloned());
         let dismissed: Vec<String> = merged.into_iter().collect();
         // A zero cutoff denotes no legacy date-based read mark. Preserve any old cutoff.
-        sqlx::query(
+        sqlx::query(concat!(
             "insert into notification_reads (profile_id, read_up_to, dismissed)
              values ($1, $2, $3)
              on conflict (profile_id) do update set
-               dismissed = excluded.dismissed",
-        )
+               dismissed = excluded.dismissed returning ",
+            heard!("profile_id")
+        ))
         .bind(self.profile.0)
         .bind(OffsetDateTime::UNIX_EPOCH)
         .bind(serde_json::json!(dismissed))
@@ -774,6 +788,44 @@ impl LibraryRead for PgLibrary {
             }
         }
         Ok(out)
+    }
+
+    async fn standing(&self, profile: ProfileId, title: TitleKey) -> Row<(bool, Option<Rating>)> {
+        let row = sqlx::query(
+            "select in_list, rating from title_state
+             where profile_id = $1 and kind = $2 and title_id = $3",
+        )
+        .bind(profile.0)
+        .bind(kind_word(title))
+        .bind(id_of(title))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(fail)?;
+        let Some(row) = row else {
+            return Ok((false, None));
+        };
+        let word: Option<String> = row.try_get("rating").map_err(fail)?;
+        Ok((
+            row.try_get("in_list").map_err(fail)?,
+            rating_of(word.as_deref()),
+        ))
+    }
+
+    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
+        let row = sqlx::query(
+            "select p.* from episode_progress p
+             where p.profile_id = $1 and p.kind = $2 and p.title_id = $3 and not exists (
+               select 1 from hidden_titles h
+               where h.profile_id = p.profile_id and h.kind = p.kind and h.title_id = p.title_id)
+             order by p.changed_at desc, p.seq desc limit 1",
+        )
+        .bind(profile.0)
+        .bind(kind_word(title))
+        .bind(id_of(title))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(fail)?;
+        row.as_ref().map(progress_row).transpose().map_err(fail)
     }
 
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
@@ -912,6 +964,16 @@ impl LibraryRead for PgLibrary {
             .map(Option::unwrap_or_default)
     }
 
+    async fn latest(&self, profile: ProfileId) -> Row<u64> {
+        let seq: Option<i64> =
+            sqlx::query_scalar("select seq from profile_library where profile_id = $1")
+                .bind(profile.0)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(fail)?;
+        Ok(seq.map_or(0, wide))
+    }
+
     async fn changes_after(
         &self,
         profile: ProfileId,
@@ -1009,7 +1071,10 @@ impl LibraryRead for PgLibrary {
 
     async fn forget_taste(&self, profile: ProfileId) -> Row<()> {
         for statement in [
-            "delete from profile_taste where profile_id = $1",
+            concat!(
+                "delete from profile_taste where profile_id = $1 returning ",
+                heard!("profile_id")
+            ),
             "delete from feed_events where profile_id = $1",
         ] {
             sqlx::query(statement)
@@ -1125,6 +1190,11 @@ impl LibraryStore for PgLibrary {
                 .await
                 .map_err(fail)?;
         }
+        sqlx::query(concat!("select ", heard!("$1::uuid")))
+            .bind(profile.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(fail)?;
         tx.commit().await.map_err(fail)?;
         Ok(())
     }

@@ -18,9 +18,6 @@ use crate::model::{
 use crate::store::{LibraryError, LibraryStore, LibraryTx, Row};
 use crate::taste::{DISLIKE_WEIGHT, event_weight, learn};
 
-/// Positions read to find a title's newest one.
-const RECENT_SCAN: usize = 500;
-
 /// What the library may ask about a title. The server passes this in, so this crate never reads
 /// the catalogue.
 pub trait TitleFacts: Send + Sync {
@@ -185,15 +182,12 @@ impl Library {
     /// # Errors
     /// The store's failure.
     pub async fn last_watched(&self, profile: ProfileId, title: TitleKey) -> Row<Option<Reached>> {
-        let recent = self.store.recent(profile, RECENT_SCAN).await?;
-        Ok(recent
-            .into_iter()
-            .find(|row| row.title == title)
-            .map(|row| Reached {
-                finished: row.completed || near_end(row.position_s, row.duration_s),
-                position_s: row.position_s,
-                episode: row.episode,
-            }))
+        let newest = self.store.newest_of(profile, title).await?;
+        Ok(newest.map(|row| Reached {
+            finished: row.completed || near_end(row.position_s, row.duration_s),
+            position_s: row.position_s,
+            episode: row.episode,
+        }))
     }
 
     /// Where to start: 0 when a video longer than a minute is within its last 30 s; a series

@@ -3356,6 +3356,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -3368,6 +3369,7 @@ dependencies = [
  "base64 0.22.1",
  "bcrypt",
  "hmac",
+ "moka",
  "rand 0.9.5",
  "reqwest",
  "serde",
@@ -3470,6 +3472,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "contract",
+ "moka",
  "serde",
  "serde_json",
  "server-accounts",
@@ -5043,6 +5046,7 @@ dependencies = [
  "server-play",
  "sqlx",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

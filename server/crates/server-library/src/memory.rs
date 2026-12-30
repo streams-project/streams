@@ -259,6 +259,17 @@ impl LibraryRead for Arc<MemoryLibrary> {
                 .collect()
         }))
     }
+    async fn standing(&self, profile: ProfileId, title: TitleKey) -> Row<(bool, Option<Rating>)> {
+        Ok(self.with(profile, |p| {
+            p.titles
+                .get(&title)
+                .map_or((false, None), |row| (row.in_list, row.rating))
+        }))
+    }
+    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
+        let rows = self.recent(profile, usize::MAX).await?;
+        Ok(rows.into_iter().find(|row| row.title == title))
+    }
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
         Ok(self.with(profile, |p| {
             let mut rows: Vec<&EpisodeProgress> = p
@@ -321,6 +332,9 @@ impl LibraryRead for Arc<MemoryLibrary> {
     }
     async fn settings(&self, profile: ProfileId) -> Row<SettingsView> {
         Ok(self.with(profile, |p| p.settings.clone()))
+    }
+    async fn latest(&self, profile: ProfileId) -> Row<u64> {
+        Ok(self.with(profile, |p| p.seq))
     }
     async fn changes_after(
         &self,

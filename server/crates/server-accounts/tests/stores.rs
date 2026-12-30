@@ -1,17 +1,18 @@
 //! The store rules, run against the memory store. The same bodies run against a real Postgres in
-//! `postgres.rs`, so a rule can never hold on one store and not on the other.
+//! `postgres.rs`, so a rule can never hold on one store and not on the other. Here they run
+//! through the store that remembers, which must never answer with what a write has changed.
 
 mod conformance;
 
 use std::sync::Arc;
 
 use conformance::{Both, make_account};
-use server_accounts::{MemoryStore, new_account_id};
+use server_accounts::{KeptAccounts, MemoryStore, new_account_id};
 use server_domain::{AccountId, AccountStore};
 
 /// A memory store with two accounts, as every body here needs.
 async fn both() -> (Arc<dyn AccountStore>, AccountId, AccountId) {
-    let store: Arc<dyn AccountStore> = Arc::new(MemoryStore::new());
+    let store: Arc<dyn AccountStore> = Arc::new(KeptAccounts::new(Arc::new(MemoryStore::new())));
     let one = make_account(&store, new_account_id(), "one@example.test").await;
     let two = make_account(&store, new_account_id(), "two@example.test").await;
     (store, one, two)

@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use contract::error::ErrorCode;
 use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
-use contract::{EpisodeRef, MAX_KEYS_PER_LIST, TitleKey, TitleKind};
+use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
 use server_catalog::manifest::role;
 use server_catalog::seasons::{episodes_of, next_episode, seasons_of};
@@ -325,25 +325,14 @@ async fn title_page(
         page = page.coming(Some(day));
     }
     if let (Some(watching), Some(library)) = (&reader.watching, &state.library) {
-        let saved = deadline::store(
-            library
-                .store()
-                .list(watching.scope.profile(), MAX_KEYS_PER_LIST),
-        )
-        .await?;
-        let rated = deadline::store(
-            library
-                .store()
-                .rated(watching.scope.profile(), MAX_KEYS_PER_LIST),
-        )
-        .await?;
-        let said = rated.iter().find(|(title, _)| *title == key);
+        let (saved, rating) =
+            deadline::store(library.store().standing(watching.scope.profile(), key)).await?;
         let reached = deadline::store(library.last_watched(watching.scope.profile(), key)).await?;
         let reminded =
             deadline::store(library.store().is_reminded(watching.scope.profile(), key)).await?;
         page = page
-            .saved(saved.contains(&key))
-            .rated(said.map(|(_, rating)| *rating))
+            .saved(saved)
+            .rated(rating)
             .resuming(reached.and_then(|place| resume_from(&set, key, place)))
             .reminded(reminded);
     }

@@ -1,5 +1,7 @@
 //! The one binary: `serve`, `migrate`, and `index build` for the index this server owns.
 
+mod heard;
+
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -8,14 +10,13 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use server_accounts::mail::{HttpMail, MailSender};
 use server_accounts::{
-    BuiltInAuth, DEFAULT_MAX_STALENESS_MS, Door, KeyRing, MailPost, PgRevocationSyncSource,
-    PgStore, PgWebAuthnStore, RevocationCache, SystemClock,
+    BuiltInAuth, DEFAULT_MAX_STALENESS_MS, Door, KeptAccounts, KeyRing, MailPost,
+    PgRevocationSyncSource, PgStore, PgWebAuthnStore, RevocationCache, SystemClock,
 };
 use server_api::{AppState, Config};
 use server_catalog::{DataSlot, DataTrust};
-use server_domain::AccountStore;
 use server_domain::limits::DEFAULT_LIMITS;
-use server_library::{Library, LibraryStore, PgLibrary};
+use server_library::{KeptLibrary, Library, PgLibrary};
 use server_pages::Pages;
 use server_play::{BatchedPlayLog, HttpFinder, OpenFilms, PgPlayLog, Play};
 use server_rules::Tier;
@@ -29,6 +30,9 @@ fn data_trust(config: &Config) -> Result<DataTrust> {
     DataTrust::from_key_files(&config.data_keys)
         .context("DATA_PUBLIC_KEYS names the PEM keys a data set is signed with")
 }
+
+/// Memory for what was read of the viewers' libraries: room for a few thousand people at once.
+const LIBRARY_KEPT_BYTES: u64 = 48 * 1024 * 1024;
 
 fn open_data(config: &Config) -> Option<Arc<DataSlot>> {
     let manifest = config.data_manifest.as_deref()?;
@@ -63,12 +67,15 @@ fn start_index(config: &Config, data: &Arc<DataSlot>) {
     });
 }
 
-async fn connect_pool(url: &str, config: &Config) -> Result<sqlx::PgPool> {
+/// `me` is the name this server's writes go by.
+async fn connect_pool(url: &str, me: &str, config: &Config) -> Result<sqlx::PgPool> {
+    let options: sqlx::postgres::PgConnectOptions =
+        url.parse().context("DATABASE_URL is not an address")?;
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(config.db_max_connections())
         .acquire_timeout(config.db_acquire_timeout())
         .idle_timeout(config.db_idle_timeout())
-        .connect(url)
+        .connect_with(options.application_name(me))
         .await
         .context("the database did not answer")
 }
@@ -77,9 +84,19 @@ async fn open_accounts(config: &Config) -> Result<Option<(Door, Library, sqlx::P
     let Some(url) = &config.database_url else {
         return Ok(None);
     };
-    let pool = connect_pool(url, config).await?;
-    let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool.clone()));
-    let books: Arc<dyn LibraryStore> = Arc::new(PgLibrary::new(pool.clone()));
+    let me = format!("server-{}", server_accounts::new_session_id().0.simple());
+    let pool = connect_pool(url, &me, config).await?;
+    let store = Arc::new(KeptAccounts::new(Arc::new(PgStore::new(pool.clone()))));
+    let books = Arc::new(KeptLibrary::new(
+        Arc::new(PgLibrary::new(pool.clone())),
+        LIBRARY_KEPT_BYTES,
+    ));
+    let heard = heard::Heard {
+        me,
+        accounts: store.clone(),
+        library: books.clone(),
+    };
+    heard.follow(pool.clone());
     let clock = Arc::new(SystemClock);
     let site = config.site_address.clone().unwrap_or_default();
     let post = MailPost {
@@ -257,7 +274,7 @@ async fn migrate(config: &Config) -> Result<()> {
         .database_url
         .as_deref()
         .context("DATABASE_URL is not set")?;
-    let pool = connect_pool(url, config).await?;
+    let pool = connect_pool(url, "migrate", config).await?;
     sqlx::migrate!("../../migrations").run(&pool).await?;
     info!("Migrated");
     Ok(())

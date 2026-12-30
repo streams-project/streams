@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod clock;
+pub mod epochs;
 pub mod error;
 pub mod holdings;
 pub mod limits;
