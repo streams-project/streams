@@ -622,11 +622,26 @@ final class MacTests: XCTestCase {
         }
 
         let labels: [(String, AgeInk)] = [
-            ("U", .green), ("TV-Y7", .yellow), ("PG-13", .orange), ("15", .pink),
-            ("TV-MA", .red), ("NC-17", .darkRed), ("R18", .blue), ("NR", .grey),
-            ("FSK 16", .grey), ("", .grey),
+            ("U", .green), ("All", .green), ("TV-Y7", .yellow), ("8+", .yellow),
+            ("PG-13", .orange), ("12+", .orange), ("15", .pink), ("15+", .pink),
+            ("TV-MA", .red), ("18+", .red), ("NC-17", .darkRed), ("R18", .blue),
+            ("NR", .grey), ("FSK 16", .grey), ("", .grey),
         ]
         for (label, ink) in labels { XCTAssertEqual(AgeInk.of(mark(label)), ink, label) }
+
+        // Exact Catalogue A five-tier colors matching Web (`age.rs`) and Desktop (`main.rs`).
+        let catalogueA: [(String, UInt32, UInt32)] = [
+            ("All", 0x00A826, 0x0B0B0C),
+            ("8+", 0xF5A800, 0x0B0B0C),
+            ("12+", 0xF05A1A, 0x0B0B0C),
+            ("15+", 0xEB287F, 0x0B0B0C),
+            ("18+", 0xDC1420, 0xFFFFFF),
+        ]
+        for (label, fill, fg) in catalogueA {
+            let pair = AgeInk.of(mark(label))
+            XCTAssertEqual(pair.fill, fill, "\(label) fill")
+            XCTAssertEqual(pair.ink, fg, "\(label) ink")
+        }
     }
 
     @MainActor
@@ -685,6 +700,20 @@ final class MacTests: XCTestCase {
         XCTAssertNil(macAgeMark(other, playing: play), "the rating of a title that is not playing")
         XCTAssertNil(macAgeMark(bare, playing: play))
         XCTAssertNil(macAgeMark(own, playing: nil))
+
+        // Before TitleDetail arrives, an active ageCard window still yields a ticket without
+        // borrowing another title's rating.
+        var playWithCard = play
+        playWithCard.windows = [TimeWindow.with {
+            $0.kind = .ageCard
+            $0.startMs = 0
+            $0.endMs = 5_000
+            $0.text = "16+"
+        }]
+        XCTAssertEqual(macAgeMark(nil, playing: playWithCard, positionMs: 1_000)?.label, "16+")
+        XCTAssertEqual(macAgeMark(other, playing: playWithCard, positionMs: 1_000)?.label, "16+")
+        XCTAssertEqual(macAgeMark(own, playing: playWithCard, positionMs: 1_000)?.tone, .pink)
+        XCTAssertNil(macAgeMark(nil, playing: playWithCard, positionMs: 5_000))
     }
 
     // MARK: Pages
@@ -1155,6 +1184,19 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macDeviceName(device("apple", .tablet, current: false)), "iPad")
         XCTAssertEqual(macDeviceName(device("apple", .tv, current: false)), "Apple TV")
         XCTAssertEqual(macDeviceName(device("apple", .desktop, current: false)), "Apple", "a Mac and a Vision sign in as the same class")
+        for raw in ["web", "desktop", "android", "tv", "DESKTOP", "Web", ""] {
+            XCTAssertEqual(
+                macDeviceName(device(raw, .desktop, current: false), fallback: "Device"),
+                "Device",
+                "raw app code \(raw) must not leak into device list"
+            )
+            XCTAssertEqual(
+                macDeviceName(device(raw, .desktop, current: false), fallback: "جهاز"),
+                "جهاز",
+                "fallback must honor viewer language for \(raw)"
+            )
+        }
+        XCTAssertEqual(macDeviceName(device("Chrome · macOS", .desktop, current: false), fallback: "Device"), "Chrome · macOS")
 
         let folder = Self.repoRoot().appendingPathComponent("strings")
         let languages = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }
@@ -1167,6 +1209,364 @@ final class MacTests: XCTestCase {
         }
         XCTAssertTrue(macDeviceLine(device("x", .tv, current: false), language: "en").contains("2023"))
         XCTAssertEqual(macDeviceLine(device("x", .tv, current: false, seen: 0), language: "en"), "")
+    }
+
+    func testNotificationAndComingDatesFormatReadably() {
+        let savedDigits = Speaking.digits
+        defer { Speaking.digits = savedDigits }
+
+        Speaking.digits = "latn"
+        XCTAssertEqual(macFormatDay("2026-12-29", language: "en"), "29 December 2026")
+        XCTAssertEqual(macFormatDay("2027-01-27", language: "en"), "27 January 2027")
+        XCTAssertEqual(macFormatDay("2027-01-27", language: "fr"), "27 janvier 2027")
+        XCTAssertFalse(macFormatDay("2027-01-27", language: "en").contains("2027-01-27"))
+
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let today = utc.date(from: DateComponents(year: 2026, month: 12, day: 29))!
+        XCTAssertEqual(macComingDay("2027-01-14", language: "en", today: today), "14 January")
+        XCTAssertEqual(macComingDay("2027-11-29", language: "en", today: today), "29 November")
+        XCTAssertEqual(macComingDay("2027-11-30", language: "en", today: today), "30 November 2027")
+        XCTAssertEqual(macComingDay("2028-01-14", language: "en", today: today), "14 January 2028")
+
+        let seen = DeviceSession.with { $0.name = "x"; $0.`class` = .tv; $0.current = false; $0.lastSeenMs = 1_798_545_600_000 }
+        XCTAssertEqual(macDeviceLine(seen, language: "en"), "29 December 2026")
+
+        Speaking.digits = "arab"
+        let ar = macFormatDay("2027-01-27", language: "ar")
+        XCTAssertTrue(ar.contains("٢٧") && ar.contains("٢٠٢٧"), "got \(ar)")
+        XCTAssertFalse(ar.contains("2027-01-27"))
+
+        // Unreadable days draw as nothing, never raw ISO strings.
+        Speaking.digits = "latn"
+        XCTAssertEqual(macFormatDay("2027-02-29", language: "en"), "")
+        XCTAssertEqual(macFormatDay("not-a-date", language: "en"), "")
+        XCTAssertEqual(macFormatDay("", language: "en"), "")
+        XCTAssertEqual(macComingDay("2027-13-01", language: "en", today: today), "")
+    }
+
+    func testTitleCastAndMakersUseLocalizedTemplates() throws {
+        XCTAssertEqual(macMakersKey(for: try TitleKey("movie:100")), "title.directed_by")
+        XCTAssertEqual(macMakersKey(for: try TitleKey("tv:117")), "title.created_by")
+
+        XCTAssertEqual(
+            macCreditLine("Starring: {names}", names: ["Player 0", " ", "Player 5"]),
+            MacCreditLine(prefix: "Starring: ", names: "Player 0, Player 5", suffix: "")
+        )
+        XCTAssertEqual(
+            macCreditLine("主演：{names}", names: ["A"]),
+            MacCreditLine(prefix: "主演：", names: "A", suffix: "")
+        )
+        XCTAssertEqual(
+            macCreditLine("بطولة: {names}", names: ["A"]),
+            MacCreditLine(prefix: "بطولة: ", names: "A", suffix: "")
+        )
+        XCTAssertNil(macCreditLine("Starring: {names}", names: []))
+        XCTAssertNil(macCreditLine("Starring: {names}", names: ["   "]))
+
+        let en = try Self.loadStrings("en")
+        for key in ["title.starring", "title.directed_by", "title.created_by"] {
+            XCTAssertTrue(en[key]?.contains("{names}") == true, "missing {names} in \(key)")
+        }
+    }
+
+    func testDefaultAvatarMatchesWebAndDesktopOrder() {
+        let p0 = Profile.with { $0.id = "id-0"; $0.name = "Nora"; $0.avatar = "/avatars/sky.webp" }
+        let p1 = Profile.with { $0.id = "id-1"; $0.name = "Milo"; $0.kids = true; $0.avatar = "/avatars/lime.webp" }
+        let p2 = Profile.with { $0.id = "id-2"; $0.name = "Sam"; $0.avatar = "default" }
+        let p3 = Profile.with { $0.id = "id-3"; $0.name = "Kid"; $0.kids = true }
+        let all = [p0, p1, p2, p3]
+
+        // Explicit server paths are kept untouched.
+        XCTAssertEqual(macResolvedAvatarProfile(p0, in: all).avatar, "/avatars/sky.webp")
+        XCTAssertEqual(macResolvedAvatarProfile(p1, in: all).avatar, "/avatars/lime.webp")
+        // Adult at index 2 ("default") resolves to sky (blue), matching Web and Desktop.
+        XCTAssertEqual(macResolvedAvatarProfile(p2, in: all).avatar, "/avatars/sky.webp")
+        // Kids profile at index 3 resolves to kids[3 % 4] = leaf, matching Web and Desktop.
+        XCTAssertEqual(macResolvedAvatarProfile(p3, in: all).avatar, "/avatars/leaf.webp")
+    }
+
+    func testNotificationsScrollViewHidesScrollIndicators() throws {
+        let src = try String(
+            contentsOf: Self.repoRoot().appendingPathComponent("apps/apple/Sources/SurfacesMac/MacNotifications.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(src.contains(".scrollIndicators(.never)"), "MacNotifications must hide scrollbars to match Web and Desktop")
+    }
+
+    func testBellUnreadCountUsesAccentColor() throws {
+        XCTAssertEqual(macBellBadgeColor, Accent)
+        let webCss = try String(
+            contentsOf: Self.repoRoot().appendingPathComponent("apps/web/style.css"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(webCss.contains("background: var(--accent); color: var(--accent-text);"))
+    }
+
+    @MainActor
+    func testWordmarksStandAtLeadingFootOfTheirBox() async throws {
+        for file in ["MacBrowse.swift", "MacTitle.swift", "MacPeek.swift"] {
+            let src = try String(
+                contentsOf: Self.repoRoot().appendingPathComponent("apps/apple/Sources/SurfacesMac/\(file)"),
+                encoding: .utf8
+            )
+            XCTAssertTrue(src.contains("stand: .bottomLeading"), "\(file) must bottom-align TitleWordmark to match Web and Desktop")
+        }
+
+        // Verify a 420x132 wordmark inside the 1440x900 hero box (419.76 x 143) sits at the exact
+        // foot of the box (16 pt above factsLine), not vertically centered 5.5 pt higher.
+        final class LogoPictures: Pictures, @unchecked Sendable {
+            let img: NSImage
+            init() {
+                let size = CGSize(width: 420, height: 132)
+                let i = NSImage(size: size)
+                i.lockFocus()
+                NSColor.clear.setFill()
+                NSRect(origin: .zero, size: size).fill()
+                NSColor.white.setFill()
+                // Solid white bar at y=40..70 from top (AppKit bottom-up y=62..92)
+                NSRect(x: 28, y: 132 - 70, width: 200, height: 30).fill()
+                i.unlockFocus()
+                img = i
+            }
+            func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
+                DispatchQueue.main.async { done(.painted(self.img)) }
+                return Stop {}
+            }
+            func warm(_ want: Want, done: @escaping () -> Void) { done() }
+            func kept(_ want: Want) -> Ports.Picture? { .painted(img) }
+        }
+        let pics = LogoPictures()
+        let view = ZStack(alignment: .bottomLeading) {
+            Back
+            VStack(alignment: .leading, spacing: 0) {
+                TitleWordmark(
+                    pics,
+                    logoURL: "fixture://logo",
+                    title: "Test",
+                    box: CGSize(width: 419.76, height: 143),
+                    fontSize: 56,
+                    line: 66,
+                    stand: .bottomLeading
+                )
+                Color.red.frame(width: 100, height: 24).padding(.top, 16)
+            }
+            .padding(36)
+        }
+        .frame(width: 500, height: 400)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        // Bottom of VStack is at 400 - 36 = 364; red bar is 340..364; gap 16 -> wordmark foot = 324.
+        // 420x132 scaled to width 419.76 is 131.92 tall -> top = 324 - 131.92 = 192.08.
+        // White bar (y=40..70 inside 132) -> 232.08..262.08 pt -> 464..524 px!
+        var topWhitePx: Int?
+        var botWhitePx: Int?
+        for py in 0..<rep.pixelsHigh {
+            if let c = rep.colorAt(x: 200, y: py)?.usingColorSpace(.deviceRGB),
+               c.redComponent > 0.9 && c.greenComponent > 0.9 && c.blueComponent > 0.9 {
+                if topWhitePx == nil { topWhitePx = py }
+                botWhitePx = py
+            }
+        }
+        let topPt = Double(try XCTUnwrap(topWhitePx)) / 2.0
+        let botPt = Double(try XCTUnwrap(botWhitePx)) / 2.0
+        XCTAssertEqual(topPt, 232.0, accuracy: 1.5, "wordmark must sit at foot of 143pt box, got \(topPt)..\(botPt)")
+        XCTAssertEqual(botPt, 262.0, accuracy: 1.5, "wordmark must sit at foot of 143pt box, got \(topPt)..\(botPt)")
+    }
+
+    @MainActor
+    func testHoverCardOpensDismissesAndMatchesGeometry() async throws {
+        let size = CGSize(width: 1440, height: 900)
+        let tileWide: CGFloat = 262.4
+        let tileHigh: CGFloat = tileWide * 0.5614
+        let tileX: CGFloat = 48 + tileWide + 8
+        let tileFoot: CGFloat = 425 + tileHigh
+        let place = MacPeekSize.place(x: tileX, wide: tileWide, foot: tileFoot, window: size)
+        XCTAssertEqual(place.card.width, tileWide * 1.5, accuracy: 0.01)
+        XCTAssertEqual(place.card.height, place.card.width * 9 / 16 + 166, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(place.card.minX, 48)
+        XCTAssertLessThanOrEqual(place.card.maxX, size.width - 48)
+        XCTAssertGreaterThanOrEqual(place.card.minY, 8)
+        XCTAssertLessThanOrEqual(place.card.maxY, size.height - 8)
+
+        let tile = Tile(images: img("card2"), name: "Second Show", percent: 65, tags: ["Sci-Fi"], title: try TitleKey("tv:11"))
+        let peek = MacPeek()
+        peek.window = size
+        peek.picture = CGRect(x: tileX, y: 425, width: tileWide, height: tileHigh)
+        peek.over(tile, at: CGPoint(x: tileX + tileWide / 2, y: 425 + tileHigh / 2), ranked: false, rtl: false, remove: {})
+        XCTAssertTrue(peek.cards.isEmpty, "hover card waits 400ms before opening")
+        try await Task.sleep(nanoseconds: 480_000_000)
+        XCTAssertEqual(peek.cards.count, 1, "hover card opens after resting on a tile")
+        XCTAssertEqual(peek.cards.first?.tile.title, tile.title)
+
+        // Moving outside the card dismisses it cleanly.
+        peek.moved(CGPoint(x: 4, y: 4))
+        XCTAssertEqual(peek.cards.first?.leaving, true)
+        try await Task.sleep(nanoseconds: 320_000_000)
+        XCTAssertTrue(peek.cards.isEmpty, "hover card clears after leave animation")
+
+        // Narrow windows below 960pt do not open hover cards.
+        peek.window = CGSize(width: 900, height: 900)
+        peek.over(tile, at: CGPoint(x: tileX + 20, y: 450), ranked: false, rtl: false, remove: nil)
+        try await Task.sleep(nanoseconds: 480_000_000)
+        XCTAssertTrue(peek.cards.isEmpty)
+    }
+
+    @MainActor
+    func testGamesScreenFetchesAndRendersNoticeCards() async throws {
+        let shell = MacFakeShell()
+        let seen = shell.seen
+        seen.brand = "Streams"
+        seen.words = try Self.loadStrings("en")
+        seen.language = "en"
+        seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Nora")]
+        seen.active = "p1"
+        seen.route = RouteTarget(screen: .games, target: .screen)
+        shell.replies["/v1/screens/games"] = wire(Screen.with {
+            $0.name = .games
+            $0.ttlS = 60
+            $0.sections = [
+                Contract.Section.with {
+                    $0.id = "game.paddle"
+                    $0.kind = .notice
+                    $0.notice = Notice.with {
+                        $0.label = "games.paddle"
+                        $0.text = "Paddle"
+                        $0.actionLabel = "Play"
+                        $0.actionAddress = "/games/paddle"
+                    }
+                },
+                Contract.Section.with {
+                    $0.id = "game.plasma"
+                    $0.kind = .notice
+                    $0.notice = Notice.with {
+                        $0.label = "games.plasma"
+                        $0.text = "Plasma"
+                        $0.actionLabel = "Play"
+                        $0.actionAddress = "/games/plasma"
+                    }
+                },
+            ]
+        })
+
+        let window = hosted(MacAppView(shell: shell), CGSize(width: 1440, height: 900))
+        defer { window.orderOut(nil) }
+        let fetched = try await until { shell.askedPaths.contains("/v1/screens/games") }
+        XCTAssertTrue(fetched, "MacBrowseView must fetch /v1/screens/games directly")
+    }
+
+    @MainActor
+    func testAQuestionThatNamesATelevisionIsAskedInItsOtherFormWhereThereIsOne() throws {
+        let seen = Seen()
+        seen.words = try Self.loadStrings("en")
+        let label = "settings.sign_out_everywhere.ask"
+        seen.words[label + "_here"] = nil
+        XCTAssertEqual(macAsked(seen, label), seen.words[label])
+        seen.words[label + "_here"] = "Sign out here?"
+        XCTAssertEqual(macAsked(seen, label), "Sign out here?")
+    }
+
+    @MainActor
+    func testPlayerReportCarriesTitleEpisodePositionAndStateAndOffersOnFailure() async throws {
+        let play = PlayView.with {
+            $0.title = TitleKey(kind: .tv, id: 102)
+            $0.episode = EpisodeRef.with { $0.season = 1; $0.episode = 3 }
+            $0.state = .failed
+        }
+        let report = MacTroubleKind.playback.report(about: .play(play, positionMs: 42_000))
+        XCTAssertEqual(report.code, "viewer_playback")
+        XCTAssertTrue(report.build.hasPrefix("mac "))
+        XCTAssertEqual(report.detail, "title=tv:102 episode=1x3 at_ms=42000 state=failed")
+
+        let moviePlay = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 125)
+            $0.state = .playing
+        }
+        let movieReport = MacTroubleKind.sound.report(about: .play(moviePlay, positionMs: 12_500))
+        XCTAssertEqual(movieReport.detail, "title=movie:125 at_ms=12500 state=playing")
+
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        shell.seen.route = RouteTarget.with { $0.target = .watch }
+        shell.seen.play = play
+        XCTAssertFalse(MacTroubleKind.offered(shell.seen), "signed-out viewer must not see Report a problem")
+
+        let outRenderer = ImageRenderer(content: MacWatchView(shell: shell, seen: shell.seen).failedOverlay(play: play))
+        let outImg = try XCTUnwrap(outRenderer.nsImage)
+
+        shell.seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Nora")]
+        XCTAssertTrue(MacTroubleKind.offered(shell.seen))
+
+        let inRenderer = ImageRenderer(content: MacWatchView(shell: shell, seen: shell.seen).failedOverlay(play: play))
+        let inImg = try XCTUnwrap(inRenderer.nsImage)
+
+        XCTAssertGreaterThan(
+            inImg.size.height,
+            outImg.size.height + 24,
+            "signed-in failed watch card must render the Report a problem row below Back / Try Again"
+        )
+        XCTAssertNotEqual(inImg.tiffRepresentation, outImg.tiffRepresentation)
+    }
+
+    @MainActor
+    func testRowAndPageLoadMoreThresholdsAndDeduplication() async throws {
+        // Two-window prefetch rule for vertical page scroll.
+        XCTAssertFalse(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 0, viewportHeight: 900))
+        XCTAssertTrue(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 2300, viewportHeight: 900))
+        XCTAssertTrue(macShouldLoadMoreRows(contentHeight: 1500, scrolledDown: 0, viewportHeight: 900))
+
+        // Two-window prefetch rule for horizontal row paging (across = 5 -> <= 10 left triggers).
+        XCTAssertFalse(macShouldLoadMoreTiles(total: 16, first: 0, across: 5))
+        XCTAssertTrue(macShouldLoadMoreTiles(total: 15, first: 0, across: 5))
+        XCTAssertTrue(macShouldLoadMoreTiles(total: 20, first: 5, across: 5))
+
+        // Deduplication preserves existing order and drops duplicate titles.
+        let existing = (1...3).map { id in
+            Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "M\(id)" }
+        }
+        let incoming = (2...5).map { id in
+            Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "M\(id)" }
+        }
+        let unique = macMergeUniqueTiles(existing, with: incoming)
+        XCTAssertEqual(unique.map(\.title.id), [4, 5])
+
+        // MacRow requests /v1/more/{cursor} when near the tail of a row.
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        let initialTiles = (1...12).map { id in
+            Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "Film \(id)" }
+        }
+        let section = Contract.Section.with {
+            $0.id = "new_here"
+            $0.kind = .row
+            $0.title = "New Here"
+            $0.tiles = initialTiles
+            $0.cursor = "row_tail_1"
+        }
+        shell.replies["/v1/more/row_tail_1"] = try More.with {
+            $0.tiles = (11...16).map { id in
+                Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "Film \(id)" }
+            }
+        }.serializedData()
+
+        let layout = MacBrowseLayout(page: CGSize(width: 1440, height: 900))
+        let window = hosted(MacRow(shell: shell, seen: shell.seen, section: section, layout: layout), CGSize(width: 1440, height: 240))
+        defer { window.orderOut(nil) }
+        let fetched = try await until { shell.askedPaths.contains("/v1/more/row_tail_1") }
+        XCTAssertTrue(fetched, "MacRow must fetch /v1/more/{cursor} when within 2 pages of row end")
+    }
+
+    @MainActor
+    func testNoticeOfflineCopyUsesTransportStatusZeroAndPosterOnlyFits() throws {
+        XCTAssertEqual(macNoticeErrorKey(status: 0, offline: false), "problem.offline.help")
+        XCTAssertEqual(macNoticeErrorKey(status: 500, offline: true), "problem.offline.help")
+        XCTAssertEqual(macNoticeErrorKey(status: 500, offline: false), "problem-failed")
+
+        let posterOnly = [Contract.Image.with { $0.role = .poster; $0.url = "/img/p.jpg" }]
+        XCTAssertEqual(macPosterOnly(posterOnly), "/img/p.jpg")
+        let withBackdrop = posterOnly + [Contract.Image.with { $0.role = .backdrop; $0.url = "/img/b.jpg" }]
+        XCTAssertNil(macPosterOnly(withBackdrop))
     }
 
     @MainActor

@@ -340,6 +340,19 @@ button { cursor: pointer; border: 0; background: none; }
 
 .page { padding-bottom: calc(var(--unit) * 16); }
 .page-notice { padding: calc(var(--unit) * 5) var(--edge); color: var(--muted); }
+.page:not(:has(> .hero)):not(:has(> .search)):has(> .page-notice-card) { padding-top: calc(80px + 32px + 8px); }
+.page-notice-card { display: grid; gap: 8px; justify-items: start; margin: 0 var(--edge); padding: var(--hero-in, 36px); border-radius: var(--radius-panel); background: var(--surface);
+  & + .page-notice-card { margin-top: 16px; }
+  & h2 { color: var(--text); font-size: 18px; font-weight: 500; line-height: 23px; }
+}
+.page-notice-action { display: inline-flex; align-items: center; justify-content: center; width: min(100%, 691.2px); height: 48px; padding: 0 12px; border-radius: var(--radius-button); background: var(--accent); color: var(--accent-text); font-size: 17px; font-weight: 500; line-height: 24px;
+  &:hover, &:focus-visible { opacity: 0.9; }
+}
+@media (max-width: 599px) {
+  .page-notice-card { padding: 16px; }
+  .page-notice-action { height: 40px; font-size: 14px; }
+}
+@media (min-width: 1280px) { .page-notice-card h2 { font-size: 24px; line-height: 30.5px; } }
 
 /* The billboard is a ratio of its own width at every width measured, and the ratio steps twice.
    The web reference measured 1.4925 x its width from 160 to 599, 1.2048 x from 600
@@ -376,7 +389,7 @@ button { cursor: pointer; border: 0; background: none; }
 /* The billboard's facts, told apart by dots that stay behind the words. */
 .hero .tags { display: flex; flex-wrap: wrap; align-items: center; color: var(--text);
   & > * + *::before { content: "\2022"; margin-inline: 8px; color: rgb(from var(--text) r g b / 40%); }
-  & > .age { margin: 0; font-size: 12px; }
+  & > .age { margin: 0; font-size: 14px; }
   & > .age::before { align-self: center; }
 }
 
@@ -538,7 +551,10 @@ button { cursor: pointer; border: 0; background: none; }
 }
 @media (min-width: 720px) { .panel-facts { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .panel-about { display: grid; align-content: start; gap: calc(var(--unit) * 3); }
+.panel-meta { display: grid; align-content: start; gap: 8px; }
 .panel-genres { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 24px; }
+.panel-credit { margin: 0; color: var(--text); font-size: 14px; line-height: 22px; }
+.panel-credit-label { color: var(--muted); }
 .panel-body { display: grid; gap: calc(var(--unit) * 3); padding: 0 calc(var(--unit) * 8) calc(var(--unit) * 8); font-size: 16px; line-height: 26px;
   & .grid { padding: 0; }
   /* 26 px is the modal body's line-height; the table records the section heading's as normal, so it
@@ -727,18 +743,19 @@ button { cursor: pointer; border: 0; background: none; }
 .watch-title-ep { font-size: 14px; font-weight: 500; color: rgb(255 255 255 / 75%); white-space: nowrap; flex: none; }
 .watch-age-card {
   position: absolute;
-  top: 76px;
+  top: 96px;
   inset-inline-start: 28px;
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  font-size: 20px;
-  font-weight: 500;
-  color: var(--text);
+  line-height: 1;
   pointer-events: none;
+  & .age {
+    margin: 0;
+    font-size: 16px;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 55%)) drop-shadow(0 2px 5px rgb(0 0 0 / 55%));
+  }
 }
-.watch-age-bar { width: 6px; height: 28px; background: var(--accent); }
 .watch-flash {
   position: absolute;
   top: 50%;
@@ -769,9 +786,9 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .watch-pause-meta { display: grid; gap: 10px; max-width: 560px; }
 .watch-pause-eyebrow { margin: 0; font-size: 14px; font-weight: 500; color: rgb(255 255 255 / 70%); }
-.watch-pause-title { margin: 0; font-size: 44px; font-weight: 800; line-height: 1.1; color: var(--text); }
+.watch-pause-title { margin: 0; font-size: 44px; font-weight: 800; line-height: 1.1; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .watch-pause-episode { margin: 0; font-size: 18px; font-weight: 600; color: rgb(255 255 255 / 88%); }
-.watch-pause-synopsis { margin: 4px 0 0; font-size: 15px; font-weight: 400; line-height: 22px; color: rgb(255 255 255 / 75%); }
+.watch-pause-synopsis { margin: 4px 0 0; font-size: 15px; font-weight: 400; line-height: 22px; color: rgb(255 255 255 / 75%); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .watch-pause-badge { position: absolute; right: 44px; bottom: 36px; font-size: 15px; font-weight: 500; color: rgb(255 255 255 / 75%); }
 .watch-speed-panel {
   position: absolute;
@@ -888,13 +905,14 @@ button { cursor: pointer; border: 0; background: none; }
   &:hover, &:focus-visible { background: var(--text); color: var(--background); }
 }
 .notice-next { display: flex; margin: 24px auto 0; }
-.notice-row { display: flex; width: 100%; min-height: 107px; align-items: center; padding-inline-end: 20px; text-align: start; border-radius: var(--radius-card); background: var(--surface);
+.notice-row { display: flex; width: 100%; min-height: 107px; align-items: center; padding: 0; padding-inline-end: 20px; text-align: start; border-radius: var(--radius-card); background: var(--surface);
   &:hover, &:focus-visible { background: var(--surface); }
   & + .notice-row { margin-top: 1px; }
 }
 .notice-dot-slot { display: grid; place-items: center; flex: 0 0 34px; }
 .notice-art { flex: none; width: 136px; aspect-ratio: 16 / 9; border-radius: var(--radius-card); overflow: hidden; background: var(--raised);
   & img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  & img.card-img-poster { object-fit: contain; }
 }
 .notice-text { display: grid; justify-items: start; flex: 1; min-width: 0; margin-inline-start: 20px;
   & strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 500; line-height: 24px; }
@@ -969,6 +987,10 @@ button { cursor: pointer; border: 0; background: none; }
 
 /* A row's name, when the row holds more than it shows. */
 .see-all { display: inline-flex; align-items: center; gap: var(--unit); padding: 0; font: inherit; color: inherit; }
+@media (min-width: 600px) {
+  .see-all > span { opacity: 0; transition: opacity 160ms ease-out; }
+  .see-all:hover > span, .see-all:focus-visible > span { opacity: 1; }
+}
 
 /* An age mark, painted from the tone the server picked. The eight tones are written out flat, one
    class each: native nesting joins a parent to a descendant and not to the tail of a name, so a
@@ -1425,7 +1447,7 @@ body:has(.watch) .notice { bottom: 136px; }
 /* The billboard stands under the bar and not behind it, as the reference's does. */
 .page:has(> .hero) { padding-top: calc(80px + var(--hero-top, 8px)); }
 /* A page with no billboard starts its first row one row's gap under the bar, as the reference's does. */
-.page:not(:has(> .hero)):has(> .row) { padding-top: calc(80px + 16px); }
+.page:not(:has(> .hero)):not(:has(> .search)):has(> .row) { padding-top: calc(80px + 16px); }
 /* What the billboard's title is about, in three lines, where there is room for them. */
 .hero-about { display: none; }
 /* The billboard and the rows of a wide window, number for number what the Mac and the desktop
@@ -1442,7 +1464,7 @@ body:has(.watch) .notice { bottom: 136px; }
   .hero-text { width: 100%; max-width: 100%; }
   .hero-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; width: calc((100% + 2 * var(--hero-in)) * 0.384); margin-top: 8px; font-size: 18px; line-height: 27px; }
   .hero-logo { max-width: 33%; max-height: min(143px, 0.22 * var(--hero-most)); }
-  .page:not(:has(> .hero)):has(> .row) { padding-top: calc(80px + 32px); }
+  .page:not(:has(> .hero)):not(:has(> .search)):has(> .row) { padding-top: calc(80px + 32px); }
   .row { padding: 0 0 32px;
     & h2 { line-height: var(--row-name); margin-bottom: 10px; }
   }
@@ -1502,8 +1524,8 @@ body:has(.watch) .notice { bottom: 136px; }
       & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }
   }
-  .page:has(> .search) { padding-bottom: 0; }
-  .search + .empty { margin-top: 64px; }
+  .page:has(> .search) { padding-top: 0; padding-bottom: 0; }
+  .search + .empty { margin-top: 72px; }
 }
 @media (min-width: 960px) and (max-width: 1279px) { .top.searching nav { display: none; } }
 [dir="rtl"] .hero::before, [dir="rtl"] .names-step { transform: scaleX(-1); }
@@ -1516,7 +1538,10 @@ body:has(.watch) .notice { bottom: 136px; }
   :root { --hero-top: 12px; }
   .hero-about { font-size: 24px; line-height: 30px; }
 }
-@media (max-width: 1140px) { .link { padding-inline: calc(var(--unit) * 2.5); } }
+@media (max-width: 1140px) {
+  .top { gap: calc(var(--unit) * 4); }
+  .link { padding-inline: calc(var(--unit) * 2.5); font-size: 15px; }
+}
 
 /* The tabs scroll sideways on a tablet, and fade out where they go under the marks. */
 @media (max-width: 959px) {
@@ -1969,8 +1994,8 @@ body:has(.watch) .notice { bottom: 136px; }
   .panel-facts { gap: 40px; padding-bottom: 0;
     & .tags { color: rgb(from var(--text) r g b / 78%); font-weight: 500; }
     & .age { font-size: 14px; }
-    &:has(.panel-genres) { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr); }
-    &:not(:has(.panel-genres)) { grid-template-columns: 1fr; }
+    &:has(.panel-meta) { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr); }
+    &:not(:has(.panel-meta)) { grid-template-columns: 1fr; }
   }
   .panel-about { gap: 14px; }
   .episodes { gap: 0 16px;

@@ -710,7 +710,7 @@ pub(super) fn Card(
                         })}
                         <img
                             class="card-img"
-                            class:card-img-poster=role == ImageRole::Poster
+                            class:card-img-poster=rank.is_none() && role == ImageRole::Poster
                             src=url
                             alt=""
                             loading="lazy"
@@ -1245,13 +1245,45 @@ fn drawable(section: &Section) -> bool {
     }
 }
 
+fn draw_notice_card(notice: &contract::error::Notice) -> bool {
+    notice
+        .action_address
+        .as_deref()
+        .is_some_and(|addr| !addr.is_empty())
+}
+
+fn games_screen_open(route: Option<&contract::core_msg::RouteTarget>) -> bool {
+    route.is_some_and(|route| route.screen == Some(ScreenName::Games))
+}
+
 fn draw(section: Section, depth: Depth) -> AnyView {
     match section.kind.drawn_as() {
         SectionKind::Hero => view! { <Hero section=section/> }.into_any(),
         SectionKind::Grid => view! { <Grid section=section depth=depth/> }.into_any(),
         SectionKind::Notice => section
             .notice
-            .map(|notice| view! { <p class="page-notice">{notice.text}</p> })
+            .map(|notice| {
+                if draw_notice_card(&notice) {
+                    let shared = expect_context::<Shared>();
+                    let addr = notice.action_address.unwrap_or_default();
+                    let label = notice.action_label.filter(|s| !s.is_empty());
+                    view! {
+                        <section class="page-notice-card">
+                            <h2>{notice.text}</h2>
+                            <button
+                                class="page-notice-action"
+                                type="button"
+                                on:click=move |_| host::go(&addr)
+                            >
+                                {move || label.clone().unwrap_or_else(|| label_text(shared, "common.play"))}
+                            </button>
+                        </section>
+                    }
+                    .into_any()
+                } else {
+                    view! { <p class="page-notice">{notice.text}</p> }.into_any()
+                }
+            })
             .into_any(),
         _ => view! { <Row section=section depth=depth/> }.into_any(),
     }
@@ -1437,12 +1469,69 @@ pub fn Browse() -> impl IntoView {
         }
     });
     let searching = shared.search.open;
+    let games = RwSignal::new(None::<Result<Screen, ()>>);
+    let games_nonce = RwSignal::new(0_u64);
+    let on_games = move || shared.route.with(|r| games_screen_open(r.as_ref()));
+    Effect::new(move |_| {
+        let active = on_games();
+        let _profile = shared
+            .session
+            .with(|s| s.as_ref().and_then(|s| s.profile.clone()));
+        let nonce = games_nonce.get();
+        if !active {
+            games.set(None);
+            return;
+        }
+        games.set(None);
+        host::ask(
+            HttpMethod::Get,
+            "/v1/screens/games",
+            None,
+            move |status, bytes| {
+                let still_games = shared
+                    .route
+                    .with_untracked(|r| games_screen_open(r.as_ref()));
+                if !still_games || games_nonce.try_get_untracked() != Some(nonce) {
+                    return;
+                }
+                let loaded = (200..300)
+                    .contains(&status)
+                    .then(|| host::read::<Screen>(&bytes))
+                    .flatten();
+                let _ = games.try_set(Some(loaded.ok_or(())));
+            },
+        );
+    });
     view! {
         <a class="skip-link" href="#main-content">{move || label_text(shared, "nav.home")}</a>
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
             {move || searching.get().then(|| view! { <SearchBox/> })}
-            {move || match if searching.get() { shared.search.found.get() } else { shared.screen.get() } {
+            {move || if !searching.get() && on_games() {
+                match games.get() {
+                    None => view! { <empty::WaitingRows/> }.into_any(),
+                    Some(Ok(screen)) if !nothing_found(&screen) => screen
+                        .sections
+                        .into_iter()
+                        .filter(drawable)
+                        .map(|section| draw(section, depth))
+                        .collect_view()
+                        .into_any(),
+                    Some(_) => view! {
+                        <div class="empty browse-empty" role="status">
+                            <p>{move || label_text(shared, "error.page_refused")}</p>
+                            <button
+                                class="notice-btn"
+                                type="button"
+                                on:click=move |_| games_nonce.update(|n| *n = n.wrapping_add(1))
+                            >
+                                {move || label_text(shared, "problem.retry")}
+                            </button>
+                        </div>
+                    }
+                    .into_any(),
+                }
+            } else { match if searching.get() { shared.search.found.get() } else { shared.screen.get() } {
                 None if searching.get() => view! { <Offered/> }.into_any(),
                 Some(screen) if searching.get() && nothing_found(&screen) => {
                     view! { <NothingFound asked=shared.search.asked/> }.into_any()
@@ -1493,7 +1582,7 @@ pub fn Browse() -> impl IntoView {
                     .map(|section| draw(section, depth))
                     .collect_view()
                     .into_any(),
-            }}
+            }}}
             <super::ops::OpsEntry/>
         </main>
         <PeekCard peek=peek/>
@@ -1809,6 +1898,41 @@ mod tests {
         notice.kind = SectionKind::Notice;
         assert!(!nothing_found(&screen(vec![notice.clone()])));
         assert!(!nothing_found(&screen(vec![notice, section(0)])));
+    }
+
+    #[test]
+    fn games_route_detects_games_screen_and_action_notices_draw_cards() {
+        use super::{draw_notice_card, games_screen_open};
+        use contract::core_msg::RouteTarget;
+        use contract::error::Notice;
+
+        let games_route = RouteTarget {
+            target: Target::Screen,
+            screen: Some(ScreenName::Games),
+            genre: None,
+            title: None,
+            episode: None,
+            code: None,
+            next: None,
+        };
+        assert!(games_screen_open(Some(&games_route)));
+        assert!(!games_screen_open(None));
+
+        let game_notice = Notice {
+            label: "games.paddle".into(),
+            text: "Paddle".into(),
+            action_label: Some("Play".into()),
+            action_address: Some(format!("{}/paddle", contract::address::GAMES)),
+        };
+        assert!(draw_notice_card(&game_notice));
+
+        let plain_notice = Notice {
+            label: "info".into(),
+            text: "Plain".into(),
+            action_label: None,
+            action_address: None,
+        };
+        assert!(!draw_notice_card(&plain_notice));
     }
 
     /// A row with no titles is not drawn, and a notice with no words is not drawn either.
@@ -2476,5 +2600,21 @@ mod tests {
         );
         let css = flat(&source(SITE));
         assert!(css.contains(".tile {") && css.contains("pointer-events: none;"));
+    }
+
+    #[test]
+    fn hero_age_ticket_matches_desktop_and_mac_size() {
+        let css = flat(&source(SITE));
+        let hero_tags = css
+            .split_once(".hero .tags {")
+            .expect(".hero .tags rule")
+            .1
+            .split_once(".hero-glow")
+            .expect("rule following .hero .tags")
+            .0;
+        assert!(
+            hero_tags.contains("& > .age { margin: 0; font-size: 14px; }"),
+            "hero age ticket must be 14px to match Desktop and Mac: {hero_tags}"
+        );
     }
 }

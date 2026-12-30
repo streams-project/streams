@@ -16,8 +16,8 @@ use contract::notification::{NoticeItem, NoticeKind, NotificationRead, Notificat
 use contract::screen::ImageRole;
 use leptos::prelude::*;
 
-use super::words::{filled, in_digits};
-use super::{icons, image, label_text, maybe_text, on_window, title_address};
+use super::words::{calendar_day, filled, in_digits};
+use super::{icons, image_with_role, label_text, maybe_text, on_window, title_address};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -205,12 +205,24 @@ pub fn Notices() -> impl IntoView {
             {move || {
                 let held = items.get();
                 held.into_iter().map(|item| {
-                    let poster = image(&item.tile.images, &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster, ImageRole::Art]);
+                    let poster = image_with_role(
+                        &item.tile.images,
+                        &[
+                            ImageRole::Still,
+                            ImageRole::Backdrop,
+                            ImageRole::Poster,
+                            ImageRole::Art,
+                        ],
+                    );
                     let kind = kind_label(item.kind).and_then(|label| maybe_text(shared, label));
                     let now = is_now(item.kind);
                     let unread = item.unread;
                     let name = item.tile.name.clone();
-                    let day = shared.digits.with(|digits| in_digits(item.date.as_str(), digits));
+                    let day = shared.lang.with(|lang| {
+                        shared
+                            .digits
+                            .with(|digits| calendar_day(item.date.as_str(), lang, digits))
+                    });
                     let chosen = item.clone();
                     view! {
                         <button
@@ -223,10 +235,15 @@ pub fn Notices() -> impl IntoView {
                                 {unread.then(|| view! { <span class="dot" aria-hidden="true"></span> })}
                             </span>
                             <span class="notice-art">
-                                {poster.map(|url| view! {
+                                {poster.map(|(url, role)| view! {
                                     // The title's name is drawn as words beside it, so the poster
                                     // is a decoration (`Notifications.kt:254-258`).
-                                    <img src=url alt="" aria-hidden="true"/>
+                                    <img
+                                        src=url
+                                        alt=""
+                                        aria-hidden="true"
+                                        class:card-img-poster=role == ImageRole::Poster
+                                    />
                                 })}
                             </span>
                             <span class="notice-text">
@@ -234,7 +251,7 @@ pub fn Notices() -> impl IntoView {
                                     <span class="chip" class:chip-now=now>{kind}</span>
                                 })}
                                 <strong>{name}</strong>
-                                <small>{day}</small>
+                                {(!day.is_empty()).then(|| view! { <small>{day}</small> })}
                             </span>
                         </button>
                     }

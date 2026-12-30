@@ -1,7 +1,8 @@
-//! Report a problem with a title: `POST /v1/reports`.
+//! Report a problem with a title or with what is playing: `POST /v1/reports`.
 //!
-//! The flag on a title's own page opens a card with the four kinds of trouble. The report carries a
-//! code for the kind, the build and the title. It names no profile and no account, and the server
+//! The flag on a title's own page and the one in the player open a card with the four kinds of
+//! trouble. The report carries a code for the kind, the build and the title, and from the player
+//! the episode, the moment and the state as well. It names no profile and no account, and the server
 //! keeps it without either, so it is a record of a fault and not of a person's viewing. The words,
 //! the codes and the card are the website's (`apps/web/src/surfaces/report.rs`).
 
@@ -50,9 +51,16 @@ impl Trouble {
     }
 }
 
+/// What the report is about: a title's own page, or what is playing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum About {
+    Title(TitleKey),
+    Play,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReportMove {
-    Open(TitleKey),
+    Open(About),
     Pick(Trouble),
     Send,
     Shut,
@@ -66,10 +74,10 @@ enum Stands {
     Sent,
 }
 
-/// The card that is open: the title it is about, and how far it has come.
+/// The card that is open: what it is about, and how far it has come.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Open {
-    title: TitleKey,
+    about: About,
     trouble: Trouble,
     stands: Stands,
 }
@@ -86,9 +94,11 @@ impl Surface {
     pub(super) fn report_does(&mut self, what: ReportMove) -> Vec<Ask> {
         self.focus = None;
         match what {
-            ReportMove::Open(title) => {
+            ReportMove::Open(about) => {
+                self.tracks_panel_open = false;
+                self.speed_panel_open = false;
                 self.report = self.may_report().then_some(Open {
-                    title,
+                    about,
                     trouble: Trouble::Playback,
                     stands: Stands::Asking,
                 });
@@ -108,14 +118,15 @@ impl Surface {
                     return Vec::new();
                 };
                 open.stands = Stands::Sending;
+                let open = *open;
                 return vec![Ask::Request {
-                    id: format!("{ID}{}", open.title),
+                    id: format!("{ID}{}", named(open.about)),
                     method: HttpMethod::Post,
                     path: "/v1/reports".to_owned(),
                     body: WIRE.write(&Report {
                         code: open.trouble.code().to_owned(),
                         build: format!("desktop {}", env!("CARGO_PKG_VERSION")),
-                        detail: Some(format!("title={} surface=title", open.title)),
+                        detail: self.moment(open.about),
                     }),
                 }];
             }
@@ -123,13 +134,31 @@ impl Surface {
         Vec::new()
     }
 
+    /// What the report says it is about, in the website's own words for it.
+    fn moment(&self, about: About) -> Option<String> {
+        let title = match about {
+            About::Title(title) => return Some(format!("title={title} surface=title")),
+            About::Play => self.play.as_ref()?,
+        };
+        let state = serde_json::to_value(title.state).ok()?;
+        let episode = title.episode.as_ref().map_or_else(String::new, |at| {
+            format!(" episode={}x{}", at.season, at.episode)
+        });
+        Some(format!(
+            "title={}{episode} at_ms={} state={}",
+            title.title,
+            self.position_ms,
+            state.as_str().unwrap_or_default()
+        ))
+    }
+
     /// Take an answer to a report. None when it is some other answer.
     pub(super) fn report_answered(&mut self, reply: &Reply) -> Option<Vec<Ask>> {
-        let title = reply.request.strip_prefix(ID)?;
+        let about = reply.request.strip_prefix(ID)?;
         // The card can be shut before the server answers.
         if let Some(open) = &mut self.report
             && open.stands == Stands::Sending
-            && open.title.to_string() == title
+            && named(open.about) == about
         {
             open.stands = if (200..300).contains(&reply.status) {
                 Stands::Sent
@@ -142,9 +171,16 @@ impl Surface {
     }
 }
 
-/// The card over the title it is about.
-pub(super) fn draw(surface: &Surface, scene: &mut Scene, title: TitleKey) {
-    let Some(open) = surface.report.filter(|open| open.title == title) else {
+fn named(about: About) -> String {
+    match about {
+        About::Title(title) => title.to_string(),
+        About::Play => "play".to_owned(),
+    }
+}
+
+/// The card over what it is about.
+pub(super) fn draw(surface: &Surface, scene: &mut Scene, about: About) {
+    let Some(open) = surface.report.filter(|open| open.about == about) else {
         return;
     };
     let window = scene.window;
@@ -246,7 +282,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, title: TitleKey) {
 mod tests {
     use super::super::reading::{english, source};
     use super::super::{Ask, LocalMove, Surface};
-    use super::{ReportMove, Trouble};
+    use super::{About, ReportMove, Trouble};
     use crate::host::{Reply, Turn, WIRE};
     use contract::core_msg::{SessionState, SessionView, View};
     use contract::play::Report;
@@ -289,11 +325,11 @@ mod tests {
         let does = |surface: &mut Surface, what| surface.does(Ask::Local(LocalMove::Report(what)));
         let mut surface = Surface::new();
         turned(&mut surface, SessionState::SignedOut);
-        does(&mut surface, ReportMove::Open(title));
+        does(&mut surface, ReportMove::Open(About::Title(title)));
         assert!(surface.report.is_none(), "a visitor was asked");
 
         turned(&mut surface, SessionState::SignedIn);
-        does(&mut surface, ReportMove::Open(title));
+        does(&mut surface, ReportMove::Open(About::Title(title)));
         does(&mut surface, ReportMove::Pick(Trouble::Sound));
         let asks = does(&mut surface, ReportMove::Send);
         let [Ask::Request { id, path, body, .. }] = asks.as_slice() else {

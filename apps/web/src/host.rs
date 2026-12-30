@@ -256,25 +256,42 @@ fn is_signed_in(session: Option<&SessionView>) -> bool {
     session.is_some_and(|s| s.state == SessionState::SignedIn)
 }
 
-/// True only when a view enters `SignedIn` from a non-signed-in state, avoiding repeat polls.
-fn should_count_notices(was_signed_in: bool, next: Option<&SessionView>) -> bool {
-    !was_signed_in && is_signed_in(next)
+/// The active profile id of a signed-in session, or `None` while signed out or on the profile gate.
+fn active_profile(session: Option<&SessionView>) -> Option<&str> {
+    let s = session.filter(|s| s.state == SessionState::SignedIn)?;
+    s.profile.as_deref().filter(|id| !id.is_empty())
+}
+
+/// True when the signed-in active profile changes to a concrete profile (initial profile entry or
+/// profile switch), avoiding premature requests at the profile gate and repeat polls on the same
+/// profile.
+fn should_count_notices(prev: Option<&SessionView>, next: Option<&SessionView>) -> bool {
+    let Some(next_profile) = active_profile(next) else {
+        return false;
+    };
+    active_profile(prev) != Some(next_profile)
 }
 
 /// How many notices are waiting, for the bell on the top bar. `GET /v1/notifications/count`.
 pub fn count_notices(shared: Shared) {
-    if !shared
+    let Some(expected_profile) = shared
         .session
-        .with_untracked(|session| is_signed_in(session.as_ref()))
-    {
+        .with_untracked(|session| active_profile(session.as_ref()).map(str::to_owned))
+    else {
         return;
-    }
+    };
     ask(
         HttpMethod::Get,
         "/v1/notifications/count",
         None,
         move |status, text| {
             if !(200..300).contains(&status) {
+                return;
+            }
+            let still_same = shared.session.with_untracked(|session| {
+                active_profile(session.as_ref()) == Some(expected_profile.as_str())
+            });
+            if !still_same {
                 return;
             }
             if let Some(count) = read::<contract::notification::NotificationCount>(&text) {
@@ -461,11 +478,20 @@ fn show(view: View, shared: Shared) {
     let was_signed_in = shared
         .session
         .with_untracked(|session| is_signed_in(session.as_ref()));
-    let fetch_notices = should_count_notices(was_signed_in, view.session.as_ref());
+    let fetch_notices = shared
+        .session
+        .with_untracked(|prev| should_count_notices(prev.as_ref(), view.session.as_ref()));
+    let profile_changed = view.session.as_ref().is_some_and(|next| {
+        shared
+            .session
+            .with_untracked(|prev| active_profile(prev.as_ref()) != active_profile(Some(next)))
+    });
     let signed_out =
         view.session.as_ref().is_some() && was_signed_in && !is_signed_in(view.session.as_ref());
-    if signed_out {
+    if profile_changed || signed_out {
         shared.unread.set(0);
+    }
+    if signed_out {
         shared.detail.set(None);
         shared.screen.set(None);
         shared.play.set(None);
@@ -635,13 +661,13 @@ mod tests {
 
     use super::{form_of, hex_bytes, should_count_notices};
 
-    fn session(state: SessionState) -> SessionView {
+    fn session(state: SessionState, profile: Option<&str>) -> SessionView {
         SessionView {
             state,
             user_id: None,
             email: None,
             expires_at_ms: None,
-            profile: None,
+            profile: profile.map(str::to_owned),
             scope: None,
             ended: None,
         }
@@ -663,14 +689,27 @@ mod tests {
     }
 
     #[test]
-    fn notifications_count_only_polls_on_signed_in_entry() {
-        let signed_out = session(SessionState::SignedOut);
-        let signed_in = session(SessionState::SignedIn);
-        assert!(!should_count_notices(false, None));
-        assert!(!should_count_notices(false, Some(&signed_out)));
-        assert!(should_count_notices(false, Some(&signed_in)));
-        assert!(!should_count_notices(true, Some(&signed_in)));
-        assert!(!should_count_notices(true, Some(&signed_out)));
+    fn notifications_count_polls_on_profile_entry_and_switch_not_gate() {
+        let signed_out = session(SessionState::SignedOut, None);
+        let at_gate = session(SessionState::SignedIn, None);
+        let nora = session(SessionState::SignedIn, Some("p-nora"));
+        let milo = session(SessionState::SignedIn, Some("p-milo"));
+
+        assert!(!should_count_notices(None, None));
+        assert!(!should_count_notices(None, Some(&signed_out)));
+        // Entering SignedIn at the profile gate has no profile yet; must not poll prematurely.
+        assert!(!should_count_notices(Some(&signed_out), Some(&at_gate)));
+        // Picking Nora from the gate must fetch unread count.
+        assert!(should_count_notices(Some(&at_gate), Some(&nora)));
+        // Restoring a session already on Nora also fetches once.
+        assert!(should_count_notices(None, Some(&nora)));
+        // Steady-state updates on the same profile do not repeat-poll.
+        assert!(!should_count_notices(Some(&nora), Some(&nora)));
+        // Switching to another profile refreshes unread count for the new profile.
+        assert!(should_count_notices(Some(&nora), Some(&milo)));
+        // Leaving to the gate or signing out does not poll.
+        assert!(!should_count_notices(Some(&nora), Some(&at_gate)));
+        assert!(!should_count_notices(Some(&nora), Some(&signed_out)));
     }
 
     #[test]

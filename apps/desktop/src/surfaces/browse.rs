@@ -41,13 +41,20 @@ fn row_has_progress(section: &Section) -> bool {
 }
 
 /// The first image of the first role that has one.
-pub(super) fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
+pub(super) fn image_with_role(
+    images: &[contract::screen::Image],
+    roles: &[ImageRole],
+) -> Option<(String, ImageRole)> {
     roles.iter().find_map(|role| {
-        tile.images
+        images
             .iter()
             .find(|image| image.role == *role)
-            .map(|image| image.url.clone())
+            .map(|image| (image.url.clone(), *role))
     })
+}
+
+pub(super) fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
+    image_with_role(&tile.images, roles).map(|(url, _)| url)
 }
 
 /// How tall the hero is in this window: the reference's own ratio wherever it fits. A window too
@@ -366,6 +373,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         border: None,
         turn: 0.0,
         keeps: 0.5,
+        fit: false,
+        straight: false,
         past: false,
         tip: false,
     });
@@ -466,8 +475,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
                 17.0,
                 17.0,
             );
-            scene.add(Part::plate(dot, Ink::Join, Corner::ChipEnd));
-            scene.add(Part::words(dot, Ink::JoinText, badge, 10.0, 700).middle());
+            scene.add(Part::plate(dot, Ink::Accent, Corner::ChipEnd));
+            scene.add(Part::words(dot, Ink::AccentText, badge, 10.0, 700).middle());
         }
         right_cursor = bx - util_gap;
     }
@@ -556,12 +565,12 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let top = y + sizes::hero_top(wide);
     let rect = Rect::new(margin, top, card_wide, card_high);
     let art = section.tiles.first().and_then(|tile| {
-        image(
-            tile,
+        image_with_role(
+            &tile.images,
             &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
         )
     });
-    if let Some(url) = &art {
+    if let Some((url, _)) = &art {
         // From the window's top edge, behind the bar, to a fifth above the card's foot. It is a
         // part of the page, so it leaves with the card.
         let from = y - sizes::BAR_HIGH;
@@ -577,11 +586,13 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         );
         return sizes::hero_top(wide) + card_high + sizes::hero_foot(wide);
     };
-    if let Some(url) = art {
-        // A fifth of the way down: faces are up there.
+    if let Some((url, role)) = art {
+        // A fifth of the way down: faces are up there. A poster-only title fits whole (`contain`)
+        // matching Web & Mac so heads and titles are never cut off.
         scene.add(
             Part::picture(rect, Corner::Panel, url)
                 .keeping(0.2)
+                .fitted(role == ImageRole::Poster)
                 .saying(tile.name.clone()),
         );
     } else {
@@ -973,8 +984,12 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             .touched(Touch::Does(ask))
             .saying(tile.name.clone()),
     );
-    if let Some(url) = image(tile, &TILE_ART) {
-        scene.add(Part::picture(rect, Corner::Card, url).saying(tile.name.clone()));
+    if let Some((url, role)) = image_with_role(&tile.images, &TILE_ART) {
+        scene.add(
+            Part::picture(rect, Corner::Card, url)
+                .fitted(role == ImageRole::Poster)
+                .saying(tile.name.clone()),
+        );
     } else {
         // A title without a picture says its name in the middle of its tile.
         let size = (scene.window.wide * 0.0135).clamp(12.0, 15.0);
@@ -1087,6 +1102,11 @@ impl RowPaging {
 
     pub(super) fn moving(&self) -> bool {
         self.started.is_some()
+    }
+
+    /// The first tile in view once this row stands still.
+    pub(super) const fn goes_to(&self) -> usize {
+        self.target
     }
 }
 
@@ -1254,7 +1274,16 @@ fn my_streams(surface: &Surface) -> Option<ScreenName> {
 }
 
 fn my_streams_waiting(surface: &Surface) -> bool {
-    my_streams(surface).is_some_and(|name| {
+    let wanted = surface
+        .page_behind()
+        .and_then(|route| route.screen)
+        .filter(|name| {
+            matches!(
+                name,
+                ScreenName::Mine | ScreenName::MyList | ScreenName::Games
+            )
+        });
+    wanted.is_some_and(|name| {
         !surface
             .screen
             .as_ref()
@@ -1320,6 +1349,24 @@ fn notice_card(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) 
     }
 
     pitch
+}
+
+/// True where the page in view is one the server built out of rows, and it is here.
+pub(super) fn shows_rows(surface: &Surface) -> bool {
+    let own = matches!(
+        surface.page_behind().and_then(|route| route.screen),
+        Some(
+            ScreenName::Settings
+                | ScreenName::Notifications
+                | ScreenName::Help
+                | ScreenName::Search
+        )
+    );
+    surface.face() == super::Face::Browse
+        && !surface.downloads_open
+        && !surface.on_a_title()
+        && !own
+        && !my_streams_waiting(surface)
 }
 
 /// How tall the whole page is, which is what a window may be scrolled over.
@@ -2154,6 +2201,61 @@ mod tests {
     }
 
     #[test]
+    fn navigating_to_games_fetches_and_renders_games_screen() {
+        let mut surface = browsing();
+        let mut nav_turn = Turn::default();
+        nav_turn.views.push(contract::core_msg::View {
+            route: Some(contract::core_msg::RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Games),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..contract::core_msg::View::default()
+        });
+        let asks = surface.apply(&nav_turn);
+        assert!(
+            asks.iter()
+                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/screens/games")),
+            "expected /v1/screens/games fetch, got {asks:?}"
+        );
+        // Stale Home rows must not bleed onto Games while the request is in flight.
+        let loading_scene = surface.draw(Window::new(1440.0, 900.0));
+        assert!(!loading_scene.says("New Releases"));
+
+        let req_id = asks
+            .into_iter()
+            .find_map(|a| match a {
+                Ask::Read { id, path } if path == "/v1/screens/games" => Some(id),
+                _ => None,
+            })
+            .expect("games read id");
+        let paddle = format!("{}/paddle", contract::address::GAMES);
+        let mut reply_turn = Turn::default();
+        reply_turn.replies.push(crate::host::Reply {
+            request: req_id,
+            status: 200,
+            elapsed_ms: 0,
+            body: on_the_wire::<Screen>(&format!(
+                r#"{{
+                    "name":"games",
+                    "ttl_s":30,
+                    "sections":[
+                        {{"id":"game.paddle","kind":"notice","notice":{{"label":"games.paddle","text":"Paddle","action_label":"Play","action_address":"{paddle}"}}}}
+                    ]
+                }}"#,
+            )),
+        });
+        surface.apply(&reply_turn);
+        let loaded = surface.draw(Window::new(1440.0, 900.0));
+        assert!(loaded.says("Paddle"));
+        assert!(loaded.says("Play"));
+    }
+
+    #[test]
     fn series_detail_modal_fetches_and_renders_episodes_and_switches_seasons() {
         let mut surface = Surface::new();
         let mut turn = Turn::default();
@@ -2586,5 +2688,145 @@ mod tests {
         surface.point(narrow, Some((spot.rect.x + 9.0, spot.rect.y + 9.0)));
         surface.tick(Instant::now() + Duration::from_secs(1));
         assert!(surface.draw(narrow).overs.is_empty());
+    }
+
+    #[test]
+    fn the_bell_unread_count_uses_the_accent_color() {
+        use super::super::scene::Ink;
+        use contract::account::Profile;
+        use contract::core_msg::{SessionState, SessionView};
+
+        let mut surface = browsing();
+        surface.session = Some(SessionView {
+            state: SessionState::SignedIn,
+            user_id: None,
+            email: Some("viewer@streams.test".into()),
+            expires_at_ms: None,
+            profile: Some("p1".into()),
+            scope: None,
+            ended: None,
+        });
+        surface.profiles = vec![Profile {
+            id: "p1".into(),
+            name: "Nora".into(),
+            avatar: None,
+            kids: false,
+            has_pin: false,
+            main: true,
+            language: None,
+        }];
+        surface.unread_notifications = 12;
+
+        let scene = surface.draw(Window::new(1440.0, 900.0));
+        let label_part = scene
+            .parts
+            .iter()
+            .find(|p| matches!(&p.mark, Mark::Words { text, .. } if text == "9+"))
+            .expect("bell badge 9+ should be drawn");
+        assert_eq!(label_part.ink, Ink::AccentText);
+        let plate_part = scene
+            .parts
+            .iter()
+            .find(|p| {
+                matches!(p.mark, Mark::Plate)
+                    && (p.rect.x - label_part.rect.x).abs() < 0.01
+                    && (p.rect.y - label_part.rect.y).abs() < 0.01
+                    && (p.rect.wide - 17.0).abs() < 0.01
+            })
+            .expect("bell badge plate should be drawn behind 9+");
+        assert_eq!(plate_part.ink, Ink::Accent);
+    }
+
+    #[test]
+    fn poster_only_titles_fit_whole_in_wide_hero_and_tiles_while_backdrops_and_ranked_cover() {
+        use contract::core_msg::{RouteTarget, View};
+        use contract::screen::{Image, ImageRole, SectionKind, Tile};
+        use contract::{TitleKey, TitleKind};
+
+        let mut surface = Surface::new();
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                next: None,
+                code: None,
+            }),
+            ..View::default()
+        });
+        surface.apply(&turn);
+
+        let poster_only = Image {
+            role: ImageRole::Poster,
+            url: "/img/poster-only.jpg".into(),
+            width: None,
+        };
+        let backdrop = Image {
+            role: ImageRole::Backdrop,
+            url: "/img/wide.jpg".into(),
+            width: None,
+        };
+        let make_tile = |id: u32, images: Vec<Image>| -> Tile {
+            serde_json::from_value(serde_json::json!({
+                "title": TitleKey::new(TitleKind::Movie, id).expect("title"),
+                "name": format!("Title {id}"),
+                "images": images,
+            }))
+            .expect("tile")
+        };
+
+        let screen: Screen = serde_json::from_value(serde_json::json!({
+            "name": ScreenName::Home,
+            "sections": [
+                {
+                    "id": "hero",
+                    "kind": SectionKind::Hero,
+                    "tiles": [make_tile(1, vec![poster_only.clone()])],
+                },
+                {
+                    "id": "row",
+                    "kind": SectionKind::Row,
+                    "title": "Row",
+                    "tiles": [
+                        make_tile(2, vec![poster_only.clone()]),
+                        make_tile(3, vec![backdrop.clone(), poster_only.clone()]),
+                    ],
+                },
+                {
+                    "id": "top10",
+                    "kind": SectionKind::Ranked,
+                    "title": "Top 10",
+                    "tiles": [make_tile(4, vec![poster_only])],
+                },
+            ],
+            "ttl_s": 60,
+            "refresh_on": [],
+        }))
+        .expect("screen");
+        surface.turn_page(screen);
+
+        let scene = surface.draw(Window::new(1440.0, 900.0));
+        let pictures: Vec<(&str, bool)> = scene
+            .parts
+            .iter()
+            .filter_map(|p| match &p.mark {
+                Mark::Picture { url } => Some((url.as_str(), p.fit)),
+                _ => None,
+            })
+            .collect();
+        // Hero poster-only: fit == true; Row poster-only: fit == true; Row with backdrop: fit == false;
+        // Ranked Top 10 poster (vertical box): fit == false.
+        assert_eq!(
+            pictures,
+            vec![
+                ("/img/poster-only.jpg", true),
+                ("/img/poster-only.jpg", true),
+                ("/img/wide.jpg", false),
+                ("/img/poster-only.jpg", false),
+            ]
+        );
     }
 }

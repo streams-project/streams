@@ -30,6 +30,7 @@ mod downloads;
 mod gate;
 mod help;
 mod letters;
+mod more;
 mod notifications;
 mod peek;
 mod profile;
@@ -100,6 +101,7 @@ const NOTIFICATIONS_MORE_PREFIX: &str = "surface.notifications.more:";
 const NOTIFICATIONS_COUNT_PREFIX: &str = "surface.notifications.count:";
 const NOTIFICATIONS_READ_ID: &str = "surface.notifications.read";
 const HELP_HOME_ID: &str = "surface.help.home";
+const GAMES_SCREEN_ID: &str = "surface.games";
 const HELP_ARTICLE_ID: &str = "surface.help.article";
 const HELP_POLICY_ID: &str = "surface.help.policy";
 const HELP_SEARCH_ID: &str = "surface.help.search";
@@ -157,6 +159,12 @@ pub enum LocalMove {
     ToggleProfileMenu,
     ToggleTracksPanel,
     ToggleSpeedPanel,
+    /// Turn the sound off, or back to where it was.
+    Mute,
+    /// One step of the sound, up or down.
+    Louder(bool),
+    /// The sound at this many of a hundred.
+    SoundAt(u8),
     DismissNotice,
     ToggleSeasonMenu,
     /// The languages at the foot of the door's pages.
@@ -286,6 +294,8 @@ pub enum Ask {
     /// Keep these words as a file of this name where the viewer's downloads are, and say whether
     /// that worked ([`Surface::file_saved`]).
     SaveFile { name: String, text: String },
+    /// Play at this many of a hundred.
+    Volume(u8),
     /// Refresh the list of verified downloads for `scope` from local storage.
     RefreshDownloads { scope: String },
 }
@@ -350,6 +360,9 @@ pub struct Surface {
     profile_menu_open: bool,
     tracks_panel_open: bool,
     speed_panel_open: bool,
+    /// How loud it plays, of a hundred, and whether the sound is off.
+    volume: u8,
+    muted: bool,
     /// What comes up over a paused title nobody has touched for a while.
     pause: watch::PauseScreen,
     /// Offline downloads state (strictly profile-scoped; cleared on profile switch / sign-out).
@@ -373,6 +386,8 @@ pub struct Surface {
     help_home: Option<HelpHome>,
     help_loaded: bool,
     help_unavailable: bool,
+    games_asking: bool,
+    games_failed: bool,
     help_article: Option<HelpArticle>,
     help_policy: Option<HelpPolicy>,
     help_results: Option<HelpResults>,
@@ -421,6 +436,8 @@ pub struct Surface {
     returning: Option<f64>,
     /// Scroll motion and position by section id.
     paged: BTreeMap<String, browse::RowPaging>,
+    /// The parts of this page and of its rows that were asked for, by cursor.
+    more_asked: BTreeSet<String>,
     reduce_motion: bool,
     /// What the pointer has brought up over the page.
     peek: peek::Peek,
@@ -490,6 +507,8 @@ impl Surface {
             profile_menu_open: false,
             tracks_panel_open: false,
             speed_panel_open: false,
+            volume: 100,
+            muted: false,
             pause: watch::PauseScreen::default(),
             downloads_open: false,
             download_scope_prefix: String::new(),
@@ -509,6 +528,8 @@ impl Surface {
             help_home: None,
             help_loaded: false,
             help_unavailable: false,
+            games_asking: false,
+            games_failed: false,
             help_article: None,
             help_policy: None,
             help_results: None,
@@ -541,6 +562,7 @@ impl Surface {
             trail: Vec::new(),
             returning: None,
             paged: BTreeMap::new(),
+            more_asked: BTreeSet::new(),
             reduce_motion: false,
             peek: peek::Peek::default(),
         }
@@ -887,7 +909,12 @@ impl Surface {
             }
         }
         match (self.face(), key) {
+            // The card over the picture has the keys while it is up.
+            (Face::Watch, _) if self.report.is_some() => Vec::new(),
             (Face::Watch, "Escape") => vec![Ask::Act(Action::Stop)],
+            (Face::Watch, "m") => self.does(Ask::Local(LocalMove::Mute)),
+            (Face::Watch, "ArrowUp") => self.does(Ask::Local(LocalMove::Louder(true))),
+            (Face::Watch, "ArrowDown") => self.does(Ask::Local(LocalMove::Louder(false))),
             (Face::Watch, " " | "k") => {
                 let playing = self
                     .play
@@ -899,7 +926,7 @@ impl Surface {
                     Action::Unpause
                 })]
             }
-            (Face::Watch, "ArrowLeft") => {
+            (Face::Watch, "ArrowLeft" | "j") => {
                 if self.is_live_stream() {
                     Vec::new()
                 } else {
@@ -908,7 +935,7 @@ impl Surface {
                     })]
                 }
             }
-            (Face::Watch, "ArrowRight") => {
+            (Face::Watch, "ArrowRight" | "l") => {
                 if self.is_live_stream() {
                     Vec::new()
                 } else {
@@ -1058,7 +1085,7 @@ impl Surface {
         }
         for page in &turn.pages {
             if let Some(screen) = WIRE.read::<Screen>(page.body.as_bytes()) {
-                self.screen = Some(screen);
+                self.turn_page(screen);
                 self.down = 0.0;
                 self.paged.clear();
                 self.forget_unanswered_facts();
@@ -1067,6 +1094,9 @@ impl Surface {
             }
         }
         for reply in &turn.replies {
+            if self.more_answered(reply) {
+                continue;
+            }
             if let Some(asks) = self
                 .profile_answered(reply)
                 .or_else(|| self.settings_answered(reply))
@@ -1276,6 +1306,25 @@ impl Surface {
                         id: format!("{NOTIFICATIONS_COUNT_PREFIX}{key}"),
                         path: "/v1/notifications/count".to_owned(),
                     });
+                }
+            } else if reply.request == GAMES_SCREEN_ID {
+                self.games_asking = false;
+                if self.route.as_ref().and_then(|r| r.screen) == Some(ScreenName::Games) {
+                    if (200..300).contains(&reply.status)
+                        && let Some(screen) = WIRE.read::<Screen>(&reply.body)
+                    {
+                        self.turn_page(screen);
+                        self.games_failed = false;
+                    } else {
+                        self.games_failed = true;
+                        self.screen = Some(Screen {
+                            name: ScreenName::Games,
+                            sections: Vec::new(),
+                            ttl_s: 0,
+                            refresh_on: Vec::new(),
+                            cursor: None,
+                        });
+                    }
                 }
             } else if reply.request == HELP_HOME_ID {
                 self.help_loaded = true;
@@ -1500,6 +1549,20 @@ impl Surface {
         if active_screen == Some(ScreenName::Search) {
             out_asks.extend(self.offer_titles());
         }
+        if active_screen == Some(ScreenName::Games)
+            && !self.games_asking
+            && !self.games_failed
+            && self
+                .screen
+                .as_ref()
+                .is_none_or(|screen| screen.name != ScreenName::Games)
+        {
+            self.games_asking = true;
+            out_asks.push(Ask::Read {
+                id: GAMES_SCREEN_ID.to_owned(),
+                path: "/v1/screens/games".to_owned(),
+            });
+        }
         if active_screen == Some(ScreenName::Help) && !self.help_loaded {
             self.help_loaded = true;
             out_asks.push(Ask::Read {
@@ -1633,6 +1696,10 @@ impl Surface {
                 self.notifications_loaded = false;
                 self.notifications_asking = false;
                 self.notifications_error = None;
+            }
+            if route.screen != Some(ScreenName::Games) {
+                self.games_asking = false;
+                self.games_failed = false;
             }
             if route.screen != Some(ScreenName::Help) {
                 self.help_article = None;
@@ -1944,6 +2011,15 @@ impl Surface {
         }
     }
 
+    /// How loud it is heard.
+    const fn heard(&self) -> u8 {
+        if self.muted { 0 } else { self.volume }
+    }
+
+    fn sound(&self) -> Vec<Ask> {
+        vec![Ask::Volume(self.heard())]
+    }
+
     /// What an ask from a part really does. Most are handed to the shell as they are; the ones
     /// that only move this surface are taken here, so a shell never sees them.
     fn does(&mut self, ask: Ask) -> Vec<Ask> {
@@ -1974,16 +2050,31 @@ impl Surface {
                 {
                     let across = sizes::across(self.last_window.get().wide) as usize;
                     let last = found.tiles.len().saturating_sub(across);
-                    self.paged.entry(section).or_default().step(
-                        on,
-                        across,
-                        last,
-                        self.reduce_motion,
-                    );
+                    let page = self.paged.entry(section.clone()).or_default();
+                    page.step(on, across, last, self.reduce_motion);
+                    let first = page.goes_to();
+                    return self.more_titles(&section, first, across);
                 }
                 Vec::new()
             }
             Ask::Local(LocalMove::Noop) => Vec::new(),
+            Ask::Local(LocalMove::Mute) => {
+                self.muted = !self.muted;
+                self.sound()
+            }
+            Ask::Local(LocalMove::Louder(up)) => {
+                let to = if up {
+                    self.volume.saturating_add(10).min(100)
+                } else {
+                    self.volume.saturating_sub(10)
+                };
+                self.does(Ask::Local(LocalMove::SoundAt(to)))
+            }
+            Ask::Local(LocalMove::SoundAt(to)) => {
+                self.volume = to.min(100);
+                self.muted = self.volume == 0;
+                self.sound()
+            }
             Ask::Go(address) => {
                 if address.starts_with(contract::address::TITLE) {
                     let here = self.place();
@@ -2032,6 +2123,7 @@ impl Surface {
                 self.tracks_panel_open = !self.tracks_panel_open;
                 if self.tracks_panel_open {
                     self.speed_panel_open = false;
+                    self.report = None;
                 }
                 Vec::new()
             }
@@ -2039,6 +2131,7 @@ impl Surface {
                 self.speed_panel_open = !self.speed_panel_open;
                 if self.speed_panel_open {
                     self.tracks_panel_open = false;
+                    self.report = None;
                 }
                 Vec::new()
             }
@@ -2865,7 +2958,8 @@ impl Surface {
             page.advance(now);
         }
         let mut asks = self.peek_tick(now);
-        let busy = self.tracks_panel_open || self.speed_panel_open;
+        asks.extend(self.more_rows());
+        let busy = self.tracks_panel_open || self.speed_panel_open || self.report.is_some();
         self.pause.tick(busy, now);
         if self.search.due().is_some_and(|at| at <= now) {
             asks.extend(self.search_now());
@@ -2984,6 +3078,133 @@ impl Surface {
                 other => other,
             })
             .collect()
+    }
+
+    /// Parse a strict `YYYY-MM-DD` calendar day, verifying month and leap-year day bounds.
+    pub(super) fn parse_iso_day(raw: &str) -> Option<(i32, u32, u32)> {
+        let mut parts = raw.trim().split('-');
+        let year_s = parts.next()?;
+        let month_s = parts.next()?;
+        let day_s = parts.next()?;
+        if parts.next().is_some()
+            || year_s.len() != 4
+            || month_s.len() != 2
+            || day_s.len() != 2
+            || !year_s.bytes().all(|b| b.is_ascii_digit())
+            || !month_s.bytes().all(|b| b.is_ascii_digit())
+            || !day_s.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let year: i32 = year_s.parse().ok()?;
+        let month: u32 = month_s.parse().ok()?;
+        let day: u32 = day_s.parse().ok()?;
+        let max_day = Self::days_in_month(year, month)?;
+        (1..=max_day).contains(&day).then_some((year, month, day))
+    }
+
+    fn days_in_month(year: i32, month: u32) -> Option<u32> {
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        Some(match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return None,
+        })
+    }
+
+    fn utc_today() -> (i32, u32, u32) {
+        let days = i64::try_from(now_ms() / 86_400_000).unwrap_or(0) + 719_468;
+        let (era, day) = (days.div_euclid(146_097), days.rem_euclid(146_097));
+        let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+        let of_year = day - (365 * year + year / 4 - year / 100);
+        let month = (5 * of_year + 2) / 153;
+        let d = (of_year - (153 * month + 2) / 5 + 1) as u32;
+        let m = if month < 10 { month + 3 } else { month - 9 } as u32;
+        let y = (year + era * 400 + i64::from(m <= 2)) as i32;
+        (y, m, d)
+    }
+
+    fn more_than_11_months_away(target: (i32, u32, u32), today: (i32, u32, u32)) -> bool {
+        let total_months = today.0 * 12 + (today.1 as i32 - 1) + 11;
+        let limit_year = total_months.div_euclid(12);
+        let limit_month = (total_months.rem_euclid(12) + 1) as u32;
+        let limit_day = today
+            .2
+            .min(Self::days_in_month(limit_year, limit_month).unwrap_or(28));
+        target > (limit_year, limit_month, limit_day)
+    }
+
+    /// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` (`en-GB`).
+    /// Returns empty when the day cannot be read, never the raw ISO text.
+    pub(super) fn format_iso_day(raw: &str) -> String {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        let Some((year, month, day)) = Self::parse_iso_day(raw) else {
+            return String::new();
+        };
+        format!("{day} {} {year}", MONTHS[(month - 1) as usize])
+    }
+
+    /// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` (`en-GB`) in the active
+    /// digit family. Returns empty when the day cannot be read, never the raw ISO text.
+    pub(super) fn readable_day(&self, raw: &str) -> String {
+        let formatted = Self::format_iso_day(raw);
+        if formatted.is_empty() {
+            formatted
+        } else {
+            self.in_digits(&formatted)
+        }
+    }
+
+    /// Format an upcoming release day (`YYYY-MM-DD`) as `"14 January"`, adding the year only when
+    /// it is more than 11 months after `today`. Returns `(formatted, includes_year)` or `None` when
+    /// the day cannot be read.
+    pub(super) fn readable_coming_day_from(
+        &self,
+        raw: &str,
+        today: (i32, u32, u32),
+    ) -> Option<(String, bool)> {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        let (year, month, day) = Self::parse_iso_day(raw)?;
+        let with_year = Self::more_than_11_months_away((year, month, day), today);
+        let month_name = MONTHS[(month - 1) as usize];
+        let plain = if with_year {
+            format!("{day} {month_name} {year}")
+        } else {
+            format!("{day} {month_name}")
+        };
+        Some((self.in_digits(&plain), with_year))
+    }
+
+    pub(super) fn readable_coming_day(&self, raw: &str) -> Option<(String, bool)> {
+        self.readable_coming_day_from(raw, Self::utc_today())
     }
 
     /// A wheel or a two finger drag on a page of rows, or on the title page over it.

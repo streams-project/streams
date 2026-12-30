@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use super::browse::Top;
 use super::door::{Arrival, Field, put_on};
 use super::watch::{CaptionBg, CaptionColor, CaptionSize, CaptionStyle};
-use super::{brand_name, focus, icons, label_text, on_window, privacy, profile};
+use super::{brand_name, focus, icons, label_text, maybe_text, on_window, privacy, profile};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -108,19 +108,10 @@ fn device_label(name: &str, word: &str, brand: &str) -> String {
         .to_owned()
 }
 
-/// The day a device was last seen, as the interface's language writes a day. Nothing for a session
-/// the server has no time for.
-fn last_seen(at_ms: u64, lang: &str) -> Option<String> {
-    if at_ms == 0 {
-        return None;
-    }
-    let day = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at_ms as f64));
-    let shape = js_sys::Object::new();
-    for (part, how) in [("day", "numeric"), ("month", "short"), ("year", "numeric")] {
-        let _ = js_sys::Reflect::set(&shape, &part.into(), &how.into());
-    }
-    let lang = if lang.is_empty() { "en" } else { lang };
-    Some(day.to_locale_date_string(lang, &shape).into())
+/// The day a device was last seen, as the interface's language writes a day (`en-GB` for `en`,
+/// full month name). Nothing for a session the server has no time for.
+fn last_seen(at_ms: u64, lang: &str, digits: &str) -> Option<String> {
+    super::words::moment_day(at_ms, lang, digits)
 }
 
 /// The places of these pages, in the order the menu lists them.
@@ -338,6 +329,14 @@ where
     }
 }
 
+/// The question itself. A question that names a television has a second form for every other device,
+/// under the same label with `_here` after it, and that one is asked wherever this server has it.
+fn asked(say: impl Fn(&str) -> Option<String>, prompt: &str) -> String {
+    say(&format!("{prompt}_here"))
+        .or_else(|| say(prompt))
+        .unwrap_or_default()
+}
+
 /// The question before something, in the place it was asked from. `grave` is for what cannot be
 /// taken back.
 #[component]
@@ -348,9 +347,10 @@ pub(super) fn ConfirmRow(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
+    let prompt = move || asked(|label| maybe_text(shared, label), prompt_key);
     view! {
-        <div class="settings-confirm" role="group" aria-label=move || label_text(shared, prompt_key)>
-            <p class="settings-confirm-text">{move || label_text(shared, prompt_key)}</p>
+        <div class="settings-confirm" role="group" aria-label=prompt>
+            <p class="settings-confirm-text">{prompt}</p>
             <div class="row-of-buttons">
                 <button class="solid" class:grave=grave type="button" on:click=move |_| on_confirm.run(())>
                     {move || label_text(shared, "common.done")}
@@ -810,9 +810,11 @@ pub fn Settings() -> impl IntoView {
             &label_text(shared, "help.device"),
             &brand_name(shared),
         );
-        let seen = shared
-            .lang
-            .with(|lang| last_seen(device.last_seen_ms, lang));
+        let seen = shared.lang.with(|lang| {
+            shared
+                .digits
+                .with(|digits| last_seen(device.last_seen_ms, lang, digits))
+        });
         let asking = move || confirm_device.with(|asked| asked.as_ref() == Some(&id.get_value()));
         view! {
             <li>
@@ -1432,5 +1434,19 @@ mod tests {
                 "{modifier} must follow .settings-card so its margin-top is not reset to 0"
             );
         }
+    }
+
+    #[test]
+    fn a_question_that_names_a_television_is_asked_in_its_other_form_where_there_is_one() {
+        use super::asked;
+        let mut words = english();
+        let label = "settings.sign_out_everywhere.ask";
+        words.remove(&format!("{label}_here"));
+        assert_eq!(asked(|key| words.get(key).cloned(), label), words[label]);
+        words.insert(format!("{label}_here"), "Sign out here?".into());
+        assert_eq!(
+            asked(|key| words.get(key).cloned(), label),
+            "Sign out here?"
+        );
     }
 }

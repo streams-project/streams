@@ -513,7 +513,10 @@ struct MacProfileSettings: SwiftUI.View {
 
     private func face(_ person: Profile, _ size: CGFloat) -> some SwiftUI.View {
         ProfileAvatar(
-            pictures: shell.pictures, profile: person, server: seen.server, size: size,
+            pictures: shell.pictures,
+            profile: macResolvedAvatarProfile(person, in: seen.profiles),
+            server: seen.server,
+            size: size,
             cornerRadius: size < 48 ? Corner.field / 2 : Corner.field
         )
     }

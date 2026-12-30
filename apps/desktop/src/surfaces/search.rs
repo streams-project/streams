@@ -6,11 +6,11 @@
 
 use std::time::Instant;
 
-use contract::screen::{Screen, SectionKind, Suggestions, Tile};
+use contract::screen::{ImageRole, Screen, SectionKind, Suggestions, Tile};
 
 use crate::host::Reply;
 
-use super::browse::{TILE_ART, image, title_address};
+use super::browse::{TILE_ART, image_with_role, title_address};
 use super::letters::wide_of;
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Spot, Touch};
 use super::{
@@ -431,8 +431,8 @@ fn named_tile(scene: &mut Scene, rect: Rect, tile: &Tile) {
             .touched(Touch::Does(Ask::Go(title_address(tile))))
             .saying(tile.name.clone()),
     );
-    if let Some(url) = image(tile, &TILE_ART) {
-        scene.add(Part::picture(rect, Corner::Card, url));
+    if let Some((url, role)) = image_with_role(&tile.images, &TILE_ART) {
+        scene.add(Part::picture(rect, Corner::Card, url).fitted(role == ImageRole::Poster));
     }
     // Under the name, and gone at the picture's middle.
     let foot = Rect::new(rect.x, rect.y + rect.high / 2.0, rect.wide, rect.high / 2.0);
@@ -686,8 +686,15 @@ mod tests {
             format!("width: {}; height: {};", px(FADE), px(NAME.0)),
             format!("h2 {{ margin-bottom: {}; }}", px(UNDER_HEADING)),
             format!("padding: 0 var(--edge) {};", px(FOOT)),
+            String::from(".page:has(> .search) { padding-top: 0; padding-bottom: 0; }"),
         ] {
             assert!(page.contains(&says), "the sheet does not say {says:?}");
         }
+        // Empty search renders `<section class="row offered">` under `<form class="search">`;
+        // `.page` must not apply row top-padding on top of `.search`'s `TOP` (`112px`).
+        assert!(
+            css.contains(".page:not(:has(> .hero)):not(:has(> .search)):has(> .row)"),
+            "search page must not double-pad top above offered recommendations"
+        );
     }
 }

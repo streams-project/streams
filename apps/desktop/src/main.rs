@@ -51,10 +51,12 @@ struct PartDTO: Decodable, Equatable {
     let scrimDir: String?
     let fromAlpha: Double?
     let toAlpha: Double?
+    let straight: Bool?
     let glyph: String?
     let drawing: String?
     let name: String?
     let keeps: Double?
+    let fit: Bool?
     let text: String?
     let url: String?
     let says: String?
@@ -135,20 +137,38 @@ struct FrameDTO: Decodable {
 let arrivalSeconds = 0.117
 
 /// A day of the calendar the way this language writes one, or nothing where the day is not one.
+/// Prefix `soon:` omits the year (`14 January`); all other days include day, full month, and year
+/// (`29 December 2026`). Bare `en` formats as `en-GB`.
 func dayWords(_ day: String, lang: String) -> String? {
+    let omitYear = day.hasPrefix("soon:")
+    let raw = omitYear ? String(day.dropFirst(5)) : day
     let read = DateFormatter()
     read.locale = Locale(identifier: "en_US_POSIX")
     read.timeZone = TimeZone(identifier: "UTC")
     read.dateFormat = "yyyy-MM-dd"
     // A moment, in milliseconds, is the day it was where the viewer is.
-    let moment = Double(day).map { Date(timeIntervalSince1970: $0 / 1000) }
-    guard let date = moment ?? read.date(from: day) else { return nil }
+    let moment = omitYear ? nil : Double(raw).map { Date(timeIntervalSince1970: $0 / 1000) }
+    guard let date = moment ?? read.date(from: raw) else { return nil }
     let write = DateFormatter()
-    write.locale = Locale(identifier: lang)
+    let trimmed = lang.trimmingCharacters(in: .whitespacesAndNewlines)
+    let base = trimmed.isEmpty || trimmed.lowercased() == "en" ? "en-GB" : trimmed
+    let localeId = base.lowercased().hasPrefix("ar") ? "\(base)@numbers=arab" : base
+    write.locale = Locale(identifier: localeId)
     write.calendar = Calendar(identifier: .gregorian)
     write.timeZone = moment == nil ? read.timeZone : .current
-    write.setLocalizedDateFormatFromTemplate("dMMMyyyy")
+    write.setLocalizedDateFormatFromTemplate(omitYear ? "dMMMM" : "dMMMMyyyy")
     return write.string(from: date)
+}
+
+func resolveDayText(_ text: String?, day: String?, lang: String) -> String? {
+    guard let day else { return text }
+    guard let formatted = dayWords(day, lang: lang) else { return nil }
+    if let text, let start = text.firstIndex(of: "\u{2068}"), let end = text[start...].firstIndex(of: "\u{2069}") {
+        var out = text
+        out.replaceSubrange(text.index(after: start)..<end, with: formatted)
+        return out
+    }
+    return formatted
 }
 
 func nsColor(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
@@ -737,6 +757,8 @@ func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color:
             let at = NSRange(location: stretch[0], length: stretch[1])
             if stretch[2] == 1 {
                 out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, ink: markedColor.cgColor], range: at)
+            } else if stretch[2] == 2 {
+                out.addAttributes([ink: markedColor.cgColor], range: at)
             } else {
                 out.addAttributes([.font: brandFont(size, 600), ink: markedColor.cgColor], range: at)
             }
@@ -1436,7 +1458,10 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             // Eased at both ends: a straight ramp stops dead, and the eye reads the stop as an edge.
             let steps = 6
             var stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
-            var inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
+            var inks = stops.map { t -> NSColor in
+                let factor = (part.straight == true) ? (1.0 - t) : (0.5 + 0.5 * cos(.pi * t))
+                return nsColor(part.color, alpha: toA + (fromA - toA) * factor)
+            }
             if part.scrimDir == "glow" {
                 stops = washStops.map { $0.at }
                 inks = washStops.map { nsColor(part.color, alpha: fromA * $0.strength) }
@@ -1493,11 +1518,11 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 }
                 let iw = img.size.width
                 let ih = img.size.height
-                let scale = max(rect.width / iw, rect.height / ih)
+                let scale = (part.fit == true) ? min(rect.width / iw, rect.height / ih) : max(rect.width / iw, rect.height / ih)
                 let dw = iw * scale
                 let dh = ih * scale
                 let dx = rect.minX + (rect.width - dw) * 0.5
-                let dy = rect.minY + (rect.height - dh) * CGFloat(part.keeps ?? 0.5)
+                let dy = rect.minY + (rect.height - dh) * CGFloat((part.fit == true) ? 0.5 : (part.keeps ?? 0.5))
                 var xf = AffineTransform()
                 xf.translate(x: dx, y: dy + dh)
                 xf.scale(x: 1.0, y: -1.0)
@@ -1527,7 +1552,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let tx = frame.rtl ? box.minX - gap - tw : box.maxX + gap
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
-            if let str = part.day.flatMap({ dayWords($0, lang: frame.lang) }) ?? part.text, !str.isEmpty {
+            if let str = resolveDayText(part.text, day: part.day, lang: frame.lang), !str.isEmpty {
                 drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":
@@ -2190,6 +2215,8 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 // for the light over the pages of signing in the stops it has there.
                 let falls: Vec<(f64, f64)> = if *dir == ScrimDir::Glow {
                     vec![(0.0, 1.0), (0.38, 0.476), (0.68, 0.119), (0.88, 0.0)]
+                } else if part.straight {
+                    vec![(0.0, 1.0), (1.0, 0.0)]
                 } else {
                     (0..=8_u32)
                         .map(|step| {
@@ -2261,10 +2288,15 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 if !resolved.is_empty() {
                     let clip_id = format!("clip-{idx}");
                     let href = escape_xml(&resolved);
+                    let ratio = if part.fit {
+                        "xMidYMid meet"
+                    } else {
+                        "xMidYMid slice"
+                    };
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
-                            r#"<defs><clipPath id="{clip_id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}"/></clipPath></defs><image href="{href}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip_id})"/>"#,
+                            r#"<defs><clipPath id="{clip_id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}"/></clipPath></defs><image href="{href}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="{ratio}" clip-path="url(#{clip_id})"/>"#,
                             part.rect.x,
                             part.rect.y,
                             part.rect.wide,
@@ -2535,6 +2567,7 @@ fn scene_to_painter_json(
                     "scrimDir": scrim_dir_name(*dir),
                     "fromAlpha": from_alpha,
                     "toAlpha": to_alpha,
+                    "straight": part.straight,
                     "interactive": false,
                     "focused": false,
                     "focusColor": focus_color,
@@ -2584,6 +2617,7 @@ fn scene_to_painter_json(
                     "url": palette.resolve_picture_url(url),
                     "turn": part.turn,
                     "keeps": part.keeps,
+                    "fit": part.fit,
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,
@@ -2621,7 +2655,16 @@ fn scene_to_painter_json(
                     "spaced": spaced,
                     "marked": marked
                         .iter()
-                        .map(|stretch| [stretch.from, stretch.long, usize::from(stretch.link)])
+                        .map(|stretch| {
+                            let kind = if stretch.link {
+                                1
+                            } else if stretch.plain {
+                                2
+                            } else {
+                                0
+                            };
+                            [stretch.from, stretch.long, kind]
+                        })
                         .collect::<Vec<_>>(),
                     "ticket": ticket.as_ref().map(ticket_json),
                     "align": match align {
@@ -2951,6 +2994,7 @@ fn dispatch(
                     surface.set_downloads(map_saved(sink.adapter.list(&scope)));
                 }
             }
+            Ask::Volume(percent) => host.volume(u32::from(percent)),
             Ask::SaveFile { name, text } => {
                 surface.file_saved(desktop::save_file(&name, &text));
             }

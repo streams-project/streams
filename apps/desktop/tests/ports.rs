@@ -455,6 +455,161 @@ fn subprocess_player_launches_seeks_pauses_resumes_and_cleans_up_mock_binary() {
     assert!(logged.contains("-ss 42.500 -i https://cdn.example/movie.mp4"));
 }
 
+#[cfg(unix)]
+#[test]
+fn ffplay_retries_http_hls_and_delivers_first_frame_when_paused_while_starting() {
+    use contract::driver::DriverEvent;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::{Arc, Mutex};
+
+    let hls_args = SubprocessPlayer::build_args(
+        PlayerBackend::Ffplay,
+        "https://cdn.example/master.m3u8",
+        &BTreeMap::new(),
+        0,
+        100,
+        None,
+    );
+    assert!(hls_args.windows(2).any(|w| w == ["-reconnect", "1"]));
+    assert!(hls_args.windows(2).any(|w| w == ["-seg_max_retry", "3"]));
+    let local_args = SubprocessPlayer::build_args(
+        PlayerBackend::Ffplay,
+        "file:///tmp/offline.mp4",
+        &BTreeMap::new(),
+        0,
+        100,
+        None,
+    );
+    assert!(!local_args.contains(&String::from("-reconnect")));
+    assert!(!local_args.contains(&String::from("-seg_max_retry")));
+
+    let dir = folder("ffplay-pause-starting");
+    let mock_bin = dir.join("mock-ffplay");
+    let script = "#!/bin/sh\nsleep 0.15\necho '  Duration: 00:10:00.00, start: 0.000000' >&2\necho '   0.25 A-V:  0.000 fd=   0 aq=   10KB vq=   10KB sq=    0B' >&2\nexec sleep 30\n";
+    std::fs::write(&mock_bin, script).expect("write mock ffplay");
+    std::fs::set_permissions(&mock_bin, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod mock ffplay");
+
+    let mut player = SubprocessPlayer::detect_with(mock_bin.to_str(), None);
+    let events: Arc<Mutex<Vec<(u32, DriverEvent)>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    player.listen(Box::new(move |generation, ev| {
+        sink.lock().unwrap().push((generation, ev));
+    }));
+
+    player.command(DriverCommand::Open {
+        url: String::from("https://cdn.example/master.m3u8"),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation: 7,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    // Pause arrives while ffplay is still probing before FirstFrame.
+    player.command(DriverCommand::Pause);
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < deadline {
+        let got_first = events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(g, ev)| *g == 7 && matches!(ev, DriverEvent::FirstFrame));
+        if got_first && !player.is_running() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    let seen = events.lock().unwrap().clone();
+    assert!(
+        seen.iter()
+            .any(|(g, ev)| *g == 7 && matches!(ev, DriverEvent::FirstFrame)),
+        "ffplay must emit FirstFrame before stopping on early Pause so Core clears start deadline; got {seen:?}"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|(_, ev)| matches!(ev, DriverEvent::Error { .. })),
+        "early Pause must not report a network error; got {seen:?}"
+    );
+    assert!(
+        !player.is_running(),
+        "ffplay must stop once paused after FirstFrame"
+    );
+}
+
+#[test]
+fn pick_hls_variant_selects_single_muxed_variant_and_preserves_separate_audio_masters() {
+    let master = "\
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+url_0/hd.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=246440,RESOLUTION=320x184
+url_2/ld.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=6221600,RESOLUTION=1920x1080
+url_8/fhd.m3u8
+";
+    assert_eq!(
+        desktop::pick_hls_variant("https://cdn.example/show/master.m3u8", master, None, None)
+            .as_deref(),
+        Some("https://cdn.example/show/url_0/hd.m3u8")
+    );
+    assert_eq!(
+        desktop::pick_hls_variant(
+            "https://cdn.example/show/master.m3u8",
+            master,
+            Some(1080),
+            None
+        )
+        .as_deref(),
+        Some("https://cdn.example/show/url_8/fhd.m3u8")
+    );
+    assert_eq!(
+        desktop::pick_hls_variant(
+            "https://cdn.example/show/master.m3u8",
+            master,
+            Some(360),
+            None
+        )
+        .as_deref(),
+        Some("https://cdn.example/show/url_2/ld.m3u8")
+    );
+
+    // Separate audio renditions stay on the master playlist so audio is never dropped.
+    let split_audio = "\
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\",URI=\"audio/en.m3u8\"
+#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,AUDIO=\"a\"
+video/720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO=\"a\"
+video/1080.m3u8
+";
+    assert_eq!(
+        desktop::pick_hls_variant(
+            "https://cdn.example/show/master.m3u8",
+            split_audio,
+            None,
+            None
+        ),
+        None
+    );
+
+    // Unsafe non-HTTP(S) URIs inside a playlist are rejected.
+    let hostile = "\
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360
+file:///etc/passwd
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720
+file:///etc/hosts
+";
+    assert_eq!(
+        desktop::pick_hls_variant("https://cdn.example/show/master.m3u8", hostile, None, None),
+        None
+    );
+}
+
 #[test]
 fn parse_mpv_ipc_line_decodes_position_tracks_end_and_error_events() {
     use contract::driver::{DriverEvent, ErrorClass};

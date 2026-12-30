@@ -12,6 +12,7 @@ struct MacNotificationsView: SwiftUI.View {
     @State private var cursor: String?
     @State private var loading = false
     @State private var failed = false
+    @State private var failedStatus: Int?
 
     init(shell: Shell, seen: Seen, seedItems: [NoticeItem]? = nil) {
         self.shell = shell
@@ -50,7 +51,8 @@ struct MacNotificationsView: SwiftUI.View {
                     message(macFallbackWord(seen, "say.loading", "Loading"))
                 } else if failed {
                     VStack(spacing: 12) {
-                        Text(macFallbackWord(seen, seen.offline ? "problem.offline.help" : "problem-failed", "Unable to load notifications."))
+                        let key = macNoticeErrorKey(status: failedStatus, offline: seen.offline)
+                        Text(macFallbackWord(seen, key, "Unable to load notifications."))
                             .brand(16, 400)
                             .foregroundStyle(Muted)
                             .multilineTextAlignment(.center)
@@ -72,11 +74,14 @@ struct MacNotificationsView: SwiftUI.View {
             .padding(.bottom, 64)
             .frame(maxWidth: .infinity)
         }
+        .scrollIndicators(.never)
+        .scrollContentBackground(.hidden)
         .task(id: seen.active) {
             guard !seeded else { return }
             items = []
             cursor = nil
             failed = false
+            failedStatus = nil
             loading = false
             if seen.active != nil { await readPage(nil) }
         }
@@ -116,7 +121,7 @@ struct MacNotificationsView: SwiftUI.View {
                 ZStack {
                     Raised
                     if let url = wide(item.tile.images) ?? tall(item.tile.images) {
-                        Art(shell.pictures, url, box: CGSize(width: 136, height: 76.5))
+                        Art(shell.pictures, url, box: CGSize(width: 136, height: 76.5), fit: url == macPosterOnly(item.tile))
                     }
                 }
                 .frame(width: 136, height: 76.5)
@@ -129,8 +134,11 @@ struct MacNotificationsView: SwiftUI.View {
                     Text(item.tile.name).line(17, item.unread ? 600 : 500, high: 24)
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(item.date.rawValue).line(13, 400, high: 20)
-                        .foregroundStyle(Muted)
+                    let day = macFormatDay(item.date.rawValue, language: seen.language)
+                    if !day.isEmpty {
+                        Text(day).line(13, 400, high: 20)
+                            .foregroundStyle(Muted)
+                    }
                 }
                 .padding(.leading, 20)
                 .padding(.trailing, 20)
@@ -171,6 +179,7 @@ struct MacNotificationsView: SwiftUI.View {
         guard !loading else { return }
         loading = true
         failed = false
+        failedStatus = nil
         var path = "/v1/notifications"
         if let after {
             var address = URLComponents()
@@ -178,11 +187,12 @@ struct MacNotificationsView: SwiftUI.View {
             address.queryItems = [URLQueryItem(name: "cursor", value: after)]
             path = address.string ?? path
         }
-        let raw = await shell.read(path)
+        let (status, raw) = await shell.askStatus(path)
         guard !Task.isCancelled else { return }
         defer { loading = false }
-        guard let raw, let feed = try? Notifications(serializedBytes: raw) else {
+        guard (200...299).contains(status), let feed = try? Notifications(serializedBytes: raw) else {
             failed = true
+            failedStatus = status
             return
         }
         if after != nil {
@@ -193,5 +203,73 @@ struct MacNotificationsView: SwiftUI.View {
         }
         cursor = feed.hasMore_p && feed.hasCursor && !feed.cursor.isEmpty && feed.cursor != after ? feed.cursor : nil
     }
+}
+
+/// Error copy key for notifications load failures: transport status 0 (dropped connection) uses the
+/// same offline message as Web and Desktop even before `seen.offline` updates.
+func macNoticeErrorKey(status: Int?, offline: Bool) -> String {
+    (status == 0 || offline) ? "problem.offline.help" : "problem-failed"
+}
+
+/// Locale for calendar dates: bare `en` (or empty) formats the British way (`en-GB`).
+func macDateLocale(_ language: String) -> Locale {
+    let trimmed = language.trimmingCharacters(in: .whitespacesAndNewlines)
+    let id = trimmed.isEmpty || trimmed.lowercased() == "en" ? "en-GB" : trimmed
+    return Locale(identifier: id)
+}
+
+private func macParseIsoDay(_ raw: String) -> (year: Int, month: Int, day: Int, date: Date, calendar: Calendar)? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = trimmed.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3,
+          parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+          let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+          (1...12).contains(month), (1...31).contains(day) else {
+        return nil
+    }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    let components = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: year, month: month, day: day)
+    guard components.isValidDate, let date = calendar.date(from: components) else {
+        return nil
+    }
+    return (year, month, day, date, calendar)
+}
+
+/// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` (`en-GB` for `en`, full month)
+/// in the viewer's language and digits. Returns `""` when the day cannot be read.
+func macFormatDay(_ raw: String, language: String) -> String {
+    guard let parsed = macParseIsoDay(raw) else { return "" }
+    let formatter = DateFormatter()
+    formatter.calendar = parsed.calendar
+    formatter.timeZone = parsed.calendar.timeZone
+    formatter.locale = macDateLocale(language)
+    formatter.setLocalizedDateFormatFromTemplate("dMMMMyyyy")
+    return number(formatter.string(from: parsed.date))
+}
+
+/// Format an upcoming release day (`YYYY-MM-DD`) as `"14 January"`, adding the year only when it
+/// is more than 11 months after `today`. Returns `""` when the day cannot be read.
+func macComingDay(_ raw: String, language: String, today: Date = Date()) -> String {
+    guard let parsed = macParseIsoDay(raw) else { return "" }
+    let now = parsed.calendar.dateComponents([.year, .month, .day], from: today)
+    let ny = now.year ?? 1970, nm = now.month ?? 1, nd = now.day ?? 1
+    let totalMonths = ny * 12 + (nm - 1) + 11
+    let ly = totalMonths >= 0 ? totalMonths / 12 : (totalMonths - 11) / 12
+    let lm = ((totalMonths % 12) + 12) % 12 + 1
+    let maxLimitDay = parsed.calendar.range(
+        of: .day,
+        in: .month,
+        for: parsed.calendar.date(from: DateComponents(year: ly, month: lm, day: 1))!
+    )?.count ?? 28
+    let ld = min(nd, maxLimitDay)
+    let includeYear = (parsed.year, parsed.month, parsed.day) > (ly, lm, ld)
+
+    let formatter = DateFormatter()
+    formatter.calendar = parsed.calendar
+    formatter.timeZone = parsed.calendar.timeZone
+    formatter.locale = macDateLocale(language)
+    formatter.setLocalizedDateFormatFromTemplate(includeYear ? "dMMMMyyyy" : "dMMMM")
+    return number(formatter.string(from: parsed.date))
 }
 

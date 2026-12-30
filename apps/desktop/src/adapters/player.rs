@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::driver::{DriverCommand, DriverEvent, ErrorClass, Track};
+use tokio::runtime::Handle;
 
 use crate::ports::{DriverReport, Player};
 
@@ -68,9 +69,12 @@ struct ActiveSource {
 pub struct SubprocessPlayer {
     backend: Option<(PlayerBackend, PathBuf)>,
     active: Option<ActiveSource>,
-    child: Option<Child>,
+    child: Option<Arc<Mutex<Option<Child>>>>,
     ipc_socket: Option<PathBuf>,
     ipc_stop: Option<Arc<AtomicBool>>,
+    first_frame_seen: Arc<AtomicBool>,
+    pause_on_first_frame: Arc<AtomicBool>,
+    runtime: Option<Handle>,
     report: Option<Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>>,
     last_launch_args: Option<Vec<String>>,
     last_error: Option<String>,
@@ -100,6 +104,16 @@ impl SubprocessPlayer {
         Self::detect_with(env_bin.as_deref(), std::env::var_os("PATH").as_deref())
     }
 
+    /// Detect `STREAMS_DESKTOP_PLAYER_BIN`, then `mpv`, then `ffplay` in `PATH`, attaching a
+    /// Tokio runtime handle so `ffplay` can select a single variant from multivariant HLS master
+    /// playlists instead of downloading segments from every bitrate variant before Frame #1.
+    #[must_use]
+    pub fn detect_with_runtime(runtime: Handle) -> Self {
+        let mut player = Self::detect();
+        player.runtime = Some(runtime);
+        player
+    }
+
     /// Construct a player from an explicit binary path and backend flavor.
     #[must_use]
     pub fn with_binary(backend: PlayerBackend, program: impl Into<PathBuf>) -> Self {
@@ -109,6 +123,9 @@ impl SubprocessPlayer {
             child: None,
             ipc_socket: None,
             ipc_stop: None,
+            first_frame_seen: Arc::new(AtomicBool::new(false)),
+            pause_on_first_frame: Arc::new(AtomicBool::new(false)),
+            runtime: None,
             report: None,
             last_launch_args: None,
             last_error: None,
@@ -151,6 +168,9 @@ impl SubprocessPlayer {
             child: None,
             ipc_socket: None,
             ipc_stop: None,
+            first_frame_seen: Arc::new(AtomicBool::new(false)),
+            pause_on_first_frame: Arc::new(AtomicBool::new(false)),
+            runtime: None,
             report: None,
             last_launch_args: None,
             last_error: Some(reason),
@@ -190,12 +210,22 @@ impl SubprocessPlayer {
 
     /// True if a child player process is currently alive.
     pub fn is_running(&mut self) -> bool {
-        let Some(child) = self.child.as_mut() else {
+        let Some(slot) = self.child.as_ref() else {
+            return false;
+        };
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(child) = guard.as_mut() else {
+            drop(guard);
+            self.child = None;
             return false;
         };
         match child.try_wait() {
             Ok(None) => true,
             Ok(Some(_)) | Err(_) => {
+                *guard = None;
+                drop(guard);
                 self.child = None;
                 false
             }
@@ -259,10 +289,17 @@ impl SubprocessPlayer {
     }
 
     fn stop_child(&mut self) {
+        self.pause_on_first_frame.store(false, Ordering::Relaxed);
+        self.first_frame_seen.store(false, Ordering::Relaxed);
         if let Some(stop) = self.ipc_stop.take() {
             stop.store(true, Ordering::Relaxed);
         }
-        if let Some(mut child) = self.child.take() {
+        if let Some(slot) = self.child.take()
+            && let Some(mut child) = slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -342,7 +379,12 @@ impl SubprocessPlayer {
                 } else {
                     None
                 };
-                self.child = Some(child);
+                let child_slot = Arc::new(Mutex::new(Some(child)));
+                self.child = Some(Arc::clone(&child_slot));
+                let first_frame_seen = Arc::new(AtomicBool::new(false));
+                let pause_on_first_frame = Arc::new(AtomicBool::new(false));
+                self.first_frame_seen = Arc::clone(&first_frame_seen);
+                self.pause_on_first_frame = Arc::clone(&pause_on_first_frame);
                 if let Some(active) = self.active.as_mut() {
                     active.started_at = Some(Instant::now());
                     active.paused = false;
@@ -357,7 +399,15 @@ impl SubprocessPlayer {
                     && let Some(report) = self.report.clone()
                 {
                     let stop = Arc::new(AtomicBool::new(false));
-                    spawn_ffplay_stderr_listener(stderr, generation, report, Arc::clone(&stop));
+                    spawn_ffplay_stderr_listener(
+                        stderr,
+                        generation,
+                        report,
+                        Arc::clone(&stop),
+                        first_frame_seen,
+                        pause_on_first_frame,
+                        child_slot,
+                    );
                     self.ipc_stop = Some(stop);
                 }
                 self.ipc_socket = ipc_socket;
@@ -421,11 +471,25 @@ impl Player for SubprocessPlayer {
                 headers,
                 start_at_ms,
                 generation,
+                max_height,
+                max_bitrate,
                 ..
             } => {
+                let effective_url = if self
+                    .backend
+                    .as_ref()
+                    .is_some_and(|(kind, _)| *kind == PlayerBackend::Ffplay)
+                    && let Some(rt) = &self.runtime
+                    && is_http_hls_url(&url)
+                {
+                    resolve_ffplay_hls_variant(rt, &url, &headers, max_height, max_bitrate)
+                        .unwrap_or(url)
+                } else {
+                    url
+                };
                 self.active = Some(ActiveSource {
                     generation,
-                    url,
+                    url: effective_url,
                     headers,
                     position_ms: start_at_ms,
                     paused: false,
@@ -453,14 +517,16 @@ impl Player for SubprocessPlayer {
                 }
             }
             DriverCommand::Play => {
+                self.pause_on_first_frame.store(false, Ordering::Relaxed);
                 let is_paused = self.active.as_ref().is_some_and(|a| a.paused);
                 let running = self.is_running();
                 if is_paused
                     && running
-                    && Self::try_mpv_ipc(
-                        self.ipc_socket.as_deref(),
-                        "{\"command\":[\"set_property\",\"pause\",false]}\n",
-                    )
+                    && (!self.first_frame_seen.load(Ordering::Relaxed)
+                        || Self::try_mpv_ipc(
+                            self.ipc_socket.as_deref(),
+                            "{\"command\":[\"set_property\",\"pause\",false]}\n",
+                        ))
                 {
                     if let Some(active) = self.active.as_mut() {
                         active.paused = false;
@@ -488,6 +554,23 @@ impl Player for SubprocessPlayer {
                         if let Some(active) = self.active.as_mut() {
                             active.paused = true;
                         }
+                        return;
+                    }
+                    // If `ffplay` has not reached FirstFrame yet, let it emit FirstFrame before
+                    // stopping it so Core transitions `Starting -> Paused` and clears its start
+                    // deadline instead of timing out with `error.no_source`.
+                    if running
+                        && self.report.is_some()
+                        && self
+                            .backend
+                            .as_ref()
+                            .is_some_and(|(k, _)| *k == PlayerBackend::Ffplay)
+                        && !self.first_frame_seen.load(Ordering::Relaxed)
+                    {
+                        if let Some(active) = self.active.as_mut() {
+                            active.paused = true;
+                        }
+                        self.pause_on_first_frame.store(true, Ordering::Relaxed);
                         return;
                     }
                     if let Some(active) = self.active.as_mut() {
@@ -606,6 +689,126 @@ fn is_safe_media_target(raw: &str) -> bool {
     }
 }
 
+fn is_http_hls_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return false;
+    }
+    let path = lower.split(['?', '#']).next().unwrap_or("");
+    path.ends_with(".m3u8")
+}
+
+/// Select a single muxed variant playlist URL from an HLS multivariant master manifest so
+/// `ffplay` opens one stream instead of sequentially downloading segments from every variant
+/// during `avformat_find_stream_info` (which otherwise takes 6–16+ s under concurrency and trips
+/// Core's start deadline).
+///
+/// Returns `None` for non-master playlists, playlists with separate `#EXT-X-MEDIA:TYPE=AUDIO`
+/// renditions (which need the master playlist for audio muxing), or unsafe non-HTTP(S) URIs.
+#[must_use]
+pub fn pick_hls_variant(
+    master_url: &str,
+    manifest: &str,
+    max_height: Option<u32>,
+    max_bitrate: Option<u32>,
+) -> Option<String> {
+    let base = reqwest::Url::parse(master_url).ok()?;
+    let mut variants: Vec<(u64, Option<u32>, String)> = Vec::new();
+    let mut pending: Option<(u64, Option<u32>)> = None;
+
+    for raw_line in manifest.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("#EXT-X-MEDIA:") && line.to_ascii_uppercase().contains("TYPE=AUDIO") {
+            return None;
+        }
+        if let Some(attrs) = line.strip_prefix("#EXT-X-STREAM-INF:") {
+            let mut bandwidth = 0_u64;
+            let mut height = None;
+            for part in attrs.split(',') {
+                let part = part.trim();
+                if let Some(val) = part.strip_prefix("BANDWIDTH=") {
+                    if let Ok(bw) = val.trim().parse::<u64>() {
+                        bandwidth = bw;
+                    }
+                } else if let Some(val) = part.strip_prefix("RESOLUTION=")
+                    && let Some((_, h)) = val.trim().split_once(['x', 'X'])
+                    && let Ok(parsed) = h.parse::<u32>()
+                {
+                    height = Some(parsed);
+                }
+            }
+            pending = Some((bandwidth, height));
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some((bandwidth, height)) = pending.take()
+            && let Ok(resolved) = base.join(line)
+            && matches!(resolved.scheme(), "http" | "https")
+        {
+            variants.push((bandwidth, height, resolved.to_string()));
+        }
+    }
+
+    if variants.len() < 2 {
+        return None;
+    }
+
+    let h_cap = max_height.unwrap_or(1080);
+    let bw_cap = max_bitrate.map_or(
+        if max_height.is_some() {
+            u64::MAX
+        } else {
+            4_000_000
+        },
+        u64::from,
+    );
+
+    let best_in_cap = variants
+        .iter()
+        .filter(|(bw, h, _)| h.is_none_or(|px| px <= h_cap) && *bw <= bw_cap)
+        .max_by_key(|(bw, h, _)| (*bw, h.unwrap_or(0)));
+
+    let chosen = best_in_cap.or_else(|| variants.iter().min_by_key(|(bw, _, _)| *bw))?;
+    Some(chosen.2.clone())
+}
+
+fn resolve_ffplay_hls_variant(
+    runtime: &Handle,
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    max_height: Option<u32>,
+    max_bitrate: Option<u32>,
+) -> Option<String> {
+    let url = url.to_owned();
+    let headers = headers.clone();
+    runtime.block_on(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .ok()?;
+        let mut req = client.get(&url);
+        for (k, v) in &headers {
+            req = req.header(k, v);
+        }
+        let resp = req.send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let final_url = resp.url().to_string();
+        let bytes = resp.bytes().await.ok()?;
+        if bytes.len() > 128 * 1024 {
+            return None;
+        }
+        let manifest = std::str::from_utf8(&bytes).ok()?;
+        pick_hls_variant(&final_url, manifest, max_height, max_bitrate)
+    })
+}
+
 fn clean_header_part(raw: &str) -> String {
     raw.chars()
         .filter(|&c| c != '\r' && c != '\n' && c != '\0')
@@ -691,6 +894,20 @@ fn build_ffplay_args(
         String::from("-loglevel"),
         String::from("info"),
     ];
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        args.extend([
+            String::from("-reconnect"),
+            String::from("1"),
+            String::from("-reconnect_streamed"),
+            String::from("1"),
+            String::from("-reconnect_delay_max"),
+            String::from("2"),
+        ]);
+        if lower.contains(".m3u8") {
+            args.extend([String::from("-seg_max_retry"), String::from("3")]);
+        }
+    }
     if start_at_ms > 0 {
         args.push(String::from("-ss"));
         args.push(format_seconds(start_at_ms));
@@ -957,6 +1174,9 @@ fn spawn_ffplay_stderr_listener(
     generation: u32,
     report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
     stop: Arc<AtomicBool>,
+    first_frame_seen: Arc<AtomicBool>,
+    pause_on_first_frame: Arc<AtomicBool>,
+    child_slot: Arc<Mutex<Option<Child>>>,
 ) {
     use std::io::Read as _;
 
@@ -989,6 +1209,7 @@ fn spawn_ffplay_stderr_listener(
                 let time_ms = raw_time_ms.saturating_sub(start_offset_ms);
                 if !first_frame_sent {
                     first_frame_sent = true;
+                    first_frame_seen.store(true, Ordering::Relaxed);
                     report(generation, DriverEvent::FirstFrame);
                 }
                 let bucket = time_ms / 250;
@@ -1003,6 +1224,17 @@ fn spawn_ffplay_stderr_listener(
                             has_picture: video_width.map(|_| true),
                         },
                     );
+                }
+                if pause_on_first_frame.swap(false, Ordering::Relaxed) {
+                    stop.store(true, Ordering::Relaxed);
+                    if let Some(mut child) = child_slot
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take()
+                    {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
                 }
             }
         };

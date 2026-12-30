@@ -151,21 +151,16 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         }
 
         scene.add(Part::plate(art, Ink::Raised, Corner::Card));
-        if let Some(url) = [
-            ImageRole::Still,
-            ImageRole::Backdrop,
-            ImageRole::Poster,
-            ImageRole::Art,
-        ]
-        .iter()
-        .find_map(|role| {
-            item.tile
-                .images
-                .iter()
-                .find(|img| img.role == *role)
-                .map(|img| img.url.clone())
-        }) {
-            scene.add(Part::picture(art, Corner::Card, url));
+        if let Some((url, role)) = super::browse::image_with_role(
+            &item.tile.images,
+            &[
+                ImageRole::Still,
+                ImageRole::Backdrop,
+                ImageRole::Poster,
+                ImageRole::Art,
+            ],
+        ) {
+            scene.add(Part::picture(art, Corner::Card, url).fitted(role == ImageRole::Poster));
         }
 
         let kind = kind_label(item.kind)
@@ -195,16 +190,19 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             if item.unread { 600 } else { 500 },
         ));
         at += 24.0;
-        scene.add(
-            Part::words(
-                Rect::new(text_x, at, text_w, 20.0),
-                Ink::Muted,
-                surface.in_digits(item.date.as_str()),
-                13.0,
-                400,
-            )
-            .on_day(item.date.as_str()),
-        );
+        let day = surface.readable_day(item.date.as_str());
+        if !day.is_empty() {
+            scene.add(
+                Part::words(
+                    Rect::new(text_x, at, text_w, 20.0),
+                    Ink::Muted,
+                    day,
+                    13.0,
+                    400,
+                )
+                .on_day(item.date.as_str()),
+            );
+        }
         y += high;
     }
 
@@ -361,6 +359,14 @@ mod tests {
         assert!(scene.says(&book["notifications.title"]));
         assert!(scene.says(&book["notification.new_arrival"]));
         assert!(scene.says("Solaris Dawn"));
+        assert!(scene.says("27 December 2026"));
+        assert!(!scene.says("2026-12-27"));
+        assert_eq!(surface.readable_day("2026-13-40"), "");
+        assert_eq!(surface.readable_day("not-a-date"), "");
+        assert!(scene.parts.iter().any(|part| matches!(
+            &part.mark,
+            super::super::scene::Mark::Words { day: Some(day), .. } if day == "2026-12-27"
+        )));
         assert!(scene.says(&book["common.next"]));
         assert!(scene.outside().is_empty());
 

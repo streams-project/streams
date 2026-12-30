@@ -719,7 +719,7 @@ fn wall(surface: &Surface, scene: &mut Scene) {
     let whole = Rect::new(0.0, 0.0, wide, high);
     scene.add(Part::plate(whole, Ink::Background, Corner::Square).opacity(0.52));
     let shade = |rect: Rect, dir: ScrimDir, from: f64| {
-        Part::scrim(rect, Ink::Background, Corner::Square, dir, from, 0.0)
+        Part::scrim(rect, Ink::Background, Corner::Square, dir, from, 0.0).straight()
     };
     scene.add(shade(
         Rect::new(0.0, 0.0, wide, high * 0.26),

@@ -905,11 +905,14 @@ fn row_at(scene: &mut Scene, at: Rect, row: Row) -> f64 {
     if let Some(words) = row.under {
         wrapped(scene, under, words, (UNDER.0, UNDER.1, 400), SOFT);
     } else if let Some(moment) = row.day {
-        scene.add(
-            Part::words(under, Ink::Text, day_of(moment), UNDER.0, 400)
-                .on_day(&moment.to_string())
-                .opacity(SOFT),
-        );
+        let formatted = Surface::format_iso_day(&day_of(moment));
+        if !formatted.is_empty() {
+            scene.add(
+                Part::words(under, Ink::Text, formatted, UNDER.0, 400)
+                    .on_day(&moment.to_string())
+                    .opacity(SOFT),
+            );
+        }
     }
     let mut right = at.right() - side;
     let end_y = if below {
@@ -1042,6 +1045,14 @@ fn two(
     }
 }
 
+/// The question itself. A question that names a television has a second form for every other device,
+/// under the same label with `_here` after it, and that one is asked wherever this server has it.
+fn asked(surface: &Surface, prompt: &str) -> String {
+    surface
+        .maybe_text(&format!("{prompt}_here"))
+        .unwrap_or_else(|| surface.text(prompt))
+}
+
 fn confirm_at(
     surface: &Surface,
     scene: &mut Scene,
@@ -1052,7 +1063,7 @@ fn confirm_at(
 ) -> f64 {
     let side = inset(scene);
     let line = Rect::new(at.x + side, at.y + 24.0, at.wide - 2.0 * side, 0.0);
-    let words = wrapped(scene, line, surface.text(prompt), (16.0, 24.0, 500), 1.0);
+    let words = wrapped(scene, line, asked(surface, prompt), (16.0, 24.0, 500), 1.0);
     let (ink, on) = if grave {
         (Ink::Join, Ink::JoinText)
     } else {
@@ -1566,13 +1577,27 @@ fn account(surface: &Surface, scene: &mut Scene, x: f64, wide: f64, y: &mut f64)
 
 /// What a signed in device is called: the name it gave, else the word for a device, else the
 /// brand's. A session opened by a password has an app's code for a name, which a viewer would not
-/// know a device by, and the server states no kind for a listed one.
+/// know a device by, and the server states no kind for a listed one. The one in hand can say what it
+/// is, as the browser and the Mac app do.
 fn device_name(surface: &Surface, device: &DeviceSession) -> String {
     let given = device.name.trim();
-    if given.is_empty() || ["web", "apple", "desktop", "android", "tv"].contains(&given) {
-        surface.text("help.device")
-    } else {
-        given.to_owned()
+    if !given.is_empty() && !["web", "apple", "desktop", "android", "tv"].contains(&given) {
+        return given.to_owned();
+    }
+    device
+        .current
+        .then(|| system_name(std::env::consts::OS))
+        .flatten()
+        .map_or_else(|| surface.text("help.device"), str::to_owned)
+}
+
+/// The system this program runs on, by the name its own maker gives it.
+fn system_name(os: &str) -> Option<&'static str> {
+    match os {
+        "macos" => Some("Mac"),
+        "windows" => Some("Windows"),
+        "linux" => Some("Linux"),
+        _ => None,
     }
 }
 
@@ -2282,14 +2307,21 @@ mod tests {
             Some(
                 r#"{"devices":[
                     {"id":"1","name":"desktop","class":"desktop","last_seen_ms":1798545600000,"current":true},
-                    {"id":"2","name":"Living room","class":"tv","last_seen_ms":0,"current":false}
+                    {"id":"2","name":"Living room","class":"tv","last_seen_ms":0,"current":false},
+                    {"id":"3","name":"web","class":"web","last_seen_ms":0,"current":false}
                 ]}"#,
             ),
         );
         let scene = surface.draw(window);
-        assert!(scene.says(&book["help.device"]) && scene.says("Living room"));
-        assert!(!scene.says("desktop"));
-        assert!(scene.says("2026-12-29"), "the day it was last seen");
+        let current_name = system_name(std::env::consts::OS).unwrap_or(&book["help.device"]);
+        assert!(
+            scene.says(current_name)
+                && scene.says(&book["help.device"])
+                && scene.says("Living room")
+        );
+        assert!(!scene.says("desktop") && !scene.says("web"));
+        assert!(scene.says("29 December 2026"), "the day it was last seen");
+        assert!(!scene.says("2026-12-29"));
         assert!(scene.outside().is_empty());
     }
 
@@ -2468,5 +2500,37 @@ mod tests {
         assert_eq!(surface.press(window, &on).len(), 1);
         let scene = surface.draw(window);
         assert!(scene.says(&off) && !scene.says(&on));
+    }
+
+    #[test]
+    fn a_question_that_names_a_television_is_asked_in_its_other_form_where_there_is_one() {
+        let mut surface = settings_surface(false);
+        let label = "settings.sign_out_everywhere.ask";
+        surface.words.remove(&format!("{label}_here"));
+        assert_eq!(asked(&surface, label), surface.text(label));
+        surface
+            .words
+            .insert(format!("{label}_here"), "Sign out here?".into());
+        assert_eq!(asked(&surface, label), "Sign out here?");
+    }
+
+    #[test]
+    fn the_device_in_hand_is_named_by_its_system_and_another_by_the_word() {
+        let surface = settings_surface(false);
+        let mut device = DeviceSession {
+            id: "d1".into(),
+            name: "desktop".into(),
+            class: contract::client::DeviceClass::Desktop,
+            last_seen_ms: 0,
+            current: true,
+        };
+        assert_eq!(system_name("macos"), Some("Mac"));
+        assert_eq!(system_name("plan9"), None);
+        let system = system_name(std::env::consts::OS).expect("a system with a name");
+        assert_eq!(device_name(&surface, &device), system);
+        device.current = false;
+        assert_eq!(device_name(&surface, &device), surface.text("help.device"));
+        device.name = "Living room".into();
+        assert_eq!(device_name(&surface, &device), "Living room");
     }
 }

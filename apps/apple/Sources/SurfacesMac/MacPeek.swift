@@ -290,7 +290,7 @@ private struct MacPeekCard: SwiftUI.View {
                     .frame(width: box.width, height: box.height)
             }
             LinearGradient(stops: macEased(Plate, from: 0.80, to: 0.5), startPoint: .bottom, endPoint: .top)
-            TitleWordmark(shell.pictures, logoURL: logo(tile.images), title: tile.name, box: CGSize(width: box.width / 2, height: 56), fontSize: 18, line: 22, weight: 700, lines: 1)
+            TitleWordmark(shell.pictures, logoURL: logo(tile.images), title: tile.name, box: CGSize(width: box.width / 2, height: 56), fontSize: 18, line: 22, weight: 700, lines: 1, stand: .bottomLeading)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
         }

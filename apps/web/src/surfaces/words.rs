@@ -41,6 +41,200 @@ pub fn fill(text: &str, name: &str, value: &str) -> String {
     )
 }
 
+/// Full English month names for native (non-wasm) tests and British-English formatting.
+const FULL_MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+fn days_in_month(year: i32, month: u32) -> Option<u32> {
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    Some(match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    })
+}
+
+/// Language tag used for calendar dates: bare `en` (or empty) formats the British way (`en-GB`).
+fn date_locale(lang: &str) -> &str {
+    let trimmed = lang.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("en") {
+        "en-GB"
+    } else {
+        trimmed
+    }
+}
+
+/// Parse a strict `YYYY-MM-DD` calendar day into `(year, month, day)`, verifying calendar bounds.
+fn parse_calendar_day(raw: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = raw.trim().split('-');
+    let year_s = parts.next()?;
+    let month_s = parts.next()?;
+    let day_s = parts.next()?;
+    if parts.next().is_some()
+        || year_s.len() != 4
+        || month_s.len() != 2
+        || day_s.len() != 2
+        || !year_s.bytes().all(|b| b.is_ascii_digit())
+        || !month_s.bytes().all(|b| b.is_ascii_digit())
+        || !day_s.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let year: i32 = year_s.parse().ok()?;
+    let month: u32 = month_s.parse().ok()?;
+    let day: u32 = day_s.parse().ok()?;
+    let max_day = days_in_month(year, month)?;
+    (1..=max_day).contains(&day).then_some((year, month, day))
+}
+
+/// True when `target` is strictly more than 11 calendar months after `today`.
+fn more_than_11_months_away(target: (i32, u32, u32), today: (i32, u32, u32)) -> bool {
+    let total_months = today.0 * 12 + (today.1 as i32 - 1) + 11;
+    let limit_year = total_months.div_euclid(12);
+    let limit_month = (total_months.rem_euclid(12) + 1) as u32;
+    let limit_day = today
+        .2
+        .min(days_in_month(limit_year, limit_month).unwrap_or(28));
+    target > (limit_year, limit_month, limit_day)
+}
+
+fn today_utc() -> (i32, u32, u32) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let now = js_sys::Date::new_0();
+        (
+            now.get_utc_full_year() as i32,
+            now.get_utc_month() + 1,
+            now.get_utc_date(),
+        )
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
+        let (era, day) = (days.div_euclid(146_097), days.rem_euclid(146_097));
+        let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+        let of_year = day - (365 * year + year / 4 - year / 100);
+        let month = (5 * of_year + 2) / 153;
+        let d = (of_year - (153 * month + 2) / 5 + 1) as u32;
+        let m = if month < 10 { month + 3 } else { month - 9 } as u32;
+        let y = (year + era * 400 + i64::from(m <= 2)) as i32;
+        (y, m, d)
+    }
+}
+
+fn format_utc_day(
+    year: i32,
+    month: u32,
+    day: u32,
+    include_year: bool,
+    lang: &str,
+    digits: &str,
+) -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let utc_ms = js_sys::Date::utc(f64::from(year), f64::from(month - 1))
+            + f64::from(day - 1) * 86_400_000.0;
+        if utc_ms.is_finite() {
+            let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(utc_ms));
+            let shape = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(&shape, &"day".into(), &"numeric".into());
+            let _ = js_sys::Reflect::set(&shape, &"month".into(), &"long".into());
+            if include_year {
+                let _ = js_sys::Reflect::set(&shape, &"year".into(), &"numeric".into());
+            }
+            let _ = js_sys::Reflect::set(&shape, &"timeZone".into(), &"UTC".into());
+            let formatted: String = date.to_locale_date_string(date_locale(lang), &shape).into();
+            if !formatted.is_empty() {
+                return in_digits(&formatted, digits);
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = date_locale(lang);
+    let month_name = FULL_MONTHS[(month - 1) as usize];
+    let formatted = if include_year {
+        format!("{day} {month_name} {year}")
+    } else {
+        format!("{day} {month_name}")
+    };
+    in_digits(&formatted, digits)
+}
+
+/// Format an ISO calendar day (`YYYY-MM-DD`) as `"29 December 2026"` in `en-GB` (or the viewer's
+/// own language order and digits). Returns an empty string when the date cannot be read.
+#[must_use]
+pub fn calendar_day(raw: &str, lang: &str, digits: &str) -> String {
+    let Some((year, month, day)) = parse_calendar_day(raw) else {
+        return String::new();
+    };
+    format_utc_day(year, month, day, true, lang, digits)
+}
+
+/// Format an upcoming release day (`YYYY-MM-DD`) as `"14 January"`, adding the year only when it
+/// is more than 11 months away from `today`. Returns an empty string when the date cannot be read.
+#[must_use]
+pub fn coming_day_from(raw: &str, today: (i32, u32, u32), lang: &str, digits: &str) -> String {
+    let Some((year, month, day)) = parse_calendar_day(raw) else {
+        return String::new();
+    };
+    let with_year = more_than_11_months_away((year, month, day), today);
+    format_utc_day(year, month, day, with_year, lang, digits)
+}
+
+/// Format an upcoming release day relative to today in UTC.
+#[must_use]
+pub fn coming_day(raw: &str, lang: &str, digits: &str) -> String {
+    coming_day_from(raw, today_utc(), lang, digits)
+}
+
+/// Format a Unix timestamp in milliseconds as `"29 December 2026"` (`en-GB` for `en`, full month)
+/// in the viewer's local time zone and digits. Returns `None` when `at_ms == 0`.
+#[must_use]
+pub fn moment_day(at_ms: u64, lang: &str, digits: &str) -> Option<String> {
+    if at_ms == 0 {
+        return None;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let day = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(at_ms as f64));
+        let shape = js_sys::Object::new();
+        for (part, how) in [("day", "numeric"), ("month", "long"), ("year", "numeric")] {
+            let _ = js_sys::Reflect::set(&shape, &part.into(), &how.into());
+        }
+        let formatted: String = day.to_locale_date_string(date_locale(lang), &shape).into();
+        return (!formatted.is_empty()).then(|| in_digits(&formatted, digits));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let days = i64::try_from(at_ms / 86_400_000).unwrap_or(0) + 719_468;
+        let (era, day) = (days.div_euclid(146_097), days.rem_euclid(146_097));
+        let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+        let of_year = day - (365 * year + year / 4 - year / 100);
+        let month = (5 * of_year + 2) / 153;
+        let d = (of_year - (153 * month + 2) / 5 + 1) as u32;
+        let m = if month < 10 { month + 3 } else { month - 9 } as u32;
+        let y = (year + era * 400 + i64::from(m <= 2)) as i32;
+        Some(format_utc_day(y, m, d, true, lang, digits))
+    }
+}
+
 /// A number as a language writes it: its digits, isolated by the caller that fills it in.
 /// `Theme.kt:89`.
 #[must_use]
@@ -539,6 +733,56 @@ pub mod tests {
                 "locale {code} disagreed with strings/{code}.json"
             );
         }
+    }
+
+    #[test]
+    fn calendar_day_formats_iso_dates_readably_and_handles_digits_and_bounds() {
+        use super::{calendar_day, coming_day_from, date_locale, moment_day};
+
+        assert_eq!(date_locale(""), "en-GB");
+        assert_eq!(date_locale("en"), "en-GB");
+        assert_eq!(date_locale("ar"), "ar");
+
+        // Full date: British order, full month name, year.
+        assert_eq!(calendar_day("2026-12-29", "en", "latn"), "29 December 2026");
+        assert_eq!(calendar_day("2027-01-27", "en", "latn"), "27 January 2027");
+        assert_eq!(calendar_day("2028-02-29", "en", "latn"), "29 February 2028");
+        assert_eq!(
+            moment_day(1_798_545_600_000, "en", "latn").as_deref(),
+            Some("29 December 2026")
+        );
+        assert_eq!(moment_day(0, "en", "latn"), None);
+
+        // Coming soon: day + full month with no year unless > 11 months away.
+        let today = (2026, 12, 29);
+        assert_eq!(
+            coming_day_from("2027-01-14", today, "en", "latn"),
+            "14 January"
+        );
+        assert_eq!(
+            coming_day_from("2027-11-29", today, "en", "latn"),
+            "29 November"
+        );
+        assert_eq!(
+            coming_day_from("2027-11-30", today, "en", "latn"),
+            "30 November 2027"
+        );
+        assert_eq!(
+            coming_day_from("2028-01-14", today, "en", "latn"),
+            "14 January 2028"
+        );
+
+        // Arabic-Indic digits are applied to formatted dates.
+        let ar = calendar_day("2027-01-27", "ar", "arab");
+        assert!(ar.contains("٢٧") && ar.contains("٢٠٢٧"), "got {ar}");
+        assert!(!ar.contains("2027-01-27"));
+
+        // Unreadable dates draw as nothing, never raw ISO strings.
+        assert_eq!(calendar_day("2027-02-29", "en", "latn"), "");
+        assert_eq!(calendar_day("2027-13-01", "en", "latn"), "");
+        assert_eq!(calendar_day("not-a-date", "en", "latn"), "");
+        assert_eq!(calendar_day("", "en", "latn"), "");
+        assert_eq!(coming_day_from("2027-13-01", today, "en", "latn"), "");
     }
 
     #[test]

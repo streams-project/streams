@@ -206,7 +206,7 @@ struct MacSettingsView: SwiftUI.View {
     }
 
     private func confirm(_ key: String, grave: Bool = false, go: @escaping () -> Void) -> some SwiftUI.View {
-        MacConfirm(ask: seen.say(key), yes: seen.say("common.done"), no: seen.say("common.cancel"), grave: grave) {
+        MacConfirm(ask: macAsked(seen, key), yes: seen.say("common.done"), no: seen.say("common.cancel"), grave: grave) {
             asking = nil
             go()
         } leave: {
@@ -287,7 +287,7 @@ struct MacSettingsView: SwiftUI.View {
         if asking == .removeDevice(device.id) {
             confirm("settings.device_remove.ask") { Task { await removeDevice(device.id) } }
         } else {
-            MacRowWords(name: macDeviceName(device), help: macDeviceLine(device, language: seen.language)) {
+            MacRowWords(name: macDeviceName(device, fallback: seen.say("help.device")), help: macDeviceLine(device, language: seen.language)) {
                 MacDrawn(drawing: .devices)
             } end: {
                 if device.current {
@@ -335,7 +335,13 @@ struct MacSettingsView: SwiftUI.View {
     }
 
     private func face(_ one: Profile) -> some SwiftUI.View {
-        ProfileAvatar(pictures: shell.pictures, profile: one, server: seen.server, size: 40, cornerRadius: Corner.field / 2)
+        ProfileAvatar(
+            pictures: shell.pictures,
+            profile: macResolvedAvatarProfile(one, in: seen.profiles),
+            server: seen.server,
+            size: 40,
+            cornerRadius: Corner.field / 2
+        )
     }
 
     // MARK: Playback
@@ -872,18 +878,32 @@ struct MacSwitchStyle: ToggleStyle {
     }
 }
 
+/// The question itself. A question that names a television has a second form for every other device,
+/// under the same label with `_here` after it, and that one is asked wherever this server has it.
+@MainActor
+func macAsked(_ seen: Seen, _ prompt: String) -> String {
+    let here = seen.say(prompt + "_here")
+    return here.isEmpty ? seen.say(prompt) : here
+}
+
 /// What a device is called. A sign-in with a password carries no name of the device's own, only the
-/// name of this family of apps, so the product's name stands in: it is the same word in every language.
-func macDeviceName(_ device: DeviceSession) -> String {
+/// app's code (`web`, `apple`, `desktop`, `android`, `tv`), so raw codes are never shown to a viewer.
+func macDeviceName(_ device: DeviceSession, fallback: String = "Device") -> String {
     let name = device.name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard name.isEmpty || name.lowercased() == "apple" else { return name }
+    let lower = name.lowercased()
+    let rawCodes = ["web", "apple", "desktop", "android", "tv"]
+    guard name.isEmpty || rawCodes.contains(lower) else { return name }
     if device.current { return "Mac" }
-    switch device.`class` {
-    case .phone: return "iPhone"
-    case .tablet: return "iPad"
-    case .tv: return "Apple TV"
-    default: return "Apple"
+    if lower == "apple" {
+        switch device.`class` {
+        case .phone: return "iPhone"
+        case .tablet: return "iPad"
+        case .tv: return "Apple TV"
+        default: return "Apple"
+        }
     }
+    let word = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
+    return word.isEmpty ? "Device" : word
 }
 
 /// The line under a device: the system of the one in hand, and the day any other was last seen.
@@ -894,7 +914,11 @@ func macDeviceLine(_ device: DeviceSession, language: String) -> String {
     }
     guard device.lastSeenMs > 0 else { return "" }
     let day = Date(timeIntervalSince1970: Double(device.lastSeenMs) / 1000)
-    let written = day.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: language.isEmpty ? "en" : language)))
+    let formatter = DateFormatter()
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.timeZone = .current
+    formatter.locale = macDateLocale(language)
+    formatter.setLocalizedDateFormatFromTemplate("dMMMMyyyy")
     // In the digits the rest of the page uses.
-    return number(written)
+    return number(formatter.string(from: day))
 }

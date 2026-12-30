@@ -182,8 +182,11 @@ struct MacProfilesView: SwiftUI.View {
         } label: {
             MacFace(name: profile.name, size: size, pointed: hoveredId == profile.id) {
                 ProfileAvatar(
-                    pictures: shell.pictures, profile: profile, server: seen.server,
-                    size: size, cornerRadius: Corner.field
+                    pictures: shell.pictures,
+                    profile: macResolvedAvatarProfile(profile, in: seen.profiles),
+                    server: seen.server,
+                    size: size,
+                    cornerRadius: Corner.field
                 )
                 if managing {
                     RoundedRectangle(cornerRadius: Corner.field, style: .continuous).fill(Back.opacity(0.56))
@@ -374,4 +377,32 @@ private struct MacAddProfileCard: SwiftUI.View {
             }
         }
     }
+}
+
+/// Resolve a profile's default avatar in the same `sets.json` index order used by Web
+/// (`apps/web/src/surfaces/door.rs`, `wears`) and Desktop (`apps/desktop/src/surfaces/gate.rs`,
+/// `default_avatar_uri`) when the server carries no explicit avatar URL/path (`""` or `"default"`).
+func macResolvedAvatarProfile(_ profile: Profile, in profiles: [Profile]) -> Profile {
+    let raw = profile.hasAvatar ? profile.avatar.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    if raw.hasPrefix("/") || raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+        return profile
+    }
+    let place = profiles.firstIndex(where: { $0.id == profile.id }) ?? 0
+    let adults = [
+        "/avatars/orange.webp",
+        "/avatars/yellow.webp",
+        "/avatars/sky.webp",
+        "/avatars/violet.webp",
+        "/avatars/grey.webp",
+        "/avatars/pink.webp",
+    ]
+    let kids = [
+        "/avatars/moss.webp",
+        "/avatars/lime.webp",
+        "/avatars/fern.webp",
+        "/avatars/leaf.webp",
+    ]
+    var resolved = profile
+    resolved.avatar = profile.kids ? kids[place % kids.count] : adults[place % adults.count]
+    return resolved
 }
