@@ -1,5 +1,6 @@
 package streams.phone.profiles
 
+import streams.phone.formatGateDate
 import contract.v1.TitleKind
 import streams.ports.text
 import androidx.compose.animation.Crossfade

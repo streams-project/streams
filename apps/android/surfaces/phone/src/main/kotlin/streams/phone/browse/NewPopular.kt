@@ -66,7 +66,6 @@ import contract.v1.Section
 import contract.v1.SectionKind
 import contract.v1.Tile
 import kotlinx.coroutines.launch
-import streams.phone.profiles.formatGateDate
 import streams.phone.reminder.ReminderScheduler
 import streams.ports.ActionCommand
 import streams.ports.CommandList

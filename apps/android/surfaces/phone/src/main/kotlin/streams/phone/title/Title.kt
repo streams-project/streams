@@ -70,7 +70,6 @@ import contract.v1.ImageRole
 import contract.v1.Rating
 import contract.v1.Season
 import contract.v1.TitleDetail
-import streams.phone.profiles.formatGateDate
 import streams.phone.reminder.ReminderScheduler
 import streams.ports.Seen
 import streams.ports.Shell
