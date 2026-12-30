@@ -3,6 +3,39 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
+/// One line of New & Popular: the name of a section, or a card.
+struct NewLine: Identifiable {
+    let id: String
+    let section: Contract.Section
+    /// The title of a card, and where it stands in its section. A line without one is a name.
+    var tile: Tile? = nil
+    var at = 0
+
+    /// Its place in a chart: the server's, or where it stands. Nothing outside a chart.
+    var place: Int? {
+        guard section.kind == .ranked, let tile else { return nil }
+        return tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? at + 1
+    }
+}
+
+/// The page as one list, every section after the one before. The first has no name: its pill is lit
+/// straight above it.
+func newLines(_ sections: [Contract.Section]) -> [NewLine] {
+    sections.enumerated().flatMap { index, section -> [NewLine] in
+        var held: Set<TitleKey> = []
+        let cards = section.tiles.filter { held.insert($0.title).inserted }.enumerated().map { at, tile in
+            NewLine(id: "\(section.id)|\(tile.title.path)", section: section, tile: tile, at: at)
+        }
+        return index == 0 ? cards : [NewLine(id: section.id, section: section)] + cards
+    }
+}
+
+/// Whose pill is lit: the section the topmost line in view belongs to. At the end of the list it is
+/// the last one, which may be too short ever to reach the top.
+func litSection(_ lines: [NewLine], top: String?, atEnd: Bool) -> String? {
+    (atEnd ? lines.last : lines.first { $0.id == top } ?? lines.first)?.section.id
+}
+
 /// New & Popular: a line of pills, one for each of the page's sections, over one long list of wide
 /// cards. A tapped pill goes to its section, and the pill of the section in view is lit
 /// (reference: pills 36 high, 8.5 apart; cards the page wide less 12 a side).
@@ -12,9 +45,13 @@ struct NewPage: View {
 
     @Environment(Place.self) private var place: Place?
     @State private var held: Screen? = nil
-    @State private var chosen: String? = nil
-    /// A tap is taking the list somewhere: what passes by on the way does not light its pill.
-    @State private var travelling = false
+    /// The line at the top of the list, kept by the list itself. A line that only comes into being
+    /// below the fold says nothing about where the viewer is.
+    @State private var top: String?
+    @State private var atEnd = false
+    /// A tapped pill stays lit until the viewer moves the list by hand: what passes by on the way to
+    /// its section lights nothing.
+    @State private var tapped: String?
 
     var body: some View {
         let words = seen.words
@@ -23,10 +60,7 @@ struct NewPage: View {
         let name = seen.nav.first(where: { $0.screen == .new })?.label ?? words["nav.new"] ?? ""
 
         VStack(spacing: 0) {
-            TopBar(
-                server: seen.server, name: name, back: { shell.back() },
-                bell: nil, unreadCount: 0, words: words
-            )
+            PlainBar(title: name, backSays: words["common.back"] ?? "") { shell.back() }
             if screen == nil {
                 if place?.refused(seen) ?? seen.offline {
                     Problem(
@@ -40,32 +74,30 @@ struct NewPage: View {
             } else if sections.isEmpty {
                 Problem(title: words["notice.off.titles"] ?? "", action: words["problem.retry"] ?? "", art: .calendar) { shell.swap(Address.new) }
             } else {
-                ScrollViewReader { reader in
-                    pills(sections, reader)
-                    cards(sections, words)
-                        .onChange(of: place?.topAsked) { _, _ in
-                            withAnimation(.easeInOut(duration: 0.35)) { reader.scrollTo("top", anchor: .top) }
-                        }
-                }
+                let lines = newLines(sections)
+                pills(sections, lines, lit: tapped ?? litSection(lines, top: top, atEnd: atEnd))
+                cards(lines, words)
+                    .onChange(of: place?.topAsked) { _, _ in go(to: nil, lines.first) }
             }
         }
         .onAppear { if seen.screen?.name == .new { held = seen.screen } }
         .onChange(of: seen.screen) { _, now in if now?.name == .new { held = now } }
     }
 
-    private func pills(_ sections: [Contract.Section], _ list: ScrollViewProxy) -> some View {
+    private func go(to section: String?, _ line: NewLine?) {
+        tapped = section
+        withAnimation(.easeInOut(duration: 0.35)) { top = line?.id }
+    }
+
+    private func pills(_ sections: [Contract.Section], _ lines: [NewLine], lit: String?) -> some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8.5) {
                     ForEach(sections, id: \.id) { section in
-                        let on = section.id == (chosen ?? sections.first?.id)
+                        let on = section.id == lit
                         let high = grown(36)
                         let radius = min(Corner.button, high / 2)
-                        Button {
-                            travelling = true
-                            chosen = section.id
-                            withAnimation(.easeInOut(duration: 0.35)) { list.scrollTo(section.id, anchor: .top) } completion: { travelling = false }
-                        } label: {
+                        Button { go(to: section.id, lines.first { $0.section.id == section.id }) } label: {
                             HStack(spacing: 6) {
                                 ShelfArt(art(section), size: 21)
                                 Text(section.title).brand(15, 700).foregroundStyle(on ? Back : .white).lineLimit(1)
@@ -84,7 +116,7 @@ struct NewPage: View {
                 .padding(.horizontal, 12)
             }
             .frame(height: grown(52))
-            .onChange(of: chosen) { _, now in
+            .onChange(of: lit) { _, now in
                 withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(now, anchor: .center) }
             }
         }
@@ -96,41 +128,53 @@ struct NewPage: View {
         section.kind == .ranked ? .flame : section.id.contains("coming") || section.id.contains("wait") ? .calendar : .spark
     }
 
-    private func cards(_ sections: [Contract.Section], _ words: [String: String]) -> some View {
+    private func cards(_ lines: [NewLine], _ words: [String: String]) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 17) {
-                Color.clear.frame(height: 0).id("top")
-                ForEach(sections, id: \.id) { section in
-                    Text(section.title)
-                        .brand(22, 700)
-                        .foregroundStyle(.white)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 6)
-                        .id(section.id)
-                        .onAppear { if !travelling { light(section.id) } }
-                    ForEach(Array(section.tiles.enumerated()), id: \.offset) { index, tile in
-                        NewCard(
-                            shell: shell, tile: tile, words: words, language: seen.language,
-                            place: section.kind == .ranked ? tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? index + 1 : nil
-                        )
-                        .onAppear { if !travelling, index < 2 || index > section.tiles.count - 3 { light(section.id) } }
+                ForEach(lines) { line in
+                    if let tile = line.tile {
+                        NewCard(shell: shell, tile: tile, words: words, language: seen.language, place: line.place)
+                    } else {
+                        Text(line.section.title)
+                            .brand(22, 700)
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 6)
                     }
                 }
-                Color.clear.frame(height: barRoom)
             }
+            .scrollTargetLayout()
+            .onGeometryChange(for: Bool.self) { list in
+                let whole = list.frame(in: .scrollView)
+                return whole.minY < 0 && whole.maxY + barRoom <= (list.bounds(of: .scrollView)?.height ?? 0) + 1
+            } action: { atEnd = $0 }
+            .padding(.top, 8)
+            .padding(.bottom, barRoom)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
+        .scrollPosition(id: $top, anchor: .top)
+        .modifier(MovedByHand { tapped = nil })
     }
+}
 
-    private func light(_ id: String) {
-        if chosen != id { chosen = id }
+/// Runs when the viewer takes hold of a list, and not when the page moves it.
+private struct MovedByHand: ViewModifier {
+    let then: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, tvOS 18.0, *) {
+            content.onScrollPhaseChange { _, now in if now == .interacting { then() } }
+        } else {
+            content.simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in then() })
+        }
     }
 }
 
 /// One title of the page: its wide picture with its age, its name, the day it comes or its place
-/// today, what it is about, and what can be done now.
+/// today, what it is about, and what can be done now. What can be done waits for the title's details,
+/// its room kept: until they are here nobody knows whether it can be played yet.
 private struct NewCard: View {
     let shell: Shell
     let tile: Tile
@@ -152,7 +196,7 @@ private struct NewCard: View {
                 .background(Plate)
                 .clipped()
                 .overlay(alignment: .topTrailing) {
-                    if let detail, detail.hasAge { AgeTicket(detail.age, size: 20).padding(12) }
+                    if let detail, detail.hasAge { AgeTicket(detail.age, size: 10.6).padding(8) }
                 }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -164,7 +208,7 @@ private struct NewCard: View {
                 }
                 if let line { Text(line).brand(18, 700).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true) }
                 if let detail, !detail.overview.isEmpty {
-                    Text(detail.overview).brand(16, 400).foregroundStyle(quietInk).lineLimit(4).multilineTextAlignment(.leading)
+                    Text(detail.overview).brand(16, 400).foregroundStyle(quietInk).lineSpacing(4).lineLimit(3).multilineTextAlignment(.leading)
                 }
                 HStack(spacing: 10) {
                     if let coming {
@@ -172,15 +216,15 @@ private struct NewCard: View {
                             reminded.toggle()
                             remind(shell, tile.title, tile.name, coming, reminded)
                         }
-                    } else {
+                    } else if detail != nil {
                         act("icon_play", words["common.play"], light: true) { playTile(shell, tile) }
-                        act(saved ? "icon_check" : "icon_plus", words["list.add"], light: false) {
+                        act(saved ? "icon_check" : "icon_plus", words[saved ? "list.added" : "list.add"], light: false) {
                             saved.toggle()
                             list(shell, tile.title, saved)
                         }
-                        .accessibilityAddTraits(saved ? .isSelected : [])
                     }
                 }
+                .frame(minHeight: grown(48))
                 .padding(.top, 6)
             }
             .padding(12)
