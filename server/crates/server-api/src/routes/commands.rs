@@ -16,6 +16,7 @@ use crate::answer::{Body, Keep, send, send_cleared};
 use crate::caller::{Watching, viewer_of};
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
+use crate::reuse::{self, Asked};
 use crate::routes::titles::data;
 use crate::state::Shared;
 
@@ -73,12 +74,24 @@ pub async fn changes(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let scope = &watching.scope;
-    let found =
-        deadline::store(library(&state)?.changes(scope.profile(), query.cursor.as_deref())).await?;
+    let library = library(&state)?;
     let set = data(&state)?;
-    let viewer = viewer_of(scope)?;
-    let keep = |title: &TitleKey| viewer.see(set.as_ref(), packed(*title)).is_some();
-    send_cleared(&headers, &SafeChanges::new(found, keep), Keep::Never)
+    let asked = Asked::Changes(query.cursor.clone());
+    reuse::answer(
+        &state,
+        &headers,
+        Some(&watching),
+        &set,
+        asked,
+        async |headers| {
+            let changes = library.changes(scope.profile(), query.cursor.as_deref());
+            let found = deadline::store(changes).await?;
+            let viewer = viewer_of(scope)?;
+            let keep = |title: &TitleKey| viewer.see(set.as_ref(), packed(*title)).is_some();
+            send_cleared(headers, &SafeChanges::new(found, keep), Keep::Never)
+        },
+    )
+    .await
 }
 
 fn settings_view(view: SettingsView) -> ProfileSettings {

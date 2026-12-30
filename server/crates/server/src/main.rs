@@ -6,6 +6,7 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use server_accounts::mail::{HttpMail, MailSender};
@@ -21,6 +22,7 @@ use server_pages::Pages;
 use server_play::{BatchedPlayLog, HttpFinder, OpenFilms, PgPlayLog, Play};
 use server_rules::Tier;
 use server_rules::answer::Images;
+use sqlx::{Connection as _, Executor as _};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -67,6 +69,9 @@ fn start_index(config: &Config, data: &Arc<DataSlot>) {
     });
 }
 
+/// A connection unused this long may have been closed by whatever sits on the way.
+const ASK_AFTER: Duration = Duration::from_secs(30);
+
 /// `me` is the name this server's writes go by.
 async fn connect_pool(url: &str, me: &str, config: &Config) -> Result<sqlx::PgPool> {
     let options: sqlx::postgres::PgConnectOptions =
@@ -75,6 +80,22 @@ async fn connect_pool(url: &str, me: &str, config: &Config) -> Result<sqlx::PgPo
         .max_connections(config.db_max_connections())
         .acquire_timeout(config.db_acquire_timeout())
         .idle_timeout(config.db_idle_timeout())
+        // A connection that was just in use is taken as it is. One that sat still is asked first.
+        .test_before_acquire(false)
+        .before_acquire(|connection, about| {
+            Box::pin(
+                async move { Ok(about.idle_for < ASK_AFTER || connection.ping().await.is_ok()) },
+            )
+        })
+        // Every statement here is written once and finds its rows by key, so one plan serves all
+        // its uses. Left to itself the database plans the larger ones anew each time, which costs
+        // several times what running them does.
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                let one_plan = "set plan_cache_mode = force_generic_plan";
+                connection.execute(one_plan).await.map(|_| ())
+            })
+        })
         .connect_with(options.application_name(me))
         .await
         .context("the database did not answer")

@@ -7,7 +7,7 @@ use std::io::Write as _;
 use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::header::{CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, ETAG, VARY};
-use axum::http::{HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use moka::sync::Cache;
@@ -41,6 +41,33 @@ impl Default for Pressed {
                 })
                 .build(),
         )
+    }
+}
+
+impl std::fmt::Debug for Pressed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pressed")
+    }
+}
+
+impl Pressed {
+    /// The body of these headers, pressed. The copy of a tagged one is kept. None when pressing
+    /// it is not worth it.
+    #[must_use]
+    pub fn small(&self, headers: &HeaderMap, raw: &Bytes) -> Option<Bytes> {
+        if !(LEAST..=MOST).contains(&(raw.len() as u64)) {
+            return None;
+        }
+        let (Some(tag), Some(kind)) = (headers.get(ETAG), headers.get(CONTENT_TYPE)) else {
+            return press(raw);
+        };
+        let key = (tag.clone(), kind.clone());
+        if let Some(small) = self.0.get(&key) {
+            return Some(small);
+        }
+        let small = press(raw)?;
+        self.0.insert(key, small.clone());
+        Some(small)
     }
 }
 
@@ -87,10 +114,9 @@ pub async fn layer(State(kept): State<Pressed>, request: Request, next: Next) ->
             let Ok(raw) = to_bytes(body, usize::MAX).await else {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             };
-            let Some(small) = press(&raw) else {
+            let Some(small) = kept.small(&parts.headers, &raw) else {
                 return Response::from_parts(parts, Body::from(raw));
             };
-            kept.0.insert(key, small.clone());
             small
         }
     };

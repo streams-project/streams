@@ -12,6 +12,7 @@ pub mod learned;
 pub mod live;
 pub mod metrics;
 pub mod pressed;
+pub mod reuse;
 pub mod router;
 pub mod routes;
 pub mod site;

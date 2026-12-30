@@ -3,9 +3,10 @@
 //! deployment without the file works.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use arc_swap::ArcSwap;
 use contract::client::DeviceClass;
 use contract::hello::{ClassValue, ClientFloor, MovedAddress, Rollout};
 use serde::Deserialize;
@@ -68,7 +69,9 @@ impl LiveValues {
 #[derive(Debug)]
 pub struct LiveFile {
     path: Option<PathBuf>,
-    held: Mutex<(Option<SystemTime>, LiveValues)>,
+    held: ArcSwap<LiveValues>,
+    /// When the file was last changed, as of the last read of it.
+    read_of: Mutex<Option<SystemTime>>,
 }
 
 impl LiveFile {
@@ -77,36 +80,44 @@ impl LiveFile {
     pub fn new(path: Option<PathBuf>) -> Self {
         Self {
             path,
-            held: Mutex::new((None, LiveValues::default())),
+            held: ArcSwap::default(),
+            read_of: Mutex::new(None),
         }
     }
 
-    /// The values now. Costs one stat per call, and reads only when the time changed.
+    /// The values as of the last [`LiveFile::look`]. The same values are the same `Arc`.
     #[must_use]
-    pub fn values(&self) -> LiveValues {
-        let mut held = self
-            .held
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(path) = &self.path else {
-            return held.1.clone();
-        };
-        let Ok(changed) = std::fs::metadata(path).and_then(|meta| meta.modified()) else {
-            return held.1.clone();
-        };
-        if held.0 != Some(changed) {
-            held.0 = Some(changed);
-            let read = std::fs::read(path)
-                .map_err(|error| error.to_string())
-                .and_then(|bytes| {
-                    serde_json::from_slice::<LiveValues>(&bytes).map_err(|error| error.to_string())
-                });
-            match read {
-                Ok(values) => held.1 = values,
-                Err(error) => warn!("Live settings kept, the file did not read: {error}"),
+    pub fn values(&self) -> Arc<LiveValues> {
+        self.held.load_full()
+    }
+
+    /// Read the file again if it changed, and answer the values. The door does this once for each
+    /// request, and it costs one stat.
+    pub fn look(&self) -> Arc<LiveValues> {
+        let changed = self
+            .path
+            .as_deref()
+            .and_then(|path| Some((path, std::fs::metadata(path).ok()?.modified().ok()?)));
+        if let Some((path, changed)) = changed {
+            let mut read_of = self
+                .read_of
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *read_of != Some(changed) {
+                *read_of = Some(changed);
+                let read = std::fs::read(path)
+                    .map_err(|error| error.to_string())
+                    .and_then(|bytes| {
+                        serde_json::from_slice::<LiveValues>(&bytes)
+                            .map_err(|error| error.to_string())
+                    });
+                match read {
+                    Ok(values) => self.held.store(Arc::new(values)),
+                    Err(error) => warn!("Live settings kept, the file did not read: {error}"),
+                }
             }
         }
-        held.1.clone()
+        self.values()
     }
 }
 
@@ -121,19 +132,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("live.json");
         let live = LiveFile::new(Some(path.clone()));
-        assert!(
-            live.values().playback,
-            "S153: a missing file means defaults"
-        );
+        assert!(live.look().playback, "S153: a missing file means defaults");
         std::fs::write(&path, r#"{"playback":false,"games":true}"#).unwrap();
-        let first = live.values();
+        let first = live.look();
         assert!(!first.playback && first.games);
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&path, "not json").unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(SystemTime::now() + Duration::from_secs(5))
             .unwrap();
-        assert_eq!(live.values(), first);
+        assert_eq!(live.look(), first);
     }
 
     #[test]

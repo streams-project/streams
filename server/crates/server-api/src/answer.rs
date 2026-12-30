@@ -21,7 +21,7 @@ use crate::state::Shared;
 /// `DEV_JSON=true` and the caller did not ask for protobuf.
 pub(crate) const DEV_JSON_HEADER: &str = "x-streams-dev-json";
 
-fn use_dev_json(headers: &HeaderMap) -> bool {
+pub(crate) fn wants_dev_json(headers: &HeaderMap) -> bool {
     headers.contains_key(DEV_JSON_HEADER)
 }
 
@@ -101,6 +101,18 @@ fn compute_etag_header(body: &[u8]) -> HeaderValue {
     }
     buf[25] = b'"';
     HeaderValue::from_bytes(&buf).unwrap_or_else(|_| HeaderValue::from_static("\"0\""))
+}
+
+/// True when the client says it holds the body of this tag.
+pub(crate) fn holds(request: &HeaderMap, tag: &HeaderValue) -> bool {
+    request
+        .get(IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|one| one.trim().as_bytes() == tag.as_bytes())
+        })
 }
 
 fn cache_control_header(keep: Keep) -> Option<HeaderValue> {
@@ -221,15 +233,7 @@ fn finish_response(
     }
     let tag = compute_etag_header(&body);
     headers.insert(ETAG, tag.clone());
-    let held = request
-        .get(IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(',')
-                .any(|one| one.trim().as_bytes() == tag.as_bytes())
-        });
-    if held {
+    if holds(request, &tag) {
         return (StatusCode::NOT_MODIFIED, headers).into_response();
     }
     (StatusCode::OK, headers, body).into_response()
@@ -293,7 +297,7 @@ where
 /// `Vary: Accept, Accept-Encoding`, `ETag`, `Cache-Control`, and `304 Not Modified` handling.
 #[must_use]
 pub fn send_cached_slice(request: &HeaderMap, slice: &PreEncodedResponse, keep: Keep) -> Response {
-    let variant = if use_dev_json(request) {
+    let variant = if wants_dev_json(request) {
         &slice.json
     } else {
         slice.proto.as_ref().unwrap_or(&slice.json)
@@ -306,15 +310,7 @@ pub fn send_cached_slice(request: &HeaderMap, slice: &PreEncodedResponse, keep: 
     headers.insert(VARY, HeaderValue::from_static("Accept, Accept-Encoding"));
     if keep != Keep::Never {
         headers.insert(ETAG, variant.etag.clone());
-        let held = request
-            .get(IF_NONE_MATCH)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| {
-                value
-                    .split(',')
-                    .any(|one| one.trim().as_bytes() == variant.etag.as_bytes())
-            });
-        if held {
+        if holds(request, &variant.etag) {
             return (StatusCode::NOT_MODIFIED, headers).into_response();
         }
     }
@@ -337,7 +333,7 @@ pub fn send<T: Serialize + ProtoWire>(
     value: &T,
     keep: Keep,
 ) -> ApiResult<Response> {
-    if use_dev_json(request) {
+    if wants_dev_json(request) {
         let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
         Ok(finish_response(
             request,
@@ -369,7 +365,7 @@ pub fn send_cleared<T: Cleared>(request: &HeaderMap, value: &T, keep: Keep) -> A
 where
     T::Wire: ProtoWire,
 {
-    if use_dev_json(request) {
+    if wants_dev_json(request) {
         let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
         Ok(finish_response(
             request,

@@ -3,6 +3,7 @@
 //! not again. A read that failed is not kept: the next request tries again.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use moka::sync::Cache;
 
@@ -31,6 +32,7 @@ pub(crate) struct Kept {
     seasons: Cache<u32, Arc<[SeasonFact]>>,
     episodes: Cache<(u32, u32), Arc<Season>>,
     starting: Cache<(String, String), Arc<[SeasonStart]>>,
+    faults: AtomicU64,
 }
 
 fn weigh(season: &Season) -> u32 {
@@ -52,17 +54,30 @@ impl Default for Kept {
                 .weigher(|_, season: &Arc<Season>| weigh(season))
                 .build(),
             starting: Cache::new(SPANS),
+            faults: AtomicU64::new(0),
         }
     }
 }
 
 impl DataSet {
+    /// Reads of the catalogue file that failed. An answer made while this moved may lack
+    /// something, so it is not one to keep.
+    #[must_use]
+    pub fn faults(&self) -> u64 {
+        self.kept.faults.load(Ordering::Acquire)
+    }
+
+    fn failed<T>(&self, nothing: T) -> T {
+        self.kept.faults.fetch_add(1, Ordering::AcqRel);
+        nothing
+    }
+
     /// The best known of a title's cast in billing order.
     #[must_use]
     pub fn cast_of(&self, key: u32) -> Arc<[String]> {
         let read = || cast_of(self.files.get(role::CATALOG)?, key).map(Arc::from);
         let kept = self.kept.cast.optionally_get_with(key, read);
-        kept.unwrap_or_else(|| Arc::from([]))
+        kept.unwrap_or_else(|| self.failed(Arc::from([])))
     }
 
     /// The numbered seasons of a series.
@@ -70,7 +85,7 @@ impl DataSet {
     pub fn seasons_of(&self, series: u32) -> Arc<[SeasonFact]> {
         let read = || seasons_of(self.files.get(role::CATALOG)?, series).map(Arc::from);
         let kept = self.kept.seasons.optionally_get_with(series, read);
-        kept.unwrap_or_else(|| Arc::from([]))
+        kept.unwrap_or_else(|| self.failed(Arc::from([])))
     }
 
     /// One season's name and episodes.
@@ -79,7 +94,7 @@ impl DataSet {
         let read = || episodes_of(self.files.get(role::CATALOG)?, series, season).map(Arc::new);
         let key = (series, season);
         let kept = self.kept.episodes.optionally_get_with(key, read);
-        kept.unwrap_or_default()
+        kept.unwrap_or_else(|| self.failed(Arc::default()))
     }
 
     /// Seasons after the first that start after `after` and on or before `until`, earliest first.
@@ -89,7 +104,7 @@ impl DataSet {
         let key = (after.clone(), until.clone());
         let read = || read().map(Arc::from);
         let kept = self.kept.starting.optionally_get_with(key, read);
-        kept.unwrap_or_else(|| Arc::from([]))
+        kept.unwrap_or_else(|| self.failed(Arc::from([])))
     }
 }
 
@@ -126,6 +141,7 @@ mod tests {
         std::fs::rename(&file, &away).expect("moved away");
         assert!(set.seasons_of(with_seasons).is_empty());
         assert!(set.episodes_of(with_seasons, first).is_none());
+        assert_eq!(set.faults(), 2);
 
         std::fs::rename(&away, &file).expect("moved back");
         assert_eq!(set.seasons_of(with_seasons)[..], there[..]);
