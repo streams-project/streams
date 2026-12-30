@@ -4,12 +4,8 @@
 //! builds, so until today a browser opening `/notifications` asked the server for a screen by that
 //! name and drew whatever came back, which is nothing.
 //!
-//! The port of `apps/android/surfaces/phone/src/main/kotlin/streams/phone/notifications/Notifications.kt`,
-//! behaviour for behaviour: one page read at a time through the feed's own cursor, the next part
-//! read three items from the end (`Notifications.kt:100-115`), a notice marked read when it is
-//! opened and the bell's count asked again (`:189-199`), the kind as a chip, an accented chip for
-//! the two kinds that mean the title can be watched now (`:273-277`), and a dot for a notice not
-//! read yet.
+//! The website prefetches three rows before the end. Desktop and Mac use a Next button.
+//! All three accent the two kinds of notice that invite immediate playback.
 
 use contract::core_msg::{HttpMethod, SessionState};
 use contract::notification::{NoticeItem, NoticeKind, NotificationRead, Notifications};
@@ -22,11 +18,11 @@ use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
 
-/// How near the end of the feed the next part is read. `Notifications.kt:105`.
-const READ_AHEAD: usize = 3;
+/// Estimate a row from document height because artwork can change the row height.
+fn near_end(total: f64, held: usize, bottom: f64) -> bool {
+    held > 0 && total > 0.0 && total - bottom <= (total / held as f64) * 3.0
+}
 
-/// The label for a kind of notice. The two kinds that mean "watch it now" wear the accent, as the
-/// phone's do (`Notifications.kt:273-274`).
 fn kind_label(kind: NoticeKind) -> Option<&'static str> {
     Some(match kind {
         NoticeKind::Coming => "notification.coming",
@@ -38,7 +34,6 @@ fn kind_label(kind: NoticeKind) -> Option<&'static str> {
     })
 }
 
-/// True for a kind that means the title can be watched now. `Notifications.kt:274`.
 fn is_now(kind: NoticeKind) -> bool {
     matches!(kind, NoticeKind::ReminderLive | NoticeKind::NewArrival)
 }
@@ -147,14 +142,7 @@ pub fn Notices() -> impl IntoView {
             .and_then(|document| document.document_element())
             .map_or(0.0, |root| f64::from(root.scroll_height()));
         let held = items.with_untracked(Vec::len);
-        if held == 0 || total <= 0.0 {
-            return;
-        }
-        // Three items from the end, as a share of the page: the phone counts items because it draws
-        // a list it can ask; a page of a document has to ask the document.
-        let left = total - (y + seen);
-        let item_high = total / held as f64;
-        if left <= item_high * READ_AHEAD as f64 {
+        if near_end(total, held, y + seen) {
             let Reading {
                 cursor: next,
                 failure,
@@ -320,12 +308,9 @@ pub fn bell_count(digits: &str, unread: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{MOST_SHOWN, READ_AHEAD, bell_count, is_now, kind_label};
+    use super::{MOST_SHOWN, bell_count, is_now, kind_label, near_end};
     use crate::surfaces::tests_support::{english, numbers, source};
     use contract::notification::NoticeKind;
-
-    const PHONE: &str =
-        "apps/android/surfaces/phone/src/main/kotlin/streams/phone/notifications/Notifications.kt";
 
     /// Every kind of notice the contract has carries a label, and every label is in the strings
     /// file. A kind with no words is a row of a date and a title and nothing saying why it is there.
@@ -346,34 +331,34 @@ mod tests {
         assert!(kind_label(NoticeKind::Unknown).is_none());
     }
 
-    /// The same two kinds wear the accent here and on the phone.
+    /// The same two kinds wear the accent on all three computer clients.
     #[test]
-    fn the_kinds_that_mean_watch_it_now_are_the_phone_s_two() {
+    fn the_computer_clients_accent_the_same_two_kinds() {
         assert!(is_now(NoticeKind::ReminderLive));
         assert!(is_now(NoticeKind::NewArrival));
         assert!(!is_now(NoticeKind::Coming));
         assert!(!is_now(NoticeKind::NewSeason));
         assert!(!is_now(NoticeKind::NewEpisode));
-        let phone = source(PHONE);
+        assert!(!is_now(NoticeKind::Unknown));
+        let desktop = source("apps/desktop/src/surfaces/notifications.rs");
+        assert!(desktop.split_whitespace().collect::<Vec<_>>().join(" ").contains(
+            "matches!(item.kind, NoticeKind::NewArrival | NoticeKind::ReminderLive) { Ink::Accent"
+        ));
+        let mac = source("apps/apple/Sources/SurfacesMac/MacNotifications.swift");
         assert!(
-            phone.contains(concat!(
-                "item.kind == NoticeKind.NOTICE_KIND_REMINDER_LIVE",
-                " || item.kind == NoticeKind.NOTICE_KIND_NEW_ARRIVAL",
-            )),
-            "the phone no longer accents those two kinds"
+            mac.contains("item.kind == .newArrival || item.kind == .reminderLive ? Accent : Muted")
         );
     }
 
-    /// The feed is read the same distance from its end as the phone reads it.
     #[test]
-    fn the_next_part_is_read_the_phone_s_distance_from_the_end() {
-        let phone = source(PHONE);
-        let said = numbers(
-            &["lastVisible >= items.size - ", "\n"],
-            &phone,
-            "the phone's read-ahead",
-        )[0];
-        assert_eq!(said, READ_AHEAD as f64);
+    fn prefetch_starts_with_three_rows_left_and_ignores_an_empty_feed() {
+        for high in [60.0, 125.0] {
+            assert!(!near_end(10.0 * high, 10, 7.0 * high - 1.0));
+            assert!(near_end(10.0 * high, 10, 7.0 * high));
+            assert!(near_end(10.0 * high, 10, 10.0 * high));
+        }
+        assert!(!near_end(100.0, 0, 100.0));
+        assert!(!near_end(0.0, 10, 0.0));
     }
 
     /// The count on the bell stops at the same ceiling across Web, Desktop, and Mac.
