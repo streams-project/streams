@@ -53,6 +53,8 @@ impl PlayerBackend {
 struct ActiveSource {
     generation: u32,
     url: String,
+    max_height: Option<u32>,
+    max_bitrate: Option<u32>,
     headers: BTreeMap<String, String>,
     position_ms: u64,
     paused: bool,
@@ -70,6 +72,10 @@ pub struct SubprocessPlayer {
     backend: Option<(PlayerBackend, PathBuf)>,
     active: Option<ActiveSource>,
     child: Option<Arc<Mutex<Option<Child>>>>,
+    /// Raised while a playlist is still being read for the `ffplay` that will open one part of it.
+    choosing: Arc<AtomicBool>,
+    /// The playlist last read, and the one stream chosen out of it.
+    chosen: Arc<Mutex<Option<(String, String)>>>,
     ipc_socket: Option<PathBuf>,
     ipc_stop: Option<Arc<AtomicBool>>,
     first_frame_seen: Arc<AtomicBool>,
@@ -104,14 +110,11 @@ impl SubprocessPlayer {
         Self::detect_with(env_bin.as_deref(), std::env::var_os("PATH").as_deref())
     }
 
-    /// Detect `STREAMS_DESKTOP_PLAYER_BIN`, then `mpv`, then `ffplay` in `PATH`, attaching a
-    /// Tokio runtime handle so `ffplay` can select a single variant from multivariant HLS master
-    /// playlists instead of downloading segments from every bitrate variant before Frame #1.
+    /// The same player, able to read a playlist before `ffplay` opens it.
     #[must_use]
-    pub fn detect_with_runtime(runtime: Handle) -> Self {
-        let mut player = Self::detect();
-        player.runtime = Some(runtime);
-        player
+    pub fn on(mut self, runtime: Handle) -> Self {
+        self.runtime = Some(runtime);
+        self
     }
 
     /// Construct a player from an explicit binary path and backend flavor.
@@ -121,6 +124,8 @@ impl SubprocessPlayer {
             backend: Some((backend, program.into())),
             active: None,
             child: None,
+            choosing: Arc::new(AtomicBool::new(false)),
+            chosen: Arc::new(Mutex::new(None)),
             ipc_socket: None,
             ipc_stop: None,
             first_frame_seen: Arc::new(AtomicBool::new(false)),
@@ -166,6 +171,8 @@ impl SubprocessPlayer {
             backend: None,
             active: None,
             child: None,
+            choosing: Arc::new(AtomicBool::new(false)),
+            chosen: Arc::new(Mutex::new(None)),
             ipc_socket: None,
             ipc_stop: None,
             first_frame_seen: Arc::new(AtomicBool::new(false)),
@@ -217,6 +224,9 @@ impl SubprocessPlayer {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(child) = guard.as_mut() else {
+            if self.choosing.load(Ordering::Relaxed) {
+                return true;
+            }
             drop(guard);
             self.child = None;
             return false;
@@ -294,14 +304,16 @@ impl SubprocessPlayer {
         if let Some(stop) = self.ipc_stop.take() {
             stop.store(true, Ordering::Relaxed);
         }
-        if let Some(slot) = self.child.take()
-            && let Some(mut child) = slot
+        if let Some(slot) = self.child.take() {
+            let mut held = slot
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-        {
-            let _ = child.kill();
-            let _ = child.wait();
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Under the same lock the reader of a playlist looks at it, so nothing starts after this.
+            self.choosing.store(false, Ordering::Relaxed);
+            if let Some(mut child) = held.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         }
         if let Some(sock) = self.ipc_socket.take() {
             let _ = std::fs::remove_file(sock);
@@ -325,6 +337,14 @@ impl SubprocessPlayer {
                     class: ErrorClass::Network,
                 },
             );
+            return;
+        }
+
+        if kind == PlayerBackend::Ffplay
+            && is_http_hls_url(&active.url)
+            && let (Some(runtime), Some(report)) = (self.runtime.clone(), self.report.clone())
+        {
+            self.spawn_chosen(program, runtime, report);
             return;
         }
 
@@ -428,6 +448,111 @@ impl SubprocessPlayer {
         }
     }
 
+    /// Start `ffplay` on one stream of a playlist. Reading the playlist can take two seconds, so it
+    /// happens beside the window and not in its way; until then the player counts as running.
+    fn spawn_chosen(
+        &mut self,
+        program: PathBuf,
+        runtime: Handle,
+        report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
+    ) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        active.started_at = Some(Instant::now());
+        active.paused = false;
+        let active = active.clone();
+        let slot = Arc::new(Mutex::new(None));
+        let stop = Arc::new(AtomicBool::new(false));
+        self.child = Some(Arc::clone(&slot));
+        self.ipc_stop = Some(Arc::clone(&stop));
+        self.choosing = Arc::new(AtomicBool::new(true));
+        self.first_frame_seen = Arc::new(AtomicBool::new(false));
+        self.pause_on_first_frame = Arc::new(AtomicBool::new(false));
+        self.last_error = None;
+        let choosing = Arc::clone(&self.choosing);
+        let chosen = Arc::clone(&self.chosen);
+        let first_frame_seen = Arc::clone(&self.first_frame_seen);
+        let pause_on_first_frame = Arc::clone(&self.pause_on_first_frame);
+
+        std::thread::spawn(move || {
+            let known = chosen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+                .filter(|(from, _)| *from == active.url);
+            let url = if let Some((_, url)) = known {
+                url
+            } else {
+                let url = resolve_ffplay_hls_variant(
+                    &runtime,
+                    &active.url,
+                    &active.headers,
+                    active.max_height,
+                    active.max_bitrate,
+                )
+                .unwrap_or_else(|| active.url.clone());
+                *chosen
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some((active.url.clone(), url.clone()));
+                url
+            };
+            let args = Self::build_args_with_rate(
+                PlayerBackend::Ffplay,
+                &url,
+                &active.headers,
+                active.position_ms,
+                active.volume_percent,
+                active.rate_percent,
+                None,
+            );
+            let mut held = slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !choosing.swap(false, Ordering::Relaxed) {
+                return;
+            }
+            match Command::new(&program)
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+            {
+                Ok(mut child) => {
+                    let stderr = child.stderr.take();
+                    *held = Some(child);
+                    drop(held);
+                    if let Some(stderr) = stderr {
+                        spawn_ffplay_stderr_listener(
+                            stderr,
+                            active.generation,
+                            report,
+                            stop,
+                            first_frame_seen,
+                            pause_on_first_frame,
+                            slot,
+                        );
+                    }
+                }
+                Err(err) => {
+                    drop(held);
+                    eprintln!(
+                        "warn desktop.player could not launch `{}`: {err}",
+                        program.display()
+                    );
+                    report(
+                        active.generation,
+                        DriverEvent::Error {
+                            class: ErrorClass::Unknown,
+                        },
+                    );
+                }
+            }
+        });
+    }
+
     fn snapshot_elapsed_ms(&mut self) {
         if let Some(active) = self.active.as_mut()
             && !active.paused
@@ -475,21 +600,11 @@ impl Player for SubprocessPlayer {
                 max_bitrate,
                 ..
             } => {
-                let effective_url = if self
-                    .backend
-                    .as_ref()
-                    .is_some_and(|(kind, _)| *kind == PlayerBackend::Ffplay)
-                    && let Some(rt) = &self.runtime
-                    && is_http_hls_url(&url)
-                {
-                    resolve_ffplay_hls_variant(rt, &url, &headers, max_height, max_bitrate)
-                        .unwrap_or(url)
-                } else {
-                    url
-                };
                 self.active = Some(ActiveSource {
                     generation,
-                    url: effective_url,
+                    url,
+                    max_height,
+                    max_bitrate,
                     headers,
                     position_ms: start_at_ms,
                     paused: false,

@@ -540,6 +540,81 @@ fn ffplay_retries_http_hls_and_delivers_first_frame_when_paused_while_starting()
     );
 }
 
+/// A server slow to give its playlist must not hold the window: the command comes back at once, and
+/// the player starts on one stream when the playlist is here, or never if it was closed meanwhile.
+#[cfg(unix)]
+#[test]
+fn a_slow_playlist_never_holds_the_window() {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = folder("ffplay-slow-playlist");
+    let (bin, log) = (dir.join("ffplay"), dir.join("log"));
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\nexec sleep 30\n",
+        log.display()
+    );
+    std::fs::write(&bin, script).expect("write mock ffplay");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let at = server.local_addr().expect("address");
+    std::thread::spawn(move || {
+        for mut each in server.incoming().flatten() {
+            let _ = each.read(&mut [0_u8; 2048]);
+            std::thread::sleep(Duration::from_millis(500));
+            let body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nhd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180\nld.m3u8\n";
+            let _ = write!(
+                each,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let mut player = SubprocessPlayer::detect_with(bin.to_str(), None).on(runtime.handle().clone());
+    player.listen(Box::new(|_, _| {}));
+    let open = |generation: u32| DriverCommand::Open {
+        url: format!("http://{at}/{generation}/master.m3u8"),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    };
+
+    let before = std::time::Instant::now();
+    player.command(open(1));
+    assert!(
+        before.elapsed() < Duration::from_millis(250),
+        "the window waited"
+    );
+    assert!(
+        player.is_running(),
+        "a player being started counts as running"
+    );
+    player.command(DriverCommand::Close);
+    assert!(!player.is_running());
+    player.command(open(2));
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let said = || std::fs::read_to_string(&log).unwrap_or_default();
+    while !said().contains("/2/") && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        said().contains("/2/hd.m3u8"),
+        "one stream is opened: {}",
+        said()
+    );
+    assert!(
+        !said().contains("/1/"),
+        "a closed one never starts: {}",
+        said()
+    );
+    player.command(DriverCommand::Close);
+}
+
 #[test]
 fn pick_hls_variant_selects_single_muxed_variant_and_preserves_separate_audio_masters() {
     let master = "\

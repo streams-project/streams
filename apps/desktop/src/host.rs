@@ -228,9 +228,7 @@ impl Host {
             network: Box::new(network),
             secrets: Box::new(FileSecrets::new(settings.data_dir.join(SECRETS))),
             store: Box::new(FileStore::new(settings.data_dir.join(STORE))),
-            player: Box::new(SubprocessPlayer::detect_with_runtime(
-                runtime.handle().clone(),
-            )),
+            player: Box::new(SubprocessPlayer::detect().on(runtime.handle().clone())),
         };
         Self::new(settings, runtime, ports)
     }
