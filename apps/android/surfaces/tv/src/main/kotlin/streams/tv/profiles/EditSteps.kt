@@ -97,6 +97,8 @@ fun EditMenu(
     pictures: Boolean,
     server: String,
     at: Int,
+    refused: String?,
+    forget: () -> Unit,
     move: (Int) -> Unit,
     open: (EditStep) -> Unit,
     leave: () -> Unit,
@@ -122,13 +124,19 @@ fun EditMenu(
         lines.getOrNull(at)?.second?.word ?: words.say("common.done")
     }
     Box(
-        Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
+        Modifier.fillMaxSize().background(Back).remote(sayBoth(refused, here), @DontMemoize { word ->
             if (asking) {
                 when (word) {
                     Word.UP -> if (askAt > 0) askAt -= 1
                     Word.DOWN -> if (askAt < askLines.lastIndex) askAt += 1
-                    Word.OK -> if (askAt == 0) open(EditStep.DELETE) else asking = false
-                    Word.BACK, Word.LEFT -> asking = false
+                    Word.OK -> if (askAt == 0) open(EditStep.DELETE) else {
+                        asking = false
+                        forget()
+                    }
+                    Word.BACK, Word.LEFT -> {
+                        asking = false
+                        forget()
+                    }
                     else -> return@remote false
                 }
                 return@remote true
@@ -156,7 +164,7 @@ fun EditMenu(
     ) {
         PageHead(
             words.say("profile.edit"),
-            if (asking) words.say("profile.delete.ask") else words.say("profile.edit.help"),
+            refused ?: words.say(if (asking) "profile.delete.ask" else "profile.edit.help"),
         )
         if (asking) {
             Menu(askLines, askAt, Modifier.offset((SUB_EDGE - MENU_WORDS).ref, 397.ref))
@@ -171,11 +179,11 @@ fun EditMenu(
 
 /** The keyboard, with the name growing under the picture. */
 @Composable
-fun EditName(words: Map<String, String>, person: Profile, server: String, refused: Boolean, finish: (String?) -> Unit) {
+fun EditName(words: Map<String, String>, person: Profile, server: String, refused: String?, finish: (String?) -> Unit) {
     val keys = remember { KeyboardState(person.name) }
     val cancel = words.say("common.cancel")
     val done = words.say("common.done")
-    val here = sayBoth(words.say("profile.edit"), keys.text.ifBlank { words.say("profile.name.help") })
+    val here = sayBoth(refused ?: words.say("profile.edit"), keys.text.ifBlank { words.say("profile.name.help") })
     Box(Modifier.fillMaxSize().background(Back).remote(here) { word -> keys.press(word, cancel, done, finish) }) {
         PageHead(words.say("profile.edit"), words.say("profile.name.help"))
         Keyboard(keys, cancel, done, Modifier.offset(SUB_EDGE.ref, 302.ref))
@@ -188,7 +196,7 @@ fun EditName(words: Map<String, String>, person: Profile, server: String, refuse
                     Box(Modifier.padding(start = 3.ref).width(3.ref).height(44.ref).background(Color.White))
                 }
             },
-            if (refused) words.say("error.name") else null,
+            refused,
         )
     }
 }
@@ -200,10 +208,11 @@ fun EditIcon(
     person: Profile,
     rows: List<PictureRow>,
     server: String,
+    refused: String?,
     finish: (String?) -> Unit,
 ) {
     val focus = remember { PictureFocus() }
-    val here = sayBoth(words.say("profile.edit"), rows.getOrNull(focus.row)?.label)
+    val here = sayBoth(refused ?: words.say("profile.edit"), rows.getOrNull(focus.row)?.label)
     Box(
         Modifier.fillMaxSize().background(Back).remote(here) { word ->
             when (word) {
@@ -215,20 +224,26 @@ fun EditIcon(
         },
     ) {
         PictureRows(rows, focus, server)
-        PageHead(words.say("profile.edit"), words.say("profile.icon.help"))
+        PageHead(words.say("profile.edit"), refused ?: words.say("profile.icon.help"))
         ProfileCorner(person, server)
     }
 }
 
 /** Every language this server has words for. */
 @Composable
-fun EditLanguage(words: Map<String, String>, list: List<Language>, current: String?, finish: (String?) -> Unit) {
+fun EditLanguage(
+    words: Map<String, String>,
+    list: List<Language>,
+    current: String?,
+    refused: String? = null,
+    finish: (String?) -> Unit,
+) {
     val ticked = list.indexOfFirst { it.code == current }.coerceAtLeast(0)
     var at by remember { mutableStateOf(ticked) }
     val cancelAt = list.size
     val here = list.getOrNull(at)?.name ?: words.say("common.cancel")
     Box(
-        Modifier.fillMaxSize().background(Back).remote(here) { word ->
+        Modifier.fillMaxSize().background(Back).remote(sayBoth(refused, here)) { word ->
             when (word) {
                 Word.UP -> when {
                     at == cancelAt -> at = minOf(GRID_LINES, list.size) - 1
@@ -248,7 +263,7 @@ fun EditLanguage(words: Map<String, String>, list: List<Language>, current: Stri
             true
         },
     ) {
-        PageHead(words.say("profile.edit"), words.say("profile.language.help"))
+        PageHead(words.say("profile.edit"), refused ?: words.say("profile.language.help"))
         TickGrid(list.map { it.name }, ticked, at)
         LowPill(words.say("common.cancel"), at == cancelAt, 900)
     }

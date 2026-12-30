@@ -61,6 +61,9 @@ data class SettingsRow(
 
 private fun Map<String, String>.say(key: String) = this[key].orEmpty()
 
+/** Whether a saved subtitle colour is yellow. The phones write the second, the televisions the first. */
+fun isYellow(color: String): Boolean = color.lowercase(java.util.Locale.ROOT) in setOf("#ffff00", "#ffd54f", "yellow")
+
 fun formatSeenMs(ms: Long): String = momentWords(ms)
 
 /** Builds the right-hand rows for the active settings section. */
@@ -114,7 +117,7 @@ fun buildSettingsRows(
                 "2" -> words.say("settings.size_large")
                 else -> words.say("settings.size_medium")
             }
-            val colorWord = if (subColor.lowercase() == "#ffff00") {
+            val colorWord = if (isYellow(subColor)) {
                 words.say("settings.color_yellow")
             } else {
                 words.say("settings.color_white")
@@ -211,7 +214,7 @@ fun SubtitlePreview(words: Map<String, String>, size: String, color: String, bac
         "2" -> 42.refType
         else -> 34.refType
     }
-    val ink = if (color.lowercase() == "#ffff00") Color(0xFFFFFF00) else Color.White
+    val ink = if (isYellow(color)) Color(0xFFFFFF00) else Color.White
     val boxBg = if (background == "black") Color.Black.copy(alpha = 0.9f) else Color.Transparent
     Column(Modifier.padding(top = 28.ref, start = 16.ref)) {
         Box(

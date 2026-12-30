@@ -78,6 +78,8 @@ fun Settings(shell: Shell, seen: Seen) {
     var historyCleared by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<List<DeviceSession>>(emptyList()) }
     var account by remember { mutableStateOf<Account?>(null) }
+    // What was asked for and did not happen, said under the title until the next move on.
+    var refused by remember { mutableStateOf<String?>(null) }
 
     val languages by produceState<List<Language>>(emptyList()) {
         value = shell.read("/v1/languages", LanguageList::parseFrom)?.languagesList
@@ -182,6 +184,7 @@ fun Settings(shell: Shell, seen: Seen) {
 
     fun executeConfirmed(action: SettingsAction) {
         pendingConfirm = null
+        refused = null
         when (action) {
             AskClearHistory -> {
                 historyCleared = true
@@ -189,13 +192,15 @@ fun Settings(shell: Shell, seen: Seen) {
             }
             is AskRemoveDevice -> {
                 scope.launch {
-                    shell.write("DELETE", "/v1/devices?id=${action.id}", byteArrayOf())
+                    val done = shell.write("DELETE", "/v1/devices?id=${action.id}", byteArrayOf())
+                    if (done == null) refused = words["error.no_server"]
                     refreshDevices()
                 }
             }
             AskRemoveOtherDevices -> {
                 scope.launch {
-                    shell.write("DELETE", "/v1/devices", byteArrayOf())
+                    val done = shell.write("DELETE", "/v1/devices", byteArrayOf())
+                    if (done == null) refused = words["error.no_server"]
                     refreshDevices()
                 }
             }
@@ -228,7 +233,7 @@ fun Settings(shell: Shell, seen: Seen) {
                 sendSubtitleStyle(subSize, subColor, subBg)
             }
             CycleSubtitleColor -> {
-                subColor = if (subColor.lowercase() == "#ffff00") "#ffffff" else "#ffff00"
+                subColor = if (isYellow(subColor)) "#ffffff" else "#ffff00"
                 sendSubtitleStyle(subSize, subColor, subBg)
             }
             CycleSubtitleBackground -> {
@@ -270,11 +275,13 @@ fun Settings(shell: Shell, seen: Seen) {
                 sectionIndex -= 1
                 line = 0
                 historyCleared = false
+                refused = null
             }
             word == Word.DOWN -> if (sectionIndex < sections.lastIndex) {
                 sectionIndex += 1
                 line = 0
                 historyCleared = false
+                refused = null
             }
             (word == Word.RIGHT || word == Word.OK) && rows.isNotEmpty() -> right = true
         }
@@ -301,8 +308,8 @@ fun Settings(shell: Shell, seen: Seen) {
             (if (confirmAt == 0) yesWord else words["common.cancel"]).orEmpty()
         }
     }
-    Box(Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { press(it) })) {
-        PageHead(words["settings.title"].orEmpty(), words["settings.intro"].orEmpty())
+    Box(Modifier.fillMaxSize().background(Back).remote(sayBoth(refused, here), @DontMemoize { press(it) })) {
+        PageHead(words["settings.title"].orEmpty(), refused ?: words["settings.intro"].orEmpty())
         Menu(
             menuLines,
             if (right) -1 else sectionIndex,

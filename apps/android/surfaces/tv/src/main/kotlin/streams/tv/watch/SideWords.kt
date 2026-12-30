@@ -50,6 +50,20 @@ class SideWords {
 fun cueAt(cues: List<Cue>, ms: Long): Cue? =
     cues.firstOrNull { ms >= it.startMs && ms < it.endMs }
 
+/** How the line of the moment is drawn: its size against the middle one, its ink and its plate. */
+data class SideLook(val scale: Float, val yellow: Boolean, val dark: Float)
+
+/** The look saved in Settings, as `SubtitleStyleConfig` in `Subtitles.swift` reads it. */
+fun sideLook(style: Map<String, String>) = SideLook(
+    scale = when (style["size"]) {
+        "0" -> 0.8f
+        "2" -> 1.3f
+        else -> 1f
+    },
+    yellow = isYellow(style["color"].orEmpty()),
+    dark = if (style["background"] == "black") 0.92f else 0.6f,
+)
+
 /** The line of the moment, drawn over the picture. */
 @Composable
 fun BoxScope.SideLine(
@@ -58,6 +72,7 @@ fun BoxScope.SideLine(
     positionMs: Long,
     playing: Boolean,
     raised: Boolean,
+    look: SideLook = sideLook(emptyMap()),
 ) {
     var line by remember { mutableStateOf<String?>(null) }
     val latestPos by rememberUpdatedState(positionMs)
@@ -89,10 +104,16 @@ fun BoxScope.SideLine(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = (if (raised) RAISED else RESTING).ref)
                 .widthIn(max = 1500.ref)
-                .background(Color.Black.copy(alpha = 0.72f), shapeOf(Round.chip))
+                .background(Color.Black.copy(alpha = look.dark), shapeOf(Round.chip))
                 .padding(horizontal = 20.ref, vertical = 8.ref),
         ) {
-            Text(it, color = Color.White, fontSize = 40.refType, lineHeight = 50.refType, textAlign = TextAlign.Center)
+            Text(
+                it,
+                color = if (look.yellow) Color.Yellow else Color.White,
+                fontSize = 40.refType * look.scale,
+                lineHeight = 50.refType * look.scale,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

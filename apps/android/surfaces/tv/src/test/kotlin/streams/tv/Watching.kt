@@ -135,8 +135,17 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     override fun back() { went += "back" }
     override fun retry() { retries += 1 }
     override fun act(action: Action) { acted += action }
-    override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) =
-        error("a screen reading test reads, it never sends")
+    /** What every change is answered with. Without one a change is refused in the open, as below. */
+    var changesAnswered: Int? = null
+
+    /** The changes the screen sent, in order, as "DELETE /v1/devices". */
+    val sent = mutableListOf<String>()
+
+    override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) {
+        val status = changesAnswered ?: error("a screen reading test reads, it never sends")
+        sent += "$method $path"
+        reply(status, ByteArray(0))
+    }
     override fun keep(profile: Profile) = Unit
     override fun keepAll(profiles: List<Profile>) = Unit
     override fun speak(language: String?) = Unit

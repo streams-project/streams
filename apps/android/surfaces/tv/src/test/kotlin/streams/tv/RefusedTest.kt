@@ -1,0 +1,143 @@
+package streams.tv
+
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import contract.v1.DeviceClass
+import contract.v1.DeviceList
+import contract.v1.DeviceSession
+import contract.v1.Language
+import contract.v1.LanguageList
+import contract.v1.Profile
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import streams.ports.Seen
+import streams.shared.Speaking
+
+/** A change the server did not take is said, drawn and spoken, and is gone at the next move on. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RefusedTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun latinDigits() {
+        Speaking.digits = "latn"
+        Speaking.code = "en"
+    }
+
+    private val book: Map<String, String> by lazy { readWords(File(repoRoot(), "strings/en.json")) }
+    private val seen by lazy { Seen(words = book, language = "en", server = "http://box", active = "p1") }
+
+    private fun press(code: Int, times: Int = 1) = repeat(times) {
+        compose.activity.window.decorView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        compose.waitForIdle()
+    }
+
+    private fun shown(word: String): Boolean = runCatching {
+        compose.onNodeWithText(word, useUnmergedTree = true).assertExists()
+    }.isSuccess
+
+    private fun heard(): String =
+        HeardScreen.under(compose.onRoot().fetchSemanticsNode()).firstOrNull { it.focusable }?.label.orEmpty()
+
+    private fun signOutDevice(all: Boolean) {
+        val shell = Watching(seen).apply { changesAnswered = 0 }
+        compose.setContent { Settings(shell, seen) }
+        compose.waitForIdle()
+        val devices = DeviceList.newBuilder()
+            .addDevices(DeviceSession.newBuilder().setId("d1").setName("Den").setClass_(DeviceClass.DEVICE_CLASS_TV))
+            .build().toByteArray()
+        compose.runOnIdle { shell.answerWhere(404, ByteArray(0)) { it == "/v1/profiles/me/settings" } }
+        compose.waitForIdle()
+        compose.runOnIdle { shell.answerWhere(200, devices) { it == "/v1/devices" } }
+        compose.waitForIdle()
+
+        press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (all) press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(if (all) "DELETE /v1/devices" else "DELETE /v1/devices?id=d1"), shell.sent)
+        val word = book.getValue("error.no_server")
+        assertTrue("the page says nothing when a device could not be signed out", shown(word))
+        assertTrue("and it is not spoken: ${heard()}", heard().contains(word))
+
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertTrue("it is still said in another section", !shown(word))
+    }
+
+    @Test fun `a device that could not be signed out is said`() = signOutDevice(all = false)
+
+    @Test fun `other devices that could not be signed out are said`() = signOutDevice(all = true)
+
+    private fun edit(): Watching {
+        val person = Profile.newBuilder().setId("p2").setName("Sam").setMain(false).build()
+        val shell = Watching(seen).apply { changesAnswered = 500 }
+        compose.setContent { EditProfile(shell, seen, person) { shell.went += "left" } }
+        compose.waitForIdle()
+        val languages = LanguageList.newBuilder()
+            .addLanguages(Language.newBuilder().setCode("en").setName("English"))
+            .addLanguages(Language.newBuilder().setCode("fr").setName("French"))
+            .build().toByteArray()
+        compose.runOnIdle { shell.answerWhere(200, languages) { it == "/v1/languages" } }
+        compose.waitForIdle()
+        return shell
+    }
+
+    @Test fun `a profile that could not be deleted is said`() {
+        val shell = edit()
+        // Name, Language, Lock, Delete.
+        press(KeyEvent.KEYCODE_DPAD_DOWN, 3)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("DELETE /v1/profiles/p2"), shell.sent)
+        assertEquals(emptyList<String>(), shell.went)
+        assertTrue(shown(book.getValue("error.try_again")))
+        press(KeyEvent.KEYCODE_BACK)
+        assertTrue("it is still said after Back", !shown(book.getValue("error.try_again")))
+    }
+
+    @Test fun `a language that could not be saved is said, and not on the name page later`() {
+        val shell = edit()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("PATCH /v1/profiles/p2"), shell.sent)
+        assertTrue(shown(book.getValue("error.try_again")))
+        press(KeyEvent.KEYCODE_BACK)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(shown(book.getValue("profile.name.help")))
+        assertTrue("the name is blamed for a language", !shown(book.getValue("error.name")))
+        assertTrue(!shown(book.getValue("error.try_again")))
+    }
+
+    @Test fun `yellow is yellow however another app wrote it`() {
+        for (yellow in listOf("#ffff00", "#FFD54F", "yellow")) assertTrue(yellow, isYellow(yellow))
+        assertTrue(!isYellow("#ffffff"))
+    }
+
+    @Test fun `subtitles from a file are drawn as chosen in Settings`() {
+        assertEquals(SideLook(1f, yellow = false, dark = 0.6f), sideLook(emptyMap()))
+        assertEquals(
+            SideLook(1.3f, yellow = true, dark = 0.92f),
+            sideLook(mapOf("size" to "2", "color" to "#ffd54f", "background" to "black")),
+        )
+        assertEquals(0.8f, sideLook(mapOf("size" to "0")).scale)
+    }
+}
