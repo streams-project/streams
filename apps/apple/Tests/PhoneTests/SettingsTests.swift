@@ -43,6 +43,20 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(pinRefusal(seen), seen.words["error.pin_wrong"])
     }
 
+    func testAPinCannotBeSubmittedAgainUntilTheDelayedRefusalArrives() {
+        var attempt = ProfilePinAttempt()
+        XCTAssertTrue(attempt.begin(at: 5))
+        XCTAssertFalse(attempt.begin(at: 5))
+        XCTAssertFalse(attempt.refused(at: 5))
+        XCTAssertTrue(attempt.waiting)
+
+        XCTAssertTrue(attempt.refused(at: 6))
+        XCTAssertFalse(attempt.waiting)
+        XCTAssertTrue(attempt.begin(at: 6))
+        XCTAssertFalse(attempt.refused(at: 6))
+        XCTAssertTrue(attempt.waiting)
+    }
+
     // MARK: - Pages over pages
 
     func testAPageOpenedFromElsewhereGoesStraightBackOut() {
@@ -189,6 +203,42 @@ final class SettingsTests: XCTestCase {
         name.close(send, "empty") { XCTAssertEqual(sent, ["Rosa", "Rosalind"]); left += 1 }
         try await settle { left == 1 }
         XCTAssertEqual(left, 1)
+    }
+
+    func testAReplyForTheSameTextCannotFinishALaterNameSave() async throws {
+        let name = ProfileName("Rose")
+        let replies = (0..<3).map { _ in AsyncStream<String?>.makeStream() }
+        var sent: [String] = []
+        var left = 0
+        let send: ProfileName.Send = { typed in
+            let index = sent.count
+            sent.append(typed)
+            var reply = replies[index].stream.makeAsyncIterator()
+            return await reply.next() ?? nil
+        }
+        defer { for reply in replies { reply.continuation.finish() } }
+
+        name.typed = "Rosa"
+        name.save(send, "empty")
+        name.typed = "Rosalind"
+        name.save(send, "empty")
+        name.typed = "Rosa"
+        name.close(send, "empty") { left += 1 }
+
+        try await settle { sent.count == 1 }
+        XCTAssertEqual(sent, ["Rosa"])
+        replies[0].continuation.yield(nil)
+        try await settle { sent.count == 2 }
+        XCTAssertEqual(sent, ["Rosa", "Rosalind"])
+        XCTAssertEqual(left, 0)
+
+        replies[1].continuation.yield(nil)
+        try await settle { sent.count == 3 }
+        XCTAssertEqual(sent, ["Rosa", "Rosalind", "Rosa"])
+        replies[2].continuation.yield("taken")
+        try await settle { name.wrong != nil }
+        XCTAssertEqual(name.wrong, "taken")
+        XCTAssertEqual(left, 0)
     }
 
     // MARK: - Words

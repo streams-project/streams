@@ -117,6 +117,47 @@ class EditProfileSavingTest {
     }
 
     @Test
+    fun `Back waits for a revert typed while the first name is being saved`() {
+        show()
+        type("Rosa")
+        compose.onNodeWithContentDescription(words.getValue("profile.name")).performImeAction()
+        compose.waitForIdle()
+
+        type("Rose")
+        arrow()
+        assertEquals(listOf("Rosa"), shell.sent.map { it.update.name })
+        assertEquals(0, left)
+
+        answer(200, "Rosa")
+        assertEquals(listOf("Rosa", "Rose"), shell.sent.map { it.update.name })
+        assertEquals(0, left)
+        answer(200, "Rose")
+        assertEquals("Rose", shell.kept.last().name)
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun `a reply for the same text cannot finish a later name save`() {
+        show()
+        for (name in listOf("Rosa", "Rosalind")) {
+            type(name)
+            compose.onNodeWithContentDescription(words.getValue("profile.name")).performImeAction()
+            compose.waitForIdle()
+        }
+
+        type("Rosa")
+        arrow()
+        answer(200, "Rosa")
+        assertEquals(0, left)
+        assertEquals(listOf("Rosa", "Rosalind"), shell.sent.map { it.update.name })
+        answer(200, "Rosalind")
+        assertEquals(listOf("Rosa", "Rosalind", "Rosa"), shell.sent.map { it.update.name })
+        answer(500, "")
+        compose.onNodeWithText(words.getValue("error.try_again")).assertIsDisplayed()
+        assertEquals(0, left)
+    }
+
+    @Test
     fun `a page taken away with a name half typed still sends it`() {
         show()
         type("Rosalind")

@@ -200,6 +200,12 @@ struct EditProfile: View {
 final class ProfileName {
     typealias Send = (String) async -> String?
 
+    private final class Save {
+        let value: String
+
+        init(_ value: String) { self.value = value }
+    }
+
     var typed: String {
         didSet {
             guard typed != oldValue else { return }
@@ -212,7 +218,7 @@ final class ProfileName {
     private(set) var wrong: String?
 
     private var kept: String
-    private var sending: String?
+    private var sending: Save?
     private var refused: String?
     private var leaving: (() -> Void)?
     private var last: Task<Void, Never>?
@@ -227,16 +233,17 @@ final class ProfileName {
     /// Sends the name if it is not the one the server has. One after another, so two answers never cross.
     func save(_ send: @escaping Send, _ empty: String?) {
         let new = name
-        guard new != sending, new != kept || sending != nil else { return }
+        guard new != (sending?.value ?? kept) else { return }
         guard !new.isEmpty else { return refuse(new, empty ?? "") }
-        sending = new
+        let request = Save(new)
+        sending = request
         let before = last
         last = Task {
             await before?.value
             let why = await send(new)
             if why == nil { kept = new }
             // A later name is already on its way, and its answer is the one that counts.
-            guard sending == new else { return }
+            guard sending === request else { return }
             sending = nil
             if let why { return refuse(new, why) }
             let go = leaving
