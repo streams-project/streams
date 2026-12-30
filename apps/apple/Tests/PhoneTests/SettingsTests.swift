@@ -118,6 +118,67 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(shell.sent.map(\.path), ["/v1/profiles/p2/limits"])
     }
 
+    // MARK: - The name of a profile
+
+    private func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testANameTypedIsSentOnTheWayOutWhichWaitsForTheAnswer() async throws {
+        let name = ProfileName("Rose")
+        var sent: [String] = [], left = 0
+        name.typed = " Rosalind "
+        name.close({ typed in XCTAssertEqual(left, 0, "the page left before the answer"); sent.append(typed); return nil }, "empty") { left += 1 }
+        try await settle { left == 1 }
+        XCTAssertEqual(sent, ["Rosalind"])
+        XCTAssertEqual(left, 1)
+        name.left({ sent.append($0); return nil }, "empty")
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(sent, ["Rosalind"], "a name already kept is sent again")
+    }
+
+    func testARefusedNameIsSaidAndASecondBackLeaves() async throws {
+        let name = ProfileName("Rose")
+        var left = 0
+        name.typed = "Rosalind"
+        name.close({ _ in "taken" }, "empty") { left += 1 }
+        try await settle { name.wrong != nil }
+        XCTAssertEqual(name.wrong, "taken")
+        XCTAssertEqual(left, 0, "it left without saying the name was refused")
+        name.close({ _ in "taken" }, "empty") { left += 1 }
+        XCTAssertEqual(left, 1)
+        name.typed = "Rosa"
+        XCTAssertNil(name.wrong, "the reason stands under a name it is not about")
+    }
+
+    func testAnEmptyNameIsNeverSentAndIsSaid() {
+        let name = ProfileName("Rose")
+        var left = 0
+        name.typed = "   "
+        name.close({ _ in XCTFail("sent"); return nil }, "empty") { left += 1 }
+        XCTAssertEqual(name.wrong, "empty")
+        XCTAssertEqual(left, 0)
+        name.close({ _ in XCTFail("sent"); return nil }, "empty") { left += 1 }
+        XCTAssertEqual(left, 1)
+    }
+
+    /// Two names one after the other arrive in that order, and the way out waits for the second.
+    func testALaterNameIsTheOneTheWayOutWaitsFor() async throws {
+        let name = ProfileName("Rose")
+        var sent: [String] = [], left = 0
+        let send: ProfileName.Send = { typed in
+            try? await Task.sleep(for: .milliseconds(20))
+            sent.append(typed)
+            return nil
+        }
+        name.typed = "Rosa"
+        name.save(send, "empty")
+        name.typed = "Rosalind"
+        name.close(send, "empty") { XCTAssertEqual(sent, ["Rosa", "Rosalind"]); left += 1 }
+        try await settle { left == 1 }
+        XCTAssertEqual(left, 1)
+    }
+
     // MARK: - Words
 
     func testAgeLimitsAreNamed() {
