@@ -56,6 +56,10 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== the phone search request lifetime"
     node apps/harmony/surfaces/touch/test/search_requests_test.mjs
+
+    echo
+    echo "== the lines and pills of New & Popular"
+    node apps/harmony/surfaces/touch/test/new_lines_test.mjs
 fi
 
 echo

@@ -15,7 +15,7 @@ struct RoundClose: View {
         Button(action: go) {
             CrossShape()
                 .stroke(ink, style: StrokeStyle(lineWidth: size > 40 ? 2.5 : 1.8, lineCap: .round))
-                .frame(width: size * 0.34, height: size * 0.34)
+                .frame(width: size * 0.375, height: size * 0.375)
                 .frame(width: size, height: size)
                 .background(fill, in: Circle())
                 .frame(width: max(44, size), height: max(44, size))
@@ -47,7 +47,7 @@ struct Onward: View {
 }
 
 /// The bar of a page reached from another: an arrow back and the page's name (reference: 51.9 high,
-/// the name from x 68).
+/// the name from x 68, the same on its New page, its app settings and its Edit Profile).
 struct PlainBar<End: View>: View {
     let title: String
     let backSays: String
@@ -64,7 +64,7 @@ struct PlainBar<End: View>: View {
             .says(backSays)
 
             Text(title)
-                .brand(capped(22), 600)
+                .brand(capped(24), 700)
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

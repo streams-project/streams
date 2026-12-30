@@ -289,8 +289,6 @@ export struct ChipRow {
   @Require @Param chips: Chip[];
   /** 1 while the row is shown, 0 once the page has scrolled it away. */
   @Param shown: number = 1;
-  /** True on feeds like New & Popular where each chip is an individual pill rather than a joined bar. */
-  @Param separate: boolean = false;
 
   build() {
     List({ space: CHIP_GAP }) {
@@ -355,20 +353,17 @@ export struct ChipRow {
   }
 
   private high(): number {
-    return this.isOutline() || this.separate ? OUTLINE_HIGH : CHIP_HIGH;
+    return this.isOutline() ? OUTLINE_HIGH : CHIP_HIGH;
   }
 
   /**
    * The group's corners. `browse/Header.kt:169-180`: an outline chip is cornered all round; in a
    * group the first chip's outer side and the last chip's are round and every other corner takes
-   * the chip radius. Separate feed pills round every corner to a pill.
+   * the chip radius.
    */
   private corners(index: number): LocalizedBorderRadiuses {
     const inner = LengthMetrics.vp(CORNER_CHIP);
     const outer = LengthMetrics.vp(round(CORNER_CHIP_END, this.high()));
-    if (this.separate) {
-      return { topStart: outer, topEnd: outer, bottomStart: outer, bottomEnd: outer };
-    }
     if (this.isOutline()) {
       return { topStart: inner, topEnd: inner, bottomStart: inner, bottomEnd: inner };
     }
@@ -386,14 +381,14 @@ export struct ChipRow {
     if (chip.chosen) {
       return INK;
     }
-    return this.isOutline() || this.separate ? argb(INK, 0) : argb(INK, 0.1);
+    return this.isOutline() ? argb(INK, 0) : argb(INK, 0.1);
   }
 
   private edgeOf(chip: Chip): string {
     if (chip.chosen) {
       return argb(INK, 0);
     }
-    return this.isOutline() || this.separate ? argb(INK, 0.4) : argb(INK, 0.1);
+    return this.isOutline() ? argb(INK, 0.4) : argb(INK, 0.1);
   }
 
   private ink(chip: Chip): string {

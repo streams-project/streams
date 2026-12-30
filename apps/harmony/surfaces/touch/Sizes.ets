@@ -682,9 +682,6 @@ export const WATCH_OPTION_PAD_HIGH: number = 12;
 // The parts the pages before and beside the films are made of, from `parts/Page.kt:79-300`,
 // `parts/Lines.kt:43-105` and `parts/Typed.kt:79-162`.
 
-/** The name of a page reached from another stands 16 after its arrow's box. `parts/PageBar.kt:42-60`. */
-export const STEP_NAME_START: number = 16;
-export const STEP_NAME_END: number = 8;
 
 /** A page of lines or of typing: no wider than 640, 24 clear at its foot. `parts/Page.kt:173`. */
 export const STEP_WIDE: number = 640;
@@ -1004,6 +1001,71 @@ export const SETTINGS_ROW_PAD_X: number = 14;
 export const SETTINGS_ROW_PAD_Y: number = 12;
 export const SETTINGS_SUB_GAP: number = 5;
 export const NETWORK_ICON: number = 64;
+
+// ---------------------------------------------------------------------------------------------
+// The parts the pages of the personal tab share, and New & Popular.
+
+/** The room after a page's name, and how far that name follows the viewer's text size. `parts/PageBar.kt:40-70`. */
+export const PAGE_NAME_END: number = 8;
+export const BAR_TYPE_GROWS: number = 1.15;
+
+/** The cross that shuts a sheet: 12 wide on a disc of 32, its line 1.8. `parts/Sheet.kt:47-58`. */
+export const CLOSE_DISC: number = 32;
+export const CLOSE_CROSS: number = 12;
+export const CLOSE_LINE: number = 1.8;
+
+/** The picture at the start of a settings line, and the line it is drawn with. `parts/LineMarks.kt:15-24`. */
+export const LINE_MARK: number = 24;
+export const LINE_MARK_STROKE: number = 1.7;
+/** The arrow at its end. `settings/Settings.kt:822-830`. */
+export const LINE_ARROW: number = 24;
+
+/** A switch, as wide and as high as the Android phone draws one, and its knob: Material's own, which `settings/Settings.kt:858-868` uses as it stands. */
+export const SWITCH_WIDE: number = 52;
+export const SWITCH_HIGH: number = 32;
+export const SWITCH_KNOB: number = 24;
+
+/** The pills of New & Popular: 36 high in a row of 52, 8.5 apart, a picture of 21 and words at 15. `browse/NewPopular.kt:109-110,316-361`. */
+export const PILL_HIGH: number = 36;
+export const PILL_ROW: number = 52;
+export const PILL_GAP: number = 8.5;
+export const PILL_ART: number = 21;
+export const PILL_PAD: number = 12;
+export const PILL_ART_GAP: number = 6;
+export const PILL_TYPE: number = 15;
+
+/** Its list: 8 under the pills, 17 between two lines, a card no wider than 640, a section's name at 22. `browse/NewPopular.kt:106-117,220,292-300`. */
+export const NEW_LIST_TOP: number = 8;
+export const NEW_GAP: number = 17;
+export const NEW_WIDE: number = 640;
+export const NEW_SECTION_TYPE: number = 22;
+export const NEW_SECTION_TOP: number = 6;
+
+/** Its cards: the age 8 in at 10.6, a logo within 200 by 58 or a name at 24 on 28, the day at 18, three lines of story. `browse/NewPopular.kt:106-117,369-459`. */
+export const NEW_AGE_EDGE: number = 8;
+export const NEW_AGE_TYPE: number = 10.6;
+export const NEW_PAD: number = 12;
+export const NEW_FOOT: number = 16;
+export const NEW_LINE_GAP: number = 8;
+export const NEW_LOGO_WIDE: number = 200;
+export const NEW_LOGO_HIGH: number = 58;
+export const NEW_NAME_TYPE: number = 24;
+export const NEW_NAME_LINE: number = 28;
+export const NEW_DAY_TYPE: number = 18;
+export const NEW_STORY_TYPE: number = 16;
+export const NEW_STORY_LINE: number = 24;
+export const NEW_STORY_LINES: number = 3;
+
+/** What can be done on a card: 48 high, 10 apart, 17 beside a picture of 22 and words at 16. `browse/NewPopular.kt:106-117,463-471,504-522`. */
+export const NEW_PRESS_TOP: number = 6;
+export const NEW_PRESS_GAP: number = 10;
+export const NEW_PRESS_HIGH: number = 48;
+export const NEW_PRESS_PAD: number = 17;
+export const NEW_PRESS_ICON: number = 22;
+export const NEW_PRESS_ICON_GAP: number = 8;
+export const NEW_PRESS_TYPE: number = 16;
+/** What stands under the picture of a card that has not come yet. `browse/NewPopular.kt:524-544`. */
+export const NEW_WAIT_HIGH: number = 190;
 
 // ---------------------------------------------------------------------------------------------
 // Downloads page, personal tab Downloads card, Title SaveButton / SaveArrow, and offline pill.

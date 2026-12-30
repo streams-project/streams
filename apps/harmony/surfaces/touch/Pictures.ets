@@ -31,6 +31,8 @@ export struct Art {
   /** True when the caller means to read the pixels back, for a tint. */
   @Param pixels: boolean = false;
   @Param says: string = '';
+  /** True for a title's lettering: all of it shows, from the start of the box, and nothing is cut. */
+  @Param whole: boolean = false;
   @Require @Param pictures: Pictures;
   /** Handed the picture's 32x18 RGBA sample once, for the page behind it. */
   @Event tint: (sample: Uint8Array) => void = () => {};
@@ -87,13 +89,22 @@ export struct Art {
     });
   }
 
+  /** How wide [whole] draws the picture, so that both its sides fit the box. */
+  private fits(): number {
+    const size = this.painted?.getImageInfoSync().size;
+    if (size === undefined || size.height === 0) {
+      return this.wide;
+    }
+    return Math.min(this.wide, this.high * size.width / size.height);
+  }
+
   build() {
-    Stack() {
+    Stack({ alignContent: this.whole ? Alignment.Start : Alignment.Center }) {
       if (this.painted !== null) {
         Image(this.painted)
-          .width('100%')
+          .width(this.whole ? this.fits() : '100%')
           .height('100%')
-          .objectFit(ImageFit.Cover)
+          .objectFit(this.whole ? ImageFit.Contain : ImageFit.Cover)
           .draggable(false)
           .accessibilityLevel(this.says.length === 0 ? SKIP_ALL : 'auto')
           .accessibilityText(this.says);

@@ -8,21 +8,22 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
 import {
-  ICON_GEAR, ICON_LEAVE, ICON_LOCKED, ICON_ONWARD, ICON_PENCIL, ICON_PERSON, ICON_PLUS,
+  ICON_GEAR, ICON_LEAVE, ICON_LOCKED, ICON_PENCIL, ICON_PERSON, ICON_PLUS,
   ICON_QUESTION,
 } from './Icons';
+import { CloseCross, LineArrow } from './Parts';
 import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
 import { SETTINGS_PAGE_ACCOUNT, SettingsScreen } from './Settings';
 import {
   BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, CLOSE_BOX, FACE_LOCK, FACE_LOCK_GAP,
   GATE_PENCIL, GRID_TITLE_TYPE, HAIRLINE, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
   KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, NOTICE_DATE_GAP, NOTICE_DATE_TYPE, NOTICE_NAME_TYPE,
-  PROFILES_MAX, ROW_GAP, SHEET_BAR_EDGE, SHEET_BAR_HIGH, SHEET_CHEVRON, SHEET_CLOSE_INNER,
+  PROFILES_MAX, ROW_GAP, SHEET_BAR_EDGE, SHEET_BAR_HIGH,
   SHEET_HANDLE_HIGH, SHEET_HANDLE_TOP, SHEET_HANDLE_WIDE, SHEET_HERO_FACE, SHEET_HERO_GAP,
   SHEET_HERO_LETTER_TYPE, SHEET_HERO_NAME_TYPE, SHEET_MANAGE_HIGH, SHEET_MANAGE_PAD,
   SHEET_MANAGE_V_PAD, SHEET_OTHERS_TOP, SHEET_OTHER_COLUMN, SHEET_OTHER_FACE, SHEET_OTHER_GAP,
   SHEET_OTHER_NAME_TYPE, SHEET_ROW_HIGH, SHEET_ROW_ICON_GAP, SHEET_ROW_PAD, SHEET_ROW_TYPE,
-  TITLE_CLOSE_GLYPH_TYPE, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, CORNER_PANEL,
@@ -45,7 +46,9 @@ export struct ProfilePin {
   stepped(): void {
     if (this.submittedAt >= 0 && this.seen.notices > this.submittedAt) {
       this.submittedAt = -1;
-      this.feedback = this.seen.notice ?? '';
+      // The notice's own words: a locked profile and a lost connection are not a wrong PIN.
+      const said = this.seen.notice ?? '';
+      this.feedback = said.length > 0 ? said : word(this.seen, 'error.pin_wrong');
     }
   }
 
@@ -255,17 +258,7 @@ export struct ProfileMenu {
               Row() {
                 Blank()
                 Stack() {
-                  Stack() {
-                    Text('×')
-                      .fontFamily(brandFont(this.seen, 700))
-                      .fontSize(TITLE_CLOSE_GLYPH_TYPE)
-                      .fontColor(INK)
-                      .accessibilityLevel(SKIP_ALL)
-                  }
-                  .width(SHEET_CLOSE_INNER)
-                  .height(SHEET_CLOSE_INNER)
-                  .backgroundColor(argb(INK, 0.12))
-                  .borderRadius(round(CORNER_BUTTON, SHEET_CLOSE_INNER))
+                  CloseCross()
                 }
                 .width(BAR_BOX)
                 .height(BAR_BOX)
@@ -608,12 +601,7 @@ export struct ProfileMenu {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      Image(ICON_ONWARD)
-        .width(SHEET_CHEVRON)
-        .height(SHEET_CHEVRON)
-        .fillColor(argb(INK, 0.72))
-        .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-        .accessibilityLevel(SKIP_ALL)
+      LineArrow({ seen: this.seen })
     }
     .width('100%')
     .constraintSize({ minHeight: SHEET_ROW_HIGH })

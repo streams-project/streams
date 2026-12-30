@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -40,12 +39,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +74,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import contract.Address
 import contract.v1.AvatarSets
 import contract.v1.Confirm
@@ -86,7 +90,14 @@ import contract.v1.ProfileList
 import contract.v1.ProfileSettings
 import contract.v1.ProfileUpdate
 import contract.v1.SettingKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import streams.phone.PageBar
+import streams.phone.SecondInk
 import streams.ports.ActionCommand
 import streams.ports.CommandClearHistory
 import streams.ports.CommandSetting
@@ -95,21 +106,21 @@ import streams.ports.Shell
 import streams.ports.readOrNull
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.PhoneBack as Back
 import streams.shared.BrandFont
 import streams.shared.Corner
 import streams.shared.Face
-import streams.shared.decoration
-import streams.shared.fill
-import streams.shared.says
-import streams.shared.saysItsWords
-import streams.shared.saysSwitch
 import streams.shared.Join
 import streams.shared.Muted
+import streams.shared.PhoneBack as Back
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
+import streams.shared.decoration
+import streams.shared.fill
 import streams.shared.read
+import streams.shared.says
+import streams.shared.saysItsWords
+import streams.shared.saysSwitch
 import streams.shared.write
 
 private const val DEFAULT_NAME_MAX = 32
@@ -164,7 +175,13 @@ fun EditProfile(
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    /** The name on its way to the server, the last one it refused, and whether the page closes once it is kept. */
+    var naming by remember { mutableStateOf<String?>(null) }
+    var refusedName by remember { mutableStateOf<String?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf(false) }
+    val line = remember { Mutex() }
+    val sends = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     val scope = rememberCoroutineScope()
     val words = seen.words
@@ -224,6 +241,71 @@ fun EditProfile(
         else -> words["settings.size_medium"].orEmpty()
     }
 
+    /**
+     * Sends one change and keeps what the server made of it. One at a time, so two answers never
+     * cross, and not stopped by the page closing: what was changed is on its way whatever comes next.
+     */
+    fun send(change: ProfileUpdate.Builder.() -> Unit, then: (Boolean) -> Unit) {
+        val body = ProfileUpdate.newBuilder().apply(change).build().toByteArray()
+        sends.launch {
+            line.withLock {
+                val kept = shell.write("PATCH", "/v1/profiles/${person.id}", body)?.let { readOrNull { Profile.parseFrom(it) } }
+                if (kept != null) {
+                    person = kept
+                    shell.keep(kept)
+                }
+                then(kept != null)
+            }
+        }
+    }
+
+    fun out() {
+        if (gone) return
+        gone = true
+        leave()
+    }
+
+    fun saveName() {
+        val typed = name.trim().take(nameMax)
+        when (typed) {
+            person.name, naming -> return
+            "" -> {
+                refusedName = typed
+                nameError = words["error.name"]
+                closing = false
+            }
+            else -> {
+                naming = typed
+                send({ setName(typed) }) { kept ->
+                    // A later name is already on its way, and its answer is the one that counts.
+                    if (naming != typed) return@send
+                    naming = null
+                    if (kept) {
+                        if (closing) out()
+                    } else if (name.trim() == typed) {
+                        refusedName = typed
+                        nameError = words["error.try_again"]
+                        closing = false
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The way out saves a name still being typed, and stays to say so if it is refused. Going back
+     * again leaves all the same, so nobody without a connection is held on the page.
+     */
+    fun close() {
+        val typed = name.trim().take(nameMax)
+        if (closing || typed == person.name || typed == refusedName) {
+            out()
+        } else {
+            closing = true
+            saveName()
+        }
+    }
+
     BackHandler {
         when {
             showAvatarPicker -> showAvatarPicker = false
@@ -233,46 +315,26 @@ fun EditProfile(
             showLockFlow -> showLockFlow = false
             showClearHistoryConfirm -> showClearHistoryConfirm = false
             showDeleteConfirm -> showDeleteConfirm = false
-            else -> leave()
+            else -> close()
         }
     }
 
-    fun save() {
-        val trimmed = name.trim().take(nameMax)
-        if (trimmed.isEmpty()) {
-            nameError = words["error.name"]
-            return
-        }
-        if (saving) return
-        saving = true
-        scope.launch {
-            val change = ProfileUpdate.newBuilder()
-                .setName(trimmed)
-                .apply { avatar?.let(::setAvatar) }
-                .setKids(kids)
-                .setLanguage(language)
-                .build()
-            val body = change.toByteArray()
-            val answer = shell.write("PATCH", "/v1/profiles/${person.id}", body)
-            val updated = answer?.let { readOrNull { Profile.parseFrom(it) } }
-            if (updated != null) {
-                shell.keep(updated)
-                shell.read("/v1/profiles", ProfileList::parseFrom)?.let { shell.keepAll(it.profilesList) }
-                leave()
-            } else {
-                saving = false
-                nameError = words["error.try_again"]
-            }
-        }
+    // The page can be taken away by something other than its own arrow: another page, a notice, a phone call.
+    val left by rememberUpdatedState {
+        val typed = name.trim().take(nameMax)
+        if (typed.isNotEmpty() && typed != refusedName) saveName()
     }
+    DisposableEffect(Unit) { onDispose { gone = true; left() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { left() }
 
     fun deleteProfile() {
         scope.launch {
             if (shell.write("DELETE", "/v1/profiles/${person.id}") != null) {
                 val updated = shell.read("/v1/profiles", ProfileList::parseFrom)?.profilesList
                     ?: seen.profiles.filter { it.id != person.id }
+                name = person.name
                 shell.keepAll(updated)
-                leave()
+                out()
             } else {
                 nameError = words["error.try_again"]
             }
@@ -311,56 +373,7 @@ fun EditProfile(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
         ) {
-            // Header: Back, Edit Profile, Done
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clickable(onClick = leave)
-                        .says(words["common.cancel"].orEmpty()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.icon_back),
-                        null,
-                        // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
-                        Modifier.size(24.dp),
-                        tint = Color.White,
-                    )
-                }
-
-                Text(
-                    words["profile.edit"].orEmpty(),
-                    Modifier.weight(1f).padding(start = 4.dp),
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Box(
-                    Modifier
-                        .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
-                        .clickable(enabled = !saving, onClick = ::save)
-                        .saysItsWords()
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Text(
-                        words["common.done"].orEmpty(),
-                        color = if (saving) Muted else Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+            PageBar(words["profile.edit"].orEmpty(), words["common.back"].orEmpty(), ::close)
 
             Spacer(Modifier.height(4.dp))
 
@@ -400,60 +413,27 @@ fun EditProfile(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            // Reference 161811: the face ends at 210.3 and the field starts at 233.5.
+            Spacer(Modifier.height(24.dp))
 
             // Centered 301 x 56 dp name field (capture 161811).
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    Modifier
-                        .widthIn(max = 301.dp)
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
-                        .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(Corner.FIELD.dp))
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    BasicTextField(
-                        value = name,
-                        onValueChange = {
-                            if (it.length <= nameMax) {
-                                name = it
-                                nameError = null
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().says(words["profile.name"].orEmpty()),
-                        textStyle = TextStyle(
-                            color = Color.White,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Normal,
-                            fontFamily = BrandFont,
-                        ),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Words,
-                            imeAction = ImeAction.Done,
-                        ),
-                        cursorBrush = SolidColor(Color.White),
-                    )
-                    if (name.isEmpty()) {
-                        Text(
-                            words["profile.name"].orEmpty(),
-                            color = Muted,
-                            fontSize = 17.sp,
-                        )
-                    }
-                }
-                if (nameError != null) {
-                    Text(
-                        nameError.orEmpty(),
-                        color = Join,
-                        fontSize = 13.sp,
-                        modifier = Modifier.widthIn(max = 301.dp).fillMaxWidth().padding(top = 6.dp),
-                    )
-                }
+                ProfileNameField(
+                    label = words["profile.name"].orEmpty(),
+                    name = name,
+                    most = nameMax,
+                    wrong = nameError,
+                    typed = {
+                        name = it
+                        nameError = null
+                        refusedName = null
+                        closing = false
+                    },
+                    left = ::saveName,
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -465,48 +445,10 @@ fun EditProfile(
             ) {
                 // Kids toggle switch card (hidden for main profile per Note 77).
                 if (!person.main) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 64.dp)
-                            .clip(cardShape)
-                            .background(Plate)
-                            .border(1.dp, CardBorder, cardShape)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.icon_person),
-                            null,
-                            Modifier.size(24.dp),
-                            tint = Color.White,
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                words["profile.age.kids"].orEmpty(),
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                words["profile.age.kids.help"].orEmpty(),
-                                color = Muted,
-                                fontSize = 13.sp,
-                            )
-                        }
-                        Switch(
-                            checked = kids,
-                            onCheckedChange = { kids = it },
-                            modifier = Modifier.saysSwitch(words["profile.add.kids"].orEmpty()),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Accent,
-                                uncheckedThumbColor = Color.White,
-                                uncheckedTrackColor = Raised,
-                                uncheckedBorderColor = Color.White.copy(alpha = 0.28f),
-                            ),
-                        )
+                    KidsCard(words, kids) { on ->
+                        kids = on
+                        nameError = null
+                        send({ setKids(on) }) { kept -> if (!kept) { kids = !on; nameError = words["error.try_again"] } }
                     }
                 }
 
@@ -570,7 +512,8 @@ fun EditProfile(
                         title = words["settings.history"].orEmpty(),
                         subtitle = "",
                         onClick = {
-                            leave()
+                            saveName()
+                            out()
                             shell.go(Address.ACTIVITY)
                         },
                     )
@@ -639,8 +582,11 @@ fun EditProfile(
                 sets = sets,
                 currentAvatar = avatar,
                 onSelect = { selected ->
+                    val worn = avatar
                     avatar = selected
                     showAvatarPicker = false
+                    nameError = null
+                    send({ setAvatar(selected) }) { kept -> if (!kept) { avatar = worn; nameError = words["error.try_again"] } }
                 },
                 onDismiss = { showAvatarPicker = false },
             )
@@ -653,9 +599,17 @@ fun EditProfile(
                 languages = languages,
                 current = language,
                 onSelect = { selected ->
+                    val spoken = language
                     language = selected
-                    shell.speak(selected)
                     showLanguagePicker = false
+                    nameError = null
+                    send({ setLanguage(selected) }) { kept ->
+                        when {
+                            !kept -> { language = spoken; nameError = words["error.try_again"] }
+                            // The app speaks the language of whoever is watching, not of a profile only being edited.
+                            isActive -> shell.speak(selected)
+                        }
+                    }
                 },
                 onDismiss = { showLanguagePicker = false },
             )
@@ -1376,6 +1330,95 @@ private fun DeleteConfirmSheet(
     }
 }
 
+/**
+ * The name of a profile, 301 wide and 56 high (capture 161811). What is wrong with it is said under
+ * it. [left] runs when the viewer is done with the field: Done on the keyboard, or a tap elsewhere.
+ */
+@Composable
+internal fun ProfileNameField(
+    label: String,
+    name: String,
+    most: Int,
+    wrong: String?,
+    typed: (String) -> Unit,
+    left: () -> Unit = {},
+) {
+    var here by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val shape = RoundedCornerShape(Corner.FIELD.dp)
+    Box(
+        Modifier
+            .widthIn(max = 301.dp)
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .background(Color.White.copy(alpha = 0.16f), shape)
+            .then(if (here || wrong != null) Modifier.border(2.dp, if (wrong != null) Join else Color.White, shape) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BasicTextField(
+            value = name,
+            onValueChange = { if (it.length <= most) typed(it) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { now ->
+                    if (here && !now.isFocused) left()
+                    here = now.isFocused
+                }
+                .says(label),
+            textStyle = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Normal, fontFamily = BrandFont),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            cursorBrush = SolidColor(Color.White),
+        )
+        if (name.isEmpty()) Text(label, color = Muted, fontSize = 17.sp)
+    }
+    if (wrong != null) {
+        Text(
+            wrong,
+            color = Join,
+            fontSize = 13.sp,
+            modifier = Modifier.widthIn(max = 301.dp).fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+}
+
+/** Whether a profile is a child's. */
+@Composable
+internal fun KidsCard(words: Map<String, String>, on: Boolean, turn: (Boolean) -> Unit) {
+    val shape = RoundedCornerShape(Corner.CARD.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .clip(shape)
+            .background(Plate)
+            .border(1.dp, CardBorder, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(R.drawable.icon_face), null, Modifier.size(24.dp), tint = Color.White)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(words["profile.age.kids"].orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(words["profile.age.kids.help"].orEmpty(), color = SecondInk, fontSize = 13.sp)
+        }
+        Switch(
+            checked = on,
+            onCheckedChange = turn,
+            modifier = Modifier.saysSwitch(words["profile.add.kids"].orEmpty()),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Accent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Raised,
+                uncheckedBorderColor = Color.White.copy(alpha = 0.28f),
+            ),
+        )
+    }
+}
+
 @Composable
 private fun EditOptionCard(
     icon: Int,
@@ -1402,10 +1445,10 @@ private fun EditOptionCard(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (subtitle.isNotBlank()) {
-                Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = SecondInk, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        Icon(painterResource(R.drawable.icon_onward), null, Modifier.size(20.dp), tint = Muted)
+        Icon(painterResource(R.drawable.icon_onward), null, Modifier.size(24.dp), tint = Color.White)
     }
 }
 
@@ -1582,26 +1625,7 @@ private fun SubtitleAppearancePage(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(48.dp).clickable(onClick = onBack).says(words["common.back"].orEmpty()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.icon_back), null, Modifier.size(24.dp), tint = Color.White)
-                }
-                Text(
-                    words["settings.subtitles"].orEmpty(),
-                    Modifier.weight(1f).padding(start = 4.dp, end = 16.dp),
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            PageBar(words["settings.subtitles"].orEmpty(), words["common.back"].orEmpty(), onBack)
             Column(
                 Modifier
                     .weight(1f)

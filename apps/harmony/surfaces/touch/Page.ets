@@ -1,3 +1,4 @@
+import { PageBar } from './Parts';
 // The parts the pages before and beside the films are made of: their bar, their words on lines as
 // high as the reference's, and their buttons. A port of `parts/Page.kt` and `parts/PageBar.kt` of
 // the Android phone.
@@ -12,10 +13,10 @@ import {
   argb, BACK, brandFont, CORNER_BUTTON, CORNER_CARD, INK, JOIN, MUTED, round,
 } from './Theme';
 import {
-  BAR_BOX, BAR_BOX_EDGE, BAR_ICON, BELL_ART, CROSS_BOX, CROSS_LINE, HAIRLINE, LIGHT_HIGH,
-  LIGHT_SIDE, PAGE_NAME_TYPE, PRESS_AIR, PRESS_HIGH, PRESS_SIDE, PRESS_TYPE, PRESS_WAIT,
+  BAR_BOX, BAR_ICON, BELL_ART, CROSS_BOX, CROSS_LINE, HAIRLINE, LIGHT_HIGH,
+  LIGHT_SIDE, PRESS_AIR, PRESS_HIGH, PRESS_SIDE, PRESS_TYPE, PRESS_WAIT,
   REASON_ACTION_TOP, REASON_ART_GAP, REASON_GAP, REASON_HELP_TYPE, REASON_SIDE, REASON_TYPE,
-  REASON_WIDE, STEP_FOOT, STEP_NAME_END, STEP_NAME_START, STEP_WIDE, TOP_BAR, WORD_HIGH, WORD_TYPE,
+  REASON_WIDE, STEP_FOOT, STEP_WIDE, TOP_BAR, WORD_HIGH, WORD_TYPE,
   WRONG_TYPE,
 } from './Sizes';
 
@@ -99,34 +100,6 @@ export struct BackBox {
     .onClick(() => this.back())
     .accessibilityGroup(true)
     .accessibilityText(word(this.seen, 'common.back'))
-  }
-}
-
-/** The bar of every page reached from another: an arrow back, and the page's name from 68 in. */
-@ComponentV2
-export struct PageBar {
-  @Require @Param seen: Seen;
-  @Require @Param name: string;
-  @Event back: () => void = () => {};
-
-  build() {
-    Row() {
-      BackBox({ seen: this.seen, back: () => this.back() })
-        .margin({ start: LengthMetrics.vp(BAR_BOX_EDGE) })
-      Text(this.name)
-        .fontFamily(brandFont(this.seen, 700))
-        .fontSize(sized(this.seen, PAGE_NAME_TYPE))
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(TextAlign.Start)
-        .layoutWeight(1)
-        .margin({ start: LengthMetrics.vp(STEP_NAME_START), end: LengthMetrics.vp(STEP_NAME_END) })
-    }
-    .width('100%')
-    .height(TOP_BAR)
-    .alignItems(VerticalAlign.Center)
   }
 }
 

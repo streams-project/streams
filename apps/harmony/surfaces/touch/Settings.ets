@@ -8,20 +8,21 @@ import { downloadsWifiOnlyAction, signOutAction } from '../../contract/effects';
 import { encodeConfirm, good, readAccount, readDeviceList } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { StorageBar } from './Downloads';
-import { READ_ANYWAY, SKIP_ALL } from './Heard';
+import { READ_ANYWAY } from './Heard';
 import {
-  ICON_BACK, ICON_CAST, ICON_DOWNLOAD, ICON_INFO, ICON_ONWARD, ICON_PERSON, ICON_QUESTION,
+  ICON_CAST, ICON_DOWNLOAD, ICON_PERSON, ICON_QUESTION,
 } from './Icons';
+import { DrawnMark, LineArrow, LineIcon, Mark, PageBar, PageSwitch, SECOND_INK } from './Parts';
 import { fill, word } from './Words';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, CORNER_PANEL,
   INK, JOIN, MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
-  BAR_BOX, BAR_ICON, CARD_PAD, HAIRLINE, NETWORK_ICON, NOTICE_BAR_EDGE,
-  NOTICE_DATE_TYPE, NOTICE_NAME_TYPE, ROW_GAP, SETTINGS_BAR_HIGH, SETTINGS_ROW_HIGH,
+  CARD_PAD, HAIRLINE, NETWORK_ICON, NOTICE_BAR_EDGE,
+  NOTICE_DATE_TYPE, NOTICE_NAME_TYPE, ROW_GAP, SETTINGS_ROW_HIGH,
   SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SECTION_GAP, SETTINGS_SECTION_TOP,
-  SETTINGS_SUB_GAP, SETTINGS_TITLE_TYPE, SHEET_CHEVRON, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH,
+  SETTINGS_SUB_GAP, SETTINGS_TITLE_TYPE, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH,
   WIDE_BUTTON_TYPE,
 } from './Sizes';
 
@@ -302,6 +303,10 @@ export struct SettingsScreen {
     return first.length > 0 ? first : last;
   }
 
+  private deviceIcon(dev: DeviceSession): Resource | Mark {
+    return dev.class === 'tv' || dev.class === 'box' ? ICON_CAST : Mark.PHONE;
+  }
+
   private hasOtherDevices(): boolean {
     for (const dev of this.devices) {
       if (!dev.current) {
@@ -314,7 +319,7 @@ export struct SettingsScreen {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
-        this.bar()
+        PageBar({ seen: this.seen, name: this.pageHeading(), back: () => this.popPage() })
         if (this.stepUp !== STEP_NONE) {
           this.stepUpCard()
         }
@@ -366,40 +371,6 @@ export struct SettingsScreen {
   }
 
   @Builder
-  bar() {
-    Row({ space: NOTICE_BAR_EDGE }) {
-      Stack() {
-        Image(ICON_BACK)
-          .width(BAR_ICON)
-          .height(BAR_ICON)
-          .fillColor(INK)
-          .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-          .accessibilityLevel(SKIP_ALL)
-      }
-      .width(BAR_BOX)
-      .height(BAR_BOX)
-      .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-      .onClick(() => this.popPage())
-      .accessibilityGroup(true)
-      .accessibilityLevel(READ_ANYWAY)
-      .accessibilityText(word(this.seen, 'common.back'))
-
-      Text(this.pageHeading())
-        .fontFamily(brandFont(this.seen, 700))
-        .fontSize(SETTINGS_TITLE_TYPE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .height(SETTINGS_BAR_HIGH)
-    .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(CARD_PAD) })
-    .alignItems(VerticalAlign.Center)
-  }
-
-  @Builder
   appSettingsBody() {
     if (this.shell.downloads !== undefined && this.seen.downloads !== null) {
       this.sectionTitle(word(this.seen, 'downloads.title'))
@@ -417,16 +388,16 @@ export struct SettingsScreen {
 
     if (canManageAccount(this.seen)) {
       this.sectionTitle(word(this.seen, 'settings.devices'))
-      this.openCard(ICON_PERSON, word(this.seen, 'settings.devices'), '', false, () => this.pushPage(SETTINGS_PAGE_DEVICES))
+      this.openCard(Mark.PHONE, word(this.seen, 'settings.devices'), '', false, () => this.pushPage(SETTINGS_PAGE_DEVICES))
       this.openCard(ICON_CAST, word(this.seen, 'settings.pair_tv'), '', false, () => this.shell.go(ADDRESS.ACTIVATE))
     }
 
     this.sectionTitle(word(this.seen, 'help.network'))
-    this.openCard(ICON_INFO, word(this.seen, 'help.check'), '', false, () => this.pushPage(SETTINGS_PAGE_NETWORK))
+    this.openCard(Mark.AERIAL, word(this.seen, 'help.check'), '', false, () => this.pushPage(SETTINGS_PAGE_NETWORK))
     this.openCard(ICON_QUESTION, word(this.seen, 'help.title'), '', false, () => this.shell.go(ADDRESS.HELP))
 
     this.sectionTitle(word(this.seen, 'settings.about'))
-    this.infoCard(ICON_INFO, word(this.seen, 'help.device'), this.deviceSummary())
+    this.infoCard(Mark.PHONE, word(this.seen, 'help.device'), this.deviceSummary())
     if (canManageAccount(this.seen)) {
       this.openCard(ICON_PERSON, word(this.seen, 'settings.account'), this.emailSubtitle(), false, () => this.pushPage(SETTINGS_PAGE_ACCOUNT))
     } else if (!this.signedIn()) {
@@ -461,13 +432,13 @@ export struct SettingsScreen {
     ForEach(this.devices, (dev: DeviceSession) => {
       if (dev.current) {
         this.infoCard(
-          dev.class === 'tv' || dev.class === 'box' ? ICON_CAST : ICON_PERSON,
+          this.deviceIcon(dev),
           dev.name.length > 0 ? dev.name : dev.id,
           word(this.seen, 'settings.device_this'),
         )
       } else {
         this.openCard(
-          dev.class === 'tv' || dev.class === 'box' ? ICON_CAST : ICON_PERSON,
+          this.deviceIcon(dev),
           dev.name.length > 0 ? dev.name : dev.id,
           word(this.seen, 'settings.device_remove'),
           true,
@@ -500,7 +471,7 @@ export struct SettingsScreen {
 
     if (canManageAccount(this.seen)) {
       this.sectionTitle(word(this.seen, 'settings.devices'))
-      this.openCard(ICON_PERSON, word(this.seen, 'settings.devices'), '', false, () => this.pushPage(SETTINGS_PAGE_DEVICES))
+      this.openCard(Mark.PHONE, word(this.seen, 'settings.devices'), '', false, () => this.pushPage(SETTINGS_PAGE_DEVICES))
       this.openCard(ICON_CAST, word(this.seen, 'settings.pair_tv'), '', false, () => this.shell.go(ADDRESS.ACTIVATE))
     }
 
@@ -526,11 +497,11 @@ export struct SettingsScreen {
   @Builder
   networkBody() {
     Column({ space: CARD_PAD }) {
-      Image(ICON_INFO)
-        .width(NETWORK_ICON)
-        .height(NETWORK_ICON)
-        .fillColor(this.networkState > 0 ? ACCENT : (this.networkState < 0 ? JOIN : argb(INK, 0.35)))
-        .accessibilityLevel(SKIP_ALL)
+      DrawnMark({
+        mark: Mark.AERIAL,
+        box: NETWORK_ICON,
+        colour: this.networkState > 0 ? ACCENT : (this.networkState < 0 ? JOIN : argb(INK, 0.35)),
+      })
       Text(word(this.seen, 'help.network'))
         .fontFamily(brandFont(this.seen, 600))
         .fontSize(SETTINGS_TITLE_TYPE)
@@ -578,13 +549,9 @@ export struct SettingsScreen {
   }
 
   @Builder
-  switchCard(icon: Resource, title: string, subtitle: string, on: boolean, changed: (v: boolean) => void) {
+  switchCard(icon: Resource | Mark, title: string, subtitle: string, on: boolean, changed: (v: boolean) => void) {
     Row({ space: ROW_GAP }) {
-      Image(icon)
-        .width(BAR_ICON)
-        .height(BAR_ICON)
-        .fillColor(INK)
-        .accessibilityLevel(SKIP_ALL)
+      LineIcon({ icon: icon })
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
           .fontFamily(brandFont(this.seen, 700))
@@ -596,16 +563,13 @@ export struct SettingsScreen {
           Text(subtitle)
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(MUTED)
+            .fontColor(SECOND_INK)
             .width('100%')
         }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Toggle({ type: ToggleType.Switch, isOn: on })
-        .selectedColor(ACCENT)
-        .onChange(changed)
-        .accessibilityText(title)
+      PageSwitch({ on: on, says: title, changed: changed })
     }
     .width('100%')
     .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
@@ -622,13 +586,9 @@ export struct SettingsScreen {
   }
 
   @Builder
-  infoCard(icon: Resource, title: string, subtitle: string) {
+  infoCard(icon: Resource | Mark, title: string, subtitle: string) {
     Row({ space: ROW_GAP }) {
-      Image(icon)
-        .width(BAR_ICON)
-        .height(BAR_ICON)
-        .fillColor(INK)
-        .accessibilityLevel(SKIP_ALL)
+      LineIcon({ icon: icon })
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
           .fontFamily(brandFont(this.seen, 700))
@@ -640,7 +600,7 @@ export struct SettingsScreen {
           Text(subtitle)
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(MUTED)
+            .fontColor(SECOND_INK)
             .width('100%')
         }
       }
@@ -662,13 +622,9 @@ export struct SettingsScreen {
   }
 
   @Builder
-  openCard(icon: Resource, title: string, subtitle: string, warn: boolean, run: () => void) {
+  openCard(icon: Resource | Mark, title: string, subtitle: string, warn: boolean, run: () => void) {
     Row({ space: ROW_GAP }) {
-      Image(icon)
-        .width(BAR_ICON)
-        .height(BAR_ICON)
-        .fillColor(warn ? JOIN : INK)
-        .accessibilityLevel(SKIP_ALL)
+      LineIcon({ icon: icon, colour: warn ? JOIN : INK })
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
           .fontFamily(brandFont(this.seen, 700))
@@ -682,7 +638,7 @@ export struct SettingsScreen {
           Text(subtitle)
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(warn ? argb(JOIN, 0.85) : MUTED)
+            .fontColor(warn ? argb(JOIN, 0.85) : SECOND_INK)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
@@ -690,12 +646,7 @@ export struct SettingsScreen {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Image(ICON_ONWARD)
-        .width(SHEET_CHEVRON)
-        .height(SHEET_CHEVRON)
-        .fillColor(MUTED)
-        .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-        .accessibilityLevel(SKIP_ALL)
+      LineArrow({ seen: this.seen })
     }
     .width('100%')
     .constraintSize({ minHeight: SETTINGS_ROW_HIGH })

@@ -42,6 +42,21 @@ import streams.shared.SheetPlate
 import streams.shared.says
 import streams.shared.saysItsWords
 
+/** The way out of a sheet: a thin cross on a disc 32 wide (reference 161809), drawn and not a letter. */
+@Composable
+internal fun CloseCross() {
+    Box(
+        Modifier.size(32.dp).clip(RoundedCornerShape(Corner.BUTTON.dp)).background(Color.White.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(12.dp)) {
+            val stroke = 1.8.dp.toPx()
+            drawLine(Color.White, Offset.Zero, Offset(size.width, size.height), stroke, StrokeCap.Round)
+            drawLine(Color.White, Offset(0f, size.height), Offset(size.width, 0f), stroke, StrokeCap.Round)
+        }
+    }
+}
+
 /** One thing to do on a [MenuSheet]. The sheet closes first, then [go] runs. */
 internal data class MenuRow(val icon: Int, val word: String, val go: () -> Unit)
 
@@ -82,16 +97,7 @@ internal fun MenuSheet(name: String, closeWord: String, rows: List<MenuRow>, clo
                         overflow = TextOverflow.Ellipsis,
                     )
                     Box(Modifier.size(48.dp).clickable(onClick = close).says(closeWord), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier.size(32.dp).clip(RoundedCornerShape(Corner.BUTTON.dp)).background(Color.White.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Canvas(Modifier.size(16.dp)) {
-                                val stroke = 2.dp.toPx()
-                                drawLine(Color.White, Offset.Zero, Offset(size.width, size.height), stroke, StrokeCap.Round)
-                                drawLine(Color.White, Offset(0f, size.height), Offset(size.width, 0f), stroke, StrokeCap.Round)
-                            }
-                        }
+                        CloseCross()
                     }
                 }
                 rows.forEach { row ->

@@ -109,7 +109,8 @@ internal fun formatMinutes(minutes: Int, words: Map<String, String>): String = w
     else -> words["title.length.minutes"].orEmpty().fill("m", minutes)
 }
 
-private fun playTitle(shell: Shell, data: TitleDetail) {
+/** Plays a film, or a series from where it was left or from its first episode. */
+internal fun playTitle(shell: Shell, data: TitleDetail) {
     val isSeries = data.title.text.startsWith("tv:")
     val path = data.title.text.replace(':', '/')
     if (!isSeries) {

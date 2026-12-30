@@ -35,9 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,15 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
 import contract.v1.Profile
-import contract.v1.Section
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import streams.ports.ActionCommand
-import streams.ports.ActionEnterProfile
-import streams.ports.ActionSignOut
-import streams.ports.CommandHide
-import streams.ports.text
 import streams.phone.BottomBar
+import streams.phone.CloseCross
 import streams.phone.HeaderAction
 import streams.phone.NavigationRailBar
 import streams.phone.PhoneTokens
@@ -84,19 +75,24 @@ import streams.phone.phoneBottomBar
 import streams.phone.profiles.AddProfile
 import streams.phone.profiles.EditProfile
 import streams.phone.profiles.PinSheet
-import streams.phone.settings.SettingsPage
-import streams.phone.settings.SettingsScreen
 import streams.phone.rememberDepth
 import streams.phone.rememberPage
+import streams.phone.settings.SettingsPage
+import streams.phone.settings.SettingsScreen
 import streams.phone.useNavigationRail
+import streams.ports.ActionCommand
+import streams.ports.ActionEnterProfile
+import streams.ports.ActionSignOut
+import streams.ports.CommandHide
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.shared.Accent
-import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Face
 import streams.shared.Join
 import streams.shared.Muted
+import streams.shared.PhoneBack as Back
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
@@ -473,8 +469,10 @@ fun MineScreen(
                 val sheetShape = RoundedCornerShape(topStart = Corner.CARD.dp, topEnd = Corner.CARD.dp)
                 Column(
                     Modifier
+                        .statusBarsPadding()
+                        .padding(top = 8.dp)
                         .widthIn(max = 560.dp)
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .clip(sheetShape)
                         .background(SheetPlate)
                         .clickable(
@@ -515,15 +513,7 @@ fun MineScreen(
                                 .says(word("say.close")),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                Modifier
-                                    .size(34.dp)
-                                    .clip(buttonShape)
-                                    .background(Color.White.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("✕", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            }
+                            CloseCross()
                         }
                     }
 
@@ -740,7 +730,7 @@ fun MineScreen(
 
                     // Centered Manage Profiles / Done pill (capture 161809).
                     if (signedIn && !isKids) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier
                                     .defaultMinSize(minHeight = 43.dp)
@@ -989,8 +979,8 @@ private fun SheetRow(
         Icon(
             painterResource(R.drawable.icon_onward),
             null,
-            Modifier.size(20.dp),
-            tint = Color.White.copy(alpha = 0.72f),
+            Modifier.size(24.dp),
+            tint = Color.White,
         )
     }
 }

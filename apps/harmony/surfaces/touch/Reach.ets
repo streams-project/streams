@@ -1,10 +1,11 @@
+import { PageBar } from './Parts';
 // A look at the network: whether the service can be reached from here, and how long it took to
 // answer. A port of `help/Network.kt` of the Android phone.
 import { LengthMetrics } from '@kit.ArkUI';
 import { good } from '../../contract/read';
 import { Seen, Shell } from '../../ports/Ports';
 import { Drawing, Drawn } from './Drawn';
-import { LightButton, PageBar, QUIET, Say } from './Page';
+import { LightButton, QUIET, Say } from './Page';
 import { ACCENT, BACK, INK, JOIN } from './Theme';
 import { fill, word } from './Words';
 import {

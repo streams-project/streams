@@ -643,6 +643,13 @@ private func makeLineText(_ line: GateLine, _ seen: Seen) -> String? {
 
 // MARK: - PIN Sheet
 
+/// Why a PIN did not open the profile: the notice in its own words, since a locked profile and a
+/// lost connection are not a wrong PIN. The host has already turned the notice into words.
+@MainActor func pinRefusal(_ seen: Seen) -> String {
+    let said = seen.notice ?? ""
+    return said.isEmpty ? seen.say("error.pin_wrong") : said
+}
+
 /// Asks for the PIN of a locked profile: whose it is, a box for each digit, and why not when it is
 /// not right. The last digit sends it.
 public struct PinSheet: View {
@@ -699,8 +706,11 @@ public struct PinSheet: View {
             guard let before, now > before else { return }
             self.before = nil
             pin = ""
-            let known = seen.notice.flatMap { seen.words[$0] } ?? ""
-            wrong = known.isEmpty ? seen.say("error.pin_wrong") : known
+            wrong = pinRefusal(seen)
+        }
+        // A sheet opened over the page the profile lands on is not taken away by the page moving.
+        .onChange(of: seen.active) { _, now in
+            if before != nil, now == profile.id { onDismiss() }
         }
     }
 

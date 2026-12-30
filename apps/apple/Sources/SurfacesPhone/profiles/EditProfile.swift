@@ -15,13 +15,13 @@ struct EditProfile: View {
     let back: () -> Void
 
     @Environment(Place.self) private var place: Place?
-    @State private var name: String
-    @State private var wrong: String?
+    @State private var name: ProfileName
     @State private var deleting = false
     @State private var clearing = false
     @State private var cleared = false
     @State private var working = false
     @FocusState private var naming: Bool
+    @Environment(\.scenePhase) private var phase
 
     init(shell: Shell, seen: Seen, held: Held, person: Profile, open: @escaping (SettingsStep) -> Void, back: @escaping () -> Void) {
         self.shell = shell
@@ -30,7 +30,7 @@ struct EditProfile: View {
         self.person = person
         self.open = open
         self.back = back
-        _name = State(initialValue: person.name)
+        _name = State(initialValue: ProfileName(person.name))
     }
 
     var body: some View {
@@ -80,6 +80,9 @@ struct EditProfile: View {
                 .disabled(working)
             }
         }
+        // The page can be taken away by something other than its own arrow.
+        .onDisappear { name.left(send, seen.words["error.name"]) }
+        .onChange(of: phase) { _, now in if now == .background { name.left(send, seen.words["error.name"]) } }
         .task(id: person.id) {
             async let limits: Void = held.readLimits(shell, person.id)
             async let languages: Void = held.readLanguages(shell)
@@ -117,7 +120,7 @@ struct EditProfile: View {
     private func nameField(_ words: [String: String]) -> some View {
         VStack(spacing: 8) {
             ZStack(alignment: .leading) {
-                if name.isEmpty {
+                if name.typed.isEmpty {
                     Text(words["profile.name"] ?? "")
                         .font(BrandFont.of(17, 400))
                         .foregroundStyle(quietInk)
@@ -125,7 +128,7 @@ struct EditProfile: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
-                TextField("", text: $name)
+                TextField("", text: $name.typed)
                     .font(BrandFont.of(17, 400))
                     .multilineTextAlignment(.leading)
                     .foregroundStyle(.white)
@@ -138,14 +141,13 @@ struct EditProfile: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: 301, minHeight: 56)
             .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Corner.field))
-            .overlay { if naming || wrong != nil { RoundedRectangle(cornerRadius: Corner.field).stroke(wrong != nil ? Join : .white, lineWidth: 2) } }
-            .onChange(of: name) { _, typed in
-                wrong = nil
+            .overlay { if naming || name.wrong != nil { RoundedRectangle(cornerRadius: Corner.field).stroke(name.wrong != nil ? Join : .white, lineWidth: 2) } }
+            .onChange(of: name.typed) { _, typed in
                 let most = Int(seen.limits.profileNameMax)
-                if most > 0, typed.count > most { name = String(typed.prefix(most)) }
+                if most > 0, typed.count > most { name.typed = String(typed.prefix(most)) }
             }
-            .onChange(of: naming) { _, on in if !on { save() } }
-            Wrong(word: wrong).frame(maxWidth: 301)
+            .onChange(of: naming) { _, on in if !on { name.save(send, seen.words["error.name"]) } }
+            Wrong(word: name.wrong).frame(maxWidth: 301)
         }
     }
 
@@ -167,16 +169,10 @@ struct EditProfile: View {
         })
     }
 
-    private func leave() {
-        save()
-        back()
-    }
+    private func leave() { name.close(send, seen.words["error.name"], back) }
 
-    private func save() {
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard typed != person.name else { return }
-        guard !typed.isEmpty else { return wrong = seen.words["error.name"] }
-        Task { wrong = await sendProfile(shell, seen, person.id, ProfileUpdate.with { $0.name = typed }) }
+    private func send(_ typed: String) async -> String? {
+        await sendProfile(shell, seen, person.id, ProfileUpdate.with { $0.name = typed })
     }
 
     private func delete() {
@@ -186,11 +182,90 @@ struct EditProfile: View {
             working = false
             guard (200...299).contains(status) else { place?.say(refusal(body, seen)); return }
             let mine = person.id == seen.active
+            name.forget()
             back()
             shell.keepAll(seen.profiles.filter { $0.id != person.id })
             // Whoever was watching as this profile has to say who they are now.
             if mine { shell.go(Address.profiles) }
         }
+    }
+}
+
+/// The name on the page of a profile. There is no button to save it with, so it is sent when the
+/// viewer is done with the field or leaves the page, and nothing typed is lost: the way out waits
+/// for the answer and stays to say so when the name is refused. Going back again leaves all the
+/// same, so nobody without a connection is held there.
+@MainActor
+@Observable
+final class ProfileName {
+    typealias Send = (String) async -> String?
+
+    var typed: String {
+        didSet {
+            guard typed != oldValue else { return }
+            wrong = nil
+            refused = nil
+            leaving = nil
+        }
+    }
+    /// Why the name was not taken, said under the field.
+    private(set) var wrong: String?
+
+    private var kept: String
+    private var sending: String?
+    private var refused: String?
+    private var leaving: (() -> Void)?
+    private var last: Task<Void, Never>?
+
+    init(_ name: String) {
+        typed = name
+        kept = name
+    }
+
+    private var name: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Sends the name if it is not the one the server has. One after another, so two answers never cross.
+    func save(_ send: @escaping Send, _ empty: String?) {
+        let new = name
+        guard new != sending, new != kept || sending != nil else { return }
+        guard !new.isEmpty else { return refuse(new, empty ?? "") }
+        sending = new
+        let before = last
+        last = Task {
+            await before?.value
+            let why = await send(new)
+            if why == nil { kept = new }
+            // A later name is already on its way, and its answer is the one that counts.
+            guard sending == new else { return }
+            sending = nil
+            if let why { return refuse(new, why) }
+            let go = leaving
+            leaving = nil
+            go?()
+        }
+    }
+
+    /// The way out of the page.
+    func close(_ send: @escaping Send, _ empty: String?, _ back: @escaping () -> Void) {
+        guard leaving == nil, name != refused, name != kept || sending != nil else { return back() }
+        leaving = back
+        save(send, empty)
+    }
+
+    /// The page is gone, or the app is: a name still being typed is sent all the same.
+    func left(_ send: @escaping Send, _ empty: String?) {
+        guard !name.isEmpty, name != refused else { return }
+        save(send, empty)
+    }
+
+    /// The profile is being taken away, and its name with it.
+    func forget() { typed = kept }
+
+    private func refuse(_ name: String, _ why: String) {
+        leaving = nil
+        guard self.name == name else { return }
+        refused = name
+        wrong = why
     }
 }
 

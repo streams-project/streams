@@ -1,3 +1,4 @@
+import { PageBar } from './Parts';
 // The notices. A port of
 // `apps/android/surfaces/phone/src/main/kotlin/streams/phone/notifications/Notifications.kt`.
 //
@@ -9,7 +10,7 @@ import { encodeNotificationRead, good, readNotifications } from '../../contract/
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { BarAtFoot, phoneBar } from './BottomBar';
 import { SKIP_ALL } from './Heard';
-import { PageBar, QUIET, Reason, Say } from './Page';
+import { QUIET, Reason, Say } from './Page';
 import { tall, titleAddress, wide } from './Pick';
 import { Art } from './Pictures';
 import { ACCENT, BACK, CORNER_CARD, MUTED, PLATE } from './Theme';

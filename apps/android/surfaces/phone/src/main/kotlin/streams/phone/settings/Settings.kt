@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +61,10 @@ import contract.v1.DeviceClass
 import contract.v1.DeviceList
 import contract.v1.DeviceSession
 import kotlinx.coroutines.launch
+import streams.phone.AerialMark
+import streams.phone.PageBar
+import streams.phone.PhoneMark
+import streams.phone.SecondInk
 import streams.phone.downloads.StorageBar
 import streams.ports.ActionDownloadsWifiOnly
 import streams.ports.ActionSignOut
@@ -66,10 +72,10 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.readOrNull
 import streams.shared.Accent
-import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Join
 import streams.shared.Muted
+import streams.shared.PhoneBack as Back
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
@@ -77,7 +83,6 @@ import streams.shared.askStatus
 import streams.shared.fill
 import streams.shared.number
 import streams.shared.read
-import streams.shared.says
 import streams.shared.saysItsWords
 import streams.shared.sendStatus
 
@@ -301,39 +306,7 @@ fun SettingsScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Top bar (matching iPhone PlainBar: 56 dp, back arrow + 20 sp bold title).
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(buttonShape)
-                        .clickable { pop() }
-                        .says(word("common.back")),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.icon_back),
-                        null,
-                        Modifier.size(24.dp),
-                        tint = Color.White,
-                    )
-                }
-                Text(
-                    heading,
-                    Modifier.weight(1f).padding(start = 4.dp, end = 16.dp),
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            PageBar(heading, word("common.back"), ::pop)
 
             // Inline step-up password confirmation card when /v1/devices or /v1/account returns 403.
             if (stepUpPending != null) {
@@ -447,7 +420,7 @@ fun SettingsScreen(
                                 val wifiOnly = seen.downloads?.wifiOnly ?: true
                                 SectionHeading(word("downloads.title"))
                                 SwitchCardRow(
-                                    icon = R.drawable.icon_download,
+                                    icon = painterResource(R.drawable.icon_download),
                                     title = word("downloads.wifi_only"),
                                     subtitle = word("downloads.wifi_only.help"),
                                     checked = wifiOnly,
@@ -470,12 +443,12 @@ fun SettingsScreen(
                             if (canManage) {
                                 SectionHeading(word("settings.devices"))
                                 OpenCardRow(
-                                    icon = R.drawable.icon_person,
+                                    icon = rememberVectorPainter(PhoneMark),
                                     title = word("settings.devices"),
                                     onClick = { push(SettingsPage.DEVICES) },
                                 )
                                 OpenCardRow(
-                                    icon = R.drawable.icon_cast,
+                                    icon = painterResource(R.drawable.icon_cast),
                                     title = word("settings.pair_tv"),
                                     onClick = { shell.go(Address.ACTIVATE) },
                                 )
@@ -484,12 +457,12 @@ fun SettingsScreen(
                             // Network section.
                             SectionHeading(word("help.network"))
                             OpenCardRow(
-                                icon = R.drawable.icon_info,
+                                icon = rememberVectorPainter(AerialMark),
                                 title = word("help.check"),
                                 onClick = { push(SettingsPage.NETWORK) },
                             )
                             OpenCardRow(
-                                icon = R.drawable.icon_question,
+                                icon = painterResource(R.drawable.icon_question),
                                 title = word("help.title"),
                                 onClick = { shell.go(Address.HELP) },
                             )
@@ -497,7 +470,7 @@ fun SettingsScreen(
                             // About section.
                             SectionHeading(word("settings.about"))
                             InfoCardRow(
-                                icon = R.drawable.icon_info,
+                                icon = rememberVectorPainter(PhoneMark),
                                 title = word("help.device"),
                                 subtitle = deviceSummary(),
                             )
@@ -505,7 +478,7 @@ fun SettingsScreen(
                                 val emailSubtitle = account?.email?.takeIf { it.isNotBlank() }
                                     ?.let { "${word("settings.account_email")}: $it" }.orEmpty()
                                 OpenCardRow(
-                                    icon = R.drawable.icon_person,
+                                    icon = painterResource(R.drawable.icon_person),
                                     title = word("settings.account"),
                                     subtitle = emailSubtitle,
                                     onClick = { push(SettingsPage.ACCOUNT) },
@@ -538,9 +511,9 @@ fun SettingsScreen(
                             }
                             devices.forEach { dev ->
                                 val icon = if (dev.class_ == DeviceClass.DEVICE_CLASS_TV || dev.class_ == DeviceClass.DEVICE_CLASS_BOX) {
-                                    R.drawable.icon_cast
+                                    painterResource(R.drawable.icon_cast)
                                 } else {
-                                    R.drawable.icon_person
+                                    rememberVectorPainter(PhoneMark)
                                 }
                                 if (dev.current) {
                                     InfoCardRow(
@@ -578,7 +551,7 @@ fun SettingsScreen(
                             ).joinToString(" ").trim()
                             val email = account?.email?.takeIf { it.isNotBlank() }.orEmpty()
                             InfoCardRow(
-                                icon = R.drawable.icon_person,
+                                icon = painterResource(R.drawable.icon_person),
                                 title = fullName.ifBlank { email.ifBlank { word("settings.account") } },
                                 subtitle = if (fullName.isNotBlank()) email else seen.server,
                             )
@@ -586,12 +559,12 @@ fun SettingsScreen(
                             if (canManage) {
                                 SectionHeading(word("settings.devices"))
                                 OpenCardRow(
-                                    icon = R.drawable.icon_person,
+                                    icon = rememberVectorPainter(PhoneMark),
                                     title = word("settings.devices"),
                                     onClick = { push(SettingsPage.DEVICES) },
                                 )
                                 OpenCardRow(
-                                    icon = R.drawable.icon_cast,
+                                    icon = painterResource(R.drawable.icon_cast),
                                     title = word("settings.pair_tv"),
                                     onClick = { shell.go(Address.ACTIVATE) },
                                 )
@@ -629,7 +602,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Icon(
-                                    painterResource(R.drawable.icon_info),
+                                    rememberVectorPainter(AerialMark),
                                     null,
                                     Modifier.size(64.dp),
                                     tint = when (networkOk) {
@@ -783,7 +756,7 @@ private fun SectionHeading(title: String) {
 }
 
 @Composable
-private fun InfoCardRow(icon: Int, title: String, subtitle: String) {
+private fun InfoCardRow(icon: Painter, title: String, subtitle: String) {
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
     Row(
         Modifier
@@ -796,11 +769,11 @@ private fun InfoCardRow(icon: Int, title: String, subtitle: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.White)
+        Icon(icon, null, Modifier.size(24.dp), tint = Color.White)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (subtitle.isNotBlank()) {
-                Text(subtitle, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                Text(subtitle, color = SecondInk, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
     }
@@ -808,7 +781,7 @@ private fun InfoCardRow(icon: Int, title: String, subtitle: String) {
 
 @Composable
 private fun OpenCardRow(
-    icon: Int,
+    icon: Painter,
     title: String,
     subtitle: String = "",
     warn: Boolean = false,
@@ -828,7 +801,7 @@ private fun OpenCardRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (warn) Join else Color.White)
+        Icon(icon, null, Modifier.size(24.dp), tint = if (warn) Join else Color.White)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
                 title,
@@ -841,20 +814,20 @@ private fun OpenCardRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     subtitle,
-                    color = if (warn) Join.copy(alpha = 0.85f) else Muted,
+                    color = if (warn) Join.copy(alpha = 0.85f) else SecondInk,
                     fontSize = 13.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Icon(painterResource(R.drawable.icon_onward), null, Modifier.size(20.dp), tint = Muted)
+        Icon(painterResource(R.drawable.icon_onward), null, Modifier.size(24.dp), tint = Color.White)
     }
 }
 
 @Composable
 private fun SwitchCardRow(
-    icon: Int,
+    icon: Painter,
     title: String,
     subtitle: String = "",
     checked: Boolean,
@@ -875,11 +848,11 @@ private fun SwitchCardRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.White)
+        Icon(icon, null, Modifier.size(24.dp), tint = Color.White)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (subtitle.isNotBlank()) {
-                Text(subtitle, color = Muted, fontSize = 13.sp)
+                Text(subtitle, color = SecondInk, fontSize = 13.sp)
             }
         }
         Switch(
