@@ -273,6 +273,8 @@ fun EditProfile(
                     ?: seen.profiles.filter { it.id != person.id }
                 shell.keepAll(updated)
                 leave()
+            } else {
+                nameError = words["error.try_again"]
             }
         }
     }

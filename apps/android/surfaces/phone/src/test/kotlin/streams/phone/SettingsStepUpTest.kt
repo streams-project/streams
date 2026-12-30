@@ -260,4 +260,25 @@ class SettingsStepUpTest {
             shell.acted.contains(ActionSignOut(everywhere = true)),
         )
     }
+
+    @Test
+    fun `an account that could not be deleted says so, and nobody is signed out`() {
+        val seen = settingsSeen()
+        val shell = InteractiveShell(seen)
+        compose.setContent { Brand { SettingsScreen(shell, seen, initialPage = SettingsPage.ACCOUNT) } }
+        compose.waitForIdle()
+        compose.runOnIdle { answerBaseReads(shell, 200, DeviceList.getDefaultInstance().toByteArray(), includeDevices = false) }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(words.getValue("settings.delete_account")).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(words.getValue("settings.delete_account")).let { nodes ->
+            nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
+        }
+        compose.runOnIdle { shell.answerSend(0) { it.method == "DELETE" && it.path == "/v1/account" } }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(words.getValue("error.no_server")).assertIsDisplayed()
+        assertTrue(shell.acted.isEmpty())
+    }
 }

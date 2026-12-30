@@ -144,6 +144,8 @@ fun SettingsScreen(
     var stepUpPassword by remember { mutableStateOf("") }
     var stepUpBusy by remember { mutableStateOf(false) }
     var stepUpError by remember { mutableStateOf<String?>(null) }
+    // What was asked for and did not happen, said at the top of the page until the next ask.
+    var refused by remember { mutableStateOf<String?>(null) }
     var networkBusy by remember { mutableStateOf(false) }
     var networkMessage by remember { mutableStateOf<String?>(null) }
     var networkOk by remember { mutableStateOf<Boolean?>(null) }
@@ -155,6 +157,7 @@ fun SettingsScreen(
     }
 
     suspend fun loadDevices() {
+        refused = null
         val reply = shell.askStatus("/v1/devices")
         when {
             reply.status in 200..299 -> {
@@ -164,30 +167,37 @@ fun SettingsScreen(
                 }
             }
             reply.status == 403 -> requestStepUp(PendingStepUp.LoadDevices)
+            else -> refused = word("error.no_server")
         }
     }
 
     suspend fun removeDeviceById(id: String) {
+        refused = null
         val reply = shell.sendStatus("DELETE", "/v1/devices?id=$id")
         when {
             reply.status in 200..299 -> loadDevices()
             reply.status == 403 -> requestStepUp(PendingStepUp.RemoveDevice(id))
+            else -> refused = word("error.no_server")
         }
     }
 
     suspend fun removeOtherDevices() {
+        refused = null
         val reply = shell.sendStatus("DELETE", "/v1/devices")
         when {
             reply.status in 200..299 -> loadDevices()
             reply.status == 403 -> requestStepUp(PendingStepUp.RemoveOtherDevices)
+            else -> refused = word("error.no_server")
         }
     }
 
     suspend fun deleteAccount() {
+        refused = null
         val reply = shell.sendStatus("DELETE", "/v1/account")
         when {
             reply.status in 200..299 -> shell.act(ActionSignOut(everywhere = true))
             reply.status == 403 -> requestStepUp(PendingStepUp.DeleteAccount)
+            else -> refused = word("error.no_server")
         }
     }
 
@@ -211,7 +221,7 @@ fun SettingsScreen(
                     PendingStepUp.DeleteAccount -> deleteAccount()
                 }
             } else {
-                stepUpError = word("error.sign_in")
+                stepUpError = word(if (reply.status == 0) "error.no_server" else "error.sign_in")
             }
         }
     }
@@ -427,6 +437,9 @@ fun SettingsScreen(
                         .padding(top = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    refused?.takeIf { it.isNotBlank() }?.let { message ->
+                        Text(message, color = Join, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                     when (page) {
                         SettingsPage.APP_SETTINGS -> {
                             // Downloads section (only when this device has a Downloads port).
