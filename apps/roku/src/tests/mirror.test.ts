@@ -9,6 +9,7 @@ import type { Section, Tile } from "../contract";
 import { PageFocus } from "../focus";
 import { pressWord } from "../keys";
 import {
+  AHEAD,
   CARD_WIDE,
   NEXT_POSTERS,
   PAGE_EDGE,
@@ -67,6 +68,12 @@ describe("the open row, left to right", () => {
     expect(places.ahead[1]!.x - places.ahead[0]!.x).toBe(STEP);
     expect(places.words.side).toBe("left");
     expect(places.story).toBe(PAGE_EDGE);
+  });
+
+  it("caps ahead tiles at AHEAD so long rows never mount off-screen posters", () => {
+    const places = openRowPlaces(25, 0, false);
+    expect(places.ahead).toHaveLength(AHEAD);
+    expect(places.ahead.map((one) => one.index)).toEqual([1, 2, 3, 4, 5]);
   });
 });
 

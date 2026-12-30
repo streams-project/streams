@@ -66,6 +66,8 @@ export function MoreLike(props: {
           <poster
             width={SCREEN_WIDE}
             height={SCREEN_HIGH}
+            loadWidth={SCREEN_WIDE}
+            loadHeight={SCREEN_HIGH}
             opacity={0.14}
             loadDisplayMode="scaleToZoom"
             uri={url}
@@ -92,6 +94,8 @@ export function MoreLike(props: {
           <poster
             width={LEFT_WIDE}
             height={130}
+            loadWidth={LEFT_WIDE}
+            loadHeight={130}
             translation={[across(PAGE_EDGE, LEFT_WIDE, rtl(), SCREEN_WIDE), 70]}
             loadDisplayMode="scaleToFit"
             audioGuideText={props.data.name}

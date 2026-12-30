@@ -3,7 +3,7 @@
 // white 4 px outline, Kids badge on kids profiles, lock icon on PIN profiles, and right full-bleed
 // featured backdrop with title logo/name + gate line bottom-end.
 
-import { For, Show, createEffect, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
 import { logo, wide } from "../art";
@@ -121,21 +121,29 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
     return { tile, line };
   };
 
-  const rowLayout = (): { person: Profile; index: number; y: number; focused: boolean }[] => {
+  const visibleProfiles = createMemo((): Profile[] => {
+    const list = seen().profiles;
+    const cur = activeIndex();
+    const maxStart = Math.max(0, list.length - GATE_LAYOUT.visibleRows);
+    const start = Math.max(0, Math.min(cur - 1, maxStart));
+    return list.slice(start, start + GATE_LAYOUT.visibleRows);
+  });
+
+  const rowLayout = createMemo(() => {
     const list = seen().profiles;
     const cur = activeIndex();
     const maxStart = Math.max(0, list.length - GATE_LAYOUT.visibleRows);
     const start = Math.max(0, Math.min(cur - 1, maxStart));
     const end = Math.min(list.length, start + GATE_LAYOUT.visibleRows);
-    const out: { person: Profile; index: number; y: number; focused: boolean }[] = [];
+    const map = new Map<Profile, { index: number; y: number; focused: boolean }>();
     let y = GATE_LAYOUT.columnY;
     for (let i = start; i < end; i++) {
       const focused = i === cur;
-      out.push({ person: list[i]!, index: i, y, focused });
+      map.set(list[i]!, { index: i, y, focused });
       y += (focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall) + GATE_LAYOUT.rowGap;
     }
-    return out;
-  };
+    return map;
+  });
 
   const lockedPerson = (): Profile | null => {
     void tick();
@@ -156,6 +164,8 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                   translation={[across(GATE_LAYOUT.backdropX, SCREEN_WIDE - GATE_LAYOUT.backdropX, rtl(), SCREEN_WIDE), 0]}
                   width={SCREEN_WIDE - GATE_LAYOUT.backdropX}
                   height={SCREEN_HIGH}
+                  loadWidth={SCREEN_WIDE - GATE_LAYOUT.backdropX}
+                  loadHeight={SCREEN_HIGH}
                   loadDisplayMode="scaleToZoom"
                   uri={url}
                 />
@@ -217,6 +227,8 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                   ]}
                   width={420}
                   height={130}
+                  loadWidth={420}
+                  loadHeight={130}
                   loadDisplayMode="scaleToFit"
                   audioGuideText={feat.tile.name}
                   uri={logoUrl}
@@ -252,6 +264,8 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
           uri={`${seen().server}/mark.png`}
           width={GATE_LAYOUT.markSize}
           height={GATE_LAYOUT.markSize}
+          loadWidth={GATE_LAYOUT.markSize}
+          loadHeight={GATE_LAYOUT.markSize}
           translation={[Math.round((GATE_LAYOUT.headWide - GATE_LAYOUT.markSize) / 2), 0]}
         />
         <label
@@ -282,65 +296,68 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
       </Show>
 
       {/* Left vertical column of profiles (`ProfileRow.kt`). */}
-      <For each={rowLayout()}>
-        {(entry: { person: Profile; index: number; y: number; focused: boolean }) => {
-          const size = entry.focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall;
-          const rawX = entry.focused ? GATE_LAYOUT.faceLargeX : GATE_LAYOUT.faceSmallX;
-          const faceRadius = Math.round(size * 0.16);
-          const swatch = faceColour(entry.person);
-          const avatarUrl = pictureOf(entry.person.avatar);
-          const kidsWide = Math.round(size * 0.56);
+      <For each={visibleProfiles()}>
+        {(person: Profile) => {
+          const entry = () => rowLayout().get(person) ?? { index: 0, y: GATE_LAYOUT.columnY, focused: false };
+          const size = () => (entry().focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall);
+          const rawX = () => (entry().focused ? GATE_LAYOUT.faceLargeX : GATE_LAYOUT.faceSmallX);
+          const faceRadius = () => Math.round(size() * 0.16);
+          const swatch = () => faceColour(person);
+          const avatarUrl = () => pictureOf(person.avatar);
+          const kidsWide = () => Math.round(size() * 0.56);
           return (
-            <group translation={[0, entry.y]}>
-              <group translation={[across(rawX, size, rtl(), SCREEN_WIDE), 0]}>
+            <group translation={[0, entry().y]}>
+              <group translation={[across(rawX(), size(), rtl(), SCREEN_WIDE), 0]}>
                 <rectangle
-                  width={size}
-                  height={size}
-                  color={swatch}
-                  effect={<effect borderRadius={faceRadius} />}
+                  width={size()}
+                  height={size()}
+                  color={swatch()}
+                  effect={<effect borderRadius={faceRadius()} />}
                 />
                 <Show
-                  when={avatarUrl}
+                  when={avatarUrl()}
                   keyed
                   fallback={
                     <label
-                      text={(entry.person.name || "•").slice(0, 1).toUpperCase()}
-                      width={size}
-                      height={size}
+                      text={(person.name || "•").slice(0, 1).toUpperCase()}
+                      width={size()}
+                      height={size()}
                       horizAlign="center"
                       vertAlign="center"
-                      font={scaledFont(entry.focused ? "xlarge" : "large", true, scale())}
+                      font={scaledFont(entry().focused ? "xlarge" : "large", true, scale())}
                       color={COLOUR.text}
                     />
                   }
                 >
                   {(url: string) => (
                     <poster
-                      width={size}
-                      height={size}
+                      width={size()}
+                      height={size()}
+                      loadWidth={GATE_LAYOUT.faceLarge}
+                      loadHeight={GATE_LAYOUT.faceLarge}
                       loadDisplayMode="scaleToZoom"
                       shaderCompatible={true}
-                      effect={<effect borderRadius={faceRadius} />}
+                      effect={<effect borderRadius={faceRadius()} />}
                       uri={url}
                     />
                   )}
                 </Show>
-                <Show when={entry.person.kids}>
+                <Show when={person.kids}>
                   <group
                     translation={[
-                      across(size - kidsWide - 10, kidsWide, rtl(), size),
-                      size - 36,
+                      across(size() - kidsWide() - 10, kidsWide(), rtl(), size()),
+                      size() - 36,
                     ]}
                   >
                     <rectangle
-                      width={kidsWide}
+                      width={kidsWide()}
                       height={28}
                       color={black(78)}
                       effect={<effect borderRadius={ROUND.chip} />}
                     />
                     <label
                       text={say(seen().words, KEY.profileBadgeKids)}
-                      width={kidsWide}
+                      width={kidsWide()}
                       height={28}
                       horizAlign="center"
                       vertAlign="center"
@@ -350,28 +367,28 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
                     />
                   </group>
                 </Show>
-                <Show when={entry.focused && lockedPerson() === null}>
+                <Show when={entry().focused && lockedPerson() === null}>
                   <rectangle
-                    width={size}
-                    height={size}
+                    width={size()}
+                    height={size()}
                     color={COLOUR.none}
-                    effect={<effect borderRadius={faceRadius} borderWidth={4} borderColor={COLOUR.focus} />}
+                    effect={<effect borderRadius={faceRadius()} borderWidth={4} borderColor={COLOUR.focus} />}
                   />
                 </Show>
               </group>
 
               {/* Profile name + lock icon beside the focused avatar (`ProfileRow.kt:64-82`). */}
-              <Show when={entry.focused}>
+              <Show when={entry().focused}>
                 <group translation={[across(GATE_LAYOUT.nameX, 460, rtl(), SCREEN_WIDE), GATE_LAYOUT.nameY]}>
                   <label
-                    text={entry.person.name}
-                    width={entry.person.has_pin ? 404 : 460}
+                    text={person.name}
+                    width={person.has_pin ? 404 : 460}
                     horizAlign={lineStart(rtl())}
                     maxLines={1}
                     font={scaledFont("large", true, scale())}
                     color={COLOUR.text}
                   />
-                  <Show when={entry.person.has_pin}>
+                  <Show when={person.has_pin}>
                     <poster
                       width={32}
                       height={32}
