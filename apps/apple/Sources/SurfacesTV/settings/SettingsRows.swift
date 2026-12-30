@@ -155,9 +155,9 @@ public struct SettingsRowItem: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: 1080.ref)
         .padding(.horizontal, 32.ref)
         .padding(.vertical, 14.ref)
+        .frame(width: 1080.ref)
         .background(on ? Color.white : Color.clear, in: Capsule())
         .padding(.bottom, 6.ref)
         // A row draws two things that mean two different things: what the setting is, on the left,
