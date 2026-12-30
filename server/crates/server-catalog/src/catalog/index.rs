@@ -10,6 +10,10 @@ pub struct TasteSuggestionGroup {
     pub candidates: Vec<(u32, f32)>,
 }
 
+/// Keyword of a title that ran on a channel the set names as a children's channel. The age rule
+/// reads the same word; a test of the pages holds the two together.
+pub const CHILDRENS_CHANNEL: &str = "channel:children";
+
 /// What the data builder decided about titles, beside the titles themselves.
 #[derive(Default)]
 pub struct Shelves {
@@ -137,6 +141,19 @@ impl Catalog {
             topic_keys,
             judged: false,
             shelves,
+        }
+    }
+
+    /// Marks every title of a children's channel, so the age rule can read it from the title.
+    pub fn mark_childrens_channels(&mut self, channels: &server_domain::catalog::KidsChannels) {
+        for item in self
+            .items
+            .values_mut()
+            .chain(self.shelves.aside.values_mut())
+        {
+            if item.networks.iter().any(|name| channels.holds(name)) {
+                item.keywords.push(CHILDRENS_CHANNEL.to_owned());
+            }
         }
     }
 

@@ -38,6 +38,9 @@ const KIDS_BLOCKED_KEYWORDS: [&str; 14] = [
     "erotic",
 ];
 
+/// Keyword the loader puts on a title of a channel the set names as a children's channel.
+pub const CHILDRENS_CHANNEL: &str = "channel:children";
+
 fn has_genre(item: &CatalogItem, name: &str) -> bool {
     item.genres.iter().any(|g| g.eq_ignore_ascii_case(name))
 }
@@ -59,6 +62,20 @@ fn blocked_for_children(item: &CatalogItem) -> bool {
             .keywords
             .iter()
             .any(|k| KIDS_BLOCKED_KEYWORDS.iter().any(|b| k.contains(b)))
+}
+
+/// Whether a fact says a reality show is for children and not only harmless to them: a board that
+/// calls it fit for everyone or made for the young, a children's channel, or a written profile that
+/// names children or families. A PG alone says nothing of the kind.
+fn meant_for_children(item: &CatalogItem, models: &(impl TitleProfiles + ?Sized)) -> bool {
+    // the American codes are G, TV-Y, TV-Y7 and TV-G
+    item.cert == 1
+        || item.cert_gb == 1
+        || matches!(item.cert_us, 1 | 6 | 7 | 8)
+        || item.keywords.iter().any(|k| k == CHILDRENS_CHANNEL)
+        || models
+            .get(item.id)
+            .is_some_and(|model| model.audience & (KIDS | FAMILY) != 0)
 }
 
 /// May this tier see this title?
@@ -94,7 +111,8 @@ pub fn eligible(tier: Tier, item: &CatalogItem, models: &(impl TitleProfiles + ?
     }
     let kids_or_family = has_genre(item, "Kids") || has_genre(item, "Family");
     let kids_reality = has_genre(item, "Reality")
-        && !matches!(item.tv_type.as_deref(), Some("Talk Show" | "News"));
+        && !matches!(item.tv_type.as_deref(), Some("Talk Show" | "News"))
+        && meant_for_children(item, models);
     match tier {
         Tier::LittleKids => kids_or_family,
         _ => kids_or_family || has_genre(item, "Animation") || kids_reality,
@@ -292,12 +310,45 @@ mod tests {
 
     #[test]
     fn h33_s196_kids_reality_follows_the_server_rule() {
-        let show = with_cert(item(&["Reality"], &[], false, 0), 2);
+        let show = with_cert(item(&["Reality"], &[], false, 0), 1);
         assert!(allows(Tier::OlderKids, &show));
-        assert!(!allows(Tier::LittleKids, &with_cert(show.clone(), 1)));
+        assert!(!allows(Tier::LittleKids, &show));
         let mut talk = show;
         talk.tv_type = Some("Talk Show".into());
         assert!(!allows(Tier::OlderKids, &talk));
+    }
+
+    /// A PG says a reality show does no harm, not that it is for children.
+    #[test]
+    fn h33_s196_a_reality_show_on_a_pg_alone_is_not_for_children() {
+        let show = |words: &[&str], us: u8| {
+            let mut it = with_cert(item(&["Reality"], words, false, 0), 2);
+            it.cert_us = us;
+            it
+        };
+        // grown-ups who adopt grown-ups, and builders racing with chain reactions: TV-PG
+        let adopting = show(&["adoption", "adult adoption"], 9);
+        let machines = show(&["competition", "engineering"], 9);
+        for refused in [&adopting, &machines] {
+            assert!(!allows(Tier::OlderKids, refused));
+            assert!(allows(Tier::Twelve, refused), "older profiles keep it");
+        }
+        // any one fact that says it is for children lets it in
+        let mut family = machines.clone();
+        family.genres.push("Family".into());
+        assert!(allows(Tier::OlderKids, &family), "a family genre");
+        let mut channel = machines.clone();
+        channel.keywords.push(CHILDRENS_CHANNEL.into());
+        assert!(allows(Tier::OlderKids, &channel), "a children's channel");
+        assert!(allows(Tier::OlderKids, &show(&["baking"], 8)), "a TV-G");
+        let kids = with_model(1, KIDS | FAMILY, &[]);
+        assert!(eligible(Tier::OlderKids, &machines, &kids), "its profile");
+        let grown = with_model(1, ADULT, &[]);
+        assert!(!eligible(Tier::OlderKids, &machines, &grown));
+        // and none of them lifts a limit
+        let mut older = channel;
+        older.cert = 3;
+        assert!(!allows(Tier::OlderKids, &older));
     }
 
     #[test]
@@ -387,8 +438,8 @@ mod tests {
         assert!(!kid_interest(&MemoryProfiles::default(), &rated(1)));
     }
 
-    /// Why a set with no channel list may fail open on this clause: the age gate does not read it,
-    /// and every reader asks `tier.is_kids() || !is_childrens_title(..)`, so an empty list changes
+    /// Why a set with no channel list may fail open on this clause: the age gate reads the channel
+    /// only to let a reality show in, so without the list it refuses more and never less, and every reader asks `tier.is_kids() || !is_childrens_title(..)`, so an empty list changes
     /// an adult page and no child's page. A reader that ever uses the clause to let a title
     /// through to a child breaks this test, and the decision has to be taken again.
     #[test]

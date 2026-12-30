@@ -78,11 +78,21 @@ Through the server, which is what a viewer gets. A row also asks for a poster an
 | wanted titles ranked above others of their kind, side and era (0.5 is chance) | 0.851 | **0.938** | 0.955 |
 | films, scaled to all of TMDB | 20,700 | 188,200 (173,000 to 204,500) | 188,600 |
 | series | 25,100 | 55,200 (50,200 to 60,500) | 55,300 |
-| Kids: titles let in, and those some board keeps from children | | 195, none | 195, none |
+| Kids: titles let in, and those some board keeps from children | | 186, none | 186, none |
 
 The usual values of these builds came from 14,626 titles, 45 percent of them the scored ones. The fair draw rose
 from 13.6% by 0.7 points for retellings and two boards, and 3.5 points for titles that have
 a poster and no wide picture. Those stand after others in a row.
+
+**The coordinator's hidden run**, 2026-12-30, on the half of the evidence no rule was set on. The judge alone, with the
+seventeen languages:
+
+| | Signals off | Signals on |
+|---|---|---|
+| titles of the large service | 97.0% | 97.3% |
+| titles with an award | 89.9% | 97.9% |
+| titles of the fair draw | 18.1% | 18.2% |
+| order | 0.937 | 0.961 |
 
 The judge alone, before the row's own test and before retellings and two boards were counted, with the usual
 values learned from the separate sample only: 94.6% and 90.7% with signals off, 95.2% and 97.3% with them on.
@@ -127,6 +137,10 @@ not the titles that look the same. They can be found by name, and awards, which 
 
 ## Tried and dropped
 
+- Asking more of titles that languages and a few voters bring in. In a fresh draw of 529 titles with few votes and no
+  Wikidata entry, and in the first sample, 45 were in for that alone. Three at most were suggestive (7 percent, 2 to
+  18 with 95 percent confidence), none carried a suggestive keyword, and a row refuses those that do. On the
+  scored titles it was 1 of 17. One in ten was the line for a change, so the sign stays as it is.
 - An article in the title's own language as a proof. With the same number of articles it is backed no
   more often than without one (films with one article: 0.62 with, 0.66 without).
 - A shop and a trailer as a sign: 0.55 against 0.43 for films with no board. Anybody can sell their
@@ -150,7 +164,9 @@ share of the oldest every time, so a first pull does not fall due all at once.
   worse is found by name.
 - No wide picture is asked for. None of 80 such titles had one in any language on TMDB, and every app draws the
   poster in a wide place. A banner still needs one.
-- A child's profile needs a certificate, a children's genre and no blocked word. A 15 from any board, a 12 from one
+- A child's profile needs a certificate, a children's genre and no blocked word. A reality show also needs
+  a fact that it is for children: a Kids or Family genre, a children's channel, a written profile naming them, or a
+  board that calls it fit for everyone. A PG alone is not one. A 15 from any board, a 12 from one
   of the ten busiest, or 12s from a fifth of them keep a title out. A board that calls many grown-up titles fit
   for everyone (India, France, Japan, Italy, the Philippines) does not open a title alone.
 - Of 361 titles some board calls fit for all, 38 percent reach an older child. Of the 159 among them in a children's genre

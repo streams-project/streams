@@ -273,6 +273,25 @@ mod tests {
         assert_eq!(ids(&rows, "Coming This Week"), [103, 102, 100]);
     }
 
+    /// The loader writes the word, the age rule reads it, and a reality show on a PG opens by it.
+    #[test]
+    fn a_reality_show_of_a_childrens_channel_opens_to_a_child() {
+        use server_catalog::catalog::{CHILDRENS_CHANNEL, Catalog, item_key};
+        use server_domain::catalog::KidsChannels;
+        assert_eq!(CHILDRENS_CHANNEL, server_rules::CHILDRENS_CHANNEL);
+        let data = set("channel", &serde_json::json!({ "items": [] }));
+        let key = item_key("tv", server_catalog::sample::special::KIDS_REALITY);
+        let mut items = (*data.catalog).clone();
+        let show = items.get_mut(&key).expect("the reality show");
+        (show.cert, show.cert_gb, show.cert_us) = (2, 2, 9);
+        show.networks = vec!["A Channel".into()];
+        let mut catalog = Catalog::new(items);
+        let opens = |c: &Catalog| eligible(Tier::OlderKids, &c[&key], &data.profiles);
+        assert!(!opens(&catalog));
+        catalog.mark_childrens_channels(&KidsChannels::from_names(["A Channel"]));
+        assert!(opens(&catalog));
+    }
+
     /// A title nobody vouches for is found by name alone, even on the day it comes out. One that
     /// was judged to be coming keeps its place in the lists of what is new.
     #[test]

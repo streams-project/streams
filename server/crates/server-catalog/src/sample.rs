@@ -88,7 +88,7 @@ pub mod special {
     pub const UNRATED_NO_PROFILE: u32 = 9003;
     /// No certificate, a children's model profile.
     pub const UNRATED_KIDS_PROFILE: u32 = 9004;
-    /// Rated PG, a Reality show for children.
+    /// Rated PG and TV-G, a Reality show for children.
     pub const KIDS_REALITY: u32 = 9005;
     /// Rated U, with an accent in its name and a second name in another language.
     pub const ACCENT_NAME: u32 = 9006;
@@ -181,7 +181,7 @@ pub fn sample_titles() -> Vec<SampleTitle> {
         "tv",
         "Little Bakers",
         vec!["Reality"],
-        Some(r#"{"GB":"PG"}"#),
+        Some(r#"{"GB":"PG","US":"TV-G"}"#),
     ));
     let mut accent = special(
         special::ACCENT_NAME,
