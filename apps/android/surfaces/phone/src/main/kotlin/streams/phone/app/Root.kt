@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -72,6 +73,8 @@ fun Root(shell: Shell, tv: Boolean) {
     val seen by shell.seen.collectAsStateWithLifecycle()
     val search = remember(seen.active) { SearchState() }
     var downloadsOpen by remember { mutableStateOf(false) }
+    // Whether the way in chosen at the door was to join. Any other way there starts at signing in.
+    var joining by remember { mutableStateOf(false) }
     // The language decides direction, digits, plural forms and text size, as on the TV; the
     // system's own text size is kept and multiplied, never replaced.
     Speaking.arabicDigits = seen.words["language.digits"] == "arab"
@@ -101,6 +104,7 @@ fun Root(shell: Shell, tv: Boolean) {
                 return@Box
             }
             val target = seen.route?.target
+            LaunchedEffect(target) { if (target != Target.TARGET_START && target != Target.TARGET_SIGN_IN) joining = false }
             val canBrowseDownloads = !tv && !seen.active.isNullOrBlank() && !seen.sessionScope.isNullOrBlank() && shell.downloads != null
             val openDownloads: (() -> Unit)? = if (canBrowseDownloads) ({ downloadsOpen = true }) else null
             val run = thisRun
@@ -112,8 +116,8 @@ fun Root(shell: Shell, tv: Boolean) {
             ) {
             when {
                 target == null || target == Target.TARGET_WAIT -> if (run.over) Waiting(seen.words)
-                target == Target.TARGET_START -> Door(shell, seen)
-                target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen)
+                target == Target.TARGET_START -> Door(shell, seen) { joining = it }
+                target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen, joining)
                 target == Target.TARGET_ACTIVATE -> ActivateScreen(shell, seen)
                 target == Target.TARGET_PROFILES -> Gate(shell, seen)
                 target == Target.TARGET_TITLE -> Title(shell, seen, tv = false, openDownloads = openDownloads)
