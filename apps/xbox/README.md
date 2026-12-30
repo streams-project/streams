@@ -9,8 +9,9 @@ sits outside this repository; paths like `netflix-reference/tv/...` are inside t
 Status: `host/` (the C++ side of the core boundary, with a test that drives it), `surfaces/remote/`
 (the input grammar, the drawing numbers, the reading of the contract into pages, notifications,
 search, help, settings, gate, and the player, and all ten key maps -- each with a test), and
-`scene/` (the platform-free C++20 draw-command layer and shared TV parts, built in progress toward
-full screen coverage and a thin Windows Direct2D/DirectWrite painter). Every test that does not
+`scene/` (the platform-free C++20 draw-command layer and shared TV parts) and `preview/` (a
+macOS-only CoreGraphics/CoreText PNG renderer and side-by-side comparison sheet composer for visual
+inspection against Android TV captures). Every test that does not
 need Windows runs on a developer's own machine with `./apps/xbox/check.sh`.
 
 The C++ contract that earlier versions of this file called the blocker is not one any more.

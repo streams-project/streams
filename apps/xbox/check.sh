@@ -162,6 +162,19 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     apps/xbox/scene/scene_test.cpp -o "$out/scene"
 "$out/scene"
 
+if [ "$(uname -s)" = "Darwin" ]; then
+echo
+echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/preview/mac_painter.cpp apps/xbox/preview/preview_smoke.cpp \
+    -framework CoreGraphics -framework CoreText -framework ImageIO -framework CoreFoundation \
+    -o "$out/preview_smoke"
+"$out/preview_smoke" "$out"
+fi
+
 echo
 echo "== the core boundary, against a real static library built for $host"
 CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --target "$host"
