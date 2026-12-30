@@ -60,7 +60,7 @@ class Main : ComponentActivity() {
             version = "0.1.0",
             server = BuildConfig.SERVER,
             downloads = if (tv) null else DownloadLine.of(this),
-            offlineWordsByLanguage = readOfflineWords(),
+            offlineWordsByLanguage = readOfflineWords(isTelevision = tv),
         )
         if (savedInstanceState == null) {
             handleDeepLink(intent)
@@ -105,10 +105,24 @@ class Main : ComponentActivity() {
         host.openTitleKey(titleKey)
     }
 
-    /** Bundled offline labels per supported locale so the saved library survives a restart offline. */
-    private fun readOfflineWords(): Map<String, Map<String, String>> =
-        runCatching {
-            assets.list("offline-words").orEmpty().associate { filename ->
+    /** Bundled offline labels for the active locale (+ English fallback) so startup avoids parsing all locales. */
+    private fun readOfflineWords(isTelevision: Boolean): Map<String, Map<String, String>> {
+        if (isTelevision) return emptyMap()
+        return runCatching {
+            val locale = java.util.Locale.getDefault()
+            val wanted = buildSet {
+                val tag = locale.toLanguageTag().lowercase(java.util.Locale.ROOT)
+                if (tag.isNotBlank()) add(tag)
+                val lang = locale.language.lowercase(java.util.Locale.ROOT)
+                if (lang.isNotBlank()) add(lang)
+                add("en")
+            }
+            val files = assets.list("offline-words").orEmpty()
+            val matched = files.filter { filename ->
+                val code = filename.removeSuffix(".json").lowercase(java.util.Locale.ROOT)
+                code in wanted || wanted.any { it.startsWith("$code-") }
+            }.ifEmpty { files.filter { it == "en.json" } }
+            matched.associate { filename ->
                 val raw = assets.open("offline-words/$filename").bufferedReader().use { it.readText() }
                 val json = JSONObject(raw)
                 val map = buildMap {
@@ -122,6 +136,7 @@ class Main : ComponentActivity() {
                 filename.removeSuffix(".json") to map
             }
         }.getOrDefault(emptyMap())
+    }
 
     override fun onStart() {
         super.onStart()

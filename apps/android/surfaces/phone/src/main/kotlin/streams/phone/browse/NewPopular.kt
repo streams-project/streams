@@ -529,7 +529,7 @@ private fun NewPopularWaiting(room: PaddingValues, modifier: Modifier = Modifier
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CARD_GAP.dp),
     ) {
-        items(2) {
+        items(2, key = { "wait-$it" }) {
             Column(
                 Modifier.widthIn(max = CARD_WIDE.dp).fillMaxWidth().clip(RoundedCornerShape(Corner.PANEL.dp)).background(Plate),
             ) {

@@ -84,7 +84,7 @@ fun Gate(shell: Shell, seen: Seen) {
         value = shell.read("/v1/hello", Hello::parseFrom)
     }
     val gate by produceState<ProfileGate?>(null) {
-        value = shell.read("/v1/profiles/gate")?.let { ProfileGate.parseFrom(it) }
+        value = shell.read("/v1/profiles/gate", ProfileGate::parseFrom)
     }
 
     val profilesMax = hello?.takeIf { it.hasLimits() }?.limits
