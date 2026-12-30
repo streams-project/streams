@@ -15,19 +15,13 @@ import { lostSays, lostTrouble, tryAgainWord } from "../lost";
 import {
   COLOUR,
   ROUND,
-  PAGE_EDGE,
   SCREEN_HIGH,
   SCREEN_WIDE,
-  TITLE_NAME_LINE,
 } from "../numbers";
-import { PILL } from "../parts";
+import { LOST_LAYOUT, PILL } from "../parts";
 import type { Shell } from "../ports";
 import { KEY } from "../words";
 import { scaledFont, screenRemote } from "./remote";
-
-/** The sentence, the address, and the control, stacked on the middle of the screen. */
-const BODY_WIDE = 1100;
-const BUTTON_WIDE = 420;
 
 export function Lost(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
@@ -45,9 +39,8 @@ export function Lost(props: { shell: Shell }) {
     says: () => lostSays(seen().words, address()),
   });
 
-  const middle = Math.round((SCREEN_HIGH - TITLE_NAME_LINE * 2) / 2);
-  const left = Math.round((SCREEN_WIDE - BODY_WIDE) / 2);
-  const buttonLeft = Math.round((SCREEN_WIDE - BUTTON_WIDE) / 2);
+  const left = Math.round((SCREEN_WIDE - LOST_LAYOUT.bodyWide) / 2);
+  const buttonLeft = Math.round((SCREEN_WIDE - LOST_LAYOUT.buttonWide) / 2);
   const scale = () => seen().words[KEY.textScale] ?? "1";
 
   return (
@@ -56,33 +49,36 @@ export function Lost(props: { shell: Shell }) {
       <Show when={lostTrouble(seen().words) !== ""}>
         <label
           text={lostTrouble(seen().words)}
-          translation={[left, middle]}
-          width={BODY_WIDE}
+          translation={[left, LOST_LAYOUT.troubleY]}
+          width={LOST_LAYOUT.bodyWide}
           horizAlign="center"
+          wrap={true}
+          maxLines={3}
           font={scaledFont("large", true, scale())}
           color={COLOUR.text}
         />
       </Show>
       <label
         text={address()}
-        translation={[left, middle + TITLE_NAME_LINE]}
-        width={BODY_WIDE}
+        translation={[left, LOST_LAYOUT.addressY]}
+        width={LOST_LAYOUT.bodyWide}
         horizAlign="center"
+        maxLines={1}
         font={scaledFont("medium", false, scale())}
         color={COLOUR.muted}
       />
       <rectangle
-        width={BUTTON_WIDE}
+        width={LOST_LAYOUT.buttonWide}
         height={PILL.high}
-        translation={[buttonLeft, middle + TITLE_NAME_LINE * 2 + PAGE_EDGE]}
+        translation={[buttonLeft, LOST_LAYOUT.buttonY]}
         color={COLOUR.text}
         effect={<effect borderRadius={ROUND.button(PILL.high)} />}
       />
       <Show when={tryAgainWord(seen().words) !== ""}>
         <label
           text={tryAgainWord(seen().words)}
-          translation={[buttonLeft, middle + TITLE_NAME_LINE * 2 + PAGE_EDGE]}
-          width={BUTTON_WIDE}
+          translation={[buttonLeft, LOST_LAYOUT.buttonY]}
+          width={LOST_LAYOUT.buttonWide}
           height={PILL.high}
           horizAlign="center"
           vertAlign="center"

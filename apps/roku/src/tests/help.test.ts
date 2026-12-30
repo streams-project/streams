@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { HELP_LAYOUT, SETTINGS_LAYOUT, helpPaneOf } from "../parts";
+import { HELP_LAYOUT, LOST_LAYOUT, NOTIFICATIONS_LAYOUT, SETTINGS_LAYOUT, helpPaneOf } from "../parts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
@@ -99,5 +99,32 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     const panelSlice = src.slice(panelStart, confirmStart);
     expect(panelSlice).not.toContain("COLOUR.surface");
     expect(panelSlice).not.toContain("return COLOUR.raised;");
+  });
+
+  it("draws full-width Notifications cards with full-card focus outline matching Android TV and Apple TV", () => {
+    expect(NOTIFICATIONS_LAYOUT.headingY).toBe(74);
+    expect(NOTIFICATIONS_LAYOUT.firstY).toBe(203);
+    expect(NOTIFICATIONS_LAYOUT.cardWide).toBe(1660);
+    expect(NOTIFICATIONS_LAYOUT.stillWide).toBe(459);
+    expect(NOTIFICATIONS_LAYOUT.stillHigh).toBe(261);
+    expect(NOTIFICATIONS_LAYOUT.step).toBe(286);
+    expect(NOTIFICATIONS_LAYOUT.wordsAt).toBe(484);
+    expect(NOTIFICATIONS_LAYOUT.wordsWide).toBe(1151);
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Notifications.tsx"), "utf8");
+    expect(src).toContain("width={L.cardWide}");
+    expect(src).toContain("borderWidth={FOCUS_RING}");
+    expect(src).not.toContain("width={14}"); // no tiny unread dot beside kind
+  });
+
+  it("wraps Lost screen error copy cleanly across multiple lines without single-line truncation", () => {
+    expect(LOST_LAYOUT.bodyWide).toBe(1100);
+    expect(LOST_LAYOUT.addressY - LOST_LAYOUT.troubleY).toBeGreaterThanOrEqual(120);
+    expect(LOST_LAYOUT.buttonY - LOST_LAYOUT.addressY).toBeGreaterThanOrEqual(60);
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Lost.tsx"), "utf8");
+    const troubleIdx = src.indexOf("text={lostTrouble(seen().words)}");
+    expect(troubleIdx).toBeGreaterThan(0);
+    const troubleTag = src.slice(troubleIdx, troubleIdx + 300);
+    expect(troubleTag).toContain("wrap={true}");
+    expect(troubleTag).toContain("maxLines={3}");
   });
 });

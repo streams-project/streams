@@ -2,8 +2,9 @@
 //
 // Port of `apps/android/surfaces/tv/src/main/java/streams/tv/notifications/{Notices.java,Spot.java,NoticesView.java}`:
 //   * Fetches `/v1/notifications` (and paginates via `cursor` as focus approaches the end).
-//   * Displays rounded 459x261 stills (`ROUND.card`) with crisp concentric focus ring, unread
-//     accent dot, localized `notification.*` kind, title name, and date.
+//   * Displays full-width rounded notification cards (`1660x261`, `ROUND.card`) with 459x261
+//     stills, localized `notification.*` kind, title name (white unread, muted read), formatted
+//     date, and a full-card 3 px white focus outline matching Android TV and Apple TV.
 //   * OK marks the item read via `POST /v1/notifications/read` and navigates to `titleAddress`.
 //   * RTL-aware via `across` / `lineStart`.
 
@@ -25,16 +26,12 @@ import {
   across,
   lineStart,
 } from "../numbers";
+import { NOTIFICATIONS_LAYOUT } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, dayWords, say, sayBoth } from "../words";
 import { scaledFont, screenRemote } from "./remote";
 
-const STILL_WIDE = 459;
-const STILL_HIGH = 261;
-const ROW_GAP = 25;
-const ROW_STEP = STILL_HIGH + ROW_GAP;
-const LIST_TOP = 186;
-const VISIBLE_ROWS = 3;
+const VISIBLE_ROWS = NOTIFICATIONS_LAYOUT.visibleRows;
 
 function kindWord(kind: string, words: Record<string, string>): string {
   switch (kind) {
@@ -143,8 +140,7 @@ export function Notifications(props: { shell: Shell }) {
     return list.slice(start, start + VISIBLE_ROWS).map((item, idx) => ({ item, realIndex: start + idx }));
   });
 
-  const textColStart = SUB_EDGE + STILL_WIDE + 42;
-  const textColWide = SCREEN_WIDE - textColStart - SUB_EDGE;
+  const L = NOTIFICATIONS_LAYOUT;
 
   return (
     <group ref={ref}>
@@ -152,8 +148,8 @@ export function Notifications(props: { shell: Shell }) {
 
       <label
         text={say(words(), KEY.notificationsTitle)}
-        translation={[SUB_EDGE, 78]}
-        width={SCREEN_WIDE - SUB_EDGE * 2}
+        translation={[SUB_EDGE, L.headingY]}
+        width={L.cardWide}
         horizAlign={lineStart(rtl())}
         font={scaledFont("large", true, scale())}
         color={COLOUR.text}
@@ -166,7 +162,7 @@ export function Notifications(props: { shell: Shell }) {
             <label
               text={say(words(), KEY.notificationsEmpty)}
               translation={[SUB_EDGE, 260]}
-              width={SCREEN_WIDE - SUB_EDGE * 2}
+              width={L.cardWide}
               horizAlign={lineStart(rtl())}
               font={scaledFont("medium", false, scale())}
               color={COLOUR.muted}
@@ -174,78 +170,85 @@ export function Notifications(props: { shell: Shell }) {
           </Show>
         }
       >
-        <group translation={[0, LIST_TOP]}>
+        <group translation={[0, L.firstY]}>
           <For each={visible()}>
             {(row: { item: NoticeItem; realIndex: number }, idx: () => number) => {
               const focused = () => row.realIndex === at();
               const stillUrl = () => wide(row.item.tile.images) ?? "";
               return (
-                <group translation={[0, idx() * ROW_STEP]}>
-                  <group translation={[across(SUB_EDGE, STILL_WIDE, rtl()), 0]}>
+                <group translation={[SUB_EDGE, idx() * L.step]}>
+                  {/* Full-width rounded card plate matching Android TV (`NoticesView.java`) and Apple TV (`Notices.swift`). */}
+                  <rectangle
+                    width={L.cardWide}
+                    height={L.stillHigh}
+                    color={COLOUR.raised}
+                    effect={<effect borderRadius={ROUND.card} />}
+                  />
+                  <group translation={[across(0, L.stillWide, rtl(), L.cardWide), 0]}>
                     <rectangle
-                      width={STILL_WIDE}
-                      height={STILL_HIGH}
-                      color={COLOUR.raised}
-                      effect={
-                        focused()
-                          ? <effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />
-                          : <effect borderRadius={ROUND.card} />
-                      }
+                      width={L.stillWide}
+                      height={L.stillHigh}
+                      color={COLOUR.surface}
+                      effect={<effect borderRadius={ROUND.card} />}
                     />
                     <Show when={stillUrl() !== ""}>
                       <poster
-                        width={STILL_WIDE}
-                        height={STILL_HIGH}
+                        width={L.stillWide}
+                        height={L.stillHigh}
                         loadDisplayMode="scaleToZoom"
                         audioGuideText={row.item.tile.name}
                         shaderCompatible={true}
-                        effect={
-                          focused()
-                            ? <effect borderRadius={ROUND.card} borderWidth={FOCUS_RING} borderColor={COLOUR.focus} />
-                            : <effect borderRadius={ROUND.card} />
-                        }
+                        effect={<effect borderRadius={ROUND.card} />}
                         uri={stillUrl()}
                       />
                     </Show>
                   </group>
 
-                  <group translation={[across(textColStart, textColWide, rtl()), 24]}>
-                    <Show when={row.item.unread}>
-                      <rectangle
-                        translation={[across(0, 14, rtl(), textColWide), 12]}
-                        width={14}
-                        height={14}
-                        color={COLOUR.accent}
-                        effect={<effect borderRadius={14 / 2} />}
-                      />
-                    </Show>
+                  <group translation={[across(L.wordsAt, L.wordsWide, rtl(), L.cardWide), L.wordsTop]}>
                     <label
                       text={kindWord(row.item.kind, words())}
-                      translation={[row.item.unread ? (rtl() ? 0 : 28) : 0, 0]}
-                      width={row.item.unread ? textColWide - 28 : textColWide}
+                      translation={[0, 0]}
+                      width={L.wordsWide}
                       horizAlign={lineStart(rtl())}
+                      maxLines={1}
                       font={scaledFont("small", true, scale())}
-                      color={row.item.unread ? COLOUR.accent : COLOUR.muted}
+                      color={COLOUR.accent}
                     />
                     <label
                       text={row.item.tile.name}
-                      translation={[0, 48]}
-                      width={textColWide}
+                      translation={[0, 44]}
+                      width={L.wordsWide}
                       horizAlign={lineStart(rtl())}
-                      maxLines={2}
-                      wrap={true}
-                      font={scaledFont("medium", focused(), scale())}
-                      color={COLOUR.text}
+                      maxLines={1}
+                      font={scaledFont("large", true, scale())}
+                      color={row.item.unread ? COLOUR.text : COLOUR.muted}
                     />
                     <label
                       text={dayWords(row.item.date, seen().language, words()[KEY.digits])}
-                      translation={[0, 144]}
-                      width={textColWide}
+                      translation={[0, 108]}
+                      width={L.wordsWide}
                       horizAlign={lineStart(rtl())}
+                      maxLines={1}
                       font={scaledFont("small", false, scale())}
                       color={COLOUR.muted}
                     />
                   </group>
+
+                  {/* Full-card 3 px white focus outline drawn on top so the thumbnail never covers it. */}
+                  <Show when={focused()}>
+                    <rectangle
+                      width={L.cardWide}
+                      height={L.stillHigh}
+                      color={COLOUR.none}
+                      effect={
+                        <effect
+                          borderRadius={ROUND.card}
+                          borderWidth={FOCUS_RING}
+                          borderColor={COLOUR.focus}
+                        />
+                      }
+                    />
+                  </Show>
                 </group>
               );
             }}

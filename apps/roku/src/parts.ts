@@ -222,6 +222,30 @@ export const SETTINGS_LAYOUT = {
   valueWide: 380,
 } as const;
 
+/** Notifications full-width card layout matching `NoticesView.java` / `Spot.java` / `Spot.swift`. */
+export const NOTIFICATIONS_LAYOUT = {
+  headingY: 74,
+  firstY: 203, // PageHead.under (178) + GAP (25)
+  cardWide: 1920 - 2 * 130, // 1660
+  stillWide: 459,
+  stillHigh: 261,
+  gap: 25,
+  step: 261 + 25, // 286
+  wordsAt: 459 + 25, // 484
+  wordsWide: 1920 - 2 * 130 - (459 + 25) - 25, // 1151
+  wordsTop: Math.round((261 - (30 + 25 + 44 + 25 + 30)) / 2), // 54
+  visibleRows: 3,
+} as const;
+
+/** Unreachable-server screen layout matching `Lost.kt:101-139` and Apple `Lost.swift`. */
+export const LOST_LAYOUT = {
+  bodyWide: 1100,
+  troubleY: 392,
+  addressY: 524,
+  buttonY: 604,
+  buttonWide: 420,
+} as const;
+
 /** Get Help layout matching `GetHelp.kt` and `GetHelp.swift`: no surface box on the right pane. */
 export const HELP_LAYOUT = {
   headingY: 60,
