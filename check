@@ -161,6 +161,7 @@ part_tools() {
     run python3 tools/test_diff_router.py
     run python3 tools/test_attest_pack.py
     run python3 tools/test_make_phone_tokens.py
+    run python3 tools/test_harmony_ambient.py
 }
 
 part_surfaces() {

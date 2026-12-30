@@ -7,7 +7,7 @@ import { Seen } from '../../ports/Ports';
 import { AgeTicket } from './AgeTicket';
 import { SKIP_ALL } from './Heard';
 import { isSeriesKey } from './Pick';
-import { argb, CORNER_BUTTON, INK, MUTED, round, SHEET_FILL } from './Theme';
+import { argb, brandFont, CORNER_BUTTON, INK, MUTED, round, SHEET_FILL } from './Theme';
 import {
   MORE_CLOSE, MORE_CLOSE_EDGE, MORE_CLOSE_GLYPH, MORE_HEAD_GAP, MORE_HEAD_TOP, MORE_HEAD_TYPE, MORE_NAME_TYPE,
   MORE_ROW, MORE_SHEET_BAR, MORE_SHEET_EDGE, MORE_TICKET_TYPE, BAR_BOX,
@@ -24,6 +24,7 @@ export struct TitleMore {
     Column() {
       Stack() {
         Text(this.data.name)
+          .fontFamily(brandFont(this.seen))
           .fontSize(MORE_HEAD_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -84,6 +85,7 @@ export struct TitleMore {
   @Builder
   heading(key: string) {
     Text(word(this.seen, key))
+      .fontFamily(brandFont(this.seen))
       .fontSize(MORE_HEAD_TYPE)
       .fontWeight(FontWeight.Bold)
       .fontColor(INK)
@@ -97,6 +99,7 @@ export struct TitleMore {
       this.heading(key)
       ForEach(all, (name: string) => {
         Text(name)
+          .fontFamily(brandFont(this.seen))
           .fontSize(MORE_NAME_TYPE)
           .fontColor(MUTED)
           .textAlign(TextAlign.Center)

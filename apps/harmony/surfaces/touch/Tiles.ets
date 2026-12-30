@@ -15,7 +15,7 @@ import { tall } from './Pick';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, CORNER_BUTTON, CORNER_CARD, INK, RAISED, RANK_FILL, RANK_STROKE_INK, round,
+  ACCENT, argb, brandFont, CORNER_BUTTON, CORNER_CARD, INK, RAISED, RANK_FILL, RANK_STROKE_INK, round,
 } from './Theme';
 import { ICON_INFO, ICON_MORE } from './Icons';
 import {
@@ -115,6 +115,7 @@ export struct TileCard {
 
       if (this.rank > 0) {
         Text(fill(word(this.seen, 'badge.ranked'), 'rank', this.rank))
+          .fontFamily(brandFont(this.seen))
           .fontSize(BADGE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -126,6 +127,7 @@ export struct TileCard {
 
       if (isNew(this.tile)) {
         Text(word(this.seen, 'badge.new'))
+          .fontFamily(brandFont(this.seen))
           .fontSize(BADGE_NEW_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)

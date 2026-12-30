@@ -160,8 +160,12 @@ export const CARD_TAGS_MOST: number = 4;
 export const CARD_LOGO_GAP: number = 16;
 export const CARD_TAGS_GAP: number = 14;
 
-/** The page's tinted top, behind the header, fading to black. `browse/Home.kt:175`. */
+/** The page's tinted top, behind the header, fading to black. `browse/Home.kt:175` and `browse/Ambient.kt:35-38`. */
 export const TINT_HIGH: number = 640;
+export const HEADER_CLEAR: number = 52;
+export const HEADER_BLACK: number = 200;
+export const COLOUR_WHOLE: number = 120;
+export const COLOUR_GONE: number = 520;
 
 /** The floating bar at the foot of a page. `parts/BottomBar.kt:55-57,61,64,72-73,91,93,97`. */
 export const BAR_HIGH: number = P_BAR_HEIGHT;
@@ -174,8 +178,9 @@ export const BAR_ITEM_PAD: number = 6;
 export const BAR_FACE: number = 24;
 export const BAR_WORD_TYPE: number = 11;
 export const BAR_WORD_GAP: number = 2;
-/** The bar's own lift off the foot of the page, and the room a page leaves for it. `browse/Home.kt:245,177`. */
+/** The bar's own lift off the foot of the page, fade pad above it, and the room a page leaves for it. `browse/Home.kt:245,305,177`. */
 export const BAR_LIFT: number = P_BAR_LIFT;
+export const BAR_FADE_TOP: number = 16;
 export const BAR_ROOM: number = P_BAR_ROOM;
 
 /** Rows a phone screen holds: 936.6 of screen over a 217.0 row pitch is 4.3. `browse/Empty.kt:35-36`. */

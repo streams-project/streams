@@ -17,7 +17,7 @@ import { Episode, Season, SeasonSummary, Tile, TitleDetail } from '../../contrac
 import { commandAction, listCommand, rateCommand, remindCommand } from '../../contract/effects';
 import { good, readSeason } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { BottomBar, phoneBar } from './BottomBar';
+import { BarAtFoot, phoneBar } from './BottomBar';
 import { AgeTicket } from './AgeTicket';
 import { Art } from './Pictures';
 import { isSeriesKey, logo, tall, titleAddress, watchAddress, wide } from './Pick';
@@ -25,7 +25,7 @@ import { counted, dayWords, fill, number, word } from './Words';
 import { TitleMore } from './TitleMore';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BACK, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK,
+  ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK,
   MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
@@ -34,7 +34,7 @@ import {
   ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
 } from './Icons';
 import {
-  BAR_BOX, BAR_ICON, BAR_LIFT, BAR_ROOM, CHIP_CARET, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
+  BAR_BOX, BAR_ICON, BAR_ROOM, CHIP_CARET, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
   EPISODE_LENGTH_TOP, EPISODE_LENGTH_TYPE, EPISODE_NAME_LINE, EPISODE_NAME_TYPE, EPISODE_PAD_HIGH,
   EPISODE_RING, EPISODE_RING_EDGE, EPISODE_RING_ICON, EPISODE_ROW_GAP, EPISODE_TEXT_LINE,
   EPISODE_TEXT_LINES, EPISODE_TEXT_TOP, EPISODE_TEXT_TYPE, EPISODES_EDGE, HAIRLINE, MORE_ACROSS,
@@ -60,6 +60,8 @@ export struct Title {
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
   @Require @Param screenWide: number;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
 
   /** Episodes for a series, More Like This for a film. `title/Title.kt:118-120`. */
   @Local episodesTab: boolean = false;
@@ -154,17 +156,14 @@ export struct Title {
       }
       .width('100%')
       .height('100%')
+      .padding({ top: LengthMetrics.vp(this.topInset) })
 
-      Row() {
-        BottomBar({
-          items: phoneBar(this.shell, this.seen, 'home', null),
-          server: this.seen.server,
-          pictures: this.pictures,
-        })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .position({ bottom: LengthMetrics.vp(BAR_LIFT), start: LengthMetrics.vp(0) })
+      BarAtFoot({
+        items: phoneBar(this.shell, this.seen, 'home', null),
+        seen: this.seen,
+        pictures: this.pictures,
+        bottomInset: this.bottomInset,
+      })
 
       if (this.seasonSheet && this.data() !== null) {
         this.seasonPicker(this.data()!)
@@ -238,6 +237,7 @@ export struct Title {
           .height(TITLE_LOGO_HIGH)
       } else {
         Text(data.name)
+          .fontFamily(brandFont(this.seen))
           .fontSize(TITLE_NAME_TYPE)
           .lineHeight(TITLE_NAME_LINE)
           .fontWeight(FontWeight.Bold)
@@ -290,6 +290,7 @@ export struct Title {
     Row({ space: TITLE_FACTS_GAP }) {
       if (data.year !== undefined) {
         Text(number(data.year))
+          .fontFamily(brandFont(this.seen))
           .fontSize(TITLE_FACTS_TYPE)
           .fontColor(MUTED)
       }
@@ -298,6 +299,7 @@ export struct Title {
       }
       if (this.length(data).length > 0) {
         Text(this.length(data))
+          .fontFamily(brandFont(this.seen))
           .fontSize(TITLE_FACTS_TYPE)
           .fontColor(MUTED)
       }
@@ -331,6 +333,7 @@ export struct Title {
   @Builder
   coming(data: TitleDetail) {
     Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, data.available_from!)))
+      .fontFamily(brandFont(this.seen))
       .fontSize(TITLE_COMING_TYPE)
       .fontWeight(FontWeight.Medium)
       .fontColor(INK)
@@ -344,6 +347,7 @@ export struct Title {
         .accessibilityLevel(SKIP_ALL)
       Stack().width(TITLE_BUTTON_WORD_GAP)
       Text(word(this.seen, this.reminded ? 'remind.set' : 'remind.me'))
+        .fontFamily(brandFont(this.seen))
         .fontSize(TITLE_PLAY_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.reminded ? INK : BLACK)
@@ -378,6 +382,7 @@ export struct Title {
         .accessibilityLevel(SKIP_ALL)
       Stack().width(TITLE_BUTTON_WORD_GAP)
       Text(word(this.seen, data.resume !== undefined ? 'title.resume' : 'common.play'))
+        .fontFamily(brandFont(this.seen))
         .fontSize(TITLE_PLAY_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(BLACK)
@@ -394,6 +399,7 @@ export struct Title {
 
     if (data.resume?.episode !== undefined) {
       Text(fill(word(this.seen, 'title.continue_episode'), 'n', data.resume.episode.episode))
+        .fontFamily(brandFont(this.seen))
         .fontSize(TITLE_COMING_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
@@ -443,6 +449,7 @@ export struct Title {
     if (data.overview !== undefined && data.overview.length > 0) {
       Column() {
         Text(data.overview)
+          .fontFamily(brandFont(this.seen))
           .fontSize(TITLE_SYNOPSIS_TYPE)
           .lineHeight(TITLE_SYNOPSIS_LINE)
           .fontColor(INK)
@@ -473,6 +480,7 @@ export struct Title {
         }
         Span(' ' + word(this.seen, 'common.more')).fontColor(INK).fontWeight(FontWeight.Medium)
       }
+      .fontFamily(brandFont(this.seen))
       .fontSize(TITLE_CREDITS_TYPE)
       .lineHeight(TITLE_CREDITS_LINE)
       .fontColor(MUTED)
@@ -488,6 +496,7 @@ export struct Title {
       Text() {
         this.credit(word(this.seen, isSeriesKey(data.title) ? 'title.created_by' : 'title.directed_by'), data.made_by.join(', '))
       }
+        .fontFamily(brandFont(this.seen))
         .fontSize(TITLE_CREDITS_TYPE)
         .lineHeight(TITLE_CREDITS_LINE)
         .fontColor(MUTED)
@@ -550,6 +559,7 @@ export struct Title {
       Stack().height(TITLE_ACTION_WORD_GAP)
       if (says.length > 0) {
         Text(says)
+          .fontFamily(brandFont(this.seen))
           .fontSize(TITLE_ACTION_TYPE)
           .fontColor(MUTED)
           .maxLines(1)
@@ -637,6 +647,7 @@ export struct Title {
   tab(says: string, chosen: boolean, go: () => void) {
     Row() {
       Text(says)
+        .fontFamily(brandFont(this.seen))
         .fontSize(TITLE_TAB_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(chosen ? INK : MUTED)
@@ -717,6 +728,7 @@ export struct Title {
       if ((data.seasons ?? []).length > 1) {
         Row({ space: SEASON_CHIP_GAP }) {
           Text(fill(word(this.seen, 'title.season.number'), 'n', this.seasonNumber))
+            .fontFamily(brandFont(this.seen))
             .fontSize(SEASON_CHIP_TYPE)
             .fontWeight(FontWeight.Medium)
             .fontColor(INK)
@@ -740,6 +752,7 @@ export struct Title {
         .accessibilityDescription(fill(word(this.seen, 'title.season.number'), 'n', this.seasonNumber))
       } else if (this.seasonNumber > 0) {
         Text(fill(word(this.seen, 'title.season.number'), 'n', this.seasonNumber))
+          .fontFamily(brandFont(this.seen))
           .fontSize(SEASON_CHIP_TYPE)
           .fontColor(MUTED)
           .margin({ top: SEASON_CHIP_TOP, bottom: SEASON_CHIP_TOP })
@@ -810,6 +823,7 @@ export struct Title {
 
         Column() {
           Text(number(episode.number) + '. ' + episode.name)
+            .fontFamily(brandFont(this.seen))
             .fontSize(EPISODE_NAME_TYPE)
             .lineHeight(EPISODE_NAME_LINE)
             .fontWeight(FontWeight.Bold)
@@ -820,6 +834,7 @@ export struct Title {
             // `title/Episodes.kt:296` writes "${number(rm)}m", with the "m" typed into the surface.
             // The key for it exists -- `title.length.minutes` is "{m}m" -- so this uses it.
             Text(fill(word(this.seen, 'title.length.minutes'), 'm', episode.runtime_min))
+              .fontFamily(brandFont(this.seen))
               .fontSize(EPISODE_LENGTH_TYPE)
               .fontColor(MUTED)
               .margin({ top: EPISODE_LENGTH_TOP })
@@ -833,6 +848,7 @@ export struct Title {
 
       if (episode.overview !== undefined && episode.overview.length > 0) {
         Text(episode.overview)
+          .fontFamily(brandFont(this.seen))
           .fontSize(EPISODE_TEXT_TYPE)
           .lineHeight(EPISODE_TEXT_LINE)
           .fontColor(MUTED)
@@ -866,6 +882,7 @@ export struct Title {
             .each((held: RepeatItem<SeasonSummary>) => {
               Stack() {
                 Text(fill(word(this.seen, 'title.season.number'), 'n', held.item.number))
+                  .fontFamily(brandFont(this.seen))
                   .fontSize(held.item.number === this.seasonNumber ? SEASON_TYPE_CHOSEN : SEASON_TYPE_IDLE)
                   .fontWeight(held.item.number === this.seasonNumber ? FontWeight.Bold : FontWeight.Normal)
                   .fontColor(held.item.number === this.seasonNumber ? INK : MUTED)

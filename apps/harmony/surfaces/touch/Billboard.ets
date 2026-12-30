@@ -15,7 +15,6 @@
 // them is refused. The reference's RTL guide is explicit: "use the generalized direction terms start
 // and end as parameter types instead of absolute terms".
 import { LengthMetrics } from '@kit.ArkUI';
-import { image } from '@kit.ImageKit';
 import { Tile } from '../../contract/contract';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
@@ -23,7 +22,7 @@ import { isSeries, logo, tall } from './Pick';
 import { word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  argb, BLACK, CARD_PLATE, CORNER_BUTTON, CORNER_PANEL, INK, round, SECOND_FILL, TAG_INK,
+  argb, BLACK, brandFont, CARD_PLATE, CORNER_BUTTON, CORNER_PANEL, INK, round, SECOND_FILL, TAG_INK,
 } from './Theme';
 import { ICON_CHECK, ICON_PLAY, ICON_PLUS } from './Icons';
 import {
@@ -45,8 +44,8 @@ export struct Billboard {
   @Event play: () => void = () => {};
   @Event list: () => void = () => {};
   @Event open: () => void = () => {};
-  /** Handed the picture's main colour, for the page behind the card. */
-  @Event tint: (picture: image.PixelMap) => void = () => {};
+  /** Handed the picture's 32x18 RGBA sample, for the page behind the card. */
+  @Event tint: (sample: Uint8Array) => void = () => {};
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
@@ -58,7 +57,7 @@ export struct Billboard {
           // The page behind the card takes this picture's main colour, so the pixels are read back.
           pixels: true,
           pictures: this.pictures,
-          tint: (picture: image.PixelMap) => this.tint(picture),
+          tint: (sample: Uint8Array) => this.tint(sample),
         })
 
         // The fade the words sit on. Transparent to 45 percent, then black at 0.88
@@ -84,6 +83,7 @@ export struct Billboard {
               .height(CARD_LOGO_HIGH)
           } else {
             Text(this.tile.name)
+              .fontFamily(brandFont(this.seen))
               .fontSize(CARD_NAME_TYPE)
               .fontWeight(FontWeight.Bolder)
               .fontColor(INK)
@@ -97,10 +97,13 @@ export struct Billboard {
           // `browse/Billboard.kt:181-197`.
           Text() {
             Span(word(this.seen, isSeries(this.tile) ? 'title.kind.series' : 'title.kind.film'))
+              .fontFamily(brandFont(this.seen))
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
             Span(this.tags())
+              .fontFamily(brandFont(this.seen))
           }
+          .fontFamily(brandFont(this.seen))
           .fontSize(CARD_TAGS_TYPE)
           .fontColor(TAG_INK)
           .textAlign(TextAlign.Center)
@@ -170,6 +173,7 @@ export struct Billboard {
         .accessibilityLevel(SKIP_ALL)
       Stack().width(WIDE_BUTTON_WORD_GAP)
       Text(says)
+        .fontFamily(brandFont(this.seen))
         .fontSize(WIDE_BUTTON_TYPE)
         .fontWeight(FontWeight.Medium)
         .fontColor(ink)

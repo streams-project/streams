@@ -23,7 +23,7 @@ struct Billboard: View {
     let play: () -> Void
     let list: () -> Void
     let open: () -> Void
-    let tint: (Color) -> Void
+    let tint: (AmbientRgb) -> Void
 
     var body: some View {
         let wide = max(0, page.width - 2 * cardSide)
@@ -92,8 +92,8 @@ struct Billboard: View {
             // pixels. It asks for a small box of its own, because one colour over the whole
             // picture needs no more than this.
             if case .painted(let held) = await shell.pictures.picture(wanted(picture, CGSize(width: 32, height: 48), 1, pixels: true)),
-               let glow = (held as? UIImage)?.cgImage.flatMap(artGlowPixels).flatMap(artGlow) {
-                tint(Color(red: Double(glow.red) / 255, green: Double(glow.green) / 255, blue: Double(glow.blue) / 255))
+               let pixels = (held as? UIImage)?.cgImage.flatMap(artGlowPixels) {
+                tint(pickHeroRgb(pixels))
             }
         }
     }

@@ -15,7 +15,7 @@ import { Art } from './Pictures';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
+  ACCENT, argb, BLACK, brandFont, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
 } from './Theme';
 import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN } from './Icons';
 import {
@@ -94,6 +94,7 @@ export struct TopBar {
 
       Row({ space: CHIP_CARET_GAP }) {
         Text(this.name)
+          .fontFamily(brandFont(this.seen))
           .fontSize(PAGE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -102,6 +103,7 @@ export struct TopBar {
           .flexShrink(1)
         if (this.person !== null && this.person.kids) {
           Text(word(this.seen, 'profile.badge.kids'))
+            .fontFamily(brandFont(this.seen))
             .fontSize(KIDS_BADGE_TYPE)
             .fontWeight(FontWeight.Bolder)
             .fontColor(INK)
@@ -146,6 +148,7 @@ export struct TopBar {
             Stack({ alignContent: Alignment.TopEnd }) {
               // The count is drawn on the bell, so the bell says it (`browse/Header.kt:100-105`).
               Text(this.unread > 99 ? number(99) + '+' : number(this.unread))
+                .fontFamily(brandFont(this.seen))
                 .fontSize(BELL_COUNT_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
@@ -253,6 +256,7 @@ export struct ChipRow {
   one(chip: Chip, index: number) {
     Row() {
       Text(chip.word)
+        .fontFamily(brandFont(this.seen))
         .fontSize(CHIP_TYPE)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.ink(chip))

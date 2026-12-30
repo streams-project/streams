@@ -45,7 +45,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -198,10 +197,7 @@ fun Billboard(
                             contentScale = ContentScale.Crop,
                             onSuccess = { state ->
                                 artLoaded = true
-                                val bmp = state.result.image.toBitmap()
-                                Palette.from(bmp).generate { found ->
-                                    (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
-                                }
+                                tint(pickHeroColor(state.result.image.toBitmap()))
                             },
                             onError = { artLoaded = false },
                         )
@@ -265,10 +261,7 @@ fun Billboard(
                         Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                         onSuccess = { state ->
-                            val bmp = state.result.image.toBitmap()
-                            Palette.from(bmp).generate { found ->
-                                (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
-                            }
+                            tint(pickHeroColor(state.result.image.toBitmap()))
                         },
                     )
                     val sideStops = if (layoutDirection == LayoutDirection.Rtl) {
@@ -442,10 +435,7 @@ fun Billboard(
                                         Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
                                         onSuccess = { state ->
-                                            val bmp = state.result.image.toBitmap()
-                                            Palette.from(bmp).generate { found ->
-                                                (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
-                                            }
+                                            tint(pickHeroColor(state.result.image.toBitmap()))
                                         },
                                         onError = { posterFailed = true },
                                     )

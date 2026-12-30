@@ -173,7 +173,30 @@ final class PageTests: XCTestCase {
             XCTAssertEqual(heard(ShelfArt(subject), size: phone), [], "\(subject)")
         }
         let shelf = heard(EmptyShelf(art: .chest, title: "My List", help: "Nothing yet", action: "Home"), size: phone)
-        XCTAssertEqual(words(shelf), ["My List", "Nothing yet", "Home"])
+        XCTAssertTrue(words(shelf) == ["My List", "Nothing yet", "Home"])
+    }
+
+    func testSameHeroPixelsYieldExactSharedAmbientTintSides() {
+        let warm: [UInt8] = [210, 120, 45, 255, 180, 90, 30, 255, 30, 35, 50, 255, 200, 110, 40, 255]
+        let harbour: [UInt8] = [24, 118, 162, 255, 32, 134, 178, 255, 15, 24, 34, 255, 20, 90, 130, 255]
+        let grey: [UInt8] = [120, 120, 120, 255, 40, 40, 40, 255, 80, 80, 80, 255, 80, 80, 80, 255]
+        let black: [UInt8] = [0, 0, 0, 255, 0, 0, 0, 255]
+
+        let ws = ambientSides(pickHeroRgb(warm))
+        XCTAssertEqual(ws.start.hex, "#25190f")
+        XCTAssertEqual(ws.end.hex, "#493424")
+
+        let hs = ambientSides(pickHeroRgb(harbour))
+        XCTAssertEqual(hs.start.hex, "#0f1d24")
+        XCTAssertEqual(hs.end.hex, "#243b47")
+
+        let gs = ambientSides(pickHeroRgb(grey))
+        XCTAssertEqual(gs.start.hex, "#1b1b1b")
+        XCTAssertEqual(gs.end.hex, "#383838")
+
+        let bs = ambientSides(pickHeroRgb(black))
+        XCTAssertEqual(bs.start.hex, "#000000")
+        XCTAssertEqual(bs.end.hex, "#000000")
     }
 
     /// The phone stands on black, as the reference's does; the Mac, the television and the site keep

@@ -22,12 +22,12 @@
 import { ProfilePin } from './ProfileMenu';
 import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
 import { LengthMetrics } from '@kit.ArkUI';
-import { image } from '@kit.ImageKit';
 import { GateTitle, Profile } from '../../contract/contract';
 import { enterProfileAction } from '../../contract/effects';
 import { good, readHello, readProfileGate } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { Art, mainColour } from './Pictures';
+import { hexOfRgb, pickHeroRgb } from './Ambient';
+import { Art } from './Pictures';
 import { Face } from './Face';
 import { logo } from './Pick';
 import { dayWords, fill, number, word } from './Words';
@@ -192,10 +192,8 @@ export struct Gate {
           high: Math.round(this.rowTop()),
           pixels: true,
           pictures: this.pictures,
-          tint: (picture: image.PixelMap) => {
-            mainColour(picture).then((found: string | null) => {
-              this.tint = GateTint.of(found);
-            });
+          tint: (sample: Uint8Array) => {
+            this.tint = GateTint.of(hexOfRgb(pickHeroRgb(sample)));
           },
         })
           .scale({ x: this.zoom, y: this.zoom })

@@ -16,10 +16,10 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
 import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
-import { argb, BAR_CHOSEN, BAR_FILL, BAR_IDLE_INK, CORNER_BUTTON, INK, round } from './Theme';
+import { argb, BACK, BAR_CHOSEN, BAR_FILL, BAR_IDLE_INK, brandFont, CORNER_BUTTON, INK, round } from './Theme';
 import {
-  BAR_FACE, BAR_HIGH, BAR_ITEM_HIGH, BAR_ITEM_PAD, BAR_ITEM_WIDE, BAR_ITEM_WIDE_FULL, BAR_PAD,
-  BAR_WORD_GAP, BAR_WORD_TYPE, HAIRLINE,
+  BAR_FACE, BAR_FADE_TOP, BAR_HIGH, BAR_ITEM_HIGH, BAR_ITEM_PAD, BAR_ITEM_WIDE,
+  BAR_ITEM_WIDE_FULL, BAR_LIFT, BAR_PAD, BAR_WORD_GAP, BAR_WORD_TYPE, HAIRLINE,
 } from './Sizes';
 import { word } from './Words';
 
@@ -88,6 +88,7 @@ export struct BottomBar {
   @Require @Param items: BarItem[];
   @Require @Param server: string;
   @Require @Param pictures: Pictures;
+  @Param font: string = '';
 
   build() {
     Row() {
@@ -129,6 +130,7 @@ export struct BottomBar {
       Stack().height(BAR_WORD_GAP)
 
       Text(item.word)
+        .fontFamily(this.font)
         .fontSize(BAR_WORD_TYPE)
         .fontWeight(item.here ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(item.here ? INK : BAR_IDLE_INK)
@@ -152,5 +154,46 @@ export struct BottomBar {
   /** Narrower once the server offers a fifth place. `parts/BottomBar.kt:57`. */
   private itemWide(): number {
     return this.items.length > 4 ? BAR_ITEM_WIDE_FULL : BAR_ITEM_WIDE;
+  }
+}
+
+/**
+ * The floating bar over a vertical fade to solid black (`FootFade` in Android `Home.kt:94` and
+ * `BarAtFoot` in iPhone `BottomBar.swift`). Only the pill itself intercepts touches.
+ */
+@ComponentV2
+export struct BarAtFoot {
+  @Require @Param items: BarItem[];
+  @Require @Param seen: Seen;
+  @Require @Param pictures: Pictures;
+  @Param bottomInset: number = 0;
+
+  build() {
+    Row() {
+      BottomBar({
+        items: this.items,
+        server: this.seen.server,
+        pictures: this.pictures,
+        font: brandFont(this.seen),
+      })
+        .hitTestBehavior(HitTestMode.Default)
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .padding({
+      top: LengthMetrics.vp(BAR_FADE_TOP),
+      bottom: LengthMetrics.vp(this.bottomInset + BAR_LIFT),
+    })
+    .linearGradient({
+      angle: 180,
+      colors: [
+        [argb(BACK, 0), 0],
+        [argb(BACK, 0.35), 0.35],
+        [argb(BACK, 0.88), 0.75],
+        [BACK, 1],
+      ],
+    })
+    .hitTestBehavior(HitTestMode.Transparent)
+    .position({ bottom: LengthMetrics.vp(0), start: LengthMetrics.vp(0) })
   }
 }

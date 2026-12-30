@@ -11,9 +11,6 @@ private let chipScreens: [ScreenName] = [.series, .films, .games, .new]
 /// about four rows of 217, so two viewports is about eight. Three is the careful end of that.
 private let aheadRows = 3
 
-/// How far down the page the billboard's colour reaches, by `artGlowStops`.
-private let glowHigh: CGFloat = 760
-
 /// The last offset seen, held outside view state: it changes on every scrolled frame, and a page
 /// that re-reads its own body that often draws nothing new for the cost.
 @MainActor
@@ -37,9 +34,10 @@ struct Home: View {
     @State private var held: Screen? = nil
     /// The page of another genre, still in the slot when this genre was asked for.
     @State private var left: Screen? = nil
-    @State private var tint: Color = Back
+    @State private var tint: AmbientRgb = .firstTint
     @State private var chipsHidden = false
-    @State private var headerSolid = false
+    @State private var headerAlpha: CGFloat = 0
+    @State private var washGone: CGFloat = 0
     @State private var saved = false
     @State private var story = ""
     @State private var asking = false
@@ -64,6 +62,9 @@ struct Home: View {
             let headerHigh = topBarHeight + chipsHigh
 
             ZStack(alignment: .top) {
+                AmbientWash(rgb: tint, topInset: topInset, gone: washGone)
+                    .ignoresSafeArea(edges: .top)
+
                 if screen == nil {
                     if around?.refused(seen) ?? seen.offline {
                         Problem(
@@ -114,9 +115,8 @@ struct Home: View {
                         .frame(height: chipsHidden ? 0 : chipsHigh)
                         .clipped()
                 }
-                .background(Back.opacity(headerSolid ? 0.97 : 0))
+                .background(Back.opacity(Double(headerAlpha)))
                 .animation(.easeInOut(duration: 0.22), value: chipsHidden)
-                .animation(.easeInOut(duration: 0.22), value: headerSolid)
                 .ignoresSafeArea(edges: .top)
             }
             .environment(\.tileBox, tileBox(proxy.size.width))
@@ -196,25 +196,8 @@ struct Home: View {
                 }
                 .id("top")
             }
-            .background(alignment: .top) { glow }
         }
         .coordinateSpace(name: "homeScroll")
-    }
-
-    /// The billboard's own colour behind the head of the page, fading down it. It belongs to the
-    /// page and leaves with it; above the page it is whole, so a pulled page shows no edge.
-    private var glow: some View {
-        VStack(spacing: 0) {
-            tint.frame(height: 600)
-            LinearGradient(
-                stops: artGlowStops.map { .init(color: tint.opacity($0.strength), location: $0.at) },
-                startPoint: .top, endPoint: .bottom
-            )
-            .frame(height: glowHigh)
-        }
-        .offset(y: -600 - topBarHeight - chipRowHeight - 60)
-        .allowsHitTesting(false)
-        .decoration()
     }
 
     private func options(_ tile: Tile) {
@@ -227,11 +210,15 @@ struct Home: View {
     }
 
     /// The page moved. `down` is how far it has been pulled up from its own top, nought at rest.
-    /// Only the two things the header draws from are written, and only when they turn over, so a
-    /// scrolled frame costs no re-reading of this page.
     private func moved(_ down: CGFloat) {
-        let solid = down > 24
-        if solid != headerSolid { headerSolid = solid }
+        let nextHeader = ambientHeaderBlack(down)
+        if abs(nextHeader - headerAlpha) >= 0.02 || nextHeader == 0 || nextHeader == 1 {
+            if nextHeader != headerAlpha { headerAlpha = nextHeader }
+        }
+        let nextGone = ambientColourGone(down)
+        if abs(nextGone - washGone) >= 0.02 || nextGone == 0 || nextGone == 1 {
+            if nextGone != washGone { washGone = nextGone }
+        }
 
         let step = down - drift.last
         drift.last = down

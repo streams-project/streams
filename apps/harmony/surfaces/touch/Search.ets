@@ -4,20 +4,20 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { Screen, Tile } from '../../contract/contract';
 import { good, readScreen, readSeason, readSuggestions } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { BottomBar, phoneBar } from './BottomBar';
+import { BarAtFoot, phoneBar } from './BottomBar';
 import { Art } from './Pictures';
 import { Chip, ChipRow } from './Header';
 import { isSeries, tall, titleAddress, watchAddress, wide } from './Pick';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED, round } from './Theme';
+import { ACCENT, argb, BACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED, round } from './Theme';
 import { ICON_BACK, ICON_PLAY } from './Icons';
 import {
   dedupeOrder, pickRecommendedIndex, recommendationTitle, recommendStatus,
   SEARCH_RECOMMENDATIONS_PATH, SearchRequests,
 } from './SearchRequests';
 import {
-  BAR_BOX, BAR_ICON, BAR_LIFT, BAR_ROOM, EPISODE_ART_WIDE, EPISODE_RING, EPISODE_RING_EDGE,
+  BAR_BOX, BAR_ICON, BAR_ROOM, EPISODE_ART_WIDE, EPISODE_RING, EPISODE_RING_EDGE,
   EPISODE_RING_ICON, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE,
   ROW_NAME_TYPE, ROW_START, SETTLE_MS, TILE_GAP, TILE_RATIO, TITLE_ART_RATIO,
 } from './Sizes';
@@ -35,6 +35,8 @@ export struct SearchScreen {
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
   @Require @Param screenWide: number;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
 
   @Local typed: string = '';
   @Local results: Tile[] = [];
@@ -246,18 +248,15 @@ export struct SearchScreen {
       }
       .width('100%')
       .height('100%')
+      .padding({ top: LengthMetrics.vp(this.topInset) })
       .alignItems(HorizontalAlign.Start)
 
-      Row() {
-        BottomBar({
-          items: phoneBar(this.shell, this.seen, 'search', (): void => {}),
-          server: this.seen.server,
-          pictures: this.pictures,
-        })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .position({ bottom: LengthMetrics.vp(BAR_LIFT), start: LengthMetrics.vp(0) })
+      BarAtFoot({
+        items: phoneBar(this.shell, this.seen, 'search', (): void => {}),
+        seen: this.seen,
+        pictures: this.pictures,
+        bottomInset: this.bottomInset,
+      })
     }
     .width('100%')
     .height('100%')
@@ -300,6 +299,7 @@ export struct SearchScreen {
     List({ space: GRID_BAR_GAP }) {
       ListItem() {
         Text(this.offeredTitle.length > 0 ? this.offeredTitle : word(this.seen, 'search.recommended'))
+          .fontFamily(brandFont(this.seen))
           .fontSize(GRID_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -342,6 +342,7 @@ export struct SearchScreen {
         .clip(true)
         Text(tile.name)
           .layoutWeight(1)
+          .fontFamily(brandFont(this.seen))
           .fontColor(INK)
           .fontSize(ROW_NAME_TYPE)
           .fontWeight(FontWeight.Medium)

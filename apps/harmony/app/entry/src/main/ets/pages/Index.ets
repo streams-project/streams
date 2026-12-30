@@ -47,7 +47,11 @@ struct Index {
 
   build() {
     Stack() {
-      Root({ shell: this.host })
+      Root({
+        shell: this.host,
+        topInset: AppStorage.get<number>('topInsetVp') ?? 0,
+        bottomInset: AppStorage.get<number>('bottomInsetVp') ?? 0,
+      })
     }
     .width('100%')
     .height('100%')

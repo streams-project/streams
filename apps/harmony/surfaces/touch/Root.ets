@@ -22,11 +22,17 @@ import { NotificationsScreen } from './Notifications';
 import { Title } from './Title';
 import { Watch } from './Watch';
 import { Speaking, word } from './Words';
-import { BACK } from './Theme';
+import {
+  BACK, BRAND_FONT_400, BRAND_FONT_500, BRAND_FONT_600, BRAND_FONT_700, BRAND_FONT_800,
+} from './Theme';
 
 @ComponentV2
 export struct Root {
   @Require @Param shell: Shell;
+  /** Top safe-area inset (status bar) in vp, passed by EntryAbility or the rig harness. */
+  @Param topInset: number = 0;
+  /** Bottom safe-area inset (gesture bar) in vp, passed by EntryAbility or the rig harness. */
+  @Param bottomInset: number = 0;
 
   /**
    * Everything a screen knows.
@@ -42,6 +48,15 @@ export struct Root {
   @Local high: number = 0;
 
   aboutToAppear(): void {
+    try {
+      const font = this.getUIContext().getFont();
+      font.registerFont({ familyName: BRAND_FONT_400, familySrc: $rawfile('inter_400.ttf') });
+      font.registerFont({ familyName: BRAND_FONT_500, familySrc: $rawfile('inter_500.ttf') });
+      font.registerFont({ familyName: BRAND_FONT_600, familySrc: $rawfile('inter_600.ttf') });
+      font.registerFont({ familyName: BRAND_FONT_700, familySrc: $rawfile('inter_700.ttf') });
+      font.registerFont({ familyName: BRAND_FONT_800, familySrc: $rawfile('inter_800.ttf') });
+    } catch (_ignored) {
+    }
     this.seen = this.shell.seen.copy();
     Speaking.read(this.seen);
     this.shell.watch((seen: Seen): void => {
@@ -124,6 +139,8 @@ export struct Root {
         seen: this.seen,
         pictures: this.shell.pictures,
         screenWide: this.wide,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
       })
     } else if (this.target() === 'watch') {
       Watch({
@@ -153,6 +170,8 @@ export struct Root {
         seen: this.seen,
         pictures: this.shell.pictures,
         screenWide: this.wide,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
       })
     } else if (this.isBrowse()) {
       Home({
@@ -161,6 +180,8 @@ export struct Root {
         pictures: this.shell.pictures,
         screenWide: this.wide,
         screenHigh: this.high,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
       })
     } else {
       ProblemScreen({

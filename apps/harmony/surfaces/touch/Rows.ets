@@ -21,7 +21,7 @@ import { tall } from './Pick';
 import { warm } from './Pictures';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { BACK, CORNER_CARD, INK, RAISED } from './Theme';
+import { BACK, brandFont, CORNER_CARD, INK, RAISED } from './Theme';
 import { ICON_BACK, ICON_ONWARD } from './Icons';
 import {
   BAR_BOX, BAR_ICON, CONTINUE_HIGH, CONTINUE_STRIP_HIGH, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP,
@@ -102,6 +102,7 @@ export struct SectionRow {
       Stack({ alignContent: Alignment.Start }) {
         Row() {
           Text(this.section.title ?? '')
+            .fontFamily(brandFont(this.seen))
             .fontSize(ROW_NAME_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -279,6 +280,7 @@ export struct RowGrid {
         Stack().width(GRID_BAR_GAP)
 
         Text(this.section.title ?? '')
+          .fontFamily(brandFont(this.seen))
           .fontSize(GRID_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)

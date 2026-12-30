@@ -12,7 +12,6 @@
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
-import { image } from '@kit.ImageKit';
 import { ADDRESS, NavItem, Profile, Screen, Section, Tile, TitleDetail } from '../../contract/contract';
 // Every action this page raises is built on the TypeScript side of the seam. An object literal in
 // ArkTS has to be typed by a named class or interface with no methods
@@ -20,25 +19,25 @@ import { ADDRESS, NavItem, Profile, Screen, Section, Tile, TitleDetail } from '.
 // unions of anonymous shapes -- so no `.ets` file in this folder writes one.
 import { commandAction, hideCommand, listCommand } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
+import { ambientSides, colourGone, headerAlpha, parseHexRgb, pickHeroRgb, Rgb } from './Ambient';
 import { Billboard } from './Billboard';
 import { ProfileMenu } from './ProfileMenu';
 import { PopularCard } from './PopularCard';
-import { BottomBar, phoneBar } from './BottomBar';
+import { BarAtFoot, phoneBar } from './BottomBar';
 import { Chip, ChipRow, TopBar } from './Header';
 import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
-import { mainColour } from './Pictures';
 import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
 import { word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED, PLATE, RAISED,
-  round,
+  argb, BACK, brandFont, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED,
+  PLATE, RAISED, round,
 } from './Theme';
 import {
-  AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
+  AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
   HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR, WIDE_BUTTON_GAP,
   WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
@@ -54,6 +53,8 @@ export struct Home {
   @Require @Param pictures: Pictures;
   @Require @Param screenWide: number;
   @Require @Param screenHigh: number;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
 
   /** Every section the page can reach: the answer's, plus every part read since. */
   @Local sections: Section[] = [];
@@ -68,7 +69,8 @@ export struct Home {
   @Local lead: Tile | null = null;
   @Local rowList: Section[] = [];
   /** The billboard's colour behind the top of the page. */
-  @Local tint: string = FIRST_TINT;
+  @Local tintRgb: Rgb = parseHexRgb(FIRST_TINT);
+  @Local scrollY: number = 0;
   @Local chipsHidden: boolean = false;
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
@@ -133,7 +135,7 @@ export struct Home {
     const lead = this.lead;
     const store = this.store;
     if (lead !== null && store !== null) {
-      store.settle(lead.title, (detail: TitleDetail): void => {
+      store.immediate(lead.title, (detail: TitleDetail): void => {
         if (this.page === page && this.lead?.title === detail.title) {
           this.detail = detail;
         }
@@ -165,18 +167,37 @@ export struct Home {
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      // The billboard's colour behind the top of the page, fading to black. Only shown on pages
-      // with a billboard so personal and feed tabs stay on pure background.
-      if (!this.onMine() && !this.onPopular()) {
-        Stack()
-          .width('100%')
-          .height(TINT_HIGH)
-          .linearGradient({
-            angle: 180,
-            colors: [[argb(this.tint, 0.95), 0], [BACK, 1]],
-          })
-          .animation({ duration: TINT_MS })
-          .accessibilityLevel(SKIP_ALL)
+      // The billboard's colour behind the top of the page, held to the shared Android/iPhone
+      // ambient wash: horizontal (start, end) + vertical fade to pure black + scroll fade-out.
+      if (!this.onMine() && !this.onPopular() && colourGone(this.scrollY) < 1) {
+        Stack() {
+          Stack()
+            .width('100%')
+            .height('100%')
+            .linearGradient({
+              angle: this.seen.rtl ? 270 : 90,
+              colors: [[ambientSides(this.tintRgb)[0], 0], [ambientSides(this.tintRgb)[1], 1]],
+            })
+            .animation({ duration: TINT_MS })
+          Stack()
+            .width('100%')
+            .height('100%')
+            .linearGradient({
+              angle: 180,
+              colors: [
+                [argb(BACK, 0), 0],
+                [argb(BACK, 0), 0.20],
+                [argb(BACK, 0.26), 0.45],
+                [argb(BACK, 0.60), 0.72],
+                [BACK, 1],
+              ],
+            })
+        }
+        .width('100%')
+        .height(this.topInset + TINT_HIGH)
+        .opacity(1 - colourGone(this.scrollY))
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel(SKIP_ALL)
       }
 
       // The reference "puts nothing else in an empty body, however long it stays empty"
@@ -203,12 +224,8 @@ export struct Home {
               play: () => this.playLead(),
               list: () => this.listLead(),
               open: () => this.open(this.lead),
-              tint: (picture: image.PixelMap) => {
-                mainColour(picture).then((found: string | null) => {
-                  if (found !== null) {
-                    this.tint = found;
-                  }
-                });
+              tint: (sample: Uint8Array) => {
+                this.tintRgb = pickHeroRgb(sample);
               },
             })
           }
@@ -256,6 +273,7 @@ export struct Home {
           ListItem() {
             Column({ space: WIDE_BUTTON_GAP }) {
               Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
+                .fontFamily(brandFont(this.seen))
                 .fontSize(ROW_NAME_TYPE)
                 .fontColor(MUTED)
                 .width('100%')
@@ -336,26 +354,23 @@ export struct Home {
         }
       }
       .width('100%')
-      .backgroundColor(this.onMine() || this.onPopular() || !this.atTop ? BACK : argb(BACK, 0))
+      .padding({ top: LengthMetrics.vp(this.topInset) })
+      .backgroundColor(
+        this.onMine() || this.onPopular() ? BACK : argb(BACK, headerAlpha(this.scrollY)),
+      )
       .bindSheet(this.profileOpen, this.profileSheet(), {
         height: SheetSize.LARGE,
         backgroundColor: PLATE,
         onDisappear: () => { this.profileOpen = false; },
       })
 
-      // The floating bar, lifted off the foot of the page. Positioned rather than laid out in a
-      // full-size overlay, so that only the bar's own strip catches a tap -- an overlay the size of
-      // the page "blocks all user interactions with components beneath it".
-      Row() {
-        BottomBar({
-          items: phoneBar(this.shell, this.seen, this.onMine() ? 'mine' : 'home', this.onHome() || this.onMine() ? (): void => this.scroller.scrollToIndex(0) : null),
-          server: this.seen.server,
-          pictures: this.pictures,
-        })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .position({ bottom: LengthMetrics.vp(BAR_LIFT), start: LengthMetrics.vp(0) })
+      // The floating bar over a vertical black fade matching Android and iPhone.
+      BarAtFoot({
+        items: phoneBar(this.shell, this.seen, this.onMine() ? 'mine' : 'home', this.onHome() || this.onMine() ? (): void => this.scroller.scrollToIndex(0) : null),
+        seen: this.seen,
+        pictures: this.pictures,
+        bottomInset: this.bottomInset,
+      })
 
       if (this.categories) {
         this.categoryPage()
@@ -512,7 +527,7 @@ export struct Home {
   }
 
   private headerRoom(): number {
-    return this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW;
+    return this.topInset + (this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW);
   }
 
   /** `browse/Home.kt:102`. */
@@ -649,7 +664,9 @@ export struct Home {
     // to a component yet, and the typed-as-non-null `offset()` that replaces it is API 23. So this
     // reads it defensively rather than trusting the declared type.
     const now = this.scroller.currentOffset();
-    this.atTop = now === undefined ? true : now.yOffset < AT_TOP_WITHIN;
+    const offset = now === undefined ? 0 : (now.yOffset < 0 ? 0 : now.yOffset);
+    this.scrollY = offset;
+    this.atTop = offset < AT_TOP_WITHIN;
   }
 
   // --- the chips and the bar --------------------------------------------------------------------

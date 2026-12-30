@@ -568,7 +568,7 @@ def suite_words() -> None:
         text = no_comments(path.read_text(encoding="utf-8"))
         for found in A_LITERAL_KEY.finditer(text):
             key = found.group(1)
-            if key.startswith("app.media."):
+            if key.startswith("app.media.") or key.endswith(".ttf"):
                 continue
             loose.setdefault(key, f"{path.name}:{line_of(text, found.start())}")
     for key, where in sorted(loose.items()):
@@ -683,14 +683,18 @@ def suite_rings() -> None:
                 found is None,
                 f"line {line_of(text, found.start())} has {found.group(0)!r}" if found else "",
             )
-    # The one call this folder makes that argues with that list, named so it is never silent.
+    # Hero tinting now runs over `Painted.pixels` in pure ArkTS (`Ambient.ets`), matching Android
+    # `Ambient.kt` and iPhone `Ambient.swift`, so no platform colour-picker kit is needed at all.
     pictures = no_comments((TOUCH / "Pictures.ets").read_text(encoding="utf-8"))
     ok(
-        "the colour picker in Pictures.ets is still the one argued exception",
-        pictures.count("effectKit.createColorPicker") == 1,
-        "it reads a colour out of a PixelMap the port already handed over, which is what "
-        "androidx.palette does inside browse/Billboard.kt:134; if it is to be banned the colour "
-        "moves into the Pictures port for both families at once",
+        "Pictures.ets imports no platform colour-picker kit (uses Painted.pixels + Ambient.ets)",
+        pictures.count("effectKit") == 0,
+        "Pictures.ets should delegate hero tinting through Painted.pixels and Ambient.ets",
+    )
+    ambient_src = (TOUCH / "Ambient.ets").read_text(encoding="utf-8")
+    ok(
+        "Ambient.ets implements shared pickHeroRgb and ambientSides",
+        "export function pickHeroRgb(" in ambient_src and "export function ambientSides(" in ambient_src,
     )
     # Addresses are the core's, not a screen's: a path spelled in a surface is a second routing
     # table. `Pick.ets` is where this family keeps the one it has.

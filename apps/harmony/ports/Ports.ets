@@ -167,6 +167,8 @@ export interface Want {
 export interface Painted {
   kind: 'painted';
   picture: Object;
+  /** Optional 32x18 sRGB RGBA sample returned when `Want.pixels` is true, for shared hero tinting. */
+  pixels?: Uint8Array;
 }
 
 /** Why there is no picture. The caller draws something else; it never waits for one that is not coming. */

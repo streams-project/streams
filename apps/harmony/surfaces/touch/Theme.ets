@@ -8,6 +8,52 @@
 // the note -- `streams build harmony` has to write this file, or these six numbers drift.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import { Seen } from '../../ports/Ports';
+
+/**
+ * Static Inter font family names instantiated from the brand's `inter.ttf` (one weight per file,
+ * avoiding HarmonyOS Previewer's variable-font `fvar` glyph-ID fallback bug). Holds Latin-1
+ * letters; languages with non-Latin-1 letters fall back to the system font (`''`), matching
+ * Android `Root.kt:86`.
+ */
+export const BRAND_FONT_400: string = 'inter-400';
+export const BRAND_FONT_500: string = 'inter-500';
+export const BRAND_FONT_600: string = 'inter-600';
+export const BRAND_FONT_700: string = 'inter-700';
+export const BRAND_FONT_800: string = 'inter-800';
+export const BRAND_FONT: string = BRAND_FONT_400;
+
+export function brandFont(seen: Seen, weight: number = 400): string {
+  const keys = Object.keys(seen.words);
+  if (keys.length === 0) {
+    if (seen.rtl) {
+      return '';
+    }
+  } else {
+    for (const key of keys) {
+      const value = seen.words[key];
+      for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code > 0xFF && (code < 0x2000 || code > 0x206F)) {
+          return '';
+        }
+      }
+    }
+  }
+  if (weight >= 800) {
+    return BRAND_FONT_800;
+  }
+  if (weight >= 700) {
+    return BRAND_FONT_700;
+  }
+  if (weight >= 600) {
+    return BRAND_FONT_600;
+  }
+  if (weight >= 500) {
+    return BRAND_FONT_500;
+  }
+  return BRAND_FONT_400;
+}
 
 /**
  * `brand.json` `colors`. The names are that file's, not this surface's.
