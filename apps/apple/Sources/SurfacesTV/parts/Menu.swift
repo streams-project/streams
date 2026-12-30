@@ -28,7 +28,7 @@ struct Menu: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(on ? Color.white : index == kept ? Color.white.opacity(0.14) : .clear)
                     if let icon = line.icon { Icon(icon, 34, tint: ink).offset(x: 33.ref) }
-                    Text(line.word).brand(30).foregroundStyle(ink).offset(x: wordsAt.ref)
+                    Text(line.word).brand(30, on ? 700 : 400).foregroundStyle(ink).offset(x: wordsAt.ref)
                 }
                 .frame(width: width.ref, height: 63.ref)
                 // A line of a menu is one thing with one word, not a pile of pictures and text, and

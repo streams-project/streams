@@ -423,11 +423,12 @@ final class SpeechTests: XCTestCase {
     func testNothingIsSilent() {
         let parts: [(String, [Heard])] = [
             ("Pill", heard(Pill("More Info", on: false), size: tv)),
-            ("Menu", heard(Menu(lines: [MenuLine(word: "Episodes")], focus: -1), size: tv)),
+            ("Menu", heard(Menu(lines: [MenuLine(word: "Go back", icon: "icon_back"), MenuLine(word: "Episodes")], focus: 1), size: tv)),
             ("PageHead", heard(PageHead(title: "Settings", help: "Help."), size: tv)),
         ]
         for (name, found) in parts {
             XCTAssertEqual(silent(found), [], "\(name) has an element with nothing to read")
+            XCTAssertEqual(assetNames(found), [], "\(name) must not read icon asset names aloud")
         }
     }
 }
