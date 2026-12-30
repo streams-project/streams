@@ -337,6 +337,26 @@ int main(int argc, char **argv) {
         ok(press(player, "LO", book) == Did::Went, "and Left then OK on Back leaves the player");
     }
 
+    // ------------------------------------ Back puts the controls away before it leaves the player
+    {
+        Watch player(seriesPlay());
+        press(player, "U", book);
+        ok(player.press(Word::Back, book) == Did::Moved && !player.shown() &&
+               player.zone() == Reach::Bar,
+           "Back from the top controls of a playing film hides the controls and stays");
+        ok(player.press(Word::Back, book) == Did::Went, "and Back again leaves the player");
+
+        Watch onBar(seriesPlay());
+        ok(onBar.press(Word::Back, book) == Did::Went, "Back on the bar leaves at once");
+
+        Play still = seriesPlay();
+        still.state = State::Paused;
+        Watch paused(still);
+        press(paused, "U", book);
+        ok(paused.press(Word::Back, book) == Did::Went,
+           "Back on a paused player leaves, because its controls never go away");
+    }
+
     // ----------------------------------------------------------------- rating pills while paused
     {
         Play paused = seriesPlay();

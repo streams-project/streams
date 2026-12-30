@@ -673,6 +673,12 @@ Did Watch::press(Word word, const Words &words) {
     }
 
     if (word == Word::Back) {
+        // `Watch.kt:432-440`: with the remote up among the controls of a playing film, Back puts
+        // them away first. A paused player's controls never go, so there Back leaves.
+        if (!failed() && !asking() && !paused() && shown_ && zone_ != Reach::Bar) {
+            hide();
+            return Did::Moved;
+        }
         return Did::Went;
     }
 

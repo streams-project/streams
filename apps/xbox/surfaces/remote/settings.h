@@ -231,6 +231,11 @@ public:
 
     // 403 step-up identity confirmation for sensitive account/device mutations (`settings.confirm_identity`).
     void requestStepUp();
+    // The server refused, or never answered, what the last press asked for. The word is drawn under
+    // the page's title and said first, and the next press takes it away (`Settings.kt`).
+    void refused();
+    const char *refusedKey() const { return refused_ ? "error.no_server" : ""; }
+
     bool askingStepUp() const { return step_up_; }
     const char *stepUpPromptKey() const {
         return step_up_ ? "settings.confirm_identity" : "";
@@ -256,6 +261,7 @@ public:
 
 private:
     void clampLine(const Words &words);
+    std::string hereSays(const Words &words) const;
     Did activateRow(const Row &row, const Words &words);
     Did executeConfirmed();
     void recordSubtitleStyle();
@@ -280,6 +286,7 @@ private:
     std::string pending_device_id_;
     std::string pending_device_name_;
 
+    bool refused_ = false;
     bool step_up_ = false;
     streams::keys::Keys step_up_keys_{std::string()};
     std::string step_up_password_;

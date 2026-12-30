@@ -520,6 +520,7 @@ Did AddProfile::press(Word word) {
                 const std::string clean = trimmed(keys_.text());
                 if (clean.empty()) {
                     refused_ = true;
+                    nameless_ = true;
                     return Did::Moved;
                 }
                 keys_.hold(takeCodePoints(clean, name_max_));
@@ -571,6 +572,7 @@ Did AddProfile::answered(bool ok) {
     busy_ = false;
     if (!ok) {
         refused_ = true;
+        nameless_ = false;
         step_ = AddStep::Name;
         return Did::Moved;
     }
@@ -665,6 +667,9 @@ EditProfile::AgeNote EditProfile::ageNote(const streams::settings::Words &words)
 }
 
 Did EditProfile::press(Word word) {
+    // What was refused is said until the next press, as on the other televisions.
+    refused_ = false;
+    nameless_ = false;
     switch (step_) {
         case EditStep::Menu:
         case EditStep::Delete: {
@@ -726,7 +731,6 @@ Did EditProfile::press(Word word) {
                         return Did::Moved;
                     }
                     step_ = chosen;
-                    refused_ = false;
                     if (chosen == EditStep::Name) {
                         name_keys_ = streams::keys::Keys(person_.name);
                     } else if (chosen == EditStep::Icon) {
@@ -756,9 +760,13 @@ Did EditProfile::press(Word word) {
                     return Did::Nothing;
                 case streams::keys::Did::Went:
                     step_ = EditStep::Menu;
-                    refused_ = false;
                     return Did::Moved;
                 case streams::keys::Did::Done:
+                    if (trimmed(name_keys_.text()).empty()) {
+                        refused_ = true;
+                        nameless_ = true;
+                        return Did::Moved;
+                    }
                     pending_patch_ = ProfilePatch();
                     pending_patch_.has_name = true;
                     pending_patch_.name = name_keys_.text();
@@ -837,6 +845,7 @@ Did EditProfile::saved(bool ok, const Person &updated) {
 Did EditProfile::deleted(bool ok) {
     busy_ = false;
     asking_delete_ = false;
+    refused_ = !ok;
     return ok ? Did::Went : Did::Moved;
 }
 

@@ -68,6 +68,16 @@ std::string formatSeenMs(std::int64_t ms, bool utc, const std::string &language,
     return streams::days::momentWords(ms, utc, language, digits);
 }
 
+namespace {
+
+// Yellow in the three ways it is saved: the televisions write the first, the phones the second.
+bool isYellow(const std::string &color) {
+    const std::string low = lowerAscii(color);
+    return low == "#ffff00" || low == "#ffd54f" || low == "yellow";
+}
+
+} // namespace
+
 SubtitlePreviewSpec subtitlePreviewOf(const std::string &size, const std::string &color,
                                       const std::string &background) {
     SubtitlePreviewSpec spec;
@@ -78,7 +88,7 @@ SubtitlePreviewSpec subtitlePreviewOf(const std::string &size, const std::string
     } else {
         spec.font_size_ref = 34;
     }
-    spec.color_argb = lowerAscii(color) == "#ffff00" ? 0xFFFFFF00u : 0xFFFFFFFFu;
+    spec.color_argb = isYellow(color) ? 0xFFFFFF00u : 0xFFFFFFFFu;
     // `SettingsRows.kt:221`: Color.Black.copy(alpha = 0.9f) -> round(0.9 * 255) = 230 (0xE6).
     spec.background_argb = background == "black" ? 0xE6000000u : 0x00000000u;
     return spec;
@@ -140,7 +150,7 @@ std::vector<Row> buildRows(Section section, const Words &words, const Preference
             } else {
                 size_word = lookup(words, "settings.size_medium");
             }
-            const std::string color_word = lowerAscii(prefs.sub_color) == "#ffff00"
+            const std::string color_word = isYellow(prefs.sub_color)
                                                ? lookup(words, "settings.color_yellow")
                                                : lookup(words, "settings.color_white");
             const std::string bg_word = prefs.sub_bg == "black"
@@ -381,6 +391,11 @@ void Settings::requestStepUp() {
     step_up_keys_.hold(std::string());
 }
 
+void Settings::refused() {
+    refused_ = true;
+    history_cleared_ = false;
+}
+
 SubtitlePreviewSpec Settings::subtitlePreview() const {
     return subtitlePreviewOf(prefs_.sub_size, prefs_.sub_color, prefs_.sub_bg);
 }
@@ -454,7 +469,7 @@ Settings::Did Settings::activateRow(const Row &row, const Words &words) {
             recordSubtitleStyle();
             return Did::SettingChanged;
         case Action::CycleSubtitleColor:
-            prefs_.sub_color = lowerAscii(prefs_.sub_color) == "#ffff00" ? "#ffffff" : "#ffff00";
+            prefs_.sub_color = isYellow(prefs_.sub_color) ? "#ffffff" : "#ffff00";
             recordSubtitleStyle();
             return Did::SettingChanged;
         case Action::CycleSubtitleBackground:
@@ -478,6 +493,7 @@ Settings::Did Settings::activateRow(const Row &row, const Words &words) {
 
 Settings::Did Settings::press(Word word, const Words &words) {
     forgetStepUpPassword();
+    refused_ = false;
 
     if (step_up_) {
         const streams::keys::Did typed = step_up_keys_.press(word);
@@ -629,6 +645,15 @@ Settings::Did Settings::press(Word word, const Words &words) {
 }
 
 std::string Settings::saying(const Words &words) const {
+    const std::string here = hereSays(words);
+    const std::string why = refused_ ? lookup(words, refusedKey()) : std::string();
+    if (why.empty() || here.empty()) {
+        return why + here;
+    }
+    return why + "\n" + here;
+}
+
+std::string Settings::hereSays(const Words &words) const {
     if (step_up_) {
         return lookup(words, "settings.confirm_identity");
     }

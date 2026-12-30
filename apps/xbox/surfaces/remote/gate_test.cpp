@@ -336,6 +336,8 @@ int main() {
         ok(gate.step() == Step::Add && gate.adder()->refused() &&
                gate.adder()->step() == streams::gate::AddProfile::AddStep::Name,
            "Done on a blank profile name refuses and stays on the keyboard");
+        ok(std::string(gate.adder()->refusedKey()) == "error.name",
+           "and the word for it asks for a name");
         press(gate, "UUULO"); // return from Done (5,5) to 'g' (2,4) and type 'g'
         ok(gate.adder()->previewName() == "g", "typing adds a character to AddProfile preview");
         press(gate, "DDDRO");
@@ -352,6 +354,11 @@ int main() {
         ok(press(gate, "O") == Did::CreateProfile && gate.adder()->pendingName() == "g" &&
                gate.adder()->pendingKids(),
            "OK submits CreateProfile with pending name and kids flag");
+        gate.created(false, "", {});
+        ok(gate.step() == Step::Add &&
+               std::string(gate.adder()->refusedKey()) == "error.try_again",
+           "a creation the server refused says to try again, not that the name is missing");
+        press(gate, "ODO");
         std::vector<Person> with_four = three();
         Person created_person = person("d");
         with_four.push_back(created_person);
@@ -382,6 +389,15 @@ int main() {
         ok(editorGate.editor() != nullptr &&
                editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Name,
            "first menu line opens Name editor");
+        editorGate.editor()->nameKeys().hold("  ");
+        press(editorGate, "DDDRO");
+        ok(!editorGate.editor()->busy() &&
+               std::string(editorGate.editor()->refusedKey()) == "error.name",
+           "a blank name is refused here and never sent");
+        press(editorGate, "UUUL");
+        ok(std::string(editorGate.editor()->refusedKey()).empty(),
+           "and the next press takes the word away");
+        editorGate.editor()->nameKeys().hold("m");
         press(editorGate, "O"); // types 'g'
         ok(press(editorGate, "DDDRO") == Did::SaveProfile &&
                editorGate.editor() != nullptr &&
@@ -389,6 +405,10 @@ int main() {
                editorGate.editor()->pendingPatch().name == "mg",
            "Done on Name emits SaveProfile with updated name");
         Person updated = editorGate.people()[0];
+        editorGate.savedEdit(false, updated);
+        ok(editorGate.editor()->step() == streams::gate::EditProfile::EditStep::Name &&
+               std::string(editorGate.editor()->refusedKey()) == "error.try_again",
+           "a refused name stays on the keyboard and says to try again");
         updated.name = "mg";
         editorGate.savedEdit(true, updated);
         ok(editorGate.editor() != nullptr &&
@@ -447,6 +467,14 @@ int main() {
            "Delete opens confirm prompt defaulting to Cancel");
         ok(press(editorGate, "UO") == Did::DeleteProfile,
            "Up then OK confirms DeleteProfile");
+        editorGate.deletedEdit(false, {});
+        ok(editorGate.step() == Step::Edit && !editorGate.editor()->askingDelete() &&
+               editorGate.editor()->refused() &&
+               std::string(editorGate.editor()->refusedKey()) == "error.try_again",
+           "a refused deletion goes back to the lines and says to try again");
+        press(editorGate, "U");
+        ok(!editorGate.editor()->refused(), "until the next press");
+        ok(press(editorGate, "DOUO") == Did::DeleteProfile, "and it can be asked again");
         editorGate.deletedEdit(true, {updated});
         ok(editorGate.step() == Step::Chooser && editorGate.people().size() == 1,
            "deletedEdit returns to Chooser with updated profiles");
