@@ -8,6 +8,7 @@
 //         -o gate && ./gate
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gate.h"
@@ -205,13 +206,23 @@ int main() {
            "a second OK while it waits sends nothing, which a held A on a controller would "
            "otherwise do");
 
-        ok(gate.answered(false) == Did::Nothing && panelRefused(gate),
+        ok(gate.answered(403) == Did::Nothing && panelRefused(gate),
            "a refusal keeps the panel and says so");
         ok(press(gate, "U") == Did::Moved && !panelRefused(gate),
            "and turning any digit takes the refusal off again");
 
+        for (const auto &[status, key] : std::vector<std::pair<int, std::string>>{
+                 {0, "error.no_server"}, {403, "error.pin_wrong"}, {429, "error.rate_limited"}, {500, "error.try_again"}}) {
+            press(gate, "O");
+            gate.answered(status);
+            ok(gate.panel() != nullptr && gate.panel()->refusedKey() == key,
+               "the PIN is called wrong only when the server says it is");
+        }
+        press(gate, "U");
+        ok(std::string(gate.panel()->refusedKey()).empty(), "and nothing is said after a digit is turned");
+
         ok(press(gate, "O") == Did::Asks, "the panel can be answered again");
-        ok(gate.answered(true) == Did::Enter && gate.step() == Step::Chooser,
+        ok(gate.answered(200) == Did::Enter && gate.step() == Step::Chooser,
            "and the right digits enter the profile");
         ok(gate.entered() != nullptr && gate.entered()->id == "b", "which profile is said");
         ok(!gate.pin().empty(), "with the digits to send with it");
@@ -226,7 +237,7 @@ int main() {
         ok(press(gate, "O") == Did::Moved && gate.step() == Step::Pin,
            "the pencil on a locked profile still asks for the PIN first");
         press(gate, "O");
-        ok(gate.answered(true) == Did::Edit && gate.step() == Step::Edit,
+        ok(gate.answered(200) == Did::Edit && gate.step() == Step::Edit,
            "and the right digits open the editor rather than entering the profile");
         ok(gate.pin().empty(), "the digits are not carried into the editor");
     }
@@ -239,7 +250,7 @@ int main() {
         ok(panelDigit(gate, 0) == 3, "a digit is turned");
         ok(press(gate, "O") == Did::Asks && !gate.pin().empty(),
            "they are sent, so the gate is holding them");
-        gate.answered(false);
+        gate.answered(403);
         press(gate, "B");
         ok(gate.step() == Step::Chooser, "Back closes the panel");
         ok(gate.pin().empty(),
@@ -263,7 +274,7 @@ int main() {
         Gate gate(three(), ProfilesMax, PinDigits, false);
         press(gate, "DO");
         press(gate, "UO");
-        gate.answered(true);
+        gate.answered(200);
         ok(gate.entered() != nullptr && gate.entered()->id == "b" && !gate.pin().empty(),
            "a profile unlocked leaves its digits in hand for the shell to send with it");
         press(gate, "U");

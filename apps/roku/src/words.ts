@@ -280,6 +280,8 @@ export const KEY = {
   errorSignIn: "error.sign_in",
   errorCode: "error.code",
   errorPinWrong: "error.pin_wrong",
+  errorRateLimited: "error.rate_limited",
+  errorTryAgain: "error.try_again",
   sayPause: "say.pause",
   sayPosition: "say.position",
   sayChosen: "say.chosen",

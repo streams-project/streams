@@ -106,8 +106,9 @@ impl From<DoorError> for ApiError {
             }
             DoorError::PinWrong => Self::new(Status::FORBIDDEN, Code::PinRequired, "pin_wrong"),
             DoorError::PinLocked { retry_after_s } => {
+                // The label of every other wait, which is the one the apps have words for.
                 let mut error =
-                    Self::new(Status::TOO_MANY_REQUESTS, Code::RateLimited, "pin_locked");
+                    Self::new(Status::TOO_MANY_REQUESTS, Code::RateLimited, "rate_limited");
                 error.retry_after_s = Some(retry_after_s);
                 error
             }

@@ -193,16 +193,19 @@ public:
     int digit(int index) const;
 
     std::string value() const;
-    bool refused() const { return refused_; }
+    bool refused() const { return refused_ != nullptr; }
+    // Why, as a key of `strings/`. Empty when nothing was refused.
+    const char *refusedKey() const { return refused_ == nullptr ? "" : refused_; }
     bool asking() const { return asking_; }
 
-    void answered(bool held);
+    // The HTTP status of the answer, 0 when none came.
+    void answered(int status);
     Did press(Word word);
 
 private:
     std::vector<int> digits_;
     int at_ = 0;
-    bool refused_ = false;
+    const char *refused_ = nullptr;
     bool asking_ = false;
 };
 
@@ -466,7 +469,8 @@ public:
     AddProfile *adder() { return step_ == Step::Add ? &adder_ : nullptr; }
     const AddProfile *adder() const { return step_ == Step::Add ? &adder_ : nullptr; }
 
-    Did answered(bool held);
+    // The HTTP status of the answer to the PIN, 0 when none came.
+    Did answered(int status);
     Did created(bool ok, const std::string &made = std::string(),
                 const std::vector<Person> &updated = {});
     Did savedEdit(bool ok, const Person &updated);

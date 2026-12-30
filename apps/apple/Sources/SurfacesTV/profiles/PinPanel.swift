@@ -40,7 +40,7 @@ struct PinPanel: View {
     let leave: () -> Void
     @State private var digits: [Int] = []
     @State private var at = 0
-    @State private var refused = false
+    @State private var refused: String?
     @State private var busy = false
 
     var body: some View {
@@ -52,9 +52,9 @@ struct PinPanel: View {
             let pin = digits.map(String.init).joined()
             Task {
                 let body = try! ProfileEnter.with { $0.pin = pin }.serializedData()
-                let answer = await shell.write("POST", "/v1/profiles/\(person.id)/enter", body)
+                let (status, _) = await shell.sendStatus("POST", "/v1/profiles/\(person.id)/enter", body)
                 busy = false
-                if answer == nil { refused = true } else { unlocked(pin) }
+                if (200...299).contains(status) { unlocked(pin) } else { refused = seen.say(pinRefusal(status)) }
             }
         }
 
@@ -65,8 +65,7 @@ struct PinPanel: View {
         // explain itself. A refusal is said over the top of that, since a viewer who pressed Ok and
         // heard nothing change has no other way to learn the PIN was wrong.
         let hereIs = refused
-            ? seen.say("error.pin_wrong")
-            : sayBoth(seen.say("say.pin"), shown[safe: at].map { number($0) })
+            ?? sayBoth(seen.say("say.pin"), shown[safe: at].map { number($0) })
 
         return VStack(spacing: 0) {
             // The face is decoration: the name is drawn under it and says whose profile this is.
@@ -76,9 +75,9 @@ struct PinPanel: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer().frame(height: 40.ref)
             PinBoxes(digits: shown, at: at)
-            if refused {
+            if let refused {
                 Spacer().frame(height: 28.ref)
-                Text(seen.say("error.pin_wrong")).brand(30).foregroundStyle(Muted)
+                Text(refused).brand(30).foregroundStyle(Muted)
             }
         }
         .padding(.top, 200.ref)
@@ -89,8 +88,8 @@ struct PinPanel: View {
             // Left past the first digit goes back, as Back does.
             case .left: if at > 0 { at -= 1 } else { leave() }
             case .right: if at < count - 1 { at += 1 }
-            case .up: digits[at] = (digits[at] + 1) % 10; refused = false
-            case .down: digits[at] = (digits[at] + 9) % 10; refused = false
+            case .up: digits[at] = (digits[at] + 1) % 10; refused = nil
+            case .down: digits[at] = (digits[at] + 9) % 10; refused = nil
             case .ok: check()
             case .back: leave()
             }

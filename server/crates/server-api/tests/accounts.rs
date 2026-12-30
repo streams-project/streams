@@ -1101,6 +1101,47 @@ async fn h59_s40_the_main_profile_moves_on_the_account_with_a_step_up() {
     assert_eq!(late.code(), "step_up_required");
 }
 
+/// Every reason a PIN is refused has a word, and a person who has to wait is not told that the PIN
+/// was wrong.
+#[tokio::test]
+async fn a_refused_pin_says_why_in_words_the_apps_have() {
+    let server = harness_with_auth(&[]);
+    let signed = new_account(&server, "ada@example.test").await;
+    let token = signed.access_token.as_str();
+    let made = post("/v1/profiles")
+        .token(token)
+        .json(json!({ "name": "Locked" }))
+        .on(&server.state)
+        .await;
+    let id = made.body["id"].as_str().unwrap().to_owned();
+    let pin = call(Method::PUT, &format!("/v1/profiles/{id}/pin"))
+        .token(token)
+        .json(json!({ "pin": "1234" }))
+        .on(&server.state)
+        .await;
+    assert_eq!(pin.status, StatusCode::OK, "{}", pin.body);
+    let words: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(include_str!("../../../../strings/en.json")).unwrap();
+    let mut last = None;
+    for _ in 0..10 {
+        let answer = post(&format!("/v1/profiles/{id}/enter"))
+            .token(token)
+            .json(json!({ "pin": "0000" }))
+            .on(&server.state)
+            .await;
+        let label = answer.body["label"].as_str().unwrap().to_owned();
+        let expected = if answer.status == StatusCode::TOO_MANY_REQUESTS {
+            "error.rate_limited"
+        } else {
+            "error.pin_wrong"
+        };
+        assert_eq!(label, expected, "{}", answer.status);
+        assert!(words.contains_key(&label), "no word for {label}");
+        last = Some(answer.status);
+    }
+    assert_eq!(last, Some(StatusCode::TOO_MANY_REQUESTS));
+}
+
 #[tokio::test]
 async fn tmt12_tmp8_a_transfer_needs_a_step_up_and_leaves_the_pin_behind() {
     let server = harness_with_auth(&[]);

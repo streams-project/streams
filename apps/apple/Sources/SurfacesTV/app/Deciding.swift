@@ -18,6 +18,17 @@ func seekAim(from: Int64, by: Int64, length: Int64, live: Bool) -> Int64? {
     live ? nil : min(max(from + by, 0), length > 0 ? length : Int64.max)
 }
 
+/// Why a PIN did not open the profile, as a key of `strings/`. Only a 403 says that it was wrong
+/// (`PinPanel.kt`).
+func pinRefusal(_ status: Int) -> String {
+    switch status {
+    case 0: "error.no_server"
+    case 403: "error.pin_wrong"
+    case 429: "error.rate_limited"
+    default: "error.try_again"
+    }
+}
+
 /// Whether a saved subtitle colour is yellow. The phones write the second, the televisions the first.
 func isYellow(_ color: String) -> Bool {
     ["#ffff00", "#ffd54f", "yellow"].contains(color.lowercased())

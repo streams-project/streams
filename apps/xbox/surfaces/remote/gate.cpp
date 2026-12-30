@@ -201,9 +201,14 @@ std::string Pin::value() const {
     return out;
 }
 
-void Pin::answered(bool held) {
+// Only a 403 says that the PIN was wrong (`pinRefusal` in `PinPanel.kt`).
+void Pin::answered(int status) {
     asking_ = false;
-    refused_ = !held;
+    refused_ = status >= 200 && status <= 299 ? nullptr
+               : status == 0                  ? "error.no_server"
+               : status == 403                ? "error.pin_wrong"
+               : status == 429                ? "error.rate_limited"
+                                              : "error.try_again";
 }
 
 // A translation of `PinPanel.kt:97-111` branch for branch and in the same order.
@@ -228,12 +233,12 @@ Did Pin::press(Word word) {
         case Word::Up:
             // `:101-104`. Every digit is a wheel, so the ends do not stop it.
             digits_[static_cast<std::size_t>(at_)] = (digits_[static_cast<std::size_t>(at_)] + 1) % 10;
-            refused_ = false;
+            refused_ = nullptr;
             return Did::Moved;
         case Word::Down:
             // `:105-108`.
             digits_[static_cast<std::size_t>(at_)] = (digits_[static_cast<std::size_t>(at_)] + 9) % 10;
-            refused_ = false;
+            refused_ = nullptr;
             return Did::Moved;
         case Word::Ok:
             // `:109`, and `:80-81`'s guard with it: a held A sends once.
@@ -971,12 +976,12 @@ void Gate::closed(const std::string &made) {
     wanted(made);
 }
 
-Did Gate::answered(bool held) {
+Did Gate::answered(int status) {
     if (step_ != Step::Pin) {
         return Did::Nothing;
     }
-    pin_panel_.answered(held);
-    if (!held) {
+    pin_panel_.answered(status);
+    if (pin_panel_.refused()) {
         return Did::Nothing;
     }
     // `Profiles.kt:94-103`. Which of the two the digits were for was decided before the panel

@@ -35,6 +35,7 @@ import streams.shared.Raised
 import streams.shared.number
 import streams.shared.ref
 import streams.shared.refType
+import streams.shared.sendStatus
 
 private const val DEFAULT_DIGITS = 4
 
@@ -59,6 +60,14 @@ fun PinBoxes(digits: List<Int>, at: Int) {
     }
 }
 
+/** Why a PIN did not open the profile, as a key of `strings/`. Only a 403 says that it was wrong. */
+fun pinRefusal(status: Int): String = when (status) {
+    0 -> "error.no_server"
+    403 -> "error.pin_wrong"
+    429 -> "error.rate_limited"
+    else -> "error.try_again"
+}
+
 /** The PIN goes to the server and is never kept. */
 @Composable
 fun PinPanel(
@@ -72,7 +81,7 @@ fun PinPanel(
     val count = digitsCount.coerceAtLeast(1)
     val digits = remember(count) { mutableStateListOf(*Array(count) { 0 }) }
     var at by remember { mutableIntStateOf(0) }
-    var refused by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -82,10 +91,10 @@ fun PinPanel(
         val pin = digits.joinToString("")
         scope.launch {
             val body = ProfileEnter.newBuilder().setPin(pin).build().toByteArray()
-            val answer = shell.write("POST", "/v1/profiles/${person.id}/enter", body)
+            val status = shell.sendStatus("POST", "/v1/profiles/${person.id}/enter", body).status
             busy = false
-            if (answer == null) {
-                refused = true
+            if (status !in 200..299) {
+                refused = seen.words[pinRefusal(status)]
             } else {
                 unlocked(pin)
             }
@@ -93,7 +102,7 @@ fun PinPanel(
     }
 
     val prompt = seen.words["profile.pin.enter"].orEmpty()
-    val here = sayBoth(person.name, number(digits[at]))
+    val here = sayBoth(refused ?: person.name, number(digits[at]))
     Column(
         Modifier.fillMaxSize().background(Back).padding(top = 180.ref).remote(here, @DontMemoize { word ->
             when (word) {
@@ -102,11 +111,11 @@ fun PinPanel(
                 Word.RIGHT -> if (at < count - 1) at += 1
                 Word.UP -> {
                     digits[at] = (digits[at] + 1) % 10
-                    refused = false
+                    refused = null
                 }
                 Word.DOWN -> {
                     digits[at] = (digits[at] + 9) % 10
-                    refused = false
+                    refused = null
                 }
                 Word.OK -> check()
                 Word.BACK -> leave()
@@ -124,9 +133,9 @@ fun PinPanel(
         }
         Spacer(Modifier.height(36.ref))
         PinBoxes(digits, at)
-        if (refused) {
+        refused?.let {
             Spacer(Modifier.height(28.ref))
-            Text(seen.words["error.pin_wrong"].orEmpty(), color = Muted, fontSize = 30.refType)
+            Text(it, color = Muted, fontSize = 30.refType)
         }
     }
 }

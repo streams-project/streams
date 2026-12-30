@@ -1023,6 +1023,30 @@ describe("hello, visitor access, and profile tiers", () => {
     expect(all.seen().limits).toBeNull();
   });
 
+  it("calls a PIN wrong only when the server says it is", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    const texts = {
+      "error.no_server": "no server",
+      "error.pin_wrong": "wrong PIN",
+      "error.rate_limited": "too many tries",
+      "error.try_again": "busy",
+    };
+    all.network.answer("/v1/strings/en", 200, JSON.stringify({ lang: "en", dir: "ltr", texts }));
+    const said: [number, keyof typeof texts][] = [
+      [0, "error.no_server"],
+      [403, "error.pin_wrong"],
+      [429, "error.rate_limited"],
+      [500, "error.try_again"],
+    ];
+    for (const [status, key] of said) {
+      all.host.act({ action: "enter_profile", profile: MAIN_PROFILE.id, pin: "0000" });
+      all.network.answer(`/v1/profiles/${MAIN_PROFILE.id}/enter`, status, "");
+      expect(all.seen().notice).toBe(texts[key]);
+    }
+  });
+
   it("loads unread notification count on profile entry, clears it on sign-out, and skips /v1/screens/search", () => {
     const all = made(LAUNCHED);
     all.host.start();

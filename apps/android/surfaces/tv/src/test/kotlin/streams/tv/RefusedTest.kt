@@ -127,6 +127,27 @@ class RefusedTest {
         assertTrue(!shown(book.getValue("error.try_again")))
     }
 
+    @Test fun `a PIN is called wrong only when the server says it is`() {
+        val person = Profile.newBuilder().setId("p2").setName("Sam").build()
+        val shell = Watching(seen)
+        var opened = 0
+        compose.setContent { PinPanel(shell, seen, person, unlocked = { opened++ }, leave = {}) }
+        compose.waitForIdle()
+        val said = mapOf(0 to "error.no_server", 403 to "error.pin_wrong", 429 to "error.rate_limited", 500 to "error.try_again")
+        for ((status, key) in said) {
+            shell.changesAnswered = status
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            assertTrue("$status does not say $key", shown(book.getValue(key)))
+            assertTrue("$status is not spoken: ${heard()}", heard().contains(book.getValue(key)))
+            press(KeyEvent.KEYCODE_DPAD_UP)
+            assertTrue("$key is still said after a digit was turned", !shown(book.getValue(key)))
+        }
+        assertEquals(0, opened)
+        shell.changesAnswered = 200
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, opened)
+    }
+
     @Test fun `yellow is yellow however another app wrote it`() {
         for (yellow in listOf("#ffff00", "#FFD54F", "yellow")) assertTrue(yellow, isYellow(yellow))
         assertTrue(!isYellow("#ffffff"))

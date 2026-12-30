@@ -126,6 +126,13 @@ function isPublicAuthFreePath(path: string): boolean {
   );
 }
 
+/** Why a PIN did not open the profile. Only a 403 says that it was wrong (`PinPanel.kt`). */
+function pinRefusal(status: number): string {
+  if (status === 0) return KEY.errorNoServer;
+  if (status === 403) return KEY.errorPinWrong;
+  return status === 429 ? KEY.errorRateLimited : KEY.errorTryAgain;
+}
+
 export class Host implements Shell {
   private state: Seen = NOTHING_SEEN;
   private readonly watchers: ((seen: Seen) => void)[] = [];
@@ -847,7 +854,7 @@ export class Host implements Shell {
     this.send("POST", ROUTE.profileEnter(profileId), encodeProfileEnter(req), (status, body) => {
       if (conn !== this.connection) return;
       if (status < 200 || status > 299) {
-        this.sayNotice(this.errorWordFor(body, KEY.errorPinWrong));
+        this.sayNotice(this.errorWordFor(body, pinRefusal(status)));
         return;
       }
       try {

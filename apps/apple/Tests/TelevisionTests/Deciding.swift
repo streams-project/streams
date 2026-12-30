@@ -23,4 +23,8 @@ final class DecidingTests: XCTestCase {
         for yellow in ["#ffff00", "#FFD54F", "yellow"] { XCTAssertTrue(isYellow(yellow), yellow) }
         XCTAssertFalse(isYellow("#ffffff"))
     }
+
+    func testAPinIsCalledWrongOnlyWhenTheServerSaysItIs() {
+        XCTAssertEqual([0, 403, 429, 500].map(pinRefusal), ["error.no_server", "error.pin_wrong", "error.rate_limited", "error.try_again"])
+    }
 }
