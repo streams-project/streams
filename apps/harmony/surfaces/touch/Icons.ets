@@ -17,6 +17,7 @@ export const ICON_CLIPS: Resource = $r('app.media.icon_clips');
 export const ICON_DOWNLOAD: Resource = $r('app.media.icon_download');
 export const ICON_EPISODES: Resource = $r('app.media.icon_episodes');
 export const ICON_ERASE: Resource = $r('app.media.icon_erase');
+export const ICON_FACE: Resource = $r('app.media.icon_face');
 export const ICON_FORWARD_10: Resource = $r('app.media.icon_forward_10');
 export const ICON_GEAR: Resource = $r('app.media.icon_gear');
 export const ICON_HOME: Resource = $r('app.media.icon_home');

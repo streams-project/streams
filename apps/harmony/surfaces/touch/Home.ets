@@ -22,7 +22,10 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { ambientSides, colourGone, headerAlpha, parseHexRgb, pickHeroRgb, Rgb } from './Ambient';
 import { Billboard } from './Billboard';
 import { ProfileMenu } from './ProfileMenu';
-import { PopularCard } from './PopularCard';
+import { litPart, NewLine, newLines, NewPart } from './NewLines';
+import { NewPills } from './NewPills';
+import { PageBar } from './Parts';
+import { PopularCard, PopularWaiting } from './PopularCard';
 import { BarAtFoot, phoneBar } from './BottomBar';
 import { savedItems } from './Downloads';
 import { Chip, ChipRow, TopBar } from './Header';
@@ -32,6 +35,7 @@ import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
 import { genreAddress, isSeries, pageOfGenre, tabAddress, titleAddress, watchAddress } from './Pick';
+import { rankOf } from './Tiles';
 import { word, number } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
@@ -45,7 +49,8 @@ import {
   DOWNLOADS_CARD_HELP_INDENT, DOWNLOADS_CARD_HELP_TYPE, DOWNLOADS_CARD_ICON,
   DOWNLOADS_CARD_ICON_GAP, DOWNLOADS_CARD_PAD_X, DOWNLOADS_CARD_PAD_Y, DOWNLOADS_CARD_TITLE_TYPE,
   GENRES_AIR, GENRES_EDGE, GENRES_EDGE_HOME, GENRES_LINE, GENRES_PAD, GENRES_TYPE, GENRES_WIDE,
-  HAIRLINE, MINE_LIST_TOP, ROW_NAME_TYPE, ROW_SEE_ALL_ICON, ROW_START, TINT_HIGH, TINT_MS,
+  HAIRLINE, MINE_LIST_TOP, NEW_GAP, NEW_LIST_TOP, NEW_SECTION_TOP, NEW_SECTION_TYPE, NEW_WIDE,
+  PILL_ROW, ROW_NAME_TYPE, ROW_SEE_ALL_ICON, ROW_START, TINT_HIGH, TINT_MS,
   TITLE_BODY_EDGE, TOP_BAR, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
@@ -83,8 +88,10 @@ export struct Home {
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
   @Local profileOpen: boolean = false;
-  @Local popularSection: string = '';
-  @Local popularTiles: Tile[] = [];
+  /** New & Popular: every section one after another, the section in view, and the pill last tapped. */
+  @Local newLines: NewLine[] = [];
+  @Local newLit: number = 0;
+  @Local newTapped: number = -1;
   /** The row a name opened as a page, and the titles it had when it opened. */
   @Local gridOf: Section | null = null;
   @Local gridTiles: Tile[] = [];
@@ -99,6 +106,7 @@ export struct Home {
   private routeKey: string = '';
   private pageSource: Screen | null = null;
   private scroller: Scroller = new Scroller();
+  private firstShown: number = 0;
 
   aboutToAppear(): void {
     this.store = new DetailStore(this.shell);
@@ -123,7 +131,8 @@ export struct Home {
       if (this.routeKey.length > 0) {
         this.scroller.scrollToIndex(0);
       }
-      this.popularSection = '';
+      this.newLit = 0;
+      this.newTapped = -1;
     }
     this.routeKey = key;
     this.pageSource = this.currentScreen();
@@ -168,8 +177,9 @@ export struct Home {
     this.lead = lead;
     this.rowList = rows;
     if (this.onPopular()) {
-      const selected = rows.find((row: Section) => row.id === this.popularSection);
-      this.pickPopular(selected ?? rows[0] ?? null);
+      this.newLines = newLines(rows.map((row: Section): NewPart => {
+        return { id: row.id, titles: (row.tiles ?? []).map((tile: Tile): string => tile.title) };
+      }));
     }
   }
 
@@ -213,9 +223,18 @@ export struct Home {
       // they go on showing.
       if (!this.hasScreen() && this.rowList.length === 0) {
         Column() {
-          WaitingRows({ screenWide: this.screenWide })
+          if (this.onPopular()) {
+            Column({ space: NEW_GAP }) {
+              PopularWaiting({ cardWidth: this.newWide() })
+              PopularWaiting({ cardWidth: this.newWide() })
+            }
+            .padding({ top: NEW_LIST_TOP })
+          } else {
+            WaitingRows({ screenWide: this.screenWide })
+          }
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Center)
         .padding({ top: this.headerRoom(), bottom: BAR_ROOM })
       }
 
@@ -253,24 +272,14 @@ export struct Home {
           }
         }
         if (this.onPopular()) {
-          Repeat<Tile>(this.popularTiles)
-            .each((held: RepeatItem<Tile>) => {
+          Repeat<NewLine>(this.newLines)
+            .each((held: RepeatItem<NewLine>) => {
               ListItem() {
-                PopularCard({
-                  tile: held.item,
-                  shell: this.shell,
-                  seen: this.seen,
-                  pictures: this.pictures,
-                  cardWidth: this.screenWide - ROW_START * 2,
-                })
+                this.newLine(held.item);
               }
-              .padding({
-                start: LengthMetrics.vp(ROW_START),
-                end: LengthMetrics.vp(ROW_START),
-                bottom: LengthMetrics.vp(ROW_START),
-              })
+              .padding({ top: held.index === 0 ? NEW_LIST_TOP : 0, bottom: NEW_GAP })
             })
-            .key((tile: Tile) => tile.title)
+            .key((line: NewLine) => line.key)
             .virtualScroll()
         } else {
           Repeat<Section>(this.rowList)
@@ -332,11 +341,23 @@ export struct Home {
       .height('100%')
       .scrollBar(BarState.Off)
       .contentStartOffset(this.headerRoom())
-      .onDidScroll((y: number, _state: ScrollState) => this.travelled(y))
+      .onDidScroll((y: number, state: ScrollState) => {
+        this.travelled(y);
+        if (this.onPopular()) {
+          // What passes by on the way to a tapped pill's section lights nothing: that pill stays lit
+          // until the viewer moves the list by hand.
+          if (state === ScrollState.Scroll) {
+            this.newTapped = -1;
+          }
+          this.lightPill();
+        }
+      })
       .onScrollIndex((start: number, end: number) => {
         const page = this.page;
+        this.firstShown = start;
         if (this.onPopular()) {
-          this.morePopular(end);
+          this.lightPill();
+          page?.near(this.newLines.length, end);
         } else if (page !== null) {
           // The billboard and the gap under it are two items of the list, so the rows start two in.
           page.near(this.rowList.length + (this.lead === null ? (this.onMine() ? 1 : 0) : 2), end);
@@ -346,34 +367,45 @@ export struct Home {
       // The pinned header: clear over the colour at the top, black once the page moves. It does NOT
       // hide on scroll -- measured (`surfaces/touch/README.md`).
       Column() {
-        TopBar({
-          seen: this.seen,
-          pictures: this.pictures,
-          name: this.onMine() ? (this.person()?.name ?? this.pageName()) : this.pageName(),
-          person: this.onMine() ? this.person() : null,
-          back: !this.onHome() && !this.onMine(),
-          hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
-          hasDownloads: (this.onHome() || this.onMine()) && this.hasDownloads,
-          savedCount: savedItems(this.seen).length,
-          goPerson: () => { this.profileOpen = true; },
-          unread: this.seen.unreadNotifications,
-          goBack: () => this.shell.back(),
-          goDownloads: () => this.openDownloads(),
-          goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
-        })
-        if (!this.onMine() && (!this.onPopular() || this.rowList.length > 0)) {
-          Stack({ alignContent: Alignment.Top }) {
-            ChipRow({
+        if (this.onPopular()) {
+          PageBar({ seen: this.seen, name: this.pageName(), back: () => this.shell.back() })
+          if (this.newSections().length > 0) {
+            NewPills({
               seen: this.seen,
-              chips: this.chips(),
-              shown: this.chipsHidden && !this.onPopular() ? 0 : 1,
-              separate: this.onPopular(),
+              sections: this.newSections(),
+              lit: this.newId(this.newTapped >= 0 ? this.newTapped : this.newLit),
+              open: (section: Section) => this.openPill(section),
             })
           }
-          .width('100%')
-          .height(this.chipsHidden && !this.onPopular() ? 0 : CHIP_ROW)
-          .clip(true)
-          .animation({ duration: CHIPS_MS })
+        } else {
+          TopBar({
+            seen: this.seen,
+            pictures: this.pictures,
+            name: this.onMine() ? (this.person()?.name ?? this.pageName()) : this.pageName(),
+            person: this.onMine() ? this.person() : null,
+            back: !this.onHome() && !this.onMine(),
+            hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
+            hasDownloads: (this.onHome() || this.onMine()) && this.hasDownloads,
+            savedCount: savedItems(this.seen).length,
+            goPerson: () => { this.profileOpen = true; },
+            unread: this.seen.unreadNotifications,
+            goBack: () => this.shell.back(),
+            goDownloads: () => this.openDownloads(),
+            goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
+          })
+          if (!this.onMine()) {
+            Stack({ alignContent: Alignment.Top }) {
+              ChipRow({
+                seen: this.seen,
+                chips: this.chips(),
+                shown: this.chipsHidden ? 0 : 1,
+              })
+            }
+            .width('100%')
+            .height(this.chipsHidden ? 0 : CHIP_ROW)
+            .clip(true)
+            .animation({ duration: CHIPS_MS })
+          }
         }
       }
       .width('100%')
@@ -595,25 +627,85 @@ export struct Home {
     return this.here() === 'new';
   }
 
-  private pickPopular(section: Section | null): void {
-    this.popularSection = section?.id ?? '';
-    this.popularTiles = section === null ? [] : this.depth?.tiles(section) ?? section.tiles ?? [];
+  // --- New & Popular ----------------------------------------------------------------------------
+
+  /** One line of the page: the name of a section, or a card. */
+  @Builder
+  newLine(line: NewLine) {
+    Row() {
+      if (line.card < 0) {
+        Text(this.rowList[line.part].title ?? '')
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(NEW_SECTION_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .width(this.newWide())
+          .margin({ top: NEW_SECTION_TOP })
+      } else {
+        PopularCard({
+          tile: this.rowList[line.part].tiles![line.card],
+          place: this.newPlace(line),
+          shell: this.shell,
+          seen: this.seen,
+          pictures: this.pictures,
+          cardWidth: this.newWide(),
+        })
+          .width(this.newWide())
+      }
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
   }
 
-  private morePopular(end: number): void {
-    const section = this.rowList.find((row: Section) => row.id === this.popularSection);
-    const depth = this.depth;
-    if (section !== undefined && depth !== null) {
-      depth.listen(section.id, (tiles: Tile[]) => {
-        if (this.depth === depth && section.id === this.popularSection) {
-          this.popularTiles = tiles;
-        }
-      });
-      depth.reach(section, this.popularTiles.length, end);
+  private newWide(): number {
+    return Math.min(NEW_WIDE, this.screenWide - ROW_START * 2);
+  }
+
+  /** The sections with a title in them, which are the ones with a pill. */
+  private newSections(): Section[] {
+    return this.onPopular() ? this.rowList.filter((row: Section) => (row.tiles ?? []).length > 0) : [];
+  }
+
+  private newId(part: number): string {
+    return part >= 0 && part < this.rowList.length ? this.rowList[part].id : '';
+  }
+
+  /** A title's place in a chart: the server's, or where it stands. 0 outside a chart. */
+  private newPlace(line: NewLine): number {
+    const section = this.rowList[line.part];
+    if (section.kind !== 'ranked') {
+      return 0;
+    }
+    const said = rankOf(section.tiles![line.card]);
+    return said > 0 ? said : line.card + 1;
+  }
+
+  /** Lights the pill of the section whose line is the topmost under the pinned bar. */
+  private lightPill(): void {
+    let top = this.firstShown;
+    while (top < this.newLines.length - 1) {
+      const at = this.scroller.getItemRect(top);
+      if (at === undefined || at.height === 0 || at.y + at.height > this.headerRoom()) {
+        break;
+      }
+      top += 1;
+    }
+    this.newLit = litPart(this.newLines, top, this.scrollY > 0 && this.scroller.isAtEnd());
+  }
+
+  private openPill(section: Section): void {
+    const part = this.rowList.findIndex((row: Section) => row.id === section.id);
+    const line = this.newLines.findIndex((each: NewLine) => each.part === part);
+    if (line >= 0) {
+      this.newTapped = part;
+      this.scroller.scrollToIndex(line, true, ScrollAlign.START);
     }
   }
 
   private headerRoom(): number {
+    if (this.onPopular()) {
+      return this.topInset + TOP_BAR + PILL_ROW;
+    }
     return this.topInset + (this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW);
   }
 
@@ -799,20 +891,6 @@ export struct Home {
   /** On Home the pages the reference lists, on a page the Categories menu alone. `browse/Home.kt:324-343`. */
   private chips(): Chip[] {
     const held: Chip[] = [];
-    if (this.onPopular()) {
-      for (const section of this.rowList) {
-        const label = section.title ?? '';
-        if (label.length > 0) {
-          held.push(new Chip(label, section.id === this.popularSection, false, () => {
-            if (section.id !== this.popularSection) {
-              this.pickPopular(section);
-              this.scroller.scrollToIndex(0);
-            }
-          }));
-        }
-      }
-      return held;
-    }
     if (this.onHome()) {
       for (const screen of CHIP_SCREENS) {
         for (const item of this.seen.nav) {

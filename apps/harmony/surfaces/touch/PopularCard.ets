@@ -1,24 +1,31 @@
+// One title of New & Popular. A port of `NewPopularCard` in
+// `apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/NewPopular.kt`.
 import { LengthMetrics } from '@kit.ArkUI';
-// Card presentation for server-built New & Popular sections, matching the Android phone feed.
 import { Tile, TitleDetail } from '../../contract/contract';
 import { commandAction, listCommand, remindCommand } from '../../contract/effects';
 import { good, readSeason } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { DetailStore } from './Details';
-import { SKIP_ALL } from './Heard';
-import { ICON_BELL, ICON_CHECK, ICON_PLAY, ICON_PLUS } from './Icons';
-import { Art } from './Pictures';
-import { isSeries, logo, titleAddress, watchAddress, wide } from './Pick';
 import { AgeTicket } from './AgeTicket';
-import { dayWords, fill, word } from './Words';
+import { DetailStore } from './Details';
+import { READ_ANYWAY, SKIP_ALL } from './Heard';
+import { ICON_BELL, ICON_CHECK, ICON_PLAY, ICON_PLUS } from './Icons';
+import { SECOND_INK } from './Parts';
+import { isSeries, logo, tall, titleAddress, watchAddress, wide } from './Pick';
+import { Art } from './Pictures';
 import {
-  BADGE_EDGE, CARD_PAD, GRID_TITLE_TYPE, HAIRLINE,
-  TITLE_AGE_TYPE, TITLE_ART_RATIO, TITLE_BUTTON_WORD_GAP, TITLE_COMING_TYPE, TITLE_LOGO_HIGH,
-  TITLE_LOGO_SHARE, TITLE_PLAY_HIGH, TITLE_PLAY_ICON, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES,
-  TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_GAP, WIDE_BUTTON_TYPE,
+  HAIRLINE, NEW_AGE_EDGE, NEW_AGE_TYPE, NEW_DAY_TYPE, NEW_FOOT, NEW_LINE_GAP, NEW_LOGO_HIGH,
+  NEW_LOGO_WIDE, NEW_NAME_LINE, NEW_NAME_TYPE, NEW_PAD, NEW_PRESS_GAP, NEW_PRESS_HIGH,
+  NEW_PRESS_ICON, NEW_PRESS_ICON_GAP, NEW_PRESS_PAD, NEW_PRESS_TOP, NEW_PRESS_TYPE,
+  NEW_STORY_LINE, NEW_STORY_LINES, NEW_STORY_TYPE, NEW_WAIT_HIGH, TITLE_ART_RATIO,
 } from './Sizes';
-import { brandFont, argb, BLACK, CORNER_BUTTON, CORNER_CARD, INK, MUTED, PLATE, RAISED, round } from './Theme';
+import { argb, BACK, brandFont, CORNER_BUTTON, CORNER_PANEL, INK, PLATE, RAISED, round } from './Theme';
+import { dayWords, fill, word } from './Words';
 
+/**
+ * A wide picture with its age, the title's name, the day it comes or its place today, what it is
+ * about, and what can be done now. What can be done waits for the title's details, its room kept:
+ * until they are here nobody knows whether it can be played yet.
+ */
 @ComponentV2
 export struct PopularCard {
   @Require @Param tile: Tile;
@@ -26,6 +33,8 @@ export struct PopularCard {
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
   @Require @Param cardWidth: number;
+  /** The title's place in a chart, or 0 outside one. */
+  @Param place: number = 0;
 
   @Local detail: TitleDetail | null = null;
   @Local reminded: boolean = false;
@@ -93,158 +102,166 @@ export struct PopularCard {
     });
   }
 
+  /** The day it comes, or its place in the chart. */
+  private line(): string {
+    const day = this.detail?.available_from;
+    if (day !== undefined) {
+      const seasons = isSeries(this.tile) && (this.detail?.seasons?.length ?? 0) > 1;
+      const coming = seasons ? word(this.seen, 'gate.seasons_coming') : word(this.seen, 'gate.coming');
+      return fill(coming, 'date', dayWords(this.seen, day));
+    }
+    if (this.place > 0) {
+      const chart = isSeries(this.tile) ? word(this.seen, 'gate.ranked.series') : word(this.seen, 'gate.ranked.films');
+      return fill(chart, 'rank', this.place);
+    }
+    return '';
+  }
+
+  private lettering(): string | null {
+    return logo(this.detail?.images ?? this.tile.images) ?? logo(this.tile.images);
+  }
+
   build() {
     Column() {
-      Column() {
-        Stack({ alignContent: Alignment.TopEnd }) {
-          Art({
-            url: wide(this.tile.images),
-            wide: this.cardWidth,
-            high: Math.round(this.cardWidth / TITLE_ART_RATIO),
-            pictures: this.pictures,
-          })
-          if (this.detail?.age !== undefined) {
-            AgeTicket({ mark: this.detail.age, em: TITLE_AGE_TYPE })
-              .margin({ top: LengthMetrics.vp(BADGE_EDGE), end: LengthMetrics.vp(BADGE_EDGE) })
-          }
+      Stack({ alignContent: Alignment.TopEnd }) {
+        Art({
+          url: wide(this.tile.images) ?? tall(this.tile.images),
+          wide: this.cardWidth,
+          high: Math.round(this.cardWidth / TITLE_ART_RATIO),
+          pictures: this.pictures,
+        })
+        if (this.detail?.age !== undefined) {
+          AgeTicket({ mark: this.detail.age, em: NEW_AGE_TYPE })
+            .margin({ top: LengthMetrics.vp(NEW_AGE_EDGE), end: LengthMetrics.vp(NEW_AGE_EDGE) })
         }
-        .width('100%')
-        .aspectRatio(TITLE_ART_RATIO)
-        .backgroundColor(RAISED)
-
-        Column({ space: TITLE_BUTTON_WORD_GAP }) {
-          if (logo(this.tile.images) !== null) {
-            Art({
-              url: logo(this.tile.images),
-              wide: Math.round((this.cardWidth - CARD_PAD * 2) * TITLE_LOGO_SHARE),
-              high: TITLE_LOGO_HIGH,
-              pictures: this.pictures,
-            })
-              .width((this.cardWidth - CARD_PAD * 2) * TITLE_LOGO_SHARE)
-              .height(TITLE_LOGO_HIGH)
-          } else {
-            Text(this.tile.name)
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(GRID_TITLE_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-          if (this.detail?.available_from !== undefined) {
-            Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, this.detail.available_from)))
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(TITLE_COMING_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-              .width('100%')
-          }
-          if (this.detail?.overview !== undefined && this.detail.overview.length > 0) {
-            Text(this.detail.overview)
-              .fontFamily(brandFont(this.seen))
-              .fontSize(TITLE_SYNOPSIS_TYPE)
-              .lineHeight(TITLE_SYNOPSIS_LINE)
-              .fontColor(MUTED)
-              .maxLines(TITLE_SYNOPSIS_LINES)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-        }
-        .width('100%')
-        .padding(CARD_PAD)
-        .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .onClick(() => this.shell.go(titleAddress(this.tile.title)))
-      .focusable(true)
-      .accessibilityGroup(true)
+      .aspectRatio(TITLE_ART_RATIO)
+      .backgroundColor(PLATE)
 
-      if (this.detail !== null && this.detail.available_from !== undefined && this.seen.active !== null) {
-        Row({ space: TITLE_BUTTON_WORD_GAP }) {
-          Image(this.reminded ? ICON_CHECK : ICON_BELL)
-            .width(TITLE_PLAY_ICON)
-            .height(TITLE_PLAY_ICON)
-            .fillColor(this.reminded ? INK : BLACK)
-            .accessibilityLevel(SKIP_ALL)
-          Text(word(this.seen, this.reminded ? 'remind.set' : 'remind.me'))
+      Column({ space: NEW_LINE_GAP }) {
+        if (this.lettering() !== null) {
+          Art({
+            url: this.lettering(),
+            wide: NEW_LOGO_WIDE,
+            high: NEW_LOGO_HIGH,
+            whole: true,
+            pictures: this.pictures,
+          })
+            .width(NEW_LOGO_WIDE)
+            .height(NEW_LOGO_HIGH)
+        } else {
+          Text(this.tile.name)
+            .fontFamily(brandFont(this.seen, 800))
+            .fontSize(NEW_NAME_TYPE)
+            .lineHeight(NEW_NAME_LINE)
+            .fontWeight(FontWeight.Bolder)
+            .fontColor(INK)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+        if (this.line().length > 0) {
+          Text(this.line())
             .fontFamily(brandFont(this.seen, 700))
-            .fontSize(WIDE_BUTTON_TYPE)
+            .fontSize(NEW_DAY_TYPE)
             .fontWeight(FontWeight.Bold)
-            .fontColor(this.reminded ? INK : BLACK)
+            .fontColor(INK)
+            .width('100%')
         }
-        .height(TITLE_PLAY_HIGH)
-        .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-        .backgroundColor(this.reminded ? RAISED : INK)
-        .borderRadius(round(CORNER_BUTTON, TITLE_PLAY_HIGH))
-        .margin({
-          bottom: LengthMetrics.vp(CARD_PAD),
-          start: LengthMetrics.vp(CARD_PAD),
-          end: LengthMetrics.vp(CARD_PAD),
-        })
-        .alignItems(VerticalAlign.Center)
-        .onClick(() => this.remind())
-        .focusable(true)
-        .accessibilityGroup(true)
-      } else if (this.detail !== null && this.detail.available_from === undefined) {
-        Row({ space: WIDE_BUTTON_GAP }) {
-          Row({ space: TITLE_BUTTON_WORD_GAP }) {
-            Image(ICON_PLAY)
-              .width(TITLE_PLAY_ICON)
-              .height(TITLE_PLAY_ICON)
-              .fillColor(BLACK)
-              .accessibilityLevel(SKIP_ALL)
-            Text(word(this.seen, 'common.play'))
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(WIDE_BUTTON_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(BLACK)
-          }
-          .height(TITLE_PLAY_HIGH)
-          .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-          .backgroundColor(INK)
-          .borderRadius(round(CORNER_BUTTON, TITLE_PLAY_HIGH))
-          .alignItems(VerticalAlign.Center)
-          .onClick(() => this.play())
-          .focusable(true)
-          .accessibilityGroup(true)
-
-          if (this.seen.active !== null) {
-            Row({ space: TITLE_BUTTON_WORD_GAP }) {
-              Image(this.saved ? ICON_CHECK : ICON_PLUS)
-                .width(TITLE_PLAY_ICON)
-                .height(TITLE_PLAY_ICON)
-                .fillColor(INK)
-                .accessibilityLevel(SKIP_ALL)
-              Text(word(this.seen, this.saved ? 'list.added' : 'list.add'))
-                .fontFamily(brandFont(this.seen, 500))
-                .fontSize(WIDE_BUTTON_TYPE)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(INK)
+        if (this.detail?.overview !== undefined && this.detail.overview.length > 0) {
+          Text(this.detail.overview)
+            .fontFamily(brandFont(this.seen))
+            .fontSize(NEW_STORY_TYPE)
+            .lineHeight(NEW_STORY_LINE)
+            .fontColor(SECOND_INK)
+            .maxLines(NEW_STORY_LINES)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+        Row({ space: NEW_PRESS_GAP }) {
+          if (this.detail !== null && this.detail.available_from !== undefined) {
+            if (this.seen.active !== null) {
+              this.press(
+                this.reminded ? ICON_CHECK : ICON_BELL,
+                this.reminded ? word(this.seen, 'remind.set') : word(this.seen, 'remind.me'),
+                !this.reminded,
+                () => this.remind(),
+              )
             }
-            .height(TITLE_PLAY_HIGH)
-            .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-            .backgroundColor(RAISED)
-            .borderRadius(round(CORNER_BUTTON, TITLE_PLAY_HIGH))
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => this.toggleList())
-            .focusable(true)
-            .accessibilityGroup(true)
+          } else if (this.detail !== null) {
+            this.press(ICON_PLAY, word(this.seen, 'common.play'), true, () => this.play())
+            if (this.seen.active !== null) {
+              this.press(
+                this.saved ? ICON_CHECK : ICON_PLUS,
+                this.saved ? word(this.seen, 'list.added') : word(this.seen, 'list.add'),
+                false,
+                () => this.toggleList(),
+              )
+            }
           }
         }
-        .margin({
-          bottom: LengthMetrics.vp(CARD_PAD),
-          start: LengthMetrics.vp(CARD_PAD),
-          end: LengthMetrics.vp(CARD_PAD),
-        })
+        .width('100%')
+        .constraintSize({ minHeight: NEW_PRESS_HIGH })
+        .margin({ top: NEW_PRESS_TOP })
         .alignItems(VerticalAlign.Center)
       }
+      .width('100%')
+      .padding({ left: NEW_PAD, right: NEW_PAD, top: NEW_PAD, bottom: NEW_FOOT })
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .backgroundColor(PLATE)
-    .border({ width: HAIRLINE, color: argb(INK, 0.14) })
-    .borderRadius(CORNER_CARD)
+    .backgroundColor(BACK)
+    .border({ width: HAIRLINE, color: argb(INK, 0.28) })
+    .borderRadius(CORNER_PANEL)
     .clip(true)
     .alignItems(HorizontalAlign.Start)
+    .onClick(() => this.shell.go(titleAddress(this.tile.title)))
+    .focusable(true)
+    .accessibilityGroup(true)
+    .accessibilityText(this.tile.name)
+  }
+
+  /** What can be done with a title: white for the first, the raised grey for the second. */
+  @Builder
+  press(icon: Resource, label: string, light: boolean, go: () => void) {
+    Row({ space: NEW_PRESS_ICON_GAP }) {
+      Image(icon)
+        .width(NEW_PRESS_ICON)
+        .height(NEW_PRESS_ICON)
+        .fillColor(light ? BACK : INK)
+        .accessibilityLevel(SKIP_ALL)
+      Text(label)
+        .fontFamily(brandFont(this.seen, 700))
+        .fontSize(NEW_PRESS_TYPE)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(light ? BACK : INK)
+        .maxLines(1)
+    }
+    .constraintSize({ minHeight: NEW_PRESS_HIGH })
+    .padding({ left: NEW_PRESS_PAD, right: NEW_PRESS_PAD })
+    .alignItems(VerticalAlign.Center)
+    .backgroundColor(light ? INK : RAISED)
+    .borderRadius(round(CORNER_BUTTON, NEW_PRESS_HIGH))
+    .onClick(go)
+    .focusable(true)
+    .accessibilityGroup(true)
+    .accessibilityLevel(READ_ANYWAY)
+    .accessibilityText(label)
+  }
+}
+
+/** A card before the page arrives. */
+@ComponentV2
+export struct PopularWaiting {
+  @Require @Param cardWidth: number;
+
+  build() {
+    Stack()
+      .width(this.cardWidth)
+      .height(Math.round(this.cardWidth / TITLE_ART_RATIO) + NEW_WAIT_HIGH)
+      .backgroundColor(PLATE)
+      .borderRadius(CORNER_PANEL)
+      .accessibilityLevel(SKIP_ALL)
   }
 }
