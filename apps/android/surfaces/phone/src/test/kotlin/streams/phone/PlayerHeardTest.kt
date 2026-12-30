@@ -446,6 +446,7 @@ class PlayerHeardTest {
         heardOn(seen, shell = shell, holdClock = false)
 
         compose.onNodeWithText(words.getValue("title.episodes_more")).performClick()
+        compose.waitUntil(5_000) { shell.asks.isNotEmpty() }
         assertEquals(listOf("/v1/titles/tv/42/seasons/1"), shell.asks)
         compose.onNodeWithContentDescription(words.getValue("say.pause")).assertDoesNotExist()
         assertEquals(listOf(ActionPause), shell.acted)
@@ -453,6 +454,7 @@ class PlayerHeardTest {
         assertEquals(listOf(ActionPause, ActionUnpause), shell.acted)
 
         compose.onNodeWithText(words.getValue("title.episodes_more")).performClick()
+        compose.waitUntil(5_000) { shell.asks.size == 2 }
         val season = Season.newBuilder().setNumber(1)
             .addEpisodes(Episode.newBuilder().setNumber(1).setName("Low Water"))
             .addEpisodes(Episode.newBuilder().setNumber(2).setName("First Light")).build()
