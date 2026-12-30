@@ -65,6 +65,8 @@ pub struct DataSet {
     pub index_errors: AtomicU64,
     /// Reads of the catalogue file, kept.
     pub(crate) kept: crate::kept::Kept,
+    /// What lies near a title or a taste, kept.
+    pub(crate) nearby: crate::near::Nearby,
 }
 
 /// Per title facts of a video, as lines of JSON keyed by title key.
@@ -201,6 +203,7 @@ impl DataSet {
             texts,
             index_errors: AtomicU64::new(0),
             kept: crate::kept::Kept::default(),
+            nearby: crate::near::Nearby::default(),
         })
     }
 

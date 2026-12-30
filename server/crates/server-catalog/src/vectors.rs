@@ -4,6 +4,7 @@
 use crate::det::HashMap;
 use anyhow::{Result, bail};
 use half::f16;
+use half::slice::HalfFloatSliceExt as _;
 use rayon::prelude::*;
 use std::io::Read;
 use std::path::Path;
@@ -72,6 +73,27 @@ impl VectorStore {
     #[must_use]
     pub fn get_f32(&self, i: usize) -> Vec<f32> {
         self.row(i).iter().map(|x| x.to_f32()).collect()
+    }
+
+    /// What [`cosine_sim`] says of `query` and row `i`, to the last bit, without unpacking the row.
+    #[must_use]
+    pub fn likeness(&self, query: &[f32], i: usize) -> f32 {
+        let (chunks, rest) = self.row(i).as_chunks::<16>();
+        let (asked, asked_rest) = query.as_chunks::<16>();
+        let tail: f32 = asked_rest
+            .iter()
+            .zip(rest)
+            .map(|(x, y)| x * y.to_f32())
+            .sum();
+        let mut acc = [0.0f32; 16];
+        let mut stored = [0.0f32; 16];
+        for (x, y) in asked.iter().zip(chunks) {
+            y.convert_to_f32_slice(&mut stored);
+            for (slot, (p, q)) in acc.iter_mut().zip(x.iter().zip(&stored)) {
+                *slot += p * q;
+            }
+        }
+        acc.iter().sum::<f32>() + tail
     }
 
     /// Row index of a key.
@@ -252,6 +274,19 @@ mod tests {
         assert_eq!(store.index_of(8), Some(1));
         let top = store.brute_force_topk(&[1.0, 0.0], 2);
         assert_eq!(top.iter().map(|t| t.0).collect::<Vec<_>>(), vec![3, 7]);
+    }
+
+    #[test]
+    fn a_row_compared_as_it_is_stored_gives_the_same_number_as_one_unpacked() {
+        let dims = 37;
+        let value = |at: usize| f16::from_f32(((at * 7919 % 1000) as f32 / 500.0 - 1.0) / 6.0);
+        let store =
+            VectorStore::from_parts((0..dims * 3).map(value).collect(), vec![1, 2, 3], dims);
+        let query: Vec<f32> = (0..dims).map(|at| (at as f32 * 0.37).sin() / 6.0).collect();
+        for row in 0..3 {
+            let unpacked = cosine_sim(&query, &store.get_f32(row));
+            assert_eq!(store.likeness(&query, row).to_bits(), unpacked.to_bits());
+        }
     }
 
     #[test]

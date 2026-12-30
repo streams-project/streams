@@ -15,6 +15,7 @@ pub mod groups;
 pub mod index;
 pub mod kept;
 pub mod manifest;
+pub mod near;
 pub mod people;
 pub mod profiles;
 pub mod quality;

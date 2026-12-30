@@ -1,5 +1,8 @@
 //! Rows made for one profile: Picked for You Today, Gems, Because You Watched, More Like, Watch Next, My List, Continue Watching and New Releases.
+use server_catalog::near::{Centre, Near};
+
 use super::*;
+use crate::page::{ROW_DEPTH, SharedPagePool, Verdicts};
 
 const NEW_RELEASE_DAYS: i64 = 45;
 /// A title is a gem when it is rated well by enough people but few have found it yet.
@@ -20,10 +23,33 @@ const PAGE_FIT_WEIGHT: f32 = 0.1;
 /// A genre page's centre is the mean of this many of its row titles at most.
 const PAGE_CENTRE_TITLES: usize = 4000;
 
-/// What a genre page's personal rows choose from: the titles of the page's own rows, and the page's centre, the mean of their vectors centred on the corpus mean.
+/// Titles that go on to be ranked by taste, best quality first, off a genre page.
+const RANKED: usize = 400;
+
+/// What a genre page's personal rows choose from: the titles of the page's own rows.
 pub(crate) struct PageScope {
     pub keys: Vec<u32>,
-    centre: Vec<f32>,
+    /// Those that have a vector: the row of each, and how much its closeness to the page's
+    /// centre, the mean of their vectors centred on the corpus mean, adds to its score.
+    fits: Vec<(usize, f32)>,
+}
+
+/// What the personal rows of one page choose from, and how far each search goes off a genre page.
+#[derive(Clone, Copy)]
+pub(crate) struct Choice<'p> {
+    page: Option<&'p PageScope>,
+    verdicts: Option<&'p Verdicts>,
+    taken: &'p HashSet<u32>,
+}
+
+impl<'p> Choice<'p> {
+    /// The same choice, with these titles taken.
+    fn past<'t>(self, taken: &'t HashSet<u32>) -> Choice<'t>
+    where
+        'p: 't,
+    {
+        Choice { taken, ..self }
+    }
 }
 
 pub fn is_gem(item: &CatalogItem) -> bool {
@@ -94,13 +120,6 @@ impl<'a> PageContext<'a> {
         Some(sum)
     }
 
-    pub(crate) fn neighbour_keys(&self, vec: &[f32], k: usize) -> Vec<u32> {
-        self.retrieve_candidates(vec, k)
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect()
-    }
-
     /// The scope of a genre page's personal rows: the titles of its rows so far, in page order, and their centre. None off a genre page or without vectors.
     pub(crate) fn page_scope(&self, rows: &[Row]) -> Option<PageScope> {
         self.genre.as_ref()?;
@@ -124,7 +143,15 @@ impl<'a> PageContext<'a> {
             return None;
         }
         l2_normalize(&mut centre);
-        Some(PageScope { keys, centre })
+        let rows = keys.iter().filter_map(|key| self.vectors.index_of(*key));
+        let fits = rows
+            .filter(|row| !self.vectors.is_zero_row(*row))
+            .map(|row| {
+                let near = cosine_sim(&centre, &self.centred_vector(row));
+                (row, PAGE_FIT_WEIGHT * near)
+            })
+            .collect();
+        Some(PageScope { keys, fits })
     }
 
     /// A title's vector centred on the corpus mean, unit length (centred cosines read as similarity; raw ones share a common baseline); None without a vector.
@@ -133,52 +160,96 @@ impl<'a> PageContext<'a> {
         (!self.vectors.is_zero_row(ix)).then(|| self.centred_vector(ix))
     }
 
-    /// The candidates of a personal row: the page's own titles on a genre page, else the `k` titles nearest to `vec`.
-    fn candidates(&self, page: Option<&PageScope>, vec: &[f32], k: usize) -> Vec<u32> {
-        match page {
-            Some(p) => p.keys.clone(),
-            None => self.neighbour_keys(vec, k),
-        }
+    /// Whether a personal row of this page may show this title, whoever the viewer is.
+    fn personal_fits(&self, item: &CatalogItem) -> bool {
+        self.matches_filters(item)
+            && self.member_ok(item)
+            && self.reliable(item)
+            && (self.is_kids() || !self.childrens_title(item))
     }
 
-    /// The titles from `keys` this page may show, ranked by closeness to `taste` plus a little quality, best first. `gems_only` keeps the hidden favourites.
-    /// On a genre page (`page`) every title of the page is weighed, and closeness to the page's centre counts as well (PAGE_FIT_WEIGHT).
-    pub(crate) fn rank_by_taste(
+    /// The best titles for a personal row, as many as a row looks at, ranked by closeness to
+    /// `taste`, the vector of `centre`, plus a little quality. `gems_only` keeps the hidden
+    /// favourites. They are chosen among the `depth` titles nearest to it. On a genre page every
+    /// title of the page is weighed instead, and closeness to the page's centre counts as well.
+    fn rank_by_taste(
         &self,
-        keys: &[u32],
-        taken: &HashSet<u32>,
+        centre: Centre,
         taste: &[f32],
+        depth: usize,
         gems_only: bool,
-        page: Option<&PageScope>,
-    ) -> Vec<&CatalogItem> {
-        let w = PAGE_FIT_WEIGHT;
-        let mut cands: Vec<(f32, &CatalogItem)> = self
-            .eligible(keys, taken, false)
-            .into_iter()
-            .filter(|i| (self.is_kids() || !self.childrens_title(i)) && (!gems_only || is_gem(i)))
-            .take(if page.is_some() { usize::MAX } else { 400 })
-            .filter_map(|i| {
-                let v = self.vector_of(i.id)?;
-                let fit = match page {
-                    Some(p) => {
-                        let mut c: Vec<f32> = v.iter().zip(self.mean).map(|(x, m)| x - m).collect();
-                        l2_normalize(&mut c);
-                        w * cosine_sim(&p.centre, &c)
-                    }
-                    None => 0.0,
+        choice: Choice<'_>,
+    ) -> Vec<&'a CatalogItem> {
+        let (catalog, vectors) = (self.catalog, self.vectors);
+        let allowed = |row: usize| {
+            let key = vectors.ids[row];
+            !choice.taken.contains(&key) && {
+                let judge = || {
+                    catalog
+                        .get(&key)
+                        .is_some_and(|item| self.personal_fits(item))
                 };
-                Some((
-                    cosine_sim(taste, &v) + fit + 0.25 * (self.catalog.quality(i) / 35.0).min(1.5),
-                    i,
-                ))
-            })
-            .collect();
-        cands.sort_by(|a, b| {
+                match choice.verdicts {
+                    Some(known) => known.of(row, judge),
+                    None => judge(),
+                }
+            }
+        };
+        let quality = self.data.quality_by_row();
+        let score = |row: usize, likeness: f32, fit: f32| {
+            likeness + fit + 0.25 * (quality[row] / 35.0).min(1.5)
+        };
+        let mut found: Vec<(f32, u32)> = match choice.page {
+            Some(page) => page
+                .fits
+                .iter()
+                .filter(|(row, _)| allowed(*row))
+                .filter(|(row, _)| {
+                    !gems_only || catalog.get(&vectors.ids[*row]).is_some_and(is_gem)
+                })
+                .map(|(row, fit)| (score(*row, vectors.likeness(taste, *row), *fit), *row))
+                .map(|(score, row)| (score, vectors.ids[row]))
+                .collect(),
+            None => {
+                let gems: Option<fn(&CatalogItem) -> bool> = gems_only.then_some(is_gem);
+                let near = self.data.near(centre, taste, depth, gems);
+                let mut near: Vec<(f32, u32, Near)> = near
+                    .iter()
+                    .filter(|one| allowed(one.row as usize))
+                    .map(|one| {
+                        (
+                            quality[one.row as usize],
+                            vectors.ids[one.row as usize],
+                            *one,
+                        )
+                    })
+                    .collect();
+                if near.len() > RANKED {
+                    near.select_nth_unstable_by(RANKED, |a, b| {
+                        b.0.total_cmp(&a.0).then(a.1.cmp(&b.1))
+                    });
+                    near.truncate(RANKED);
+                }
+                near.into_iter()
+                    .filter(|(_, _, one)| !one.likeness.is_nan())
+                    .map(|(_, key, one)| (score(one.row as usize, one.likeness, 0.0), key))
+                    .collect()
+            }
+        };
+        let best = |a: &(f32, u32), b: &(f32, u32)| {
             b.0.partial_cmp(&a.0)
                 .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.1.id.cmp(&b.1.id))
-        });
-        cands.into_iter().map(|c| c.1).collect()
+                .then(a.1.cmp(&b.1))
+        };
+        if found.len() > ROW_DEPTH {
+            found.select_nth_unstable_by(ROW_DEPTH, best);
+            found.truncate(ROW_DEPTH);
+        }
+        found.sort_unstable_by(best);
+        found
+            .into_iter()
+            .filter_map(|(_, key)| catalog.get(&key))
+            .collect()
     }
 
     /// The titles from `keys` without a taste (a profile with no history): quality order shaken per session.
@@ -245,9 +316,8 @@ impl<'a> PageContext<'a> {
     pub(crate) fn about_title_row(
         &self,
         anchor: &CatalogItem,
-        taken: &HashSet<u32>,
         about: About<'_>,
-        page: Option<&PageScope>,
+        choice: Choice<'_>,
     ) -> Option<Row> {
         let About {
             key,
@@ -256,10 +326,7 @@ impl<'a> PageContext<'a> {
             archetype,
         } = about;
         let v = self.vector_of(anchor.id)?;
-        let keys = self.candidates(page, &v, 400);
-        let mut taken = taken.clone();
-        taken.insert(anchor.id);
-        let ranked = self.rank_by_taste(&keys, &taken, &v, false, page);
+        let ranked = self.rank_by_taste(Centre::Title(anchor.id), &v, 400, false, choice);
         let mut r = self.row_of(&title, "personal", &ranked)?;
         r.archetype = archetype.to_string();
         r.meta = meta(
@@ -358,21 +425,18 @@ impl<'a> PageContext<'a> {
     /// All personal rows of this page. `taken` holds the titles other rows of the page already use; discovery rows avoid them and avoid the profile's own titles.
     /// A children's genre page carries no Top Picks and no Next Watch. On a genre page `page` holds the
     /// page's own titles: every personal row chooses among them.
-    #[allow(dead_code)]
     pub(crate) fn build_personal_rows(
         &self,
         taken: &HashSet<u32>,
         page: Option<&PageScope>,
+        pool: Option<&SharedPagePool>,
     ) -> Vec<Row> {
-        self.build_personal_rows_with_charts(taken, page, None)
-    }
-
-    pub(crate) fn build_personal_rows_with_charts(
-        &self,
-        taken: &HashSet<u32>,
-        page: Option<&PageScope>,
-        prebaked_charts: Option<&[Row]>,
-    ) -> Vec<Row> {
+        let verdicts = pool.map(|pool| &*pool.verdicts);
+        let choice = Choice {
+            page,
+            verdicts,
+            taken,
+        };
         let own_lists = self.signals;
         let nothing = crate::signals::Signals::default();
         // with consent off the profile's lists are drawn, and nothing is recommended from them
@@ -407,8 +471,8 @@ impl<'a> PageContext<'a> {
         }
         let mut used: HashSet<u32> = taken.clone();
         used.extend(own.iter().copied());
-        if let Some(charts) = prebaked_charts {
-            for c in charts {
+        if let Some(pool) = pool {
+            for c in &pool.charts {
                 used.extend(c.items.iter().map(|i| i.id));
             }
         } else {
@@ -428,14 +492,13 @@ impl<'a> PageContext<'a> {
             anchor_used.insert(a.id);
             if let Some(r) = self.about_title_row(
                 a,
-                &used,
                 About {
                     key: "row.because_you_watched",
                     kind: "because_you_watched",
                     title: format!("Because You Watched {}", a.title),
                     archetype: "byw",
                 },
-                page,
+                choice.past(&used),
             ) {
                 r.items.iter().for_each(|i| {
                     used.insert(i.id);
@@ -449,14 +512,13 @@ impl<'a> PageContext<'a> {
             anchor_used.insert(a.id);
             if let Some(r) = self.about_title_row(
                 a,
-                &used,
                 About {
                     key: "row.more_like",
                     kind: "more_like",
                     title: format!("More Like {}", a.title),
                     archetype: "more_like",
                 },
-                page,
+                choice.past(&used),
             ) {
                 r.items.iter().for_each(|i| {
                     used.insert(i.id);
@@ -478,10 +540,7 @@ impl<'a> PageContext<'a> {
         let taste = self.taste_of(&parts);
         // Picked for You Today
         let top = match &taste {
-            Some(t) => {
-                let keys = self.candidates(page, t, 800);
-                self.rank_by_taste(&keys, &used, t, false, page)
-            }
+            Some(t) => self.rank_by_taste(Centre::of(&parts), t, 800, false, choice.past(&used)),
             None if kids_genre_page => Vec::new(),
             None => self.session_pool(1500, &used, false, 100_003, page),
         };
@@ -499,17 +558,9 @@ impl<'a> PageContext<'a> {
         }
         let composed = self.composed_rows();
         // Watch Next: close to the latest watched titles; a profile without history gets well liked titles chosen by its session
-        let next = match self.taste_of(
-            &sig.recent
-                .iter()
-                .take(3)
-                .map(|k| (*k, 1.0))
-                .collect::<Vec<_>>(),
-        ) {
-            Some(t) => {
-                let keys = self.candidates(page, &t, 600);
-                self.rank_by_taste(&keys, &used, &t, false, page)
-            }
+        let latest: Vec<(u32, f32)> = sig.recent.iter().take(3).map(|k| (*k, 1.0)).collect();
+        let next = match self.taste_of(&latest) {
+            Some(t) => self.rank_by_taste(Centre::of(&latest), &t, 600, false, choice.past(&used)),
             None if composed && !kids_genre_page => {
                 self.session_pool(3000, &used, false, 300_007, page)
             }
@@ -529,18 +580,16 @@ impl<'a> PageContext<'a> {
         }
         // You Might Love These: near what the profile liked or saved (not what it watched last); on every composed page, and for a new profile by session
         if on_home || composed {
-            let taste_lk = self.taste_of(
-                &sig.liked
-                    .iter()
-                    .take(10)
-                    .map(|k| (*k, 1.0))
-                    .chain(sig.saved.iter().take(10).map(|k| (*k, 0.8)))
-                    .collect::<Vec<_>>(),
-            );
-            let love = match taste_lk {
+            let chosen: Vec<(u32, f32)> = sig
+                .liked
+                .iter()
+                .take(10)
+                .map(|k| (*k, 1.0))
+                .chain(sig.saved.iter().take(10).map(|k| (*k, 0.8)))
+                .collect();
+            let love = match self.taste_of(&chosen) {
                 Some(t) => {
-                    let keys = self.candidates(page, &t, 800);
-                    self.rank_by_taste(&keys, &used, &t, false, page)
+                    self.rank_by_taste(Centre::of(&chosen), &t, 800, false, choice.past(&used))
                 }
                 None if composed => self.session_pool(4000, &used, false, 400_009, page),
                 None => Vec::new(),
@@ -571,10 +620,7 @@ impl<'a> PageContext<'a> {
         }
         // Gems for You: hidden favourites near the taste, or the best of them for a new profile
         let gems = match &taste {
-            Some(t) => {
-                let keys = self.candidates(page, t, 2500);
-                self.rank_by_taste(&keys, &used, t, true, page)
-            }
+            Some(t) => self.rank_by_taste(Centre::of(&parts), t, 2500, true, choice.past(&used)),
             None => self.session_pool(0, &used, true, 200_017, page),
         };
         if let Some(mut r) = self.row_of("Gems for You", "personal", &gems) {

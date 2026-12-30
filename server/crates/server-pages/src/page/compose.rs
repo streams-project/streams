@@ -60,6 +60,7 @@ impl<'a> PageContext<'a> {
                 new_row_pool: None,
                 popular_row_pool: None,
                 hero_pool: None,
+                verdicts: std::sync::Arc::new(Verdicts::new(0)),
                 en_tiles_tier: self.tier.as_str(),
                 en_tiles: rustc_hash::FxHashMap::default(),
             };
@@ -111,6 +112,7 @@ impl<'a> PageContext<'a> {
             new_row_pool,
             popular_row_pool,
             hero_pool,
+            verdicts: std::sync::Arc::new(Verdicts::new(self.vectors.n_vecs)),
             en_tiles_tier: self.tier.as_str(),
             en_tiles: rustc_hash::FxHashMap::default(),
         }
@@ -339,9 +341,7 @@ impl<'a> PageContext<'a> {
         };
         // on a genre page the personal rows choose among the page's own titles
         let scope = self.page_scope(rows);
-        let prebaked_charts = pool.map(|p| p.charts.as_slice());
-        let mut extra =
-            self.build_personal_rows_with_charts(&taken_now, scope.as_ref(), prebaked_charts);
+        let mut extra = self.build_personal_rows(&taken_now, scope.as_ref(), pool);
         if self.genre.is_none() || composed {
             let mut taken_all = taken_now;
             extra.iter().for_each(|r| {
