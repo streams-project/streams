@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
 import streams.phone.BottomBar
 import streams.phone.FootFade
 import streams.phone.NavigationRailBar
-import streams.phone.TOP_BAR
+import streams.phone.PageBar
 import streams.phone.formatMinutes
 import streams.phone.pageEdge
 import streams.phone.phoneBottomBar
@@ -67,9 +67,9 @@ import streams.ports.Storage
 import streams.ports.text
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Muted
+import streams.shared.PhoneBack as Back
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
@@ -124,22 +124,11 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
 
     val page: @Composable (Modifier) -> Unit = { area ->
         Column(area.statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().height(TOP_BAR.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.padding(start = 4.dp).size(48.dp).clickable { back() }.says(words["common.back"].orEmpty()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.icon_back), null, Modifier.size(24.dp), tint = Color.White)
-                }
-                Text(
-                    if (open != null) inside.first().card.name else words["downloads.title"].orEmpty(),
-                    Modifier.weight(1f),
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            PageBar(
+                if (open != null) inside.first().card.name else words["downloads.title"].orEmpty(),
+                words["common.back"].orEmpty(),
+                { back() },
+            ) {
                 if (editing) {
                     Text(
                         words["common.done"].orEmpty(),
