@@ -1466,7 +1466,13 @@ body:has(.watch) .notice { bottom: 136px; }
   & button { display: block; width: 100%; height: 48px; padding: 0 12px; overflow: hidden; border-radius: var(--radius-field); color: var(--text); font-size: 16px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
   & button:hover, & button:focus-visible { background: rgb(255 255 255 / 10%); }
   & button:focus-visible { outline-offset: -2px; }
+  /* Whole lines, and the last one in view dim while there are more below it. */
+  @supports (animation-timeline: scroll()) and (height: round(down, 1px, 1px)) {
+    max-height: calc(10px + round(down, min(560px, 100svh - 170px) - 10px, 48px));
+    &::after { content: ""; display: block; position: sticky; bottom: 0; height: 48px; margin: -48px 0 0; background: rgb(from var(--raised) r g b / 60%); opacity: 0; pointer-events: none; animation: more-below linear; animation-timeline: scroll(); }
+  }
 }
+@keyframes more-below { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }
 @media (min-width: 960px) { .page-head ~ .hero { max-height: max(360px, var(--hero-most) - 52px); } }
 /* The head stands above the billboard, so the wash of its colour reaches down by as much. */
 @media (min-width: 960px) { .page:has(> .page-head) .hero-glow { padding-bottom: 52px; box-sizing: content-box; } }

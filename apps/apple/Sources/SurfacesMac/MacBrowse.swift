@@ -92,6 +92,8 @@ struct MacBrowseView: SwiftUI.View {
     @State private var gamesRetry = 0
     @State private var genresOpen = false
     @State private var genreHovered: String?
+    /// More genres stand below the ones the open list shows.
+    @State private var genresBelow = false
     @FocusState private var genreAt: String?
     /// The keys have moved in the list, so it shows where they stand.
     @State private var genreKeyed = false
@@ -315,7 +317,9 @@ struct MacBrowseView: SwiftUI.View {
 
     /// The website's `.genres-list`, hung from its button. A press anywhere else shuts it.
     private func genreList(_ genres: [NavItem], over: NavItem, layout: MacBrowseLayout) -> some SwiftUI.View {
-        let high = min(560, layout.page.height - 170, CGFloat(genres.count) * 48 + 10)
+        // Whole lines, as many as the window has room for.
+        let lines = min(CGFloat(genres.count), max(1, ((min(560, layout.page.height - 170) - 10) / 48).rounded(.down)))
+        let high = 10 + 48 * lines
         return ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
@@ -345,11 +349,22 @@ struct MacBrowseView: SwiftUI.View {
                         }
                     }
                     .padding(5)
+                    .background {
+                        GeometryReader { list in
+                            let below = list.frame(in: .named("genres")).maxY > high + 1
+                            Color.clear.onChange(of: below, initial: true) { _, now in genresBelow = now }
+                        }
+                    }
                 }
+                .coordinateSpace(.named("genres"))
                 .scrollIndicators(.never)
+                // The last line in view goes dim while there are more below it.
+                .overlay(alignment: .bottom) {
+                    if genresBelow { Raised.opacity(0.6).frame(height: 48).padding(.bottom, 5).allowsHitTesting(false) }
+                }
                 .onChange(of: genreAt) { _, at in if let at { reader.scrollTo(at) } }
             }
-            .frame(width: 280, height: max(58, high))
+            .frame(width: 280, height: high)
             .background(Raised, in: MacRounded(Corner.card))
             .clipShape(MacRounded(Corner.card))
             .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
