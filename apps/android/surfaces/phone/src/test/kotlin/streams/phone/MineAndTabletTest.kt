@@ -254,6 +254,46 @@ class MineAndTabletTest {
     }
 
     @Test
+    fun `mine screen draws rows in exact server order without local reordering`() {
+        val tiles = homeScreen.sectionsList.flatMap { it.tilesList }.distinctBy { it.title.text }
+        val reversed = Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_MINE)
+            .setTtlS(60)
+            .addSections(
+                Section.newBuilder()
+                    .setId("liked")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle(words.getValue("row.liked"))
+                    .addTiles(tiles[0]),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("my-list")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle(words.getValue("row.my_list"))
+                    .addTiles(tiles[1]),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("continue")
+                    .setKind(SectionKind.SECTION_KIND_CONTINUE)
+                    .setTitle(words.getValue("row.continue_watching"))
+                    .addTiles(tiles[2].toBuilder().setPercent(42).build()),
+            )
+            .build()
+        val seen = mineSeen(screen = reversed)
+        val shell = Showing(seen)
+        compose.setContent { Brand { MineScreen(shell, seen, openDownloads = null) } }
+        compose.waitForIdle()
+
+        val likedTop = compose.onNodeWithText(words.getValue("row.liked")).fetchSemanticsNode().boundsInRoot.top
+        val listTop = compose.onNodeWithText(words.getValue("row.my_list")).fetchSemanticsNode().boundsInRoot.top
+        val continueTop = compose.onNodeWithText(words.getValue("row.continue_watching")).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Expected liked ($likedTop) above my-list ($listTop)", likedTop < listTop)
+        assertTrue("Expected my-list ($listTop) above continue ($continueTop)", listTop < continueTop)
+    }
+
+    @Test
     fun `kids profile on mine screen hides notifications bell, edit pencil, and settings`() {
         val seen = mineSeen(activeKids = true)
         val shell = Showing(seen)

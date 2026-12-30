@@ -14,11 +14,11 @@ struct Mine: View {
     @State private var held: Screen? = nil
     @State private var scrolled = false
 
-    /// The shelves the page always has a place for, in the reference's order.
-    private let shelves: [(id: String, title: String, art: ShelfArt.Subject)] = [
+    /// Empty placeholders shown only when the server returns zero personal rows.
+    private let emptyPlaceholders: [(id: String, title: String, art: ShelfArt.Subject)] = [
         ("continue", "row.continue_watching", .clock),
-        ("liked", "row.liked", .thumb),
         ("my-list", "row.my_list", .chest),
+        ("liked", "row.liked", .thumb),
     ]
 
     var body: some View {
@@ -91,11 +91,9 @@ struct Mine: View {
 
     @ViewBuilder
     private func shelf(_ sections: [Contract.Section], _ words: [String: String]) -> some View {
-        let known = Set(shelves.map(\.id))
-        ForEach(shelves, id: \.id) { shelf in
-            if let row = sections.first(where: { $0.id == shelf.id && !$0.tiles.isEmpty }) {
-                section(row, words)
-            } else {
+        let rows = sections.filter { rowKinds.contains($0.kind) && !$0.tiles.isEmpty }
+        if rows.isEmpty {
+            ForEach(emptyPlaceholders, id: \.id) { shelf in
                 EmptyShelf(
                     art: shelf.art,
                     title: words[shelf.title] ?? "",
@@ -103,8 +101,9 @@ struct Mine: View {
                     action: shelf.id == "my-list" ? words["nav.home"] ?? "" : ""
                 ) { shell.go(Address.home) }
             }
+        } else {
+            ForEach(rows, id: \.id) { section($0, words) }
         }
-        ForEach(sections.filter { !known.contains($0.id) && rowKinds.contains($0.kind) }, id: \.id) { section($0, words) }
     }
 
     private func section(_ row: Contract.Section, _ words: [String: String]) -> some View {

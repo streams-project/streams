@@ -32,6 +32,27 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(found.contains { $0.isSelected && $0.label == "My Example" }, "the bar does not say where the viewer is")
     }
 
+    func testMineDrawsRowsInExactServerOrder() {
+        let liked = phoneWords["row.liked"]!
+        let list = phoneWords["row.my_list"]!
+        let watching = phoneWords["row.continue_watching"]!
+        let (_, found) = app(.mine, [
+            section("liked", liked, .row, [tile("Harbour", "movie:14")]),
+            section("my-list", list, .row, [tile("North Road", "movie:12")]),
+            section("continue", watching, .continue, [tile("Signal", "tv:16", percent: 42)]),
+        ])
+        let likedY = found.first { $0.label == liked }?.frame.minY
+        let listY = found.first { $0.label == list }?.frame.minY
+        let watchingY = found.first { $0.label == watching }?.frame.minY
+        XCTAssertNotNil(likedY)
+        XCTAssertNotNil(listY)
+        XCTAssertNotNil(watchingY)
+        if let likedY, let listY, let watchingY {
+            XCTAssertLessThan(likedY, listY, "liked must appear above my-list when sent first by server")
+            XCTAssertLessThan(listY, watchingY, "my-list must appear above continue when sent before it by server")
+        }
+    }
+
     func testGamesHasAPageOfItsOwnThatSaysWhatIsThere() {
         let (_, found) = app(.games, nil)
         XCTAssertTrue(words(found).contains("Games"))

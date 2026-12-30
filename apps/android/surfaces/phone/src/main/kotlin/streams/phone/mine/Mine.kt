@@ -115,7 +115,7 @@ private data class ShelfSpec(
     val browseAction: Boolean = false,
 )
 
-private val CanonicalShelves = listOf(
+private val EmptyShelves = listOf(
     ShelfSpec(id = "continue", titleKey = "row.continue_watching", art = ShelfArt.CLOCK),
     ShelfSpec(id = "my-list", titleKey = "row.my_list", art = ShelfArt.CHEST, browseAction = true),
     ShelfSpec(id = "liked", titleKey = "row.liked", art = ShelfArt.THUMBS_UP),
@@ -158,13 +158,9 @@ fun MineScreen(
     val sections = rememberPage(shell, seen.screen, stamp, list)
     val depth = rememberDepth(shell, stamp)
     val hasMineScreen = seen.screen?.takeIf { it.hasName() }?.name?.text == "mine"
-    val sectionById = remember(sections, hasMineScreen) {
-        if (hasMineScreen) sections.associateBy { it.id } else emptyMap()
-    }
-    val canonicalIds = remember { CanonicalShelves.map { it.id }.toSet() }
-    val extraSections = remember(sections, hasMineScreen) {
+    val serverRows = remember(sections, hasMineScreen) {
         if (hasMineScreen) {
-            sections.filter { it.id !in canonicalIds && it.kind in RowKinds && it.tilesList.isNotEmpty() }
+            sections.filter { it.kind in RowKinds && it.tilesList.isNotEmpty() }
         } else {
             emptyList()
         }
@@ -356,39 +352,27 @@ fun MineScreen(
                     item(key = "mine-loading") {
                         WaitingRows(Modifier.padding(top = 4.dp))
                     }
-                } else {
-                    items(CanonicalShelves, key = { it.id }) { spec ->
-                        val section: Section? = sectionById[spec.id]?.takeIf { it.tilesList.isNotEmpty() }
-                        if (section != null) {
-                            SectionRow(
-                                section = section,
-                                words = words,
-                                depth = depth,
-                                open = { shell.go(titleAddress(it.title)) },
-                                openInfo = { shell.go(titleAddress(it.title)) },
-                                onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
-                                openGrid = if (spec.id == "my-list") ({ shell.go(Address.MY_LIST) }) else null,
-                            )
-                        } else {
-                            EmptyShelfCard(
-                                heading = word(spec.titleKey),
-                                emptyCopy = word("mine.empty"),
-                                art = spec.art,
-                                actionLabel = if (spec.browseAction) word("nav.home") else null,
-                                onAction = if (spec.browseAction) ({ shell.go(Address.HOME) }) else null,
-                                edge = edge,
-                            )
-                        }
+                } else if (serverRows.isEmpty()) {
+                    items(EmptyShelves, key = { it.id }) { spec ->
+                        EmptyShelfCard(
+                            heading = word(spec.titleKey),
+                            emptyCopy = word("mine.empty"),
+                            art = spec.art,
+                            actionLabel = if (spec.browseAction) word("nav.home") else null,
+                            onAction = if (spec.browseAction) ({ shell.go(Address.HOME) }) else null,
+                            edge = edge,
+                        )
                     }
-
-                    items(extraSections, key = { it.id }) { extra ->
+                } else {
+                    items(serverRows, key = { it.id }) { section ->
                         SectionRow(
-                            section = extra,
+                            section = section,
                             words = words,
                             depth = depth,
                             open = { shell.go(titleAddress(it.title)) },
                             openInfo = { shell.go(titleAddress(it.title)) },
                             onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
+                            openGrid = if (section.id == "my-list") ({ shell.go(Address.MY_LIST) }) else null,
                         )
                     }
                 }
