@@ -192,7 +192,7 @@ class SpokenTest {
             "title/MoreLike.kt" to 1,
             "title/Save.kt" to 2,
             "title/Title.kt" to 7,
-            "watch/Episodes.kt" to 5,
+            "watch/WatchEpisodes.kt" to 5,
             "watch/Watch.kt" to 22,
         )
     }
