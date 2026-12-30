@@ -172,3 +172,41 @@ share of the oldest every time, so a first pull does not fall due all at once.
 - Of 361 titles some board calls fit for all, 38 percent reach an older child. Of the 159 among them in a children's genre
   it is 81 percent. Most of the rest are dramas,
   comedies and documentaries that are harmless and not made for children.
+
+## Wide tiles and title art
+
+Measured on 2026-12-30 on 1,000 titles drawn from the 6,758 row-eligible titles of the demo set
+(250 each of films and series, split at the middle of the server's row ranking order). A titled wide
+picture means an English landscape backdrop from TMDB (`iso_639_1 = "en"`, width 780 or more,
+aspect ratio at least 1.3; every one returned was 1280 to 3840 wide and 16:9, with none narrower or
+upright). A usable logo means an English or textless raster logo (the server leaves `.svg` files
+out).
+
+| Row-eligible group | Titles in set | Sample | Titled English landscape | Usable logo only | Neither (clean backdrop or poster, name only) |
+|---|---:|---:|---:|---:|---:|
+| Films, upper half | 2,307 | 250 | 123 (49.2%) | 43 (17.2%) | 84 (33.6%, 1 poster-only) |
+| Films, lower half | 2,308 | 250 | 21 (8.4%) | 19 (7.6%) | 210 (84.0%, 81 poster-only) |
+| Series, upper half | 1,071 | 250 | 140 (56.0%) | 66 (26.4%) | 44 (17.6%, 2 poster-only) |
+| Series, lower half | 1,072 | 250 | 49 (19.6%) | 29 (11.6%) | 172 (68.8%, 48 poster-only) |
+| Weighted total | 6,758 | 1,000 | 31.6% | 14.5% | 53.9% |
+
+Among the top 50 sampled titles of each upper half (roughly the top tenth that land on first
+screens), 74.0% of films and 80.0% of series carry a titled English landscape backdrop, and another
+18.0% and 16.0% carry a usable logo, leaving 8.0% of top films and 4.0% of top series needing text.
+
+Three findings govern how this should be built:
+
+- **Zero extra pull calls.** `pull/tmdb.py` already requests `append_to_response=...images...` with
+  `include_image_language=en,null`, so English titled backdrops arrive inside the existing title
+  call. Of the 333 sampled titles with an English titled backdrop, 319 (95.8%) also have a separate
+  clean (`iso_639_1: null`) backdrop for hero and title pages; 14 have only the titled one.
+- **Raster logos before SVG.** Seven sampled titles held an `.svg` as `logo_path`, which the server
+  strips, even though five of the seven also had an English `.png` logo. `pick_logo` should prefer
+  raster logos over `.svg`.
+- **A separate image role is required.** Today `ImageRole::Backdrop` is shared on one `Tile`
+  between resting wide tiles (which draw no logo or title text on web, Desktop and Mac) and hover
+  peeks, search grids and TV focused cards (which always composite a scrim plus logo or title name
+  over `Backdrop`). Replacing `Backdrop` on row tiles would draw double titles on peeks, search
+  grids and TVs while still leaving 51 to 92 percent of resting computer tiles nameless. Carrying a
+  titled wide card needs a distinct `ImageRole` in the contract plus a logo/name fallback on resting
+  wide tiles in the three computer apps.
