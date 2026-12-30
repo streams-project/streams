@@ -2,12 +2,17 @@ package streams.phone
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import androidx.compose.ui.graphics.Color
 import coil3.size.Dimension
 import coil3.size.Precision
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,5 +80,59 @@ class PhonePerfTest {
                 "uncachedExtractMs=${"%.2f".format(uncachedMs)} " +
                 "cachedLookupUs=${"%.3f".format(cachedUs)}"
         )
+    }
+
+    @Test
+    fun staleHeroTintExtractionIsDroppedWhenPictureChanges() = runBlocking {
+        val urlA = "https://img.example/billboard/title-a.jpg"
+        val urlB = "https://img.example/billboard/title-b.jpg"
+        val bmpA = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(200, 30, 30))
+        }
+        val bmpB = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(30, 60, 200))
+        }
+        try {
+            val colorA = Color(0xFFC81E1E)
+            val colorB = Color(0xFF1E3CC8)
+            val gateA = CompletableDeferred<Unit>()
+            var activeUrl: String? = urlA
+            var shownTint: Color? = null
+            var appliedA = true
+
+            val slowA = launch {
+                appliedA = applyHeroColorIfCurrent(
+                    url = urlA,
+                    bitmap = bmpA,
+                    currentUrl = { activeUrl },
+                    tint = { shownTint = it },
+                    extract = { _, _ ->
+                        gateA.await()
+                        colorA
+                    },
+                )
+            }
+
+            // Before A finishes, billboard moves to title B and applies B's colour.
+            activeUrl = urlB
+            val appliedB = applyHeroColorIfCurrent(
+                url = urlB,
+                bitmap = bmpB,
+                currentUrl = { activeUrl },
+                tint = { shownTint = it },
+                extract = { _, _ -> colorB },
+            )
+            assertTrue("Current title B's tint must apply", appliedB)
+            assertEquals(colorB, shownTint)
+
+            // Now slow extraction for A completes; it must be dropped and leave B's tint intact.
+            gateA.complete(Unit)
+            slowA.join()
+            assertFalse("Stale tint for previous title A must be dropped", appliedA)
+            assertEquals("Previous title A must not overwrite title B's colour", colorB, shownTint)
+        } finally {
+            bmpA.recycle()
+            bmpB.recycle()
+        }
     }
 }

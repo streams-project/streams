@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +157,14 @@ fun Billboard(
         val filled = maxWidth
         val wideUrl = landscapeArt(tile.imagesList)
         val posterUrl = portraitArt(tile.imagesList)
+        val compactPicture = tall(tile.imagesList)
+        val activeArtUrl = when {
+            !useWideHero -> compactPicture
+            wideUrl != null -> wideUrl
+            else -> posterUrl
+        }
+        val latestArtUrl by rememberUpdatedState(activeArtUrl)
+        val latestTint by rememberUpdatedState(tint)
         val logo = tile.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url?.takeIf { it.isNotBlank() }
         var logoFailed by remember(logo) { mutableStateOf(false) }
 
@@ -192,7 +201,7 @@ fun Billboard(
         ) {
             when {
                 !useWideHero -> {
-                    val picture = tall(tile.imagesList)
+                    val picture = compactPicture
                     var artLoaded by remember(picture) { mutableStateOf(false) }
                     if (picture != null) {
                         val widePx = with(density) { compactWide.roundToPx() }
@@ -209,10 +218,17 @@ fun Billboard(
                                 artLoaded = true
                                 val cached = cachedHeroColor(picture)
                                 if (cached != null) {
-                                    tint(cached)
+                                    if (latestArtUrl == picture) latestTint(cached)
                                 } else {
                                     val bitmap = state.result.image.toBitmap()
-                                    scope.launch { tint(extractHeroColorOffMain(picture, bitmap)) }
+                                    scope.launch {
+                                        applyHeroColorIfCurrent(
+                                            url = picture,
+                                            bitmap = bitmap,
+                                            currentUrl = { latestArtUrl },
+                                            tint = { latestTint(it) },
+                                        )
+                                    }
                                 }
                             },
                             onError = { artLoaded = false },
@@ -284,10 +300,17 @@ fun Billboard(
                         onSuccess = { state ->
                             val cached = cachedHeroColor(wideUrl)
                             if (cached != null) {
-                                tint(cached)
+                                if (latestArtUrl == wideUrl) latestTint(cached)
                             } else {
                                 val bitmap = state.result.image.toBitmap()
-                                scope.launch { tint(extractHeroColorOffMain(wideUrl, bitmap)) }
+                                scope.launch {
+                                    applyHeroColorIfCurrent(
+                                        url = wideUrl,
+                                        bitmap = bitmap,
+                                        currentUrl = { latestArtUrl },
+                                        tint = { latestTint(it) },
+                                    )
+                                }
                             }
                         },
                     )
@@ -469,10 +492,17 @@ fun Billboard(
                                         onSuccess = { state ->
                                             val cached = cachedHeroColor(posterUrl)
                                             if (cached != null) {
-                                                tint(cached)
+                                                if (latestArtUrl == posterUrl) latestTint(cached)
                                             } else {
                                                 val bitmap = state.result.image.toBitmap()
-                                                scope.launch { tint(extractHeroColorOffMain(posterUrl, bitmap)) }
+                                                scope.launch {
+                                                    applyHeroColorIfCurrent(
+                                                        url = posterUrl,
+                                                        bitmap = bitmap,
+                                                        currentUrl = { latestArtUrl },
+                                                        tint = { latestTint(it) },
+                                                    )
+                                                }
                                             }
                                         },
                                         onError = { posterFailed = true },
@@ -582,4 +612,22 @@ internal suspend fun extractHeroColorOffMain(
     }
     synchronized(heroTintLock) { heroTintCache[url] = color }
     return color
+}
+
+/**
+ * Extracts hero tint off the UI thread and delivers it only if [currentUrl] still matches [url]
+ * when extraction finishes, so a slow extraction for an earlier title never overwrites the current
+ * title's tint.
+ */
+internal suspend fun applyHeroColorIfCurrent(
+    url: String,
+    bitmap: Bitmap,
+    currentUrl: () -> String?,
+    tint: (Color) -> Unit,
+    extract: suspend (String, Bitmap) -> Color = { u, b -> extractHeroColorOffMain(u, b) },
+): Boolean {
+    val color = extract(url, bitmap)
+    if (currentUrl() != url) return false
+    tint(color)
+    return true
 }

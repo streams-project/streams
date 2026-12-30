@@ -36,11 +36,11 @@ import { scaledFont, screenRemote } from "./remote";
 
 const DETAIL_SETTLE_MS = 120;
 const DETAIL_CACHE_LIMIT = 64;
-const detailCache = new Map<string, TitleDetail>();
 
 export function Browse(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
   const growth = new PageGrowth();
+  const detailCache = new Map<string, TitleDetail>();
   const [extra, setExtra] = createSignal<Section[]>([]);
   const [detail, setDetail] = createSignal<TitleDetail | null>(null);
   const [menuOpen, setMenuOpen] = createSignal(false);

@@ -212,7 +212,7 @@ fun Browse(shell: Shell, seen: Seen) {
         }
     }
 
-    val lastShown = remember { arrayOfNulls<Any>(3) }
+    val lastShown = remember { arrayOfNulls<Any>(4) }
     val askedHandler = remember(shell, current, rows, lead) {
         asking(shell, current, rows, lead, { menu = it }, { moved += 1 })
     }
@@ -226,10 +226,11 @@ fun Browse(shell: Shell, seen: Seen) {
             view.asks(askedHandler)
             // Only re-push feed/place into BrowseView when the data actually changed, never on a
             // D-pad `moved` tick that BrowseView already painted itself.
-            if (lastShown[0] !== place || lastShown[1] !== feed || lastShown[2] != emptyKey) {
+            if (lastShown[0] !== place || lastShown[1] !== feed || lastShown[2] != emptyKey || lastShown[3] != seen.rtl) {
                 lastShown[0] = place
                 lastShown[1] = feed
                 lastShown[2] = emptyKey
+                lastShown[3] = seen.rtl
                 view.show(place, feed, emptyKey)
             }
             // The remote goes to the overlay and comes back, and the page keeps its place meanwhile.
@@ -252,7 +253,7 @@ private fun BrowseDetailReader(
 ) {
     if (onTile != null) {
         val detail by streams.shared.detailOf(shell, store, onTile.title)
-        LaunchedEffect(detail, view) {
+        LaunchedEffect(detail, lead, words, view) {
             view?.told(storyOf(detail, lead, words))
         }
     } else {
