@@ -510,7 +510,7 @@ public final class Host: Shell, @unchecked Sendable {
             }
         case .open, .log:
             break
-        case .timer, .none:
+        case .timer, .transfer, .none:
             eventQueue.append(Events.unsupported(effect.id))
         }
     }
