@@ -180,11 +180,14 @@ public struct GetHelp: View {
                 case .signOut:
                     Hint(text: seen.say("help.sign_out.hint"))
                     if asking {
+                        Text(seen.say("menu.sign_out.ask")).brand(34, 700).foregroundStyle(.white)
+                            .frame(width: 900.ref, alignment: .leading)
+                            .padding(.top, 28.ref)
                         HStack(spacing: 20.ref) {
                             Pill(seen.say("menu.sign_out"), on: answer == 0)
                             Pill(seen.say("common.cancel"), on: answer == 1)
                         }
-                        .padding(.top, 36.ref)
+                        .padding(.top, 28.ref)
                     }
                 case .back: EmptyView()
                 }

@@ -54,6 +54,8 @@ struct EditMenu: View {
     /// Whether the server offers sets of pictures to choose a face from.
     let sets: Bool
     let at: Int
+    let refused: String?
+    let forget: () -> Void
     let move: (Int) -> Void
     let open: (EditStep) -> Void
     let leave: () -> Void
@@ -72,7 +74,7 @@ struct EditMenu: View {
         let askLines = [MenuLine(word: seen.say("profile.delete")), MenuLine(word: seen.say("common.cancel"))]
 
         return ZStack(alignment: .topLeading) {
-            PageHead(title: seen.say("profile.edit"), help: seen.say(asking ? "profile.delete.ask" : "profile.edit.help"))
+            PageHead(title: seen.say("profile.edit"), help: refused ?? seen.say(asking ? "profile.delete.ask" : "profile.edit.help"))
             if asking {
                 Menu(lines: askLines, focus: askAt).offset(x: (subEdge - menuWords).ref, y: 397.ref)
             } else {
@@ -86,16 +88,16 @@ struct EditMenu: View {
         // What the remote is on: a line of the menu, the Done pill past its end, or one of the two
         // answers to the delete question. Every word is one the screen already draws.
         .remote(
-            says: asking
+            says: sayBoth(refused, asking
                 ? (askLines[safe: askAt]?.word ?? "")
-                : (lines[safe: at]?.1.word ?? seen.say("common.done"))
+                : (lines[safe: at]?.1.word ?? seen.say("common.done")))
         ) { word in
             if asking {
                 switch word {
                 case .up: if askAt > 0 { askAt -= 1 }
                 case .down: if askAt < askLines.count - 1 { askAt += 1 }
-                case .ok: if askAt == 0 { open(.delete) } else { asking = false }
-                case .back, .left: asking = false
+                case .ok: if askAt == 0 { open(.delete) } else { asking = false; forget() }
+                case .back, .left: asking = false; forget()
                 default: return false
                 }
                 return true
@@ -123,7 +125,7 @@ struct EditName: View {
     let pictures: Pictures
     let seen: Seen
     let person: Profile
-    let refused: Bool
+    let refused: String?
     let finish: (String?) -> Void
     @State private var keys: KeyboardState
 
@@ -131,7 +133,7 @@ struct EditName: View {
         pictures: Pictures,
         seen: Seen,
         person: Profile,
-        refused: Bool,
+        refused: String?,
         finish: @escaping (String?) -> Void
     ) {
         self.pictures = pictures
@@ -156,11 +158,11 @@ struct EditName: View {
                     CardName(name: keys.text)
                     Rectangle().fill(.white).frame(width: 3.ref, height: 44.ref)
                 }
-            }, under: refused ? seen.say("error.name") : nil)
+            }, under: refused)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The keyboard says which of its keys the remote is on; it is the part that knows.
-        .remote(says: keys.hereIs(cancel, done, seen.words)) { keys.press($0, cancel, done, finish) }
+        .remote(says: sayBoth(refused, keys.hereIs(cancel, done, seen.words))) { keys.press($0, cancel, done, finish) }
     }
 }
 
@@ -170,6 +172,7 @@ struct EditIcon: View {
     let seen: Seen
     let person: Profile
     let rows: [PictureRow]
+    let refused: String?
     let finish: (String?) -> Void
     @State private var focus = PictureFocus()
 
@@ -180,12 +183,12 @@ struct EditIcon: View {
         )
         return ZStack(alignment: .topLeading) {
             grid
-            PageHead(title: seen.say("profile.edit"), help: seen.say("profile.icon.help"))
+            PageHead(title: seen.say("profile.edit"), help: refused ?? seen.say("profile.icon.help"))
             ProfileCorner(pictures: pictures, person: person, server: seen.server)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The rows work out which picture the remote is on; they are the part that knows.
-        .remote(says: grid.hereIs()) { word in
+        .remote(says: sayBoth(refused, grid.hereIs())) { word in
             switch word {
             case .ok: finish(focus.chosen(rows))
             case .back: finish(nil)
@@ -201,6 +204,7 @@ struct EditLanguage: View {
     let seen: Seen
     let list: [Language]
     let current: String?
+    var refused: String?
     let finish: (String?) -> Void
     @State private var at: Int?
 
@@ -209,7 +213,7 @@ struct EditLanguage: View {
         let at = self.at ?? ticked
         let cancelAt = list.count
         ZStack(alignment: .topLeading) {
-            PageHead(title: seen.say("profile.edit"), help: seen.say("profile.language.help"))
+            PageHead(title: seen.say("profile.edit"), help: refused ?? seen.say("profile.language.help"))
             TickGrid(words: list.map(\.name), ticked: ticked, focus: at, chosenWord: seen.say("say.chosen"))
             LowPill(word: seen.say("common.cancel"), on: at == cancelAt, top: 900)
         }
@@ -218,9 +222,9 @@ struct EditLanguage: View {
         // is written in its own language and comes from the server, so it needs no key; the grid
         // also says which one is ticked now, which is a different thing from where the remote is.
         .remote(
-            says: at == cancelAt
+            says: sayBoth(refused, at == cancelAt
                 ? seen.say("common.cancel")
-                : sayBoth(list[safe: at]?.name, at == ticked ? seen.say("say.chosen") : nil)
+                : sayBoth(list[safe: at]?.name, at == ticked ? seen.say("say.chosen") : nil))
         ) { word in
             var next = at
             switch word {

@@ -92,7 +92,7 @@ public func buildSettingsRows(
         case "2": words["settings.size_large"] ?? ""
         default: words["settings.size_medium"] ?? ""
         }
-        let colorWord = subColor.lowercased() == "#ffff00" ? (words["settings.color_yellow"] ?? "") : (words["settings.color_white"] ?? "")
+        let colorWord = isYellow(subColor) ? (words["settings.color_yellow"] ?? "") : (words["settings.color_white"] ?? "")
         let bgWord = subBg == "black" ? (words["settings.bg_black"] ?? "") : (words["settings.bg_none"] ?? "")
         return [
             SettingsRow(words["settings.subtitle_size"] ?? "", value: sizeWord, action: .cycleSubtitleSize),
@@ -194,7 +194,7 @@ public struct SubtitlePreview: View {
         case "2": 42
         default: 34
         }
-        let ink = color.lowercased() == "#ffff00" ? Color(red: 1, green: 1, blue: 0) : Color.white
+        let ink = isYellow(color) ? Color(red: 1, green: 1, blue: 0) : Color.white
         let boxBg = background == "black" ? Color.black.opacity(0.9) : Color.clear
 
         VStack(alignment: .leading, spacing: 0) {

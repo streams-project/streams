@@ -41,7 +41,7 @@ struct AddProfile: View {
     let finish: (String?) -> Void
     @State private var keys = KeyboardState("")
     @State private var step = AddStep.name
-    @State private var refused = false
+    @State private var refused: String?
     @State private var kidsAt = 0
     @State private var busy = false
 
@@ -59,7 +59,7 @@ struct AddProfile: View {
                 let body = try! ProfileCreate.with { $0.kids = kids; $0.name = trimmed }.serializedData()
                 guard let answer = await shell.write("POST", "/v1/profiles", body),
                       let created = try? Profile(serializedBytes: answer) else {
-                    refused = true
+                    refused = seen.say("error.try_again")
                     busy = false
                     step = .name
                     return
@@ -85,18 +85,18 @@ struct AddProfile: View {
                             CardName(name: keys.text)
                             Rectangle().fill(.white).frame(width: 3.ref, height: 44.ref)
                         }
-                    }, under: refused ? seen.say("error.name") : nil)
+                    }, under: refused)
                 }
                 // The keyboard says which of its keys the remote is on; it is the part that knows.
-                .remote(says: keys.hereIs(cancel, done, seen.words)) { word in
+                .remote(says: sayBoth(refused, keys.hereIs(cancel, done, seen.words))) { word in
                     let handled = keys.press(word, cancel, done) { chosen in
                         guard let chosen else { return finish(nil) }
                         let trimmed = chosen.trimmingCharacters(in: .whitespaces)
                         if trimmed.isEmpty {
-                            refused = true
+                            refused = seen.say("error.name")
                         } else {
                             keys.text = String(trimmed.prefix(nameMax))
-                            refused = false
+                            refused = nil
                             step = .kids
                         }
                     }
@@ -116,7 +116,7 @@ struct AddProfile: View {
                     case .up: if kidsAt > 0 { kidsAt -= 1 }
                     case .down: if kidsAt < lines.count - 1 { kidsAt += 1 }
                     case .ok: create(kidsAt == 1)
-                    case .back: finish(nil)
+                    case .back: step = .name
                     default: return false
                     }
                     return true

@@ -25,7 +25,8 @@ struct EditProfile: View {
     let leave: () -> Void
     @State private var person: Profile
     @State private var step = EditStep.menu
-    @State private var refused = false
+    /// What was asked for and did not happen, said on the page it was asked from until it is left.
+    @State private var refused: String?
     @State private var menuAt = 0
     @State private var sets: AvatarSets?
     @State private var languages: [Language] = []
@@ -40,22 +41,33 @@ struct EditProfile: View {
         _person = State(initialValue: person)
     }
 
+    private func open(_ next: EditStep) {
+        refused = nil
+        step = next
+    }
+
     private func save(_ change: ProfileUpdate) {
+        refused = nil
         Task {
             let body = (try? change.serializedData()) ?? Data()
             let answer = await shell.write("PATCH", "/v1/profiles/\(person.id)", body)
-            refused = answer == nil
-            if let updated = decode(Profile.self, answer) {
-                person = updated
-                shell.keep(updated)
-                step = .menu
+            guard let updated = decode(Profile.self, answer) else {
+                refused = seen.say("error.try_again")
+                return
             }
+            person = updated
+            shell.keep(updated)
+            step = .menu
         }
     }
 
     private func remove() {
+        refused = nil
         Task {
-            guard await shell.write("DELETE", "/v1/profiles/\(person.id)") != nil else { return }
+            guard await shell.write("DELETE", "/v1/profiles/\(person.id)") != nil else {
+                refused = seen.say("error.try_again")
+                return
+            }
             let updated = decode(ProfileList.self, await shell.read("/v1/profiles"))?.profiles
                 ?? seen.profiles.filter { $0.id != person.id }
             shell.keepAll(updated)
@@ -71,21 +83,27 @@ struct EditProfile: View {
                     pictures: shell.pictures, seen: seen, person: person, limit: limit,
                     language: languages.first { $0.code == (person.hasLanguage ? person.language : seen.language) }?.name,
                     sets: !(sets?.sets ?? []).isEmpty, at: menuAt,
+                    refused: refused, forget: { refused = nil },
                     move: { menuAt = $0 },
-                    open: { chosen in if chosen == .delete { remove() } else { step = chosen } },
+                    open: { chosen in if chosen == .delete { remove() } else { open(chosen) } },
                     leave: leave
                 )
             case .name:
                 EditName(pictures: shell.pictures, seen: seen, person: person, refused: refused) { name in
-                    if let name { save(ProfileUpdate.with { $0.name = name }) } else { step = .menu }
+                    guard let name else { return open(.menu) }
+                    if name.trimmingCharacters(in: .whitespaces).isEmpty {
+                        refused = seen.say("error.name")
+                    } else {
+                        save(ProfileUpdate.with { $0.name = name })
+                    }
                 }
             case .icon:
-                EditIcon(pictures: shell.pictures, seen: seen, person: person, rows: rowsOf(sets, seen.say("profile.icon.history"), person)) { chosen in
-                    if let chosen { save(ProfileUpdate.with { $0.avatar = chosen }) } else { step = .menu }
+                EditIcon(pictures: shell.pictures, seen: seen, person: person, rows: rowsOf(sets, seen.say("profile.icon.history"), person), refused: refused) { chosen in
+                    if let chosen { save(ProfileUpdate.with { $0.avatar = chosen }) } else { open(.menu) }
                 }
             case .language:
-                EditLanguage(seen: seen, list: languages, current: person.hasLanguage ? person.language : seen.language) { code in
-                    if let code { save(ProfileUpdate.with { $0.language = code }) } else { step = .menu }
+                EditLanguage(seen: seen, list: languages, current: person.hasLanguage ? person.language : seen.language, refused: refused) { code in
+                    if let code { save(ProfileUpdate.with { $0.language = code }) } else { open(.menu) }
                 }
             case .lock:
                 EditLock(shell: shell, seen: seen, person: person, pinDigits: pinDigits) { updated in
