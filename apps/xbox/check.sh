@@ -162,6 +162,16 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     apps/xbox/scene/scene_test.cpp -o "$out/scene"
 "$out/scene"
 
+echo
+echo "== door scenes: landing showreel, trending cards, sign-in phone & remote"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/door.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/door_scene.cpp \
+    apps/xbox/scene/door_scene_test.cpp -o "$out/door_scene"
+"$out/door_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
