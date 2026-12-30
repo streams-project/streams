@@ -59,6 +59,13 @@ struct SavedPage: View {
             if all.isEmpty {
                 nothing(words)
             } else {
+                if !open {
+                    StorageBar(shell: shell, seen: seen, words: words, framed: true)
+                        .frame(maxWidth: 760)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 4)
+                        .padding(.bottom, 8)
+                }
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 16) {
                         ForEach(rows, id: \.first!.key) { held in
@@ -78,7 +85,6 @@ struct SavedPage: View {
                                 }
                             }
                         }
-                        StorageBar(shell: shell, seen: seen, words: words).padding(.horizontal, 12).padding(.top, 8)
                     }
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
@@ -265,33 +271,46 @@ struct StorageBar: View {
     let shell: Shell
     let seen: Seen
     let words: [String: String]
+    var framed = false
     @State private var found: Storage?
 
     var body: some View {
         // Read again as files come and go, and every hundred megabytes while one is moving.
+        // A stack and not a group: work hung on a group with nothing in it is never begun.
         let step = seen.saved.map { "\($0.state) \($0.bytes / 100_000_000)" }.joined()
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             if let found, found.total > 0 {
                 let other = max(0, found.total - found.free - found.used)
                 let parts: [(Color, String, Int64)] = [
                     (.white, words["downloads.used"] ?? "", other), (Accent, seen.brand, found.used), (Muted, words["downloads.free"] ?? "", found.free),
                 ]
-                GeometryReader { room in
-                    HStack(spacing: 0) {
-                        ForEach(parts, id: \.1) { ink, _, bytes in ink.frame(width: room.size.width * CGFloat(Double(bytes) / Double(found.total))) }
-                    }
-                }
-                .frame(height: 12)
-                .clipShape(RoundedRectangle(cornerRadius: Corner.chip / 3))
-                .decoration()
-                HStack(spacing: 4) {
-                    ForEach(Array(parts.enumerated()), id: \.offset) { at, part in
-                        if at > 0 { Spacer(minLength: 0) }
-                        HStack(spacing: 4) {
-                            part.0.frame(width: 8, height: 8)
-                            Text("\(part.1) • \(fileSize(words, UInt64(max(0, part.2))))").brand(13, 400).foregroundStyle(Muted).lineLimit(1).minimumScaleFactor(0.8)
+                let content = VStack(spacing: 12) {
+                    GeometryReader { room in
+                        HStack(spacing: 0) {
+                            ForEach(parts, id: \.1) { ink, _, bytes in ink.frame(width: room.size.width * CGFloat(Double(bytes) / Double(found.total))) }
                         }
                     }
+                    .frame(height: 12)
+                    .clipShape(RoundedRectangle(cornerRadius: Corner.chip / 3))
+                    .decoration()
+                    HStack(spacing: 4) {
+                        ForEach(Array(parts.enumerated()), id: \.offset) { at, part in
+                            if at > 0 { Spacer(minLength: 0) }
+                            HStack(spacing: 4) {
+                                part.0.frame(width: 8, height: 8)
+                                Text("\(part.1) • \(fileSize(words, UInt64(max(0, part.2))))").brand(13, 400).foregroundStyle(Muted).lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                        }
+                    }
+                }
+                if framed {
+                    content
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .background(Plate, in: RoundedRectangle(cornerRadius: Corner.card))
+                        .overlay { RoundedRectangle(cornerRadius: Corner.card).strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+                } else {
+                    content
                 }
             }
         }

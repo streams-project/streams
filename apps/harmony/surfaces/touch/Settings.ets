@@ -4,12 +4,13 @@
 // and viewing history live in `ProfileEdit.ets`.
 import { LengthMetrics } from '@kit.ArkUI';
 import { ADDRESS, Account, DeviceSession } from '../../contract/contract';
-import { signOutAction } from '../../contract/effects';
+import { downloadsWifiOnlyAction, signOutAction } from '../../contract/effects';
 import { encodeConfirm, good, readAccount, readDeviceList } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
+import { StorageBar } from './Downloads';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ICON_BACK, ICON_CAST, ICON_INFO, ICON_ONWARD, ICON_PERSON, ICON_QUESTION,
+  ICON_BACK, ICON_CAST, ICON_DOWNLOAD, ICON_INFO, ICON_ONWARD, ICON_PERSON, ICON_QUESTION,
 } from './Icons';
 import { fill, word } from './Words';
 import {
@@ -400,6 +401,20 @@ export struct SettingsScreen {
 
   @Builder
   appSettingsBody() {
+    if (this.shell.downloads !== undefined && this.seen.downloads !== null) {
+      this.sectionTitle(word(this.seen, 'downloads.title'))
+      this.switchCard(
+        ICON_DOWNLOAD,
+        word(this.seen, 'downloads.wifi_only'),
+        word(this.seen, 'downloads.wifi_only.help'),
+        this.seen.downloads.wifi_only !== false,
+        (on: boolean) => {
+          this.shell.act(downloadsWifiOnlyAction(on));
+        },
+      )
+      StorageBar({ shell: this.shell, seen: this.seen, framed: true })
+    }
+
     if (canManageAccount(this.seen)) {
       this.sectionTitle(word(this.seen, 'settings.devices'))
       this.openCard(ICON_PERSON, word(this.seen, 'settings.devices'), '', false, () => this.pushPage(SETTINGS_PAGE_DEVICES))
@@ -560,6 +575,50 @@ export struct SettingsScreen {
       .fontColor(INK)
       .padding({ top: LengthMetrics.vp(SETTINGS_SECTION_TOP), bottom: LengthMetrics.vp(NOTICE_BAR_EDGE) })
       .width('100%')
+  }
+
+  @Builder
+  switchCard(icon: Resource, title: string, subtitle: string, on: boolean, changed: (v: boolean) => void) {
+    Row({ space: ROW_GAP }) {
+      Image(icon)
+        .width(BAR_ICON)
+        .height(BAR_ICON)
+        .fillColor(INK)
+        .accessibilityLevel(SKIP_ALL)
+      Column({ space: SETTINGS_SUB_GAP }) {
+        Text(title)
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(NOTICE_NAME_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .width('100%')
+        if (subtitle.length > 0) {
+          Text(subtitle)
+            .fontFamily(brandFont(this.seen, 400))
+            .fontSize(NOTICE_DATE_TYPE)
+            .fontColor(MUTED)
+            .width('100%')
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Toggle({ type: ToggleType.Switch, isOn: on })
+        .selectedColor(ACCENT)
+        .onChange(changed)
+        .accessibilityText(title)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+    .padding({
+      start: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+      end: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+      top: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+      bottom: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+    })
+    .backgroundColor(PLATE)
+    .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+    .borderRadius(CORNER_CARD)
+    .alignItems(VerticalAlign.Center)
   }
 
   @Builder

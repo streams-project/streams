@@ -12,6 +12,7 @@
 import {
   Action,
   DeviceSignInView,
+  DownloadsView,
   DriverCommand,
   DriverEvent,
   NavItem,
@@ -21,6 +22,8 @@ import {
   Screen,
   TitleDetail,
   Track,
+  TransferFile,
+  TransferState,
 } from '../contract/contract';
 
 /** One request. `done` gets a [Reply] or a [NoReply]. */
@@ -264,6 +267,8 @@ export class Seen {
   active: string | null = null;
   /** The words of the interface, with the brand filled in. */
   words: Record<string, string> = {};
+  /** Built-in words carried inside the app for offline cold-start before the server answers. */
+  offlineWords: Record<string, string> = {};
   /** The language those words are in. */
   language: string = '';
   /** True when that language runs right to left: the interface mirrors, the player never does. */
@@ -288,6 +293,10 @@ export class Seen {
   audio: Track[] = [];
   text: Track[] = [];
   unreadNotifications: number = 0;
+  /** The downloads of the profile in use, kept by the core's offline layer. */
+  downloads: DownloadsView | null = null;
+  /** Path to a verified downloaded file currently open for local offline playback. */
+  localPlayback: string | null = null;
 
   /**
    * This, as a second object with the same fields.
@@ -315,6 +324,7 @@ export class Seen {
     made.nav = this.nav;
     made.active = this.active;
     made.words = this.words;
+    made.offlineWords = this.offlineWords;
     made.language = this.language;
     made.rtl = this.rtl;
     made.detail = this.detail;
@@ -329,8 +339,32 @@ export class Seen {
     made.audio = this.audio;
     made.text = this.text;
     made.unreadNotifications = this.unreadNotifications;
+    made.downloads = this.downloads;
+    made.localPlayback = this.localPlayback;
     return made;
   }
+}
+
+/** Space on this device, in bytes: this app's downloads, what is free, and the whole volume. */
+export interface Storage {
+  used: number;
+  free: number;
+  total: number;
+}
+
+/**
+ * Moves files the core asks for, keeps them in app-private storage, checks size and SHA-256
+ * before saying done, and reports device space. Decides nothing: what may be kept and until when
+ * come from the server through the core.
+ */
+export interface Downloads {
+  listen(say: (key: string, state: TransferState, bytes?: number) => void): void;
+  start(key: string, file: TransferFile): void;
+  pause(key: string): void;
+  remove(key: string): void;
+  ready(key: string): Promise<string | null>;
+  storage(): Promise<Storage>;
+  quiet(): void;
 }
 
 /** The system's own sheet for handing words to another app. */
@@ -352,6 +386,7 @@ export interface Shell {
    */
   readonly pictures: Pictures;
   readonly sharing: Sharing;
+  readonly downloads?: Downloads;
 
   /**
    * Called on every change of `seen`, with a fresh object each time (see [Seen.copy]). A screen
@@ -376,4 +411,10 @@ export interface Shell {
   speak(language: string | null): void;
   /** Refresh the unread notification count. */
   refreshNotifications(): void;
+  /** Open a verified local download for playback, calling `onError` if unavailable or expired. */
+  openDownload(key: string, onError: () => void): void;
+  /** Close local offline playback. */
+  closeLocalPlayback(): void;
+  /** Report a local playback failure and close local playback. */
+  onLocalPlaybackError(): void;
 }

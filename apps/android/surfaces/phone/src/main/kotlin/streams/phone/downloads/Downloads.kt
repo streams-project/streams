@@ -169,6 +169,20 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
                 Nothing(words, Modifier.weight(1f).padding(bottom = footHigh), find = if (barItems.isEmpty()) null else ({ shell.go(Address.HOME) }))
                 return@Column
             }
+            if (open == null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    StorageBar(
+                        shell,
+                        seen,
+                        words,
+                        Modifier
+                            .widthIn(max = 760.dp)
+                            .padding(horizontal = edge)
+                            .padding(top = 4.dp, bottom = 8.dp),
+                        framed = true,
+                    )
+                }
+            }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -190,9 +204,6 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
                             else -> asked = held.first().key
                         }
                     }
-                }
-                item(key = "storage") {
-                    StorageBar(shell, seen, words, Modifier.widthIn(max = 760.dp).padding(horizontal = edge).padding(top = 8.dp))
                 }
             }
         }
@@ -385,7 +396,13 @@ private fun Nothing(words: Map<String, String>, modifier: Modifier, find: (() ->
  * squares of 8 under it.
  */
 @Composable
-internal fun StorageBar(shell: Shell, seen: Seen, words: Map<String, String>, modifier: Modifier = Modifier) {
+internal fun StorageBar(
+    shell: Shell,
+    seen: Seen,
+    words: Map<String, String>,
+    modifier: Modifier = Modifier,
+    framed: Boolean = false,
+) {
     val port = shell.downloads ?: return
     // Read again as files come and go, and every hundred megabytes while one is moving.
     val step = seen.saved().sumOf { it.bytes } / 100_000_000
@@ -399,7 +416,18 @@ internal fun StorageBar(shell: Shell, seen: Seen, words: Map<String, String>, mo
         Triple(Accent, seen.brand, found.used),
         Triple(Muted, words["downloads.free"].orEmpty(), found.free),
     )
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    val frame = if (framed) {
+        modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(Plate)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    } else {
+        modifier.fillMaxWidth()
+    }
+    Column(frame, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape((Corner.CHIP / 3).dp)).decoration()) {
             parts.forEach { (ink, _, bytes) ->
                 if (bytes > 0) Box(Modifier.weight(bytes.toFloat() / found.total).fillMaxHeight().background(ink))

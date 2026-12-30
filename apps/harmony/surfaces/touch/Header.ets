@@ -17,7 +17,7 @@ import { SKIP_ALL } from './Heard';
 import {
   ACCENT, argb, BLACK, brandFont, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
 } from './Theme';
-import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN } from './Icons';
+import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_DOWNLOAD } from './Icons';
 import {
   BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_ICON, BELL_COUNT_END, BELL_COUNT_MIN,
   BELL_COUNT_PAD_SIDE, BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET,
@@ -44,9 +44,12 @@ export struct TopBar {
   @Param back: boolean = false;
   @Param unread: number = 0;
   @Param hasBell: boolean = true;
+  @Param hasDownloads: boolean = false;
+  @Param savedCount: number = 0;
   @Param person: Profile | null = null;
   @Event goPerson: () => void = () => {};
   @Event goBack: () => void = () => {};
+  @Event goDownloads: () => void = () => {};
   @Event goBell: () => void = () => {};
 
   build() {
@@ -150,6 +153,47 @@ export struct TopBar {
           .layoutWeight(1)
       }
 
+      if (this.hasDownloads) {
+        Stack() {
+          Image(ICON_DOWNLOAD)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+
+          if (this.savedCount > 0) {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              Text(this.savedCount > 99 ? number(99) + '+' : number(this.savedCount))
+                .fontFamily(brandFont(this.seen, 700))
+                .fontSize(BELL_COUNT_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(INK)
+                .textAlign(TextAlign.Center)
+                .constraintSize({ minWidth: BELL_COUNT_MIN, minHeight: BELL_COUNT_MIN })
+                .backgroundColor(ACCENT)
+                .borderRadius(round(CORNER_BUTTON, BELL_COUNT_MIN))
+                .padding({
+                  start: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
+                  end: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
+                  top: LengthMetrics.vp(BELL_COUNT_PAD_TOP),
+                  bottom: LengthMetrics.vp(BELL_COUNT_PAD_TOP),
+                })
+                .maxLines(1)
+                .margin({ top: LengthMetrics.vp(BELL_COUNT_TOP), end: LengthMetrics.vp(BELL_COUNT_END) })
+                .accessibilityLevel(SKIP_ALL)
+            }
+            .width('100%')
+            .height('100%')
+            .accessibilityLevel(SKIP_ALL)
+          }
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .onClick(() => this.goDownloads())
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'downloads.title'))
+      }
+
       if (this.hasBell) {
         Stack() {
           Image(ICON_BELL)
@@ -192,7 +236,7 @@ export struct TopBar {
         .accessibilityText(this.bellSays())
       }
 
-      if (this.hasBell) {
+      if (this.hasBell || this.hasDownloads) {
         Stack().width(BAR_BOX_GAP)
       }
     }

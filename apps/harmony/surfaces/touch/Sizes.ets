@@ -21,7 +21,10 @@ import {
   P_CHIP_HEIGHT, P_CHIP_OUTLINE_HEIGHT, P_CHIP_ROW_HEIGHT, P_CONTINUE_DIVIDER_HEIGHT,
   P_CONTINUE_DIVIDER_WIDTH, P_CONTINUE_FOOT_HEIGHT, P_CONTINUE_ICON_INFO, P_CONTINUE_ICON_MORE,
   P_CONTINUE_PLAY_DISC, P_CONTINUE_PLAY_ICON, P_CONTINUE_PROGRESS_PAD_TOP,
-  P_CONTINUE_PROGRESS_PAD_X, P_EPISODE_LENGTH_SIZE, P_EPISODE_OVERVIEW_LINE,
+  P_CONTINUE_PROGRESS_PAD_X, P_DOWNLOADS_CARD_EDGE, P_DOWNLOADS_CARD_GAP,
+  P_DOWNLOADS_CARD_GAP_BELOW, P_DOWNLOADS_CARD_HELP_SIZE, P_DOWNLOADS_CARD_ICON,
+  P_DOWNLOADS_CARD_ICON_GAP, P_DOWNLOADS_CARD_PAD_X, P_DOWNLOADS_CARD_PAD_Y,
+  P_DOWNLOADS_CARD_TITLE_SIZE, P_EPISODE_LENGTH_SIZE, P_EPISODE_OVERVIEW_LINE,
   P_EPISODE_OVERVIEW_SIZE, P_EPISODE_OVERVIEW_TOP, P_EPISODE_TITLE_SIZE, P_LIKED_SHARE_GAP,
   P_LIKED_SHARE_HEIGHT, P_LIKED_SHARE_ICON, P_LIKED_SHARE_TEXT_SIZE, P_MINE_AVATAR_CORNER,
   P_MINE_AVATAR_SIZE, P_MINE_CARET_GAP, P_MINE_CARET_SIZE, P_MINE_HEADER_EDGE, P_MINE_HEADER_GAP,
@@ -781,3 +784,72 @@ export const SETTINGS_ROW_PAD_X: number = 14;
 export const SETTINGS_ROW_PAD_Y: number = 12;
 export const SETTINGS_SUB_GAP: number = 5;
 export const NETWORK_ICON: number = 64;
+
+// ---------------------------------------------------------------------------------------------
+// Downloads page, personal tab Downloads card, Title SaveButton / SaveArrow, and offline pill.
+
+/** Personal tab Downloads card tokens from `platform/tokens/phone.json` (`mine/Mine.kt:327-395`). */
+export const DOWNLOADS_CARD_EDGE: number = P_DOWNLOADS_CARD_EDGE;
+export const DOWNLOADS_CARD_PAD_X: number = P_DOWNLOADS_CARD_PAD_X;
+export const DOWNLOADS_CARD_PAD_Y: number = P_DOWNLOADS_CARD_PAD_Y;
+export const DOWNLOADS_CARD_GAP: number = P_DOWNLOADS_CARD_GAP;
+export const DOWNLOADS_CARD_ICON: number = P_DOWNLOADS_CARD_ICON;
+export const DOWNLOADS_CARD_ICON_GAP: number = P_DOWNLOADS_CARD_ICON_GAP;
+export const DOWNLOADS_CARD_TITLE_TYPE: number = P_DOWNLOADS_CARD_TITLE_SIZE;
+export const DOWNLOADS_CARD_HELP_TYPE: number = P_DOWNLOADS_CARD_HELP_SIZE;
+export const DOWNLOADS_CARD_GAP_BELOW: number = P_DOWNLOADS_CARD_GAP_BELOW;
+
+/** Downloads count badge and indented help text on personal tab. `mine/Mine.kt:360-395`. */
+export const DOWNLOADS_CARD_HELP_INDENT: number = 34;
+export const DOWNLOADS_CARD_COUNT_PAD_X: number = 8;
+export const DOWNLOADS_CARD_COUNT_PAD_Y: number = 2;
+export const DOWNLOADS_CARD_COUNT_TYPE: number = 12;
+export const MINE_LIST_TOP: number = 10;
+
+/** Downloads screen rows, thumbnails, play disc, checkbox, notices, empty state, and storage bar.
+ * `downloads/Downloads.kt:120-430`. */
+export const DOWNLOAD_ROW_GAP: number = 16;
+export const DOWNLOAD_LIST_TOP: number = 8;
+export const DOWNLOAD_ROW_MAX: number = 760;
+export const DOWNLOAD_THUMB_WIDE: number = 130;
+export const DOWNLOAD_THUMB_HIGH: number = 80;
+export const DOWNLOAD_PLAY_DISC: number = 36;
+export const DOWNLOAD_PLAY_ICON: number = 16;
+export const DOWNLOAD_PLAY_EDGE: number = 1.5;
+export const DOWNLOAD_TEXT_GAP: number = 3;
+export const DOWNLOAD_TITLE_TYPE: number = 14;
+export const DOWNLOAD_TITLE_LINE: number = 18;
+export const DOWNLOAD_META_TYPE: number = 12;
+export const DOWNLOAD_META_LINE: number = 15;
+export const DOWNLOAD_PICK_BOX: number = 24;
+export const DOWNLOAD_PICK_ICON: number = 14;
+export const DOWNLOAD_DELETE_MAX: number = 480;
+export const DOWNLOAD_EMPTY_CIRCLE: number = 120;
+export const DOWNLOAD_EMPTY_ICON: number = 56;
+export const DOWNLOAD_EMPTY_PAD: number = 32;
+export const DOWNLOAD_EMPTY_GAP: number = 24;
+export const DOWNLOAD_EMPTY_TITLE_TYPE: number = 20;
+export const DOWNLOAD_EMPTY_HELP_LINE: number = 21;
+export const DOWNLOAD_NOTICE_PAD_Y: number = 12;
+export const DOWNLOAD_NOTICE_LINE: number = 19;
+export const STORAGE_BAR_HIGH: number = 12;
+export const STORAGE_BAR_CORNER: number = 4;
+export const STORAGE_DOT: number = 8;
+export const STORAGE_DOT_GAP: number = 4;
+export const STORAGE_TEXT_TYPE: number = 13;
+export const STORAGE_CARD_PAD_X: number = 16;
+export const STORAGE_CARD_PAD_Y: number = 14;
+
+/** Download progress ring stroke and icon sizes. `downloads/Parts.kt:115-145`, `title/Save.kt:70-95`. */
+export const DOWNLOAD_RING_STROKE: number = 2;
+export const DOWNLOAD_RING_INNER_SHARE: number = 0.54;
+export const DOWNLOAD_SAVE_ICON: number = 22;
+export const DOWNLOAD_SAVE_TOP: number = 8;
+
+/** Cold-start offline Downloads pill on waiting/door screen. `app/Root.kt:170-190`. */
+export const OFFLINE_PILL_BOTTOM: number = 24;
+export const OFFLINE_PILL_PAD_X: number = 20;
+export const OFFLINE_PILL_PAD_Y: number = 12;
+export const OFFLINE_PILL_GAP: number = 10;
+export const OFFLINE_PILL_ICON: number = 20;
+export const OFFLINE_PILL_TYPE: number = 15;

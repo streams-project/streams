@@ -9,21 +9,30 @@
 // by `Watch.ets` from `watch/Watch.kt` and `tv/watch/Moments.kt`.
 //
 // The opening, connection failure and utility routes are drawn by Problem.
+import { LengthMetrics } from '@kit.ArkUI';
 import { ADDRESS } from '../../contract/contract';
 import { Seen, Shell } from '../../ports/Ports';
 import { ActivateScreen, DoorScreen, SignInScreen } from './Door';
+import { DownloadsScreen, LocalWatch } from './Downloads';
+import { SKIP_ALL } from './Heard';
 import { HelpScreen } from './Help';
 import { Home } from './Home';
+import { ICON_DOWNLOAD } from './Icons';
 import { ProblemScreen, WaitingScreen } from './Problem';
 import { Gate } from './Gate';
 import { SearchScreen } from './Search';
 import { SettingsScreen } from './Settings';
 import { NotificationsScreen } from './Notifications';
+import {
+  HAIRLINE, OFFLINE_PILL_BOTTOM, OFFLINE_PILL_GAP, OFFLINE_PILL_ICON, OFFLINE_PILL_PAD_X,
+  OFFLINE_PILL_PAD_Y, OFFLINE_PILL_TYPE,
+} from './Sizes';
 import { Title } from './Title';
 import { Watch } from './Watch';
 import { Speaking, word } from './Words';
 import {
-  BACK, BRAND_FONT_400, BRAND_FONT_500, BRAND_FONT_600, BRAND_FONT_700, BRAND_FONT_800,
+  argb, BACK, BRAND_FONT_400, BRAND_FONT_500, BRAND_FONT_600, BRAND_FONT_700, BRAND_FONT_800,
+  brandFont, CORNER_BUTTON, INK, PLATE, round,
 } from './Theme';
 
 @ComponentV2
@@ -46,6 +55,7 @@ export struct Root {
   /** The window, in vp, measured rather than asked of a display. */
   @Local wide: number = 0;
   @Local high: number = 0;
+  @Local downloadsOpen: boolean = false;
 
   aboutToAppear(): void {
     try {
@@ -70,7 +80,62 @@ export struct Root {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.wide > 0) {
-        this.screen()
+        if (this.seen.localPlayback !== null) {
+          LocalWatch({
+            shell: this.shell,
+            seen: this.seen,
+            path: this.seen.localPlayback,
+            topInset: this.topInset,
+          })
+        } else if (this.downloadsOpen) {
+          DownloadsScreen({
+            shell: this.shell,
+            seen: this.seen,
+            pictures: this.shell.pictures,
+            offline: this.isOfflineDoor(),
+            topInset: this.topInset,
+            bottomInset: this.bottomInset,
+            onBack: () => {
+              this.downloadsOpen = false;
+            },
+          })
+        } else {
+          this.screen()
+          if (this.canBrowseDownloads() && this.isOfflineDoor()) {
+            Stack({ alignContent: Alignment.Bottom }) {
+              Row({ space: OFFLINE_PILL_GAP }) {
+                Image(ICON_DOWNLOAD)
+                  .width(OFFLINE_PILL_ICON)
+                  .height(OFFLINE_PILL_ICON)
+                  .fillColor(INK)
+                  .accessibilityLevel(SKIP_ALL)
+                Text(word(this.seen, 'downloads.title'))
+                  .fontFamily(brandFont(this.seen, 600))
+                  .fontSize(OFFLINE_PILL_TYPE)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(INK)
+              }
+              .padding({
+                start: LengthMetrics.vp(OFFLINE_PILL_PAD_X),
+                end: LengthMetrics.vp(OFFLINE_PILL_PAD_X),
+                top: LengthMetrics.vp(OFFLINE_PILL_PAD_Y),
+                bottom: LengthMetrics.vp(OFFLINE_PILL_PAD_Y),
+              })
+              .margin({ bottom: LengthMetrics.vp(OFFLINE_PILL_BOTTOM + this.bottomInset) })
+              .backgroundColor(PLATE)
+              .border({ width: HAIRLINE, color: argb(INK, 0.18) })
+              .borderRadius(round(CORNER_BUTTON, OFFLINE_PILL_PAD_X + OFFLINE_PILL_PAD_Y * 2))
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                this.downloadsOpen = true;
+              })
+              .accessibilityGroup(true)
+            }
+            .width('100%')
+            .height('100%')
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
+        }
       }
     }
     .width('100%')
@@ -184,6 +249,10 @@ export struct Root {
         screenHigh: this.high,
         topInset: this.topInset,
         bottomInset: this.bottomInset,
+        hasDownloads: this.canBrowseDownloads(),
+        openDownloads: () => {
+          this.downloadsOpen = true;
+        },
       })
     } else {
       ProblemScreen({
@@ -193,6 +262,15 @@ export struct Root {
         act: () => this.shell.go(ADDRESS.HOME),
       })
     }
+  }
+
+  private canBrowseDownloads(): boolean {
+    return this.shell.downloads !== undefined && this.seen.active !== null && this.seen.active.length > 0;
+  }
+
+  private isOfflineDoor(): boolean {
+    const t = this.target();
+    return t === '' || t === 'wait' || t === 'start';
   }
 
   private target(): string {

@@ -4,8 +4,8 @@
 // dynamic deserialization. Driven by `wire.ts` (generated tables from `contract.descriptor.binpb`).
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
-  Account, AvatarSets, DeviceDecision, DeviceList, ErrorBody, Hello, HelpArticle, HelpHome,
-  HelpPolicy, LanguageList, More, Nav, NotificationCount, Notifications, PinSet, Profile,
+  Account, AvatarSets, DeviceDecision, DeviceList, DownloadOffer, ErrorBody, Hello, HelpArticle,
+  HelpHome, HelpPolicy, LanguageList, More, Nav, NotificationCount, Notifications, PinSet, Profile,
   ProfileCreate, ProfileGate, ProfileList, ProfileSettings, ProfileUpdate, RecoveryFinish,
   RecoveryStart, Screen, Season, SignUp, Strings, SubtitleBody, SubtitleList, Suggestions,
   TitleDetail,
@@ -43,6 +43,10 @@ export function readNav(body: ArrayBuffer): Nav | null {
 
 export function readTitle(body: ArrayBuffer): TitleDetail | null {
   return read<TitleDetail>('contract.v1.TitleDetail', body);
+}
+
+export function readDownloadOffer(body: ArrayBuffer): DownloadOffer | null {
+  return read<DownloadOffer>('contract.v1.DownloadOffer', body);
 }
 
 export function readSeason(body: ArrayBuffer): Season | null {

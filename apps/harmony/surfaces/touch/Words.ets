@@ -21,16 +21,20 @@ export class Speaking {
 
   /** Both, from the words a run has read. The root screen calls this once per change. */
   static read(seen: Seen): void {
-    const digits = seen.words['language.digits'];
+    const digits = seen.words['language.digits'] ?? seen.offlineWords['language.digits'];
     Speaking.digits = digits === undefined || digits.length === 0 ? 'latn' : digits;
     Speaking.code = seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
   }
 }
 
-/** One word of the interface, or nothing. */
+/** One word of the interface, falling back to built-in offline words, or nothing. */
 export function word(seen: Seen, key: string): string {
   const found = seen.words[key];
-  return found === undefined ? '' : found;
+  if (found !== undefined && found.length > 0) {
+    return found;
+  }
+  const builtIn = seen.offlineWords[key];
+  return builtIn === undefined ? '' : builtIn;
 }
 
 /** A number as the interface's language writes it. `Theme.kt:89-97`. */

@@ -13,12 +13,13 @@
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
-import { Episode, Season, SeasonSummary, Tile, TitleDetail } from '../../contract/contract';
+import { DownloadView, Episode, Season, SeasonSummary, Tile, TitleDetail } from '../../contract/contract';
 import { commandAction, listCommand, rateCommand, remindCommand } from '../../contract/effects';
-import { good, readSeason } from '../../contract/read';
+import { good, readDownloadOffer, readSeason } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { BarAtFoot, phoneBar } from './BottomBar';
 import { AgeTicket } from './AgeTicket';
+import { DownloadArrow, DownloadButton, DownloadSheet } from './Downloads';
 import { Art } from './Pictures';
 import { isSeriesKey, logo, tall, titleAddress, watchAddress, wide } from './Pick';
 import { counted, dayWords, fill, number, word } from './Words';
@@ -34,7 +35,8 @@ import {
   ICON_THUMB_UP, ICON_THUMB_UP_FILLED,
 } from './Icons';
 import {
-  BAR_BOX, BAR_ICON, BAR_ROOM, CHIP_CARET, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
+  BAR_BOX, BAR_BOX_EDGE, BAR_ICON, BAR_ROOM, CHIP_CARET,
+  EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
   EPISODE_LENGTH_TOP, EPISODE_LENGTH_TYPE, EPISODE_NAME_LINE, EPISODE_NAME_TYPE,
   EPISODE_RING, EPISODE_RING_EDGE, EPISODE_RING_ICON, EPISODE_ROW_GAP, EPISODE_TEXT_LINE,
   EPISODE_TEXT_LINES, EPISODE_TEXT_TOP, EPISODE_TEXT_TYPE, EPISODES_EDGE, HAIRLINE, MORE_ACROSS,
@@ -74,21 +76,28 @@ export struct Title {
   @Local seasonNumber: number = 0;
   @Local season: Season | null = null;
   @Local seasonSheet: boolean = false;
+  @Local canDownload: boolean = false;
+  @Local saveEpisode: Episode | null = null;
+  @Local saveSeason: number = 0;
+  @Local downloadSheetItem: DownloadView | null = null;
 
   aboutToAppear(): void {
     this.settle();
   }
 
-  /** The route moved to another title under this page. */
+  /** The route moved to another title under this page, or downloads list arrived. */
   @Monitor('seen')
   stepped(): void {
     const data = this.data();
     if (data !== null && data.title !== this.lastTitle) {
       this.settle();
+    } else if (data !== null && !this.probedDownloadsReady && this.shell.downloads !== undefined && this.seen.downloads !== null) {
+      this.probeDownload(data);
     }
   }
 
   private lastTitle: string = '';
+  private probedDownloadsReady: boolean = false;
 
   private settle(): void {
     const data = this.data();
@@ -103,10 +112,55 @@ export struct Title {
     this.synopsisOpen = false;
     this.moreOpen = false;
     this.season = null;
+    this.canDownload = false;
+    this.saveEpisode = null;
+    this.saveSeason = 0;
+    this.downloadSheetItem = null;
     const seasons = data.seasons;
     this.seasonNumber = seasons !== undefined && seasons.length > 0 ? seasons[0].number : 0;
     if (this.seasonNumber > 0) {
       this.readSeason(this.seasonNumber);
+    }
+    this.probeDownload(data);
+  }
+
+  private probeDownload(data: TitleDetail): void {
+    this.probedDownloadsReady = this.shell.downloads !== undefined && this.seen.downloads !== null;
+    if (!this.probedDownloadsReady) {
+      this.canDownload = false;
+      return;
+    }
+    const titleKey = data.title;
+    const path = titleKey.replace(':', '/');
+    this.shell.ask('/v1/titles/' + path + '/download', (status: number, body: ArrayBuffer): void => {
+      if (this.lastTitle !== titleKey) {
+        return;
+      }
+      if (good(status)) {
+        const offer = readDownloadOffer(body);
+        this.canDownload = offer !== null && offer.total_bytes !== undefined;
+      } else {
+        this.canDownload = false;
+      }
+    });
+    if (isSeriesKey(titleKey)) {
+      const next = data.resume?.episode;
+      const targetSeason = next?.season ?? (data.seasons !== undefined && data.seasons.length > 0 ? data.seasons[0].number : 0);
+      if (targetSeason > 0) {
+        this.shell.ask('/v1/titles/' + path + '/seasons/' + targetSeason.toString(), (status: number, body: ArrayBuffer): void => {
+          if (this.lastTitle !== titleKey || !good(status)) {
+            return;
+          }
+          const read = readSeason(body);
+          if (read !== null && read.episodes.length > 0) {
+            const match = next !== undefined
+              ? read.episodes.find((ep: Episode) => ep.number === next.episode)
+              : read.episodes[0];
+            this.saveEpisode = match ?? read.episodes[0];
+            this.saveSeason = targetSeason;
+          }
+        });
+      }
     }
   }
 
@@ -173,13 +227,28 @@ export struct Title {
           this.moreOpen = false;
         } })
       }
+      if (this.downloadSheetItem !== null) {
+        DownloadSheet({
+          shell: this.shell,
+          seen: this.seen,
+          item: this.downloadSheetItem,
+          play: () => {
+            if (this.downloadSheetItem !== null) {
+              this.shell.openDownload(this.downloadSheetItem.key, () => {});
+            }
+          },
+          close: () => {
+            this.downloadSheetItem = null;
+          },
+        })
+      }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
   }
 
-  /** The pinned bar: back arrow at the start, matching the Android phone reference. */
+  /** The pinned bar: back arrow at the start, matching Android and iPhone. */
   @Builder
   bar() {
     Row() {
@@ -187,7 +256,7 @@ export struct Title {
     }
     .width('100%')
     .height(TITLE_BAR)
-    .padding({ start: LengthMetrics.vp(4), end: LengthMetrics.vp(4) })
+    .padding({ start: LengthMetrics.vp(BAR_BOX_EDGE), end: LengthMetrics.vp(BAR_BOX_EDGE) })
     .alignItems(VerticalAlign.Center)
   }
 
@@ -252,6 +321,18 @@ export struct Title {
         this.coming(data)
       } else {
         this.playButton(data)
+        if (this.canDownload && (!isSeriesKey(data.title) || (this.saveEpisode !== null && this.saveSeason > 0))) {
+          DownloadButton({
+            shell: this.shell,
+            seen: this.seen,
+            data: data,
+            episode: isSeriesKey(data.title) ? this.saveEpisode : null,
+            season: isSeriesKey(data.title) ? this.saveSeason : 0,
+            openSheet: (item: DownloadView) => {
+              this.downloadSheetItem = item;
+            },
+          })
+        }
       }
 
       this.synopsis(data)
@@ -844,6 +925,19 @@ export struct Title {
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
+
+        if (this.canDownload && this.seasonNumber > 0) {
+          DownloadArrow({
+            shell: this.shell,
+            seen: this.seen,
+            data: data,
+            season: this.seasonNumber,
+            episode: episode,
+            openSheet: (item: DownloadView) => {
+              this.downloadSheetItem = item;
+            },
+          })
+        }
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)

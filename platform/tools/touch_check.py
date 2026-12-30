@@ -720,13 +720,7 @@ AN_ICON = re.compile(r"^export const (ICON_[A-Z0-9_]*): Resource = \$r\('app\.me
 # Icons this family names and no screen here draws yet, each with the screen that would. The set
 # is exact: an icon that stops being drawn fails this, and writing the screen that draws one fails
 # it too, which is how the list cannot outlive the gap.
-NOT_YET_DRAWN = {
-    # `downloads/Downloads.kt:163`, `mine/Mine.kt:248`, `browse/Home.kt:433`, `app/Root.kt:169`:
-    # offline downloads UI has no HarmonyOS screen yet.
-    "ICON_DOWNLOAD",
-    # `downloads/Downloads.kt:249`: delete saved download control.
-    "ICON_ERASE",
-}
+NOT_YET_DRAWN: set[str] = set()
 
 
 def suite_icons() -> None:

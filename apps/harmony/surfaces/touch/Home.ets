@@ -24,23 +24,29 @@ import { Billboard } from './Billboard';
 import { ProfileMenu } from './ProfileMenu';
 import { PopularCard } from './PopularCard';
 import { BarAtFoot, phoneBar } from './BottomBar';
+import { savedItems } from './Downloads';
 import { Chip, ChipRow, TopBar } from './Header';
+import { ICON_DOWNLOAD, ICON_ONWARD } from './Icons';
 import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
 import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
-import { word } from './Words';
+import { word, number } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  argb, BACK, brandFont, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED,
-  PLATE, RAISED, round,
+  ACCENT, argb, BACK, brandFont, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK,
+  MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
   AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
-  HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TITLE_BODY_EDGE, TOP_BAR, WIDE_BUTTON_GAP,
-  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  DOWNLOAD_ROW_MAX, DOWNLOADS_CARD_COUNT_PAD_X, DOWNLOADS_CARD_COUNT_PAD_Y,
+  DOWNLOADS_CARD_COUNT_TYPE, DOWNLOADS_CARD_EDGE, DOWNLOADS_CARD_GAP, DOWNLOADS_CARD_GAP_BELOW,
+  DOWNLOADS_CARD_HELP_INDENT, DOWNLOADS_CARD_HELP_TYPE, DOWNLOADS_CARD_ICON,
+  DOWNLOADS_CARD_ICON_GAP, DOWNLOADS_CARD_PAD_X, DOWNLOADS_CARD_PAD_Y, DOWNLOADS_CARD_TITLE_TYPE,
+  HAIRLINE, MINE_LIST_TOP, ROW_NAME_TYPE, ROW_SEE_ALL_ICON, ROW_START, TINT_HIGH, TINT_MS,
+  TITLE_BODY_EDGE, TOP_BAR, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 /** The pages the chips offer, in the reference's order. `browse/Home.kt:82`. */
@@ -55,6 +61,8 @@ export struct Home {
   @Require @Param screenHigh: number;
   @Param topInset: number = 0;
   @Param bottomInset: number = 0;
+  @Param hasDownloads: boolean = false;
+  @Event openDownloads: () => void = () => {};
 
   /** Every section the page can reach: the answer's, plus every part read since. */
   @Local sections: Section[] = [];
@@ -234,8 +242,14 @@ export struct Home {
           }
         }
         if (this.onMine()) {
-          ListItem() {
-            Stack().height(TITLE_BODY_EDGE)
+          if (this.hasDownloads) {
+            ListItem() {
+              this.downloadsCard()
+            }
+          } else {
+            ListItem() {
+              Stack().height(TITLE_BODY_EDGE)
+            }
           }
         }
         if (this.onPopular()) {
@@ -338,9 +352,12 @@ export struct Home {
           person: this.onMine() ? this.person() : null,
           back: !this.onHome() && !this.onMine(),
           hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
+          hasDownloads: (this.onHome() || this.onMine()) && this.hasDownloads,
+          savedCount: savedItems(this.seen).length,
           goPerson: () => { this.profileOpen = true; },
           unread: this.seen.unreadNotifications,
           goBack: () => this.shell.back(),
+          goDownloads: () => this.openDownloads(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
         })
         if (!this.onMine() && (!this.onPopular() || this.rowList.length > 0)) {
@@ -398,6 +415,83 @@ export struct Home {
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
+  }
+
+  @Builder
+  downloadsCard() {
+    Column() {
+      Column({ space: DOWNLOADS_CARD_GAP }) {
+        Row({ space: DOWNLOADS_CARD_ICON_GAP }) {
+          Image(ICON_DOWNLOAD)
+            .width(DOWNLOADS_CARD_ICON)
+            .height(DOWNLOADS_CARD_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+          Text(word(this.seen, 'downloads.title'))
+            .fontFamily(brandFont(this.seen, 700))
+            .fontSize(DOWNLOADS_CARD_TITLE_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (savedItems(this.seen).length > 0) {
+            Text(number(savedItems(this.seen).length))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(DOWNLOADS_CARD_COUNT_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .backgroundColor(ACCENT)
+              .borderRadius(round(CORNER_BUTTON, DOWNLOADS_CARD_ICON))
+              .padding({
+                start: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_X),
+                end: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_X),
+                top: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_Y),
+                bottom: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_Y),
+              })
+          }
+          Image(ICON_ONWARD)
+            .width(ROW_SEE_ALL_ICON)
+            .height(ROW_SEE_ALL_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Text(word(this.seen, 'downloads.help'))
+          .fontFamily(brandFont(this.seen, 400))
+          .fontSize(DOWNLOADS_CARD_HELP_TYPE)
+          .fontColor(MUTED)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .padding({ start: LengthMetrics.vp(DOWNLOADS_CARD_HELP_INDENT) })
+      }
+      .constraintSize({ maxWidth: DOWNLOAD_ROW_MAX })
+      .width('100%')
+      .padding({
+        start: LengthMetrics.vp(DOWNLOADS_CARD_PAD_X),
+        end: LengthMetrics.vp(DOWNLOADS_CARD_PAD_X),
+        top: LengthMetrics.vp(DOWNLOADS_CARD_PAD_Y),
+        bottom: LengthMetrics.vp(DOWNLOADS_CARD_PAD_Y),
+      })
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.14) })
+      .borderRadius(CORNER_CARD)
+      .alignItems(HorizontalAlign.Start)
+      .onClick(() => this.openDownloads())
+      .focusable(true)
+      .accessibilityGroup(true)
+    }
+    .width('100%')
+    .padding({
+      start: LengthMetrics.vp(DOWNLOADS_CARD_EDGE),
+      end: LengthMetrics.vp(DOWNLOADS_CARD_EDGE),
+      top: LengthMetrics.vp(MINE_LIST_TOP),
+      bottom: LengthMetrics.vp(DOWNLOADS_CARD_GAP_BELOW),
+    })
+    .alignItems(HorizontalAlign.Center)
   }
 
   @Builder
