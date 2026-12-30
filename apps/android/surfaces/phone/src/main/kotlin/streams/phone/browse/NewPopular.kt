@@ -383,7 +383,8 @@ private fun NewPopularCard(
     val reminded = remindOverride ?: detail?.reminderSet ?: false
 
     val availableFrom = detail?.takeIf { it.hasAvailableFrom() }?.availableFrom?.text
-    val artUrl = wide(tile.imagesList) ?: tall(tile.imagesList)
+    val cardWidePx = with(LocalDensity.current) { minOf(640.dp, androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - pageEdge().dp * 2).roundToPx() }
+    val artUrl = wide(tile.imagesList, cardWidePx) ?: tall(tile.imagesList, cardWidePx)
     val logoUrl = (detail?.imagesList ?: tile.imagesList)
         .firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url?.takeIf { it.isNotBlank() }
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }

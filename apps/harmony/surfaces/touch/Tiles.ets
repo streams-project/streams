@@ -116,7 +116,7 @@ export struct TileCard {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Art({
-        url: tall(this.tile.images),
+        url: tall(this.tile.images, this.getUIContext().vp2px(TILE_WIDE)),
         wide: TILE_WIDE,
         high: TILE_HIGH,
         pictures: this.pictures,
@@ -242,7 +242,7 @@ export struct ContinueCard {
     Column() {
       Stack({ alignContent: Alignment.Center }) {
         Art({
-          url: tall(this.tile.images),
+          url: tall(this.tile.images, this.getUIContext().vp2px(TILE_WIDE)),
           wide: TILE_WIDE,
           high: CONTINUE_HIGH,
           pictures: this.pictures,

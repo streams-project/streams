@@ -178,7 +178,7 @@ export function Notifications(props: { shell: Shell }) {
           <For each={visible()}>
             {(item: NoticeItem, idx: () => number) => {
               const focused = () => windowStart() + idx() === at();
-              const stillUrl = () => wide(item.tile.images) ?? "";
+              const stillUrl = () => wide(item.tile.images, L.stillWide) ?? "";
               return (
                 <group translation={[SUB_EDGE, idx() * L.step]}>
                   {/* Full-width rounded card plate matching Android TV (`NoticesView.java`) and Apple TV (`Notices.swift`). */}

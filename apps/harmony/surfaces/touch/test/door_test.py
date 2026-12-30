@@ -254,7 +254,7 @@ def suite_wiring() -> None:
         "DoorMark({" in door_text
         and "says: this.seen.brand" in door_text
         and "/mark.svg" in door_text
-        and "bare(images) ?? tall(images) ?? wide(images)" in door_text
+        and "bare(images, widthPx) ?? tall(images, widthPx) ?? wide(images, widthPx)" in door_text
         and "accountsRequired" not in door_text
         and "ADDRESS.HOME" not in door_text,
     )

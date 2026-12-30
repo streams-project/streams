@@ -632,7 +632,7 @@ fun SearchScreen(
                                     .clickable { shell.go(titleAddress(tile.title)) }
                                     .says(tile.name),
                             ) {
-                                Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
+                                Art(tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
                             }
                         }
                     }
@@ -697,7 +697,7 @@ private fun RecommendedSearchRow(
                     .background(Raised),
             ) {
                 Art(
-                    wide(tile.imagesList),
+                    wide(tile.imagesList, with(LocalDensity.current) { PREQUERY_THUMB_WIDE.roundToPx() }),
                     Modifier.fillMaxSize(),
                     PREQUERY_THUMB_WIDE,
                     PREQUERY_THUMB_HIGH,

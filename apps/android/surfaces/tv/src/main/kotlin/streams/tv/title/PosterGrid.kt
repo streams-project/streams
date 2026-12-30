@@ -50,7 +50,9 @@ fun gridMove(at: Int, word: Word, last: Int): Int = when (word) {
 @Composable
 fun PosterGrid(tiles: List<Tile>, focus: Int, left: Int, top: Int, words: Map<String, String> = keptWords) {
     val line = maxOf(focus, 0) / POSTERS_ACROSS
-    val step = with(LocalDensity.current) { (HIGH + GAP_Y).ref.toPx() }
+    val density = LocalDensity.current
+    val step = with(density) { (HIGH + GAP_Y).ref.toPx() }
+    val posterWidePx = with(density) { WIDE.ref.roundToPx() }
     val moved by animateFloatAsState(line.toFloat(), tween(MOVE_MS, easing = Glide), label = "grid")
     val shape = shapeOf(Round.card)
     Box(Modifier.offset(0.ref, top.ref).fillMaxWidth().height((1080 - top).ref).clipToBounds()) {
@@ -68,7 +70,7 @@ fun PosterGrid(tiles: List<Tile>, focus: Int, left: Int, top: Int, words: Map<St
                                 .says(tile.name, index == focus),
                         ) {
                             Art(
-                                tall(tile.imagesList),
+                                tall(tile.imagesList, posterWidePx),
                                 Modifier.fillMaxSize(),
                                 WIDE.ref,
                                 HIGH.ref,

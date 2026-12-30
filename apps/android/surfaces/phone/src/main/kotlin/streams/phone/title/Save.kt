@@ -71,6 +71,7 @@ internal fun SaveButton(shell: Shell, seen: Seen, data: TitleDetail) {
     val which = here?.let { EpisodeRef.newBuilder().setSeason(season!!).setEpisode(it.number).build() }
     val held = seen.savedOf(data.title, which)
     var open by remember { mutableStateOf(false) }
+    val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 130.dp.roundToPx() }
     val label = when {
         held == null && which != null -> words["downloads.episode"].orEmpty().fill("episode", episodeMark(which))
         held == null -> words["player.download"].orEmpty()
@@ -85,7 +86,7 @@ internal fun SaveButton(shell: Shell, seen: Seen, data: TitleDetail) {
             .clip(RoundedCornerShape(Corner.BUTTON.dp))
             .background(Raised)
             .clickable {
-                if (held != null) open = true else shell.act(ActionDownload(DownloadOp.DOWNLOAD_OP_ADD, data.title, which, cardOf(data, here)))
+                if (held != null) open = true else shell.act(ActionDownload(DownloadOp.DOWNLOAD_OP_ADD, data.title, which, cardOf(data, here, thumbPx)))
             }
             .saysItsWords()
             .padding(horizontal = 16.dp),
@@ -105,11 +106,12 @@ internal fun SaveArrow(shell: Shell, seen: Seen, data: TitleDetail, season: Int,
     val which = EpisodeRef.newBuilder().setSeason(season).setEpisode(episode.number).build()
     val held: DownloadView? = seen.savedOf(data.title, which)
     var open by remember { mutableStateOf(false) }
+    val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 130.dp.roundToPx() }
     Box(
         Modifier
             .size(48.dp)
             .clickable {
-                if (held != null) open = true else shell.act(ActionDownload(DownloadOp.DOWNLOAD_OP_ADD, data.title, which, cardOf(data, episode)))
+                if (held != null) open = true else shell.act(ActionDownload(DownloadOp.DOWNLOAD_OP_ADD, data.title, which, cardOf(data, episode, thumbPx)))
             }
             .says(words["downloads.episode"].orEmpty().fill("episode", episodeMark(which)), held?.stateWords(words).orEmpty()),
         contentAlignment = Alignment.Center,

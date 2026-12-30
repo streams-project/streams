@@ -175,7 +175,7 @@ function TitleSummary(props: {
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-      <Show when={wide(props.held.images)} keyed>
+      <Show when={wide(props.held.images, SCREEN_WIDE)} keyed>
         {(url: string) => (
           <poster
             width={SCREEN_WIDE}

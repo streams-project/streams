@@ -10,11 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.v1.NotificationRead
 import streams.ports.titleKey
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.ref
 import streams.shared.titleAddress
 import streams.tv.notifications.Notices
 import streams.tv.notifications.NoticesView
@@ -46,10 +48,12 @@ fun NoticesPage(shell: Shell, seen: Seen) {
     var feed by remember { mutableStateOf(spot.feed()) }
     var reading by remember { mutableStateOf(false) }
 
+    val stillWidePx = with(LocalDensity.current) { 459.ref.roundToPx() }
+
     // The first page. Keyed on the profile, so a change of viewer reads that viewer's feed.
     LaunchedEffect(seen.active) {
         val body = shell.read(FEED)
-        if (body != null) feed = Notices.read(body)
+        if (body != null) feed = Notices.read(body, stillWidePx)
     }
     // The rest of it. A remote has no moment where a line comes into view, so the read hangs off
     // where the focus is: `Spot.wantsMore()` carries the reach and its derivation.
@@ -60,7 +64,7 @@ fun NoticesPage(shell: Shell, seen: Seen) {
         reading = true
         try {
             val body = shell.read("$FEED?cursor=$cursor")
-            if (body != null) feed = feed.and(Notices.read(body))
+            if (body != null) feed = feed.and(Notices.read(body, stillWidePx))
         } finally {
             reading = false
         }

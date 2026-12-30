@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.Address
 import contract.v1.More
@@ -19,6 +20,7 @@ import contract.v1.Tile
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
+import streams.shared.ref
 import streams.shared.rememberDetails
 import streams.shared.tabAddress
 import streams.shared.titleAddress
@@ -125,10 +127,17 @@ fun Browse(shell: Shell, seen: Seen) {
     } else {
         ""
     }
-    val feed = remember(tabs, active, person, seen.server, rows, lead, seen.words, emptyKey, seen.unreadNotifications) {
+    val density = LocalDensity.current
+    val tallPx = with(density) { 311.ref.roundToPx() }
+    val widePx = with(density) { 904.ref.roundToPx() }
+    val heroPx = with(density) { 1776.ref.roundToPx() }
+    val feed = remember(tabs, active, person, seen.server, rows, lead, seen.words, emptyKey, seen.unreadNotifications, tallPx, widePx, heroPx) {
         feedOf(
             tabs, active, person, seen.server, rows, lead, seen.words, emptyKey,
             seen.unreadNotifications,
+            tallWidthPx = tallPx,
+            wideWidthPx = widePx,
+            heroWidthPx = heroPx,
         )
     }
     val place = remember(current, seen.route?.genre) {

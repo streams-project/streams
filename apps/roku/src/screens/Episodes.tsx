@@ -151,7 +151,7 @@ export function Episodes(props: {
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
       {/* Subtle backdrop tint behind the dark ground (`android-tv.md`). */}
-      <Show when={wide(props.data.images)} keyed>
+      <Show when={wide(props.data.images, SCREEN_WIDE)} keyed>
         {(url: string) => (
           <poster
             width={SCREEN_WIDE}
@@ -353,7 +353,7 @@ export function Episodes(props: {
                       color={COLOUR.raised}
                       effect={<effect borderRadius={ROUND.card} />}
                     />
-                    <Show when={wide(ep.images)} keyed>
+                    <Show when={wide(ep.images, EPISODES_LAYOUT.stillWide)} keyed>
                       {(url: string) => (
                         <poster
                           width={EPISODES_LAYOUT.stillWide}

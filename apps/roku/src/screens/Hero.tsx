@@ -70,7 +70,7 @@ export function Hero(props: {
         color={COLOUR.surface}
         effect={<effect borderRadius={ROUND.panel} />}
       />
-      <Show when={wide(props.lead.images)} keyed>
+      <Show when={wide(props.lead.images, HERO.wide)} keyed>
         {(url: string) => (
           <poster
             width={HERO.wide}

@@ -58,8 +58,9 @@ private val CardFoot = Brush.verticalGradient(0f to Color.Transparent, 1f to Col
  */
 @Composable
 private fun Poster(tile: Tile, modifier: Modifier) {
+    val widePx = with(LocalDensity.current) { 311.ref.roundToPx() }
     Box(modifier.size(311.ref, 504.ref).clip(shapeOf(Round.card)).background(Raised).says(tile.name)) {
-        val url = tall(tile.imagesList)
+        val url = tall(tile.imagesList, widePx)
         if (url != null) Art(url, Modifier.fillMaxSize())
         TileBadges(tile, Modifier.align(Alignment.BottomStart).padding(12.ref))
     }
@@ -80,6 +81,7 @@ private fun Poster(tile: Tile, modifier: Modifier) {
 @Composable
 private fun OpenCard(tile: Tile) {
     val shape = shapeOf(Round.card)
+    val widePx = with(LocalDensity.current) { 904.ref.roundToPx() }
     // The card draws the title's name over its art, so its own words are its label and the remote
     // is always on it: it is the one card of the row that is open.
     Box(
@@ -90,7 +92,7 @@ private fun OpenCard(tile: Tile) {
             .background(Raised)
             .saysItsWords(on = true),
     ) {
-        Crossfade(wide(tile.imagesList), animationSpec = tween(SLIDE_MS, easing = LinearEasing), label = "art") { url ->
+        Crossfade(wide(tile.imagesList, widePx), animationSpec = tween(SLIDE_MS, easing = LinearEasing), label = "art") { url ->
             Art(url, Modifier.fillMaxSize())
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(200.ref).background(CardFoot))

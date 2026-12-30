@@ -45,7 +45,7 @@ export function PosterGrid(props: {
             const row = (): number => Math.trunc(index() / POSTERS_ACROSS);
             const col = (): number => index() % POSTERS_ACROSS;
             const focused = (): boolean => index() === props.focus;
-            const art = (): string | null => tall(tile.images);
+            const art = (): string | null => tall(tile.images, POSTER_GRID_WIDE);
             return (
               <group translation={[cellX(col()), row() * stepY]}>
                 <rectangle

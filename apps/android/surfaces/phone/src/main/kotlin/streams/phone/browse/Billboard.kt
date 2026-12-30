@@ -116,12 +116,12 @@ private val Fade = Brush.verticalGradient(
 private val WideBottomFade = Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))
 private val SplitSurface = Brush.verticalGradient(0f to Color(0xFF1D2436), 1f to Color(0xFF11141E))
 
-private fun landscapeArt(images: List<Image>?): String? =
-    images?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_BACKDROP }?.url?.takeIf { it.isNotBlank() }
-        ?: images?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_STILL }?.url?.takeIf { it.isNotBlank() }
+private fun landscapeArt(images: List<Image>?, widthPx: Int = 0): String? =
+    streams.shared.findArt(images, ImageRole.IMAGE_ROLE_BACKDROP, widthPx)
+        ?: streams.shared.findArt(images, ImageRole.IMAGE_ROLE_STILL, widthPx)
 
-private fun portraitArt(images: List<Image>?): String? =
-    images?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_POSTER }?.url?.takeIf { it.isNotBlank() }
+private fun portraitArt(images: List<Image>?, widthPx: Int = 0): String? =
+    streams.shared.findArt(images, ImageRole.IMAGE_ROLE_POSTER, widthPx)
 
 /**
  * The billboard:
@@ -155,9 +155,15 @@ fun Billboard(
 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPad)) {
         val filled = maxWidth
-        val wideUrl = landscapeArt(tile.imagesList)
-        val posterUrl = portraitArt(tile.imagesList)
-        val compactPicture = tall(tile.imagesList)
+        val compactHigh = minOf(filled / CARD_RATIO, cfg.screenHeightDp.coerceAtLeast(360).dp * CARD_SHARE)
+        val compactWide = minOf(filled, compactHigh * CARD_RATIO)
+        val wideCardWide = minOf(filled, 1160.dp)
+        val wideTargetHigh = minOf(wideCardWide * 9f / 16f, (cfg.screenHeightDp * 0.50f).dp)
+            .coerceIn(200.dp, 440.dp)
+        val posterHigh = (cfg.screenHeightDp * 0.40f).dp.coerceIn(176.dp, 320.dp)
+        val wideUrl = landscapeArt(tile.imagesList, with(density) { wideCardWide.roundToPx() })
+        val posterUrl = portraitArt(tile.imagesList, with(density) { (posterHigh * CARD_RATIO).roundToPx() })
+        val compactPicture = tall(tile.imagesList, with(density) { compactWide.roundToPx() })
         val activeArtUrl = when {
             !useWideHero -> compactPicture
             wideUrl != null -> wideUrl
@@ -167,12 +173,6 @@ fun Billboard(
         val latestTint by rememberUpdatedState(tint)
         val logo = tile.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url?.takeIf { it.isNotBlank() }
         var logoFailed by remember(logo) { mutableStateOf(false) }
-
-        val compactHigh = minOf(filled / CARD_RATIO, cfg.screenHeightDp.coerceAtLeast(360).dp * CARD_SHARE)
-        val compactWide = minOf(filled, compactHigh * CARD_RATIO)
-        val wideCardWide = minOf(filled, 1160.dp)
-        val wideTargetHigh = minOf(wideCardWide * 9f / 16f, (cfg.screenHeightDp * 0.50f).dp)
-            .coerceIn(200.dp, 440.dp)
 
         val cardModifier = when {
             !useWideHero -> {

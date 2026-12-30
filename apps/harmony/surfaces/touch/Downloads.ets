@@ -59,8 +59,8 @@ export function savedOf(seen: Seen, title: TitleKey, episode?: EpisodeRef): Down
   return null;
 }
 
-export function cardOf(detail: TitleDetail, episode?: Episode): DownloadCard {
-  const image = (episode !== undefined ? wide(episode.images) : null) ?? wide(detail.images);
+export function cardOf(detail: TitleDetail, episode?: Episode, widthPx: number = 0): DownloadCard {
+  const image = (episode !== undefined ? wide(episode.images, widthPx) : null) ?? wide(detail.images, widthPx);
   const card: DownloadCard = { name: detail.name };
   if (image !== null) {
     card.image = image;
@@ -1175,7 +1175,8 @@ export struct DownloadButton {
       if (held !== null) {
         this.openSheet(held);
       } else {
-        this.shell.act(downloadAction('add', this.data.title, this.which(), cardOf(this.data, this.episode ?? undefined)));
+        this.shell.act(downloadAction('add', this.data.title, this.which(),
+          cardOf(this.data, this.episode ?? undefined, this.getUIContext().vp2px(DOWNLOAD_THUMB_WIDE))));
       }
     })
     .accessibilityGroup(true)
@@ -1228,7 +1229,8 @@ export struct DownloadArrow {
       if (held !== null) {
         this.openSheet(held);
       } else {
-        this.shell.act(downloadAction('add', this.data.title, this.which(), cardOf(this.data, this.episode)));
+        this.shell.act(downloadAction('add', this.data.title, this.which(),
+          cardOf(this.data, this.episode, this.getUIContext().vp2px(DOWNLOAD_THUMB_WIDE))));
       }
     })
     .accessibilityGroup(true)

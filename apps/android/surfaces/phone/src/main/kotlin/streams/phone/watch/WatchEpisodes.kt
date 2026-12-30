@@ -162,7 +162,7 @@ internal fun WatchEpisodes(shell: Shell, seen: Seen, detail: TitleDetail, playin
                                     .then(if (here) Modifier.border(2.dp, Color.White, shape) else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Art(wide(episode.imagesList), Modifier.fillMaxSize(), 208.dp, 117.dp)
+                                Art(wide(episode.imagesList, with(androidx.compose.ui.platform.LocalDensity.current) { 208.dp.roundToPx() }), Modifier.fillMaxSize(), 208.dp, 117.dp)
                                 if (!here) Icon(painterResource(R.drawable.icon_play), null, Modifier.size(28.dp), tint = Color.White)
                             }
                             Text("${number(episode.number)}. ${episode.name}", color = Color.White, fontWeight = FontWeight.Bold,

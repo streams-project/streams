@@ -267,7 +267,7 @@ private fun EpisodeRow(
                     .background(Plate),
             ) {
                 // Reference episode thumbnail: 130.0 x 80.0 dp.
-                Art(wide(episode.imagesList), Modifier.fillMaxSize(), 130.dp, 80.dp, fallbackTitle = episode.name, fallbackTextSize = 11.sp)
+                Art(wide(episode.imagesList, with(androidx.compose.ui.platform.LocalDensity.current) { 130.dp.roundToPx() }), Modifier.fillMaxSize(), 130.dp, 80.dp, fallbackTitle = episode.name, fallbackTextSize = 11.sp)
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)

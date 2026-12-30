@@ -129,7 +129,7 @@ function Poster(props: {
   rtl: boolean;
   stripRanked?: boolean;
 }) {
-  const art = (): string | null => tall(props.tile.images);
+  const art = (): string | null => tall(props.tile.images, TILE_WIDE);
   const progress = (): number => props.tile.percent ?? 0;
   const badgeBottom = (): number =>
     TILE_HIGH - TILE_BADGE_INSET - badgeHigh() - (progress() > 0 ? PROGRESS_HIGH + 12 : 0);
@@ -208,7 +208,7 @@ function OpenCard(props: {
         color={COLOUR.raised}
         effect={<effect borderRadius={ROUND.card} />}
       />
-      <Show when={wide(props.tile.images) !== null}>
+      <Show when={wide(props.tile.images, CARD_WIDE) !== null}>
         <poster
           width={CARD_WIDE}
           height={CARD_HIGH}
@@ -218,7 +218,7 @@ function OpenCard(props: {
           audioGuideText={props.tile.name}
           shaderCompatible={true}
           effect={<effect borderRadius={ROUND.card} />}
-          uri={wide(props.tile.images) ?? ""}
+          uri={wide(props.tile.images, CARD_WIDE) ?? ""}
         />
       </Show>
       <rectangle

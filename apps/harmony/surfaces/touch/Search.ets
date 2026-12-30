@@ -429,7 +429,8 @@ export struct SearchScreen {
       Row({ space: SEARCH_THUMB_GAP }) {
         Stack() {
           Art({
-            url: wide(tile.images) ?? tall(tile.images),
+            url: wide(tile.images, this.getUIContext().vp2px(SEARCH_THUMB_WIDE)) ??
+              tall(tile.images, this.getUIContext().vp2px(SEARCH_THUMB_WIDE)),
             wide: SEARCH_THUMB_WIDE,
             high: SEARCH_ROW_HIGH,
             pictures: this.pictures,
@@ -489,7 +490,7 @@ export struct SearchScreen {
         .each((held: RepeatItem<Tile>) => {
           GridItem() {
             Stack() {
-              Art({ url: tall(held.item.images), wide: this.cellWide(), high: this.posterHigh(),
+              Art({ url: tall(held.item.images, this.getUIContext().vp2px(this.cellWide())), wide: this.cellWide(), high: this.posterHigh(),
                 pictures: this.pictures })
             }
             .width('100%')

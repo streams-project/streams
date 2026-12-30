@@ -158,7 +158,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
       <Show when={activeFeature()} keyed>
         {(feat: { tile: Tile; line: string }) => (
           <group>
-            <Show when={pictureOf(wide(feat.tile.images))} keyed>
+            <Show when={pictureOf(wide(feat.tile.images, SCREEN_WIDE - GATE_LAYOUT.backdropX))} keyed>
               {(url: string) => (
                 <poster
                   translation={[across(GATE_LAYOUT.backdropX, SCREEN_WIDE - GATE_LAYOUT.backdropX, rtl(), SCREEN_WIDE), 0]}

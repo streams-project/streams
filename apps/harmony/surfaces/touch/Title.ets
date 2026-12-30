@@ -282,7 +282,7 @@ export struct Title {
     // 16:9 art at the top.
     Stack() {
       Art({
-        url: wide(data.images),
+        url: wide(data.images, this.getUIContext().vp2px(this.screenWide)),
         wide: this.screenWide,
         high: Math.round(this.screenWide / TITLE_ART_RATIO),
         pictures: this.pictures,
@@ -761,7 +761,7 @@ export struct Title {
           GridItem() {
             Stack() {
               Art({
-                url: tall(held.item.images),
+                url: tall(held.item.images, this.getUIContext().vp2px(this.moreWide())),
                 wide: this.moreWide(),
                 high: Math.round(this.moreWide() / TILE_RATIO),
                 pictures: this.pictures,
@@ -866,7 +866,7 @@ export struct Title {
       Row({ space: EPISODE_ROW_GAP }) {
         Stack() {
           Art({
-            url: wide(episode.images),
+            url: wide(episode.images, this.getUIContext().vp2px(EPISODE_ART_WIDE)),
             wide: EPISODE_ART_WIDE,
             high: EPISODE_ART_HIGH,
             pictures: this.pictures,

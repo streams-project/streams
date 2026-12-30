@@ -1276,7 +1276,7 @@ export struct Watch {
   episodeCard(detail: TitleDetail, ep: Episode) {
     Column({ space: WATCH_EPISODE_CONTENT_GAP }) {
       Stack() {
-        Art({ url: wide(ep.images), wide: WATCH_EPISODE_CARD_WIDE, high: WATCH_EPISODE_CARD_HIGH, pictures: this.shell.pictures })
+        Art({ url: wide(ep.images, this.getUIContext().vp2px(WATCH_EPISODE_CARD_WIDE)), wide: WATCH_EPISODE_CARD_WIDE, high: WATCH_EPISODE_CARD_HIGH, pictures: this.shell.pictures })
           .accessibilityLevel(SKIP_ALL)
         if (!this.isCurrentEpisode(ep)) {
           Image(ICON_PLAY).width(WATCH_ACTION_ICON).height(WATCH_ACTION_ICON).fillColor(INK).accessibilityLevel(SKIP_ALL)

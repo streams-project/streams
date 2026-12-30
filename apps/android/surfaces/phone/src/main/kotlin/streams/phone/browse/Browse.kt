@@ -57,11 +57,8 @@ import streams.shared.Raised
 
 fun Modifier.focusRing(changed: (Boolean) -> Unit): Modifier = onFocusChanged { changed(it.isFocused) }
 
-fun picture(images: List<Image>?): String? {
-    val list = images.orEmpty()
-    return listOf(ImageRole.IMAGE_ROLE_BACKDROP, ImageRole.IMAGE_ROLE_STILL, ImageRole.IMAGE_ROLE_POSTER)
-        .firstNotNullOfOrNull { role -> list.firstOrNull { it.role == role } }?.url
-}
+fun picture(images: List<Image>?, widthPx: Int = 0): String? =
+    streams.shared.wide(images, widthPx)
 
 fun titleAddress(key: TitleKey): String = Address.TITLE + key.text.replace(':', '-')
 
@@ -86,8 +83,11 @@ private fun Hero(shell: Shell, tile: Tile?, tv: Boolean) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxWidth().height(if (tv) 340.dp else 420.dp)) {
         // The name and the tags are drawn over this picture as words, so it is decoration.
+        val heroPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx()
+        }
         AsyncImage(
-            model = picture(tile.imagesList),
+            model = picture(tile.imagesList, heroPx),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -128,7 +128,7 @@ private fun RowOf(shell: Shell, section: Section, tv: Boolean, onFocus: (Tile) -
 @Composable
 private fun Card(tile: Tile, width: Int, focused: () -> Unit, open: () -> Unit) {
     var on by remember { mutableStateOf(false) }
-    val url = picture(tile.imagesList)
+    val url = picture(tile.imagesList, with(androidx.compose.ui.platform.LocalDensity.current) { width.dp.roundToPx() })
     Box(
         Modifier
             .width(width.dp)
