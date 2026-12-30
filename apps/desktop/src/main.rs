@@ -2816,21 +2816,6 @@ fn ticket_svg(ticket: &Ticket, x: f64, middle: f64) -> String {
     )
 }
 
-fn ticket_json(ticket: &Ticket) -> serde_json::Value {
-    let (fill, ink) = ticket_pair(ticket.tone);
-    serde_json::json!({
-        "label": ticket.label,
-        "fill": fill,
-        "ink": ink,
-        "size": ticket.size,
-        "high": ticket.high(),
-        "leastWide": ticket.size * Ticket::LEAST_WIDE,
-        "beside": ticket.size * Ticket::BESIDE,
-        "notch": ticket.notch(),
-        "corner": Ticket::CORNER,
-    })
-}
-
 fn escape_xml(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
@@ -3196,331 +3181,421 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
     out
 }
 
+fn push_json_str(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = std::fmt::Write::write_fmt(out, format_args!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn push_ticket_json(out: &mut String, ticket: &Ticket) {
+    let (fill, ink) = ticket_pair(ticket.tone);
+    out.push_str("{\"label\":");
+    push_json_str(out, &ticket.label);
+    out.push_str(",\"fill\":");
+    push_json_str(out, fill);
+    out.push_str(",\"ink\":");
+    push_json_str(out, ink);
+    let _ = std::fmt::Write::write_fmt(
+        out,
+        format_args!(
+            ",\"size\":{},\"high\":{},\"leastWide\":{},\"beside\":{},\"notch\":{},\"corner\":{}}}",
+            ticket.size,
+            ticket.high(),
+            ticket.size * Ticket::LEAST_WIDE,
+            ticket.size * Ticket::BESIDE,
+            ticket.notch(),
+            Ticket::CORNER
+        ),
+    );
+}
+
+fn scene_to_painter_json_into(
+    out: &mut String,
+    scene: &Scene,
+    palette: &Palette,
+    save_png: Option<&Path>,
+    quit_after_save: bool,
+) {
+    use std::fmt::Write as _;
+    out.clear();
+    let focus_color = palette.color(Ink::Text);
+    let above = scene.overs.first().map_or(usize::MAX, |over| over.first);
+
+    let _ = write!(
+        out,
+        "{{\"wide\":{},\"high\":{},\"rtl\":{},\"lang\":",
+        scene.window.wide, scene.window.high, scene.rtl
+    );
+    push_json_str(out, &scene.lang);
+    out.push_str(",\"title\":");
+    push_json_str(out, &palette.name);
+    out.push_str(",\"bgColor\":");
+    push_json_str(out, palette.color(Ink::Background));
+    out.push_str(",\"textColor\":");
+    push_json_str(out, palette.color(Ink::Text));
+    if let Some(mark) = &palette.mark_url {
+        out.push_str(",\"markUrl\":");
+        push_json_str(out, mark);
+    }
+    if let Some(lockup) = &palette.lockup_url {
+        out.push_str(",\"lockupUrl\":");
+        push_json_str(out, lockup);
+    }
+    if let Some((px, py)) = scene.pointer {
+        let _ = write!(out, ",\"pointer\":[{px},{py}]");
+    }
+    let _ = write!(out, ",\"pixels\":{}", scene.pixels);
+    if let Some(moment) = scene.moment {
+        let _ = write!(out, ",\"moment\":{moment}");
+    }
+    if let Some(arrives) = &scene.arrives {
+        out.push_str(",\"arrives\":");
+        push_json_str(out, arrives);
+    }
+    if let Some(save) = save_png {
+        out.push_str(",\"savePng\":");
+        push_json_str(out, &save.to_string_lossy());
+    }
+    if quit_after_save {
+        out.push_str(",\"quitAfterSave\":true");
+    }
+    if !scene.overs.is_empty() {
+        out.push_str(",\"overs\":[");
+        for (idx, over) in scene.overs.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"key\":");
+            push_json_str(out, &over.key);
+            let _ = write!(
+                out,
+                ",\"first\":{},\"count\":{},\"about\":[{},{}],\"from\":{},\"moves\":[{},{}],\"fades\":[{},{}],\"moving\":[{},{},{},{}],\"fadeIn\":[{},{},{},{}],\"fadeOut\":[{},{},{},{}],\"shadow\":{}}}",
+                over.first,
+                over.count,
+                over.about.0,
+                over.about.1,
+                over.from,
+                over.moves.0,
+                over.moves.1,
+                over.fades.0,
+                over.fades.1,
+                over.moving[0],
+                over.moving[1],
+                over.moving[2],
+                over.moving[3],
+                over.curves.0[0],
+                over.curves.0[1],
+                over.curves.0[2],
+                over.curves.0[3],
+                over.curves.1[0],
+                over.curves.1[1],
+                over.curves.1[2],
+                over.curves.1[3],
+                over.shadow
+            );
+        }
+        out.push(']');
+    }
+    out.push_str(",\"parts\":[");
+    for (at, part) in scene.parts.iter().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        let round = match part.corner {
+            Corner::PanelHead => Some("head"),
+            Corner::CardEnd => Some("end"),
+            _ => None,
+        };
+        let still = at >= above
+            && (part.corner != Corner::Button
+                || part.touch == Some(Touch::Does(Ask::Local(desktop::surfaces::LocalMove::Noop))));
+        let r = palette.radius_for(part.corner);
+        let color = palette.color(part.ink);
+        let interactive = part.reachable();
+        let focused = scene.ringed(part);
+        let is_field = matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_)));
+
+        let kind = match &part.mark {
+            Mark::Glass => "glass",
+            Mark::Plate => "plate",
+            Mark::Scrim { .. } => "scrim",
+            Mark::Glyph { .. } => "glyph",
+            Mark::Glow { .. } => "glow",
+            Mark::Picture { .. } => "picture",
+            Mark::Words { .. } => "words",
+            Mark::Numeral { .. } => "numeral",
+            Mark::Ticket(_) => "ticket",
+            Mark::Code { .. } => "code",
+            Mark::Caret { .. } => "caret",
+            Mark::Lettering { .. } => "lettering",
+            Mark::Lockup => "lockup",
+        };
+        let p_focus = if matches!(&part.mark, Mark::Numeral { .. }) {
+            palette.color(Ink::Background)
+        } else {
+            focus_color
+        };
+        let p_r = match &part.mark {
+            Mark::Glass | Mark::Plate | Mark::Scrim { .. } | Mark::Picture { .. } | Mark::Words { .. } => r,
+            _ => 0.0,
+        };
+        let _ = write!(
+            out,
+            "{{\"kind\":\"{kind}\",\"x\":{},\"y\":{},\"w\":{},\"h\":{}",
+            part.rect.x, part.rect.y, part.rect.wide, part.rect.high
+        );
+        if p_r != 0.0 {
+            let _ = write!(out, ",\"r\":{p_r}");
+        }
+        out.push_str(",\"color\":");
+        push_json_str(out, color);
+        out.push_str(",\"focusColor\":");
+        push_json_str(out, p_focus);
+
+        let write_border = |out: &mut String| {
+            if let Some((b_ink, ba, bw)) = part.border {
+                out.push_str(",\"borderColor\":");
+                push_json_str(out, palette.color(b_ink));
+                let _ = write!(out, ",\"borderAlpha\":{ba},\"borderWidth\":{bw}");
+            }
+        };
+        let write_common_interactive = |out: &mut String| {
+            if interactive {
+                out.push_str(",\"interactive\":true");
+            }
+            if focused {
+                out.push_str(",\"focused\":true");
+            }
+            if is_field {
+                out.push_str(",\"field\":true");
+            }
+            if !part.says.is_empty() {
+                out.push_str(",\"says\":");
+                push_json_str(out, &part.says);
+            }
+        };
+
+        match &part.mark {
+            Mark::Glass => {
+                write_border(out);
+            }
+            Mark::Plate => {
+                if let Some(rd) = round {
+                    let _ = write!(out, ",\"round\":\"{rd}\"");
+                }
+                if still {
+                    out.push_str(",\"still\":true");
+                }
+                if (part.alpha - 1.0).abs() > f64::EPSILON {
+                    let _ = write!(out, ",\"alpha\":{}", part.alpha);
+                }
+                write_border(out);
+                write_common_interactive(out);
+            }
+            Mark::Scrim {
+                dir,
+                from_alpha,
+                to_alpha,
+            } => {
+                let _ = write!(
+                    out,
+                    ",\"scrimDir\":\"{}\",\"fromAlpha\":{from_alpha},\"toAlpha\":{to_alpha}",
+                    scrim_dir_name(*dir)
+                );
+                if part.straight {
+                    out.push_str(",\"straight\":true");
+                }
+            }
+            Mark::Glyph { kind } => {
+                if (part.alpha - 1.0).abs() > f64::EPSILON {
+                    let _ = write!(out, ",\"alpha\":{}", part.alpha);
+                }
+                let _ = write!(out, ",\"glyph\":\"{}\"", glyph_name(*kind));
+                if let Some(drawing) = kind.drawing() {
+                    out.push_str(",\"drawing\":");
+                    push_json_str(out, drawing);
+                }
+                write_common_interactive(out);
+            }
+            Mark::Glow { url } => {
+                let resolved = palette.resolve_picture_url(url);
+                out.push_str(",\"url\":");
+                push_json_str(out, &resolved);
+            }
+            Mark::Picture { url } => {
+                if let Some(rd) = round {
+                    let _ = write!(out, ",\"round\":\"{rd}\"");
+                }
+                write_border(out);
+                let resolved = palette.resolve_picture_url(url);
+                out.push_str(",\"url\":");
+                push_json_str(out, &resolved);
+                if part.turn != 0.0 {
+                    let _ = write!(out, ",\"turn\":{}", part.turn);
+                }
+                if (part.keeps - 0.5).abs() > f64::EPSILON {
+                    let _ = write!(out, ",\"keeps\":{}", part.keeps);
+                }
+                if part.fit {
+                    out.push_str(",\"fit\":true");
+                }
+                write_common_interactive(out);
+            }
+            Mark::Words {
+                text,
+                size,
+                weight,
+                align,
+                leading,
+                day,
+                ticket,
+                loud,
+                marked,
+                spaced,
+                ..
+            } => {
+                if (part.alpha - 1.0).abs() > f64::EPSILON {
+                    let _ = write!(out, ",\"alpha\":{}", part.alpha);
+                }
+                out.push_str(",\"text\":");
+                push_json_str(out, text);
+                let align_str = match align {
+                    Align::Start => "start",
+                    Align::Middle => "middle",
+                    Align::End => "end",
+                };
+                let _ = write!(
+                    out,
+                    ",\"size\":{size},\"weight\":{weight},\"align\":\"{align_str}\""
+                );
+                if let Some(ld) = leading {
+                    let _ = write!(out, ",\"leading\":{ld}");
+                }
+                if let Some(d) = day {
+                    out.push_str(",\"day\":");
+                    push_json_str(out, d);
+                }
+                if let Some(l) = loud {
+                    out.push_str(",\"loud\":");
+                    push_json_str(out, l);
+                }
+                if *spaced != 0.0 {
+                    let _ = write!(out, ",\"spaced\":{spaced}");
+                }
+                if !marked.is_empty() {
+                    out.push_str(",\"marked\":[");
+                    for (mi, stretch) in marked.iter().enumerate() {
+                        if mi > 0 {
+                            out.push(',');
+                        }
+                        let mkind = if stretch.link {
+                            1
+                        } else if stretch.plain {
+                            2
+                        } else {
+                            0
+                        };
+                        let _ = write!(out, "[{},{},{}]", stretch.from, stretch.long, mkind);
+                    }
+                    out.push(']');
+                }
+                if let Some(t) = ticket {
+                    out.push_str(",\"ticket\":");
+                    push_ticket_json(out, t);
+                }
+                write_common_interactive(out);
+            }
+            Mark::Numeral {
+                text,
+                size,
+                line,
+                fade,
+            } => {
+                let _ = write!(
+                    out,
+                    ",\"fade\":[{},{}],\"alpha\":{},\"size\":{size},\"borderWidth\":{line},\"text\":",
+                    fade.0, fade.1, part.alpha
+                );
+                push_json_str(out, text);
+                if !part.says.is_empty() {
+                    out.push_str(",\"says\":");
+                    push_json_str(out, &part.says);
+                }
+            }
+            Mark::Ticket(ticket) => {
+                if (part.alpha - 1.0).abs() > f64::EPSILON {
+                    let _ = write!(out, ",\"alpha\":{}", part.alpha);
+                }
+                out.push_str(",\"ticket\":");
+                push_ticket_json(out, ticket);
+                if !part.says.is_empty() {
+                    out.push_str(",\"says\":");
+                    push_json_str(out, &part.says);
+                }
+            }
+            Mark::Code { across, dark } => {
+                if (part.alpha - 1.0).abs() > f64::EPSILON {
+                    let _ = write!(out, ",\"alpha\":{}", part.alpha);
+                }
+                let _ = write!(out, ",\"across\":{across},\"dark\":\"");
+                for on in dark {
+                    out.push(if *on { '1' } else { '0' });
+                }
+                out.push('"');
+                if !part.says.is_empty() {
+                    out.push_str(",\"says\":");
+                    push_json_str(out, &part.says);
+                }
+            }
+            Mark::Caret { after, size } => {
+                let _ = write!(out, ",\"size\":{size},\"text\":");
+                push_json_str(out, after);
+            }
+            Mark::Lettering {
+                url,
+                name,
+                else_as,
+            } => {
+                let resolved = palette.resolve_picture_url(url);
+                let _ = write!(
+                    out,
+                    ",\"size\":{},\"weight\":{},\"leading\":{},\"url\":",
+                    else_as.0, else_as.1, else_as.2
+                );
+                push_json_str(out, &resolved);
+                out.push_str(",\"name\":");
+                push_json_str(out, name);
+            }
+            Mark::Lockup => {
+                write_common_interactive(out);
+            }
+        }
+        out.push('}');
+    }
+    out.push_str("]}");
+}
+
 fn scene_to_painter_json(
     scene: &Scene,
     palette: &Palette,
     save_png: Option<&Path>,
     quit_after_save: bool,
 ) -> String {
-    let focus_color = palette.color(Ink::Text);
-    let above = scene.overs.first().map_or(usize::MAX, |over| over.first);
-    let parts: Vec<serde_json::Value> = scene
-        .parts
-        .iter()
-        .enumerate()
-        .map(|(at, part)| {
-            let round = match part.corner {
-                Corner::PanelHead => Some("head"),
-                Corner::CardEnd => Some("end"),
-                _ => None,
-            };
-            // Over the page only a round control answers the pointer by itself.
-            let still = at >= above
-                && (part.corner != Corner::Button
-                    || part.touch
-                        == Some(Touch::Does(Ask::Local(desktop::surfaces::LocalMove::Noop))));
-            let r = palette.radius_for(part.corner);
-            let color = palette.color(part.ink);
-            let interactive = part.reachable();
-            let (b_color, b_alpha, b_width) = match part.border {
-                Some((b_ink, ba, bw)) => (Some(palette.color(b_ink)), Some(ba), Some(bw)),
-                None => (None, None, None),
-            };
-            match &part.mark {
-                Mark::Glass => serde_json::json!({
-                    "kind": "glass",
-                    "borderColor": b_color,
-                    "borderAlpha": b_alpha,
-                    "borderWidth": b_width,
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": r,
-                    "color": color,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Plate => serde_json::json!({
-                    "round": round,
-                    "still": still,
-                    "kind": "plate",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": r,
-                    "color": color,
-                    "alpha": part.alpha,
-                    "borderColor": b_color,
-                    "borderAlpha": b_alpha,
-                    "borderWidth": b_width,
-                    "says": part.says,
-                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
-                    "interactive": interactive,
-                    "focused": scene.ringed(part),
-                    "focusColor": focus_color,
-                }),
-                Mark::Scrim {
-                    dir,
-                    from_alpha,
-                    to_alpha,
-                } => serde_json::json!({
-                    "kind": "scrim",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": r,
-                    "color": color,
-                    "scrimDir": scrim_dir_name(*dir),
-                    "fromAlpha": from_alpha,
-                    "toAlpha": to_alpha,
-                    "straight": part.straight,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Glyph { kind } => serde_json::json!({
-                    "kind": "glyph",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "alpha": part.alpha,
-                    "glyph": glyph_name(*kind),
-                    "drawing": kind.drawing(),
-                    "says": part.says,
-                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
-                    "interactive": interactive,
-                    "focused": scene.ringed(part),
-                    "focusColor": focus_color,
-                }),
-                Mark::Glow { url } => serde_json::json!({
-                    "kind": "glow",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "url": palette.resolve_picture_url(url),
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Picture { url } => serde_json::json!({
-                    "round": round,
-                    "kind": "picture",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": r,
-                    "color": color,
-                    "borderColor": b_color,
-                    "borderAlpha": b_alpha,
-                    "borderWidth": b_width,
-                    "url": palette.resolve_picture_url(url),
-                    "turn": part.turn,
-                    "keeps": part.keeps,
-                    "fit": part.fit,
-                    "says": part.says,
-                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
-                    "interactive": interactive,
-                    "focused": scene.ringed(part),
-                    "focusColor": focus_color,
-                }),
-                Mark::Words {
-                    text,
-                    size,
-                    weight,
-                    align,
-                    leading,
-                    day,
-                    ticket,
-                    loud,
-                    marked,
-                    spaced,
-                    ..
-                } => serde_json::json!({
-                    "kind": "words",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": r,
-                    "color": color,
-                    "alpha": part.alpha,
-                    "text": text,
-                    "says": part.says,
-                    "size": size,
-                    "weight": weight,
-                    "leading": leading,
-                    "day": day,
-                    "loud": loud,
-                    "spaced": spaced,
-                    "marked": marked
-                        .iter()
-                        .map(|stretch| {
-                            let kind = if stretch.link {
-                                1
-                            } else if stretch.plain {
-                                2
-                            } else {
-                                0
-                            };
-                            [stretch.from, stretch.long, kind]
-                        })
-                        .collect::<Vec<_>>(),
-                    "ticket": ticket.as_ref().map(ticket_json),
-                    "align": match align {
-                        Align::Start => "start",
-                        Align::Middle => "middle",
-                        Align::End => "end",
-                    },
-                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
-                    "interactive": interactive,
-                    "focused": scene.ringed(part),
-                    "focusColor": focus_color,
-                }),
-                Mark::Numeral {
-                    text,
-                    size,
-                    line,
-                    fade,
-                } => serde_json::json!({
-                    "fade": [fade.0, fade.1],
-                    "kind": "numeral",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "alpha": part.alpha,
-                    "text": text,
-                    "size": size,
-                    "borderWidth": line,
-                    "says": part.says,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": palette.color(Ink::Background),
-                }),
-                Mark::Ticket(ticket) => serde_json::json!({
-                    "kind": "ticket",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "alpha": part.alpha,
-                    "ticket": ticket_json(ticket),
-                    "says": part.says,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Code { across, dark } => serde_json::json!({
-                    "kind": "code",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "alpha": part.alpha,
-                    "across": across,
-                    "dark": dark.iter().map(|on| if *on { '1' } else { '0' }).collect::<String>(),
-                    "says": part.says,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Caret { after, size } => serde_json::json!({
-                    "text": after,
-                    "size": size,
-                    "kind": "caret",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Lettering { url, name, else_as } => serde_json::json!({
-                    "kind": "lettering",
-                    "size": else_as.0,
-                    "weight": else_as.1,
-                    "leading": else_as.2,
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "url": palette.resolve_picture_url(url),
-                    "name": name,
-                    "interactive": false,
-                    "focused": false,
-                    "focusColor": focus_color,
-                }),
-                Mark::Lockup => serde_json::json!({
-                    "kind": "lockup",
-                    "x": part.rect.x,
-                    "y": part.rect.y,
-                    "w": part.rect.wide,
-                    "h": part.rect.high,
-                    "r": 0.0,
-                    "color": color,
-                    "says": part.says,
-                    "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
-                    "interactive": interactive,
-                    "focused": scene.ringed(part),
-                    "focusColor": focus_color,
-                }),
-            }
-        })
-        .collect();
-    serde_json::json!({
-        "wide": scene.window.wide,
-        "high": scene.window.high,
-        "rtl": scene.rtl,
-        "lang": scene.lang,
-        "title": palette.name,
-        "bgColor": palette.color(Ink::Background),
-        "textColor": palette.color(Ink::Text),
-        "markUrl": palette.mark_url,
-        "lockupUrl": palette.lockup_url,
-        "pointer": scene.pointer.map(|(x, y)| [x, y]),
-        "pixels": scene.pixels,
-        "moment": scene.moment,
-        "overs": scene.overs.iter().map(|over| serde_json::json!({
-            "key": over.key,
-            "first": over.first,
-            "count": over.count,
-            "about": [over.about.0, over.about.1],
-            "from": over.from,
-            "moves": [over.moves.0, over.moves.1],
-            "fades": [over.fades.0, over.fades.1],
-            "moving": over.moving,
-            "fadeIn": over.curves.0,
-            "fadeOut": over.curves.1,
-            "shadow": over.shadow,
-        })).collect::<Vec<_>>(),
-        "parts": parts,
-        "arrives": scene.arrives,
-        "savePng": save_png.map(|p| p.to_string_lossy().to_string()),
-        "quitAfterSave": quit_after_save,
-    })
-    .to_string()
+    let mut buf = String::with_capacity(scene.parts.len() * 140 + 512);
+    scene_to_painter_json_into(&mut buf, scene, palette, save_png, quit_after_save);
+    buf
 }
 
 #[cfg(target_os = "macos")]
@@ -3906,8 +3981,8 @@ fn drive_window_loop<F>(
 where
     F: FnMut(&Scene, bool) -> std::io::Result<bool>,
 {
-    let initial = surface.draw(window);
-    if !on_frame(&initial, true)? {
+    let mut current_scene = surface.draw(window);
+    if !on_frame(&current_scene, true)? {
         stop_host_playback(host);
         return Ok(());
     }
@@ -3919,6 +3994,7 @@ where
         let mut closed = false;
         // Of all the places the pointer went through since last time, where it is now.
         let mut moved = None;
+        let mut wheel_dy = 0.0_f64;
         while let Ok(ev) = ui_rx.try_recv() {
             match ev {
                 WindowEvent::ReduceMotion(reduce) => {
@@ -3938,8 +4014,7 @@ where
                 }
                 WindowEvent::Move(at) => moved = Some(at),
                 WindowEvent::Wheel { dy } => {
-                    surface.wheel(window, dy);
-                    dirty = true;
+                    wheel_dy += dy;
                 }
                 WindowEvent::Key(k) => {
                     let asks = surface.key(&k);
@@ -4011,8 +4086,17 @@ where
             break;
         }
 
+        if wheel_dy.abs() > 0.01 {
+            surface.wheel(window, wheel_dy);
+            dirty = true;
+        }
+
         if let Some(at) = moved {
-            dirty |= surface.point(window, at);
+            if dirty {
+                dirty |= surface.point(window, at);
+            } else {
+                dirty |= surface.point_on(&current_scene, at);
+            }
         }
 
         let due = surface.tick(Instant::now());
@@ -4024,18 +4108,19 @@ where
         }
 
         if dirty {
-            let next_scene = surface.draw(window);
+            current_scene = surface.draw(window);
             dirty = false;
-            if !on_frame(&next_scene, false)? {
+            if !on_frame(&current_scene, false)? {
                 stop_host_playback(host);
                 break;
             }
         }
 
-        let wait_for = next_wake.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-        // A countdown on screen moves on with nothing else happening.
+        let now = Instant::now();
+        let wait_for = next_wake.map(|deadline| deadline.saturating_duration_since(now));
+        // A countdown or pending hover timer moves on with nothing else happening.
         let redraw = surface.redraw_in();
-        dirty |= redraw.is_some();
+        let redraw_deadline = redraw.map(|d| now + d);
         let wait_for = match (wait_for, redraw) {
             (Some(wake), Some(tick)) => Some(wake.min(tick)),
             (wake, tick) => wake.or(tick),
@@ -4051,6 +4136,9 @@ where
             if had_update || had_follow {
                 dirty = true;
             }
+        }
+        if redraw_deadline.is_some_and(|dl| Instant::now() >= dl) {
+            dirty = true;
         }
     }
 
@@ -4140,6 +4228,8 @@ fn run_macos_window(
 
     let mut frame_index: u32 = 0;
     let started = Instant::now();
+    let mut payload = String::with_capacity(32 * 1024);
+    let mut last_payload = String::new();
     let result = drive_window_loop(
         host,
         surface,
@@ -4149,15 +4239,20 @@ fn run_macos_window(
         capture_out.is_some(),
         &ui_rx,
         |scene, is_first| {
-            frame_index += 1;
             let frame_path =
-                capture_frames_dir.map(|dir| dir.join(format!("frame-{frame_index:03}.png")));
+                capture_frames_dir.map(|dir| dir.join(format!("frame-{:03}.png", frame_index + 1)));
             let save = if is_first && capture_out.is_some() {
                 capture_out
             } else {
                 frame_path.as_deref()
             };
             let quit_after = is_first && capture_out.is_some();
+            scene_to_painter_json_into(&mut payload, scene, palette, save, quit_after);
+            // Skip duplicate full-frame writes & repaints when nothing in the rendered scene changed.
+            if !is_first && save.is_none() && payload == last_payload {
+                return Ok(true);
+            }
+            frame_index += 1;
             if capture_frames_dir.is_some() {
                 let words: Vec<&str> = scene.parts.iter().filter_map(|p| p.text()).collect();
                 println!(
@@ -4169,9 +4264,12 @@ fn run_macos_window(
                 );
                 let _ = std::io::stdout().flush();
             }
-            let payload = scene_to_painter_json(scene, palette, save, quit_after);
             if writeln!(to_win, "{payload}").is_err() || to_win.flush().is_err() {
                 return Ok(false);
+            }
+            if save.is_none() {
+                last_payload.clear();
+                last_payload.push_str(&payload);
             }
             Ok(true)
         },
@@ -4295,51 +4393,69 @@ fn main() {
 
     let initial = host.step(Vec::new());
     let asks = surface.apply(&initial);
-    dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
-    dispatch(
+    let mut initial_wake = wake_deadline(dispatch(&mut host, &mut surface, Some(&dl_sink), asks));
+    if let Some(w) = dispatch(
         &mut host,
         &mut surface,
         Some(&dl_sink),
         vec![Surface::speak(&lang)],
-    );
-    let mut initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 650);
+    ) {
+        initial_wake = wake_deadline(Some(w));
+    }
+    // Live window mode opens the window immediately and streams network replies via drive_window_loop
+    // instead of blocking startup behind a 650-1350ms sleep.
+    let live_window_only = window_mode
+        && svg_out.is_none()
+        && png_out.is_none()
+        && window_capture.is_none()
+        && capture_frames_dir.is_none()
+        && !interactive;
+    if !live_window_only {
+        initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 650);
+    }
 
     if let Some(target) = route {
         if target == "/downloads" || target == "downloads" {
             let dl_asks = surface.open_downloads();
             dispatch(&mut host, &mut surface, Some(&dl_sink), dl_asks);
         } else {
-            dispatch(
+            if let Some(w) = dispatch(
                 &mut host,
                 &mut surface,
                 Some(&dl_sink),
                 vec![Ask::Go(target)],
-            );
-            initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 700);
+            ) {
+                initial_wake = wake_deadline(Some(w));
+            }
+            if !live_window_only {
+                initial_wake = pump_network(&mut host, &mut surface, Some(&dl_sink), 700);
+            }
         }
     }
 
-    let scene = surface.draw(window);
-    println!(
-        "face={:?} parts={} rtl={}",
-        surface.face(),
-        scene.parts.len(),
-        scene.rtl
-    );
+    if !live_window_only {
+        let scene = surface.draw(window);
+        println!(
+            "face={:?} parts={} rtl={}",
+            surface.face(),
+            scene.parts.len(),
+            scene.rtl
+        );
 
-    if let Some(out) = &svg_out {
-        if let Err(err) = write_svg(out, &scene, &palette) {
-            eprintln!("error: failed to write svg: {err}");
-            std::process::exit(1);
+        if let Some(out) = &svg_out {
+            if let Err(err) = write_svg(out, &scene, &palette) {
+                eprintln!("error: failed to write svg: {err}");
+                std::process::exit(1);
+            }
+            println!("wrote={}", out.display());
         }
-        println!("wrote={}", out.display());
-    }
-    if let Some(out) = &png_out {
-        if let Err(err) = write_png(out, &scene, &palette, &painter_dir) {
-            eprintln!("error: failed to write png: {err}");
-            std::process::exit(1);
+        if let Some(out) = &png_out {
+            if let Err(err) = write_png(out, &scene, &palette, &painter_dir) {
+                eprintln!("error: failed to write png: {err}");
+                std::process::exit(1);
+            }
+            println!("wrote_png={}", out.display());
         }
-        println!("wrote_png={}", out.display());
     }
 
     #[cfg(target_os = "macos")]
@@ -4996,5 +5112,33 @@ mod tests {
             assert_eq!(part["ticket"]["notch"], ticket.notch());
             assert_eq!(part["ticket"]["high"], ticket.high());
         }
+    }
+
+    #[test]
+    fn direct_painter_json_omits_nulls_and_escapes_special_characters() {
+        let mut scene = Scene::new(desktop::Face::Browse, Window::new(1440.0, 900.0));
+        scene.add(Part::plate(
+            Rect::new(0.0, 0.0, 100.0, 40.0),
+            Ink::Surface,
+            Corner::Card,
+        ));
+        scene.add(Part::words(
+            Rect::new(10.0, 10.0, 200.0, 24.0),
+            Ink::Text,
+            "Line \"1\"\nLine \\2",
+            16.0,
+            600,
+        ));
+        let palette = Palette::load("");
+        let mut buf = String::new();
+        scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
+        assert!(!buf.contains(":null"), "optional null fields should be omitted: {buf}");
+        let parsed: serde_json::Value = serde_json::from_str(&buf).expect("valid json");
+        assert_eq!(parsed["parts"][1]["text"], "Line \"1\"\nLine \\2");
+        assert_eq!(parsed["wide"], 1440.0);
+        // Reusing the buffer produces identical output without appending stale bytes.
+        let first = buf.clone();
+        scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
+        assert_eq!(buf, first);
     }
 }

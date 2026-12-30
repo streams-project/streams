@@ -129,6 +129,17 @@ fn three(disc: Rect) -> Rect {
 impl Surface {
     /// The pointer is here now, or out of the window. True when what is drawn changes with it.
     pub fn point(&mut self, window: Window, at: Option<(f64, f64)>) -> bool {
+        self.point_impl(window, None, at)
+    }
+
+    /// Hit-test pointer movement against an already-built [`Scene`] so mouse motion does not
+    /// rebuild the entire layout on every pixel moved. Falls back to redrawing only when pointer
+    /// arrival itself mutates the scene (closing a peek card or stirring watch controls).
+    pub fn point_on(&mut self, scene: &Scene, at: Option<(f64, f64)>) -> bool {
+        self.point_impl(scene.window, Some(scene), at)
+    }
+
+    fn point_impl(&mut self, window: Window, cached: Option<&Scene>, at: Option<(f64, f64)>) -> bool {
         if at == self.peek.at {
             return false;
         }
@@ -153,7 +164,14 @@ impl Surface {
             self.shut_peek();
             changed = true;
         }
-        let scene = self.draw(window);
+        let rebuilt;
+        let scene = match cached {
+            Some(existing) if !changed => existing,
+            _ => {
+                rebuilt = self.draw(window);
+                &rebuilt
+            }
+        };
         let zone = scene.thumb.is_some_and(|disc| {
             let over = three(disc);
             let band = Rect::new(over.x, over.y, over.wide, over.high + OVER);
