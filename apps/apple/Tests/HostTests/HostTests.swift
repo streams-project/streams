@@ -736,28 +736,33 @@ final class HostTests: XCTestCase {
         }
 
         let av = AvPlayer()
-        var sawFirstFrameGen1 = false
-        var sawFirstFrameGen2 = false
-        av.listen { gen, ev in
-            if case .firstFrame = ev.kind {
-                if gen == 1 { sawFirstFrameGen1 = true }
-                if gen == 2 { sawFirstFrameGen2 = true }
-            }
-        }
+        defer { av.shutdown() }
 
-        av.command(DriverCommand.with {
-            $0.open = DriverCommand.Open.with {
-                $0.generation = 1
-                $0.headers = Headers()
-                $0.startAtMs = 0
-                $0.url = "file://\(mp4Path)"
+        func open(_ generation: UInt32) async -> Bool {
+            let ready = XCTestExpectation(description: "first frame for generation \(generation)")
+            let start = DispatchTime.now().uptimeNanoseconds
+            av.listen { run, event in
+                if run == Int64(generation), case .firstFrame = event.kind {
+                    let elapsed = (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+                    print("METRICS avplayer_first_frame_ms=\(elapsed) generation=\(generation)")
+                    ready.fulfill()
+                }
             }
-        })
-        for _ in 0..<100 {
-            if sawFirstFrameGen1 { break }
-            try await Task.sleep(nanoseconds: 30_000_000)
+            av.command(DriverCommand.with {
+                $0.open = DriverCommand.Open.with {
+                    $0.generation = generation
+                    $0.headers = Headers()
+                    $0.startAtMs = 0
+                    $0.url = "file://\(mp4Path)"
+                }
+            })
+            // Use the core's default start deadline. A cold audio device can take longer than
+            // three seconds to come up, and there is no playback rate to measure before it does.
+            let result = await XCTWaiter.fulfillment(of: [ready], timeout: 15)
+            XCTAssertEqual(result, .completed, "Expected generation \(generation) to start")
+            return result == .completed
         }
-        XCTAssertTrue(sawFirstFrameGen1, "Expected gen 1 firstFrame on real sample.mp4")
+        guard await open(1) else { return }
 
         // Change speed to 2.0x and measure real position advancement over 600ms wall clock.
         av.command(DriverCommand.with { $0.rate = DriverCommand.Rate.with { $0.percent = 200 } })
@@ -777,19 +782,7 @@ final class HostTests: XCTestCase {
 
         // Close and open a brand new title without sending .rate -> must reset to 1.0x, not inherit 0.5x!
         av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
-        av.command(DriverCommand.with {
-            $0.open = DriverCommand.Open.with {
-                $0.generation = 2
-                $0.headers = Headers()
-                $0.startAtMs = 0
-                $0.url = "file://\(mp4Path)"
-            }
-        })
-        for _ in 0..<100 {
-            if sawFirstFrameGen2 { break }
-            try await Task.sleep(nanoseconds: 30_000_000)
-        }
-        XCTAssertTrue(sawFirstFrameGen2, "Expected gen 2 firstFrame on real sample.mp4")
+        guard await open(2) else { return }
         XCTAssertEqual(av.currentRate, 1.0, accuracy: 0.05, "Opening a new title must reset AVPlayer rate to 1.0x")
         av.command(DriverCommand.with { $0.close = DriverCommand.Close() })
         av.shutdown()
