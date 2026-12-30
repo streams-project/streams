@@ -98,11 +98,6 @@ pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String,
     })
 }
 
-/// The first safe image URL of the first role that has one.
-pub fn image(images: &[Image], roles: &[ImageRole]) -> Option<String> {
-    image_with_role(images, roles).map(|(url, _)| url)
-}
-
 /// The brand's name, as the server states it.
 pub fn brand_name(shared: Shared) -> String {
     shared

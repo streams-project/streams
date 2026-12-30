@@ -183,7 +183,7 @@ struct MacTitleView: SwiftUI.View {
         let (from, to): (UnitPoint, UnitPoint) = seen.rtl ? (.trailing, .leading) : (.leading, .trailing)
         return ZStack {
             if let url = wide(detail.images) {
-                Art(shell.pictures, url, box: size, hold: 0)
+                Art(shell.pictures, url, box: size, fit: url == macPosterOnly(detail.images), hold: 0)
             }
             LinearGradient(stops: macEased(Back, from: 0.80, to: 0.72), startPoint: from, endPoint: to)
             LinearGradient(stops: macEased(Back, from: 1, to: 0.66), startPoint: .bottom, endPoint: .top)

@@ -100,14 +100,18 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     report::draw(surface, scene, report::About::Title(detail.title));
 }
 
-/// The first picture of the first of these roles that has one, and whether it is a tall one.
-fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
+/// The first picture of the first of these roles that has one, and its role.
+fn picture_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String, ImageRole)> {
     roles.iter().find_map(|role| {
         images
             .iter()
             .find(|image| image.role == *role)
-            .map(|image| image.url.clone())
+            .map(|image| (image.url.clone(), *role))
     })
+}
+
+fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
+    picture_with_role(images, roles).map(|(url, _)| url)
 }
 
 /// Lay the page out from its top, and say how far it can be scrolled.
@@ -148,11 +152,12 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
 fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, inside: Rect) {
     let wide = scene.window.wide;
     let all = Rect::new(0.0, 0.0, wide, art);
-    if let Some(url) = picture(&detail.images, &ART) {
-        // Held by its top: faces are up there.
+    if let Some((url, role)) = picture_with_role(&detail.images, &ART) {
+        // Held by its top: faces are up there. Poster-only art fits whole (`contain`).
         scene.add(
             Part::picture(all, Corner::Square, url)
                 .keeping(0.0)
+                .fitted(role == ImageRole::Poster)
                 .saying(detail.name.clone()),
         );
     }
@@ -558,7 +563,7 @@ fn episode(
     y: f64,
 ) -> f64 {
     let episode = &season.episodes[place];
-    let shot = picture(&episode.images, &EPISODE_ART);
+    let shot = picture_with_role(&episode.images, &EPISODE_ART);
     let still_at = inside.x + NUMBER;
     let (beside, most) = WORDS;
     let words_at = if shot.is_some() {
@@ -610,10 +615,10 @@ fn episode(
         )
         .middle(),
     );
-    if let Some(url) = shot {
+    if let Some((url, role)) = shot {
         let rect = Rect::new(still_at, middle - STILL.1 / 2.0, STILL.0, STILL.1);
         scene.add(Part::plate(rect, Ink::Raised, Corner::Field));
-        scene.add(Part::picture(rect, Corner::Field, url));
+        scene.add(Part::picture(rect, Corner::Field, url).fitted(role == ImageRole::Poster));
         if let Some(percent) = episode.percent.filter(|&p| p > 0) {
             let bar = Rect::new(rect.x, rect.bottom() - 4.0, rect.wide, 4.0);
             scene.add(Part::plate(bar, Ink::Text, Corner::Square).opacity(0.12));
@@ -716,8 +721,12 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
                 .touched(Touch::Does(Ask::Go(address(tile.title))))
                 .saying(tile.name.clone()),
         );
-        if let Some(url) = picture(&tile.images, &ART) {
-            scene.add(Part::picture(rect, Corner::Card, url).saying(tile.name.clone()));
+        if let Some((url, role)) = picture_with_role(&tile.images, &ART) {
+            scene.add(
+                Part::picture(rect, Corner::Card, url)
+                    .fitted(role == ImageRole::Poster)
+                    .saying(tile.name.clone()),
+            );
         } else {
             let words = Rect::new(x + 8.0, y, wide - 16.0, high);
             scene.add(Part::words(words, Ink::Text, tile.name.clone(), 15.0, 600).middle());

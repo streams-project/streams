@@ -482,8 +482,12 @@ private struct MacWaitingBrowse: SwiftUI.View {
 let MacOverPicture = Color(red: 128 / 255.0, green: 128 / 255.0, blue: 128 / 255.0)
 
 /// The poster's address when a title has no wide picture: it is shown whole, not cut to a wide place.
+func macPosterOnly(_ images: [Contract.Image]) -> String? {
+    images.contains { $0.role == .backdrop || $0.role == .still } ? nil : tall(images)
+}
+
 func macPosterOnly(_ tile: Tile) -> String? {
-    tile.images.contains { $0.role == .backdrop || $0.role == .still } ? nil : tall(tile.images)
+    macPosterOnly(tile.images)
 }
 
 /// The same two-window prefetch rule as Web (`browse.rs`) and Desktop (`more.rs`):

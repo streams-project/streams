@@ -17,7 +17,7 @@ use contract::screen::ImageRole;
 use leptos::prelude::*;
 
 use super::words::{calendar_day, filled, in_digits};
-use super::{icons, image, label_text, maybe_text, on_window, title_address};
+use super::{icons, image_with_role, label_text, maybe_text, on_window, title_address};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -205,7 +205,15 @@ pub fn Notices() -> impl IntoView {
             {move || {
                 let held = items.get();
                 held.into_iter().map(|item| {
-                    let poster = image(&item.tile.images, &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster, ImageRole::Art]);
+                    let poster = image_with_role(
+                        &item.tile.images,
+                        &[
+                            ImageRole::Still,
+                            ImageRole::Backdrop,
+                            ImageRole::Poster,
+                            ImageRole::Art,
+                        ],
+                    );
                     let kind = kind_label(item.kind).and_then(|label| maybe_text(shared, label));
                     let now = is_now(item.kind);
                     let unread = item.unread;
@@ -227,10 +235,15 @@ pub fn Notices() -> impl IntoView {
                                 {unread.then(|| view! { <span class="dot" aria-hidden="true"></span> })}
                             </span>
                             <span class="notice-art">
-                                {poster.map(|url| view! {
+                                {poster.map(|(url, role)| view! {
                                     // The title's name is drawn as words beside it, so the poster
                                     // is a decoration (`Notifications.kt:254-258`).
-                                    <img src=url alt="" aria-hidden="true"/>
+                                    <img
+                                        src=url
+                                        alt=""
+                                        aria-hidden="true"
+                                        class:card-img-poster=role == ImageRole::Poster
+                                    />
                                 })}
                             </span>
                             <span class="notice-text">

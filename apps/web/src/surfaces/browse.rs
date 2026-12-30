@@ -710,7 +710,7 @@ pub(super) fn Card(
                         })}
                         <img
                             class="card-img"
-                            class:card-img-poster=role == ImageRole::Poster
+                            class:card-img-poster=rank.is_none() && role == ImageRole::Poster
                             src=url
                             alt=""
                             loading="lazy"

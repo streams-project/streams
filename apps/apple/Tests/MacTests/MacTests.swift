@@ -622,11 +622,26 @@ final class MacTests: XCTestCase {
         }
 
         let labels: [(String, AgeInk)] = [
-            ("U", .green), ("TV-Y7", .yellow), ("PG-13", .orange), ("15", .pink),
-            ("TV-MA", .red), ("NC-17", .darkRed), ("R18", .blue), ("NR", .grey),
-            ("FSK 16", .grey), ("", .grey),
+            ("U", .green), ("All", .green), ("TV-Y7", .yellow), ("8+", .yellow),
+            ("PG-13", .orange), ("12+", .orange), ("15", .pink), ("15+", .pink),
+            ("TV-MA", .red), ("18+", .red), ("NC-17", .darkRed), ("R18", .blue),
+            ("NR", .grey), ("FSK 16", .grey), ("", .grey),
         ]
         for (label, ink) in labels { XCTAssertEqual(AgeInk.of(mark(label)), ink, label) }
+
+        // Exact Catalogue A five-tier colors matching Web (`age.rs`) and Desktop (`main.rs`).
+        let catalogueA: [(String, UInt32, UInt32)] = [
+            ("All", 0x00A826, 0x0B0B0C),
+            ("8+", 0xF5A800, 0x0B0B0C),
+            ("12+", 0xF05A1A, 0x0B0B0C),
+            ("15+", 0xEB287F, 0x0B0B0C),
+            ("18+", 0xDC1420, 0xFFFFFF),
+        ]
+        for (label, fill, fg) in catalogueA {
+            let pair = AgeInk.of(mark(label))
+            XCTAssertEqual(pair.fill, fill, "\(label) fill")
+            XCTAssertEqual(pair.ink, fg, "\(label) ink")
+        }
     }
 
     @MainActor
@@ -1540,6 +1555,18 @@ final class MacTests: XCTestCase {
         defer { window.orderOut(nil) }
         let fetched = try await until { shell.askedPaths.contains("/v1/more/row_tail_1") }
         XCTAssertTrue(fetched, "MacRow must fetch /v1/more/{cursor} when within 2 pages of row end")
+    }
+
+    @MainActor
+    func testNoticeOfflineCopyUsesTransportStatusZeroAndPosterOnlyFits() throws {
+        XCTAssertEqual(macNoticeErrorKey(status: 0, offline: false), "problem.offline.help")
+        XCTAssertEqual(macNoticeErrorKey(status: 500, offline: true), "problem.offline.help")
+        XCTAssertEqual(macNoticeErrorKey(status: 500, offline: false), "problem-failed")
+
+        let posterOnly = [Contract.Image.with { $0.role = .poster; $0.url = "/img/p.jpg" }]
+        XCTAssertEqual(macPosterOnly(posterOnly), "/img/p.jpg")
+        let withBackdrop = posterOnly + [Contract.Image.with { $0.role = .backdrop; $0.url = "/img/b.jpg" }]
+        XCTAssertNil(macPosterOnly(withBackdrop))
     }
 
     @MainActor

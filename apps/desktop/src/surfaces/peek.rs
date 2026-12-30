@@ -495,9 +495,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 fn face(surface: &Surface, scene: &mut Scene, shown: &Shown, art: Rect) {
     let tile = &shown.tile;
     let opens = Touch::Does(Ask::Go(title_address(tile)));
-    let picture = image(tile, &TILE_ART).map_or_else(
+    let picture = super::browse::image_with_role(&tile.images, &TILE_ART).map_or_else(
         || Part::plate(art, Ink::Raised, Corner::PanelHead),
-        |url| Part::picture(art, Corner::PanelHead, url),
+        |(url, role)| Part::picture(art, Corner::PanelHead, url).fitted(role == ImageRole::Poster),
     );
     scene.add(picture.touched(opens).saying(tile.name.clone()));
     let half = art.high / 2.0;

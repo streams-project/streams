@@ -151,21 +151,16 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         }
 
         scene.add(Part::plate(art, Ink::Raised, Corner::Card));
-        if let Some(url) = [
-            ImageRole::Still,
-            ImageRole::Backdrop,
-            ImageRole::Poster,
-            ImageRole::Art,
-        ]
-        .iter()
-        .find_map(|role| {
-            item.tile
-                .images
-                .iter()
-                .find(|img| img.role == *role)
-                .map(|img| img.url.clone())
-        }) {
-            scene.add(Part::picture(art, Corner::Card, url));
+        if let Some((url, role)) = super::browse::image_with_role(
+            &item.tile.images,
+            &[
+                ImageRole::Still,
+                ImageRole::Backdrop,
+                ImageRole::Poster,
+                ImageRole::Art,
+            ],
+        ) {
+            scene.add(Part::picture(art, Corner::Card, url).fitted(role == ImageRole::Poster));
         }
 
         let kind = kind_label(item.kind)

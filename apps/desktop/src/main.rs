@@ -51,10 +51,12 @@ struct PartDTO: Decodable, Equatable {
     let scrimDir: String?
     let fromAlpha: Double?
     let toAlpha: Double?
+    let straight: Bool?
     let glyph: String?
     let drawing: String?
     let name: String?
     let keeps: Double?
+    let fit: Bool?
     let text: String?
     let url: String?
     let says: String?
@@ -1456,7 +1458,10 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             // Eased at both ends: a straight ramp stops dead, and the eye reads the stop as an edge.
             let steps = 6
             var stops = (0...steps).map { CGFloat($0) / CGFloat(steps) }
-            var inks = stops.map { t in nsColor(part.color, alpha: toA + (fromA - toA) * (0.5 + 0.5 * cos(.pi * t))) }
+            var inks = stops.map { t -> NSColor in
+                let factor = (part.straight == true) ? (1.0 - t) : (0.5 + 0.5 * cos(.pi * t))
+                return nsColor(part.color, alpha: toA + (fromA - toA) * factor)
+            }
             if part.scrimDir == "glow" {
                 stops = washStops.map { $0.at }
                 inks = washStops.map { nsColor(part.color, alpha: fromA * $0.strength) }
@@ -1513,11 +1518,11 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 }
                 let iw = img.size.width
                 let ih = img.size.height
-                let scale = max(rect.width / iw, rect.height / ih)
+                let scale = (part.fit == true) ? min(rect.width / iw, rect.height / ih) : max(rect.width / iw, rect.height / ih)
                 let dw = iw * scale
                 let dh = ih * scale
                 let dx = rect.minX + (rect.width - dw) * 0.5
-                let dy = rect.minY + (rect.height - dh) * CGFloat(part.keeps ?? 0.5)
+                let dy = rect.minY + (rect.height - dh) * CGFloat((part.fit == true) ? 0.5 : (part.keeps ?? 0.5))
                 var xf = AffineTransform()
                 xf.translate(x: dx, y: dy + dh)
                 xf.scale(x: 1.0, y: -1.0)
@@ -2210,6 +2215,8 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 // for the light over the pages of signing in the stops it has there.
                 let falls: Vec<(f64, f64)> = if *dir == ScrimDir::Glow {
                     vec![(0.0, 1.0), (0.38, 0.476), (0.68, 0.119), (0.88, 0.0)]
+                } else if part.straight {
+                    vec![(0.0, 1.0), (1.0, 0.0)]
                 } else {
                     (0..=8_u32)
                         .map(|step| {
@@ -2281,10 +2288,15 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 if !resolved.is_empty() {
                     let clip_id = format!("clip-{idx}");
                     let href = escape_xml(&resolved);
+                    let ratio = if part.fit {
+                        "xMidYMid meet"
+                    } else {
+                        "xMidYMid slice"
+                    };
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
-                            r#"<defs><clipPath id="{clip_id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}"/></clipPath></defs><image href="{href}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip_id})"/>"#,
+                            r#"<defs><clipPath id="{clip_id}"><rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}"/></clipPath></defs><image href="{href}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="{ratio}" clip-path="url(#{clip_id})"/>"#,
                             part.rect.x,
                             part.rect.y,
                             part.rect.wide,
@@ -2555,6 +2567,7 @@ fn scene_to_painter_json(
                     "scrimDir": scrim_dir_name(*dir),
                     "fromAlpha": from_alpha,
                     "toAlpha": to_alpha,
+                    "straight": part.straight,
                     "interactive": false,
                     "focused": false,
                     "focusColor": focus_color,
@@ -2604,6 +2617,7 @@ fn scene_to_painter_json(
                     "url": palette.resolve_picture_url(url),
                     "turn": part.turn,
                     "keeps": part.keeps,
+                    "fit": part.fit,
                     "says": part.says,
                     "field": matches!(&part.touch, Some(desktop::surfaces::scene::Touch::Field(_))),
                     "interactive": interactive,

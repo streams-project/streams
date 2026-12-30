@@ -12,6 +12,7 @@ struct MacNotificationsView: SwiftUI.View {
     @State private var cursor: String?
     @State private var loading = false
     @State private var failed = false
+    @State private var failedStatus: Int?
 
     init(shell: Shell, seen: Seen, seedItems: [NoticeItem]? = nil) {
         self.shell = shell
@@ -50,7 +51,8 @@ struct MacNotificationsView: SwiftUI.View {
                     message(macFallbackWord(seen, "say.loading", "Loading"))
                 } else if failed {
                     VStack(spacing: 12) {
-                        Text(macFallbackWord(seen, seen.offline ? "problem.offline.help" : "problem-failed", "Unable to load notifications."))
+                        let key = macNoticeErrorKey(status: failedStatus, offline: seen.offline)
+                        Text(macFallbackWord(seen, key, "Unable to load notifications."))
                             .brand(16, 400)
                             .foregroundStyle(Muted)
                             .multilineTextAlignment(.center)
@@ -79,6 +81,7 @@ struct MacNotificationsView: SwiftUI.View {
             items = []
             cursor = nil
             failed = false
+            failedStatus = nil
             loading = false
             if seen.active != nil { await readPage(nil) }
         }
@@ -118,7 +121,7 @@ struct MacNotificationsView: SwiftUI.View {
                 ZStack {
                     Raised
                     if let url = wide(item.tile.images) ?? tall(item.tile.images) {
-                        Art(shell.pictures, url, box: CGSize(width: 136, height: 76.5))
+                        Art(shell.pictures, url, box: CGSize(width: 136, height: 76.5), fit: url == macPosterOnly(item.tile))
                     }
                 }
                 .frame(width: 136, height: 76.5)
@@ -176,6 +179,7 @@ struct MacNotificationsView: SwiftUI.View {
         guard !loading else { return }
         loading = true
         failed = false
+        failedStatus = nil
         var path = "/v1/notifications"
         if let after {
             var address = URLComponents()
@@ -183,11 +187,12 @@ struct MacNotificationsView: SwiftUI.View {
             address.queryItems = [URLQueryItem(name: "cursor", value: after)]
             path = address.string ?? path
         }
-        let raw = await shell.read(path)
+        let (status, raw) = await shell.askStatus(path)
         guard !Task.isCancelled else { return }
         defer { loading = false }
-        guard let raw, let feed = try? Notifications(serializedBytes: raw) else {
+        guard (200...299).contains(status), let feed = try? Notifications(serializedBytes: raw) else {
             failed = true
+            failedStatus = status
             return
         }
         if after != nil {
@@ -198,6 +203,12 @@ struct MacNotificationsView: SwiftUI.View {
         }
         cursor = feed.hasMore_p && feed.hasCursor && !feed.cursor.isEmpty && feed.cursor != after ? feed.cursor : nil
     }
+}
+
+/// Error copy key for notifications load failures: transport status 0 (dropped connection) uses the
+/// same offline message as Web and Desktop even before `seen.offline` updates.
+func macNoticeErrorKey(status: Int?, offline: Bool) -> String {
+    (status == 0 || offline) ? "problem.offline.help" : "problem-failed"
 }
 
 /// Locale for calendar dates: bare `en` (or empty) formats the British way (`en-GB`).

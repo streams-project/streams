@@ -575,6 +575,12 @@ pub struct Part {
     /// Which height of a picture stays in view where its part is flatter than it: 0 its top, 1 its
     /// foot, and a half where nothing says.
     pub keeps: f64,
+    /// True to fit a picture whole inside its box (`contain`) instead of cropping (`cover`), used
+    /// when a title only has a tall poster inside a wide tile or hero.
+    pub fit: bool,
+    /// True for a scrim that ramps linearly rather than easing at both ends (matching Web/Mac
+    /// CSS/SwiftUI linear and elliptical door shades).
+    pub straight: bool,
     /// True for a part that runs past the window's side on purpose: the tile after the last of a row.
     pub past: bool,
     /// True for a control with only a mark, whose words come up over it under the pointer.
@@ -596,6 +602,8 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            fit: false,
+            straight: false,
             tip: false,
             past: false,
         }
@@ -636,6 +644,8 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            fit: false,
+            straight: false,
             tip: false,
             past: false,
         }
@@ -663,6 +673,8 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            fit: false,
+            straight: false,
             tip: false,
             past: false,
         }
@@ -694,6 +706,8 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            fit: false,
+            straight: false,
             tip: false,
             past: false,
         }
@@ -830,6 +844,8 @@ impl Part {
             border: None,
             turn: 0.0,
             keeps: 0.5,
+            fit: false,
+            straight: false,
             tip: false,
             past: false,
         }
@@ -860,6 +876,20 @@ impl Part {
     #[must_use]
     pub fn keeping(mut self, height: f64) -> Self {
         self.keeps = height;
+        self
+    }
+
+    /// Show the picture whole inside its box (`contain`) when `fit` is true, else fill (`cover`).
+    #[must_use]
+    pub fn fitted(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// Draw a scrim with a straight linear ramp rather than eased ends.
+    #[must_use]
+    pub fn straight(mut self) -> Self {
+        self.straight = true;
         self
     }
 
