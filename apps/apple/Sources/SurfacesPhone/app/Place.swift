@@ -117,7 +117,7 @@ final class Place {
 
 /// The page under a phone's floating bar has to end this far above the foot, so its last line can
 /// be scrolled clear of the bar (reference: a container 84.7 high standing 24 above the foot).
-let barRoom: CGFloat = 96
+let barRoom: CGFloat = PhoneTokens.barRoom
 
 /// A page inside the settings.
 enum SettingsStep: Hashable {

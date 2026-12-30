@@ -8,12 +8,12 @@ public let rowKinds: Set<SectionKind> = [.row, .ranked, .continue, .grid]
 
 /// Tiles on the reference: 119 x 166.6 pt (1 : 1.400), every row the same. The first row is not
 /// taller (phone/00-netflix-phone-measurements.md section 3, 2026-11-11).
-public let tileWide: CGFloat = 119
-public let tileHigh: CGFloat = 166.6
+public let tileWide: CGFloat = PhoneTokens.tileWidth
+public let tileHigh: CGFloat = PhoneTokens.tileHeight
 
 /// Between tiles, and the row's start from the screen's edge (reference: 5.9 and 12.1 pt).
-private let tileGap: CGFloat = 6
-private let rowStart: CGFloat = 12
+private let tileGap: CGFloat = PhoneTokens.tileGap
+private let rowStart: CGFloat = PhoneTokens.rowEdge
 
 /// One row: its name over a sideways list of tiles (reference: the name 34.3 pt high, bold, 18 pt; 4 pt
 /// to the tiles; 12 pt to the next row). A Top 10 row stands a large outlined place beside each tile, and

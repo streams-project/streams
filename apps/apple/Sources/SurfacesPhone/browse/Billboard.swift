@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 /// The card's distance from each side of the page (reference: 20).
-public let cardSide: CGFloat = 20
+public let cardSide: CGFloat = PhoneTokens.billboardSide
 
 /// The billboard: a tall card of a title's picture with its logo, a line of tags and two buttons
 /// (reference: 381.7 x 536.2 pt, logo about 70 percent wide within 108 pt, tags 14 pt with the kind in

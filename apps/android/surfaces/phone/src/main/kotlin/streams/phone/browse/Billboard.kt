@@ -66,8 +66,8 @@ import streams.shared.isSeries
 import streams.shared.tall
 
 /** The card's shape on the reference: 0.712 wide for every 1 high, 19.9 dp in from each side. */
-private const val CARD_RATIO = 0.712f
-const val CARD_SIDE = 20
+private const val CARD_RATIO = PhoneTokens.BILLBOARD_RATIO
+val CARD_SIDE: Int = PhoneTokens.BILLBOARD_SIDE.value.toInt()
 
 /**
  * How much of the screen's height the card takes. On the reference phone the card is
@@ -86,7 +86,7 @@ const val CARD_SIDE = 20
  * The share is the phone's. No Netflix tablet has been measured by this project, and this is the
  * one number here that is carried across rather than read off the reference.
  */
-private const val CARD_SHARE = 0.572f
+private const val CARD_SHARE = PhoneTokens.BILLBOARD_SHARE
 
 /** The tag line's grey, as the reference's. */
 private val TagInk = Color(0xFFD4D4D1)

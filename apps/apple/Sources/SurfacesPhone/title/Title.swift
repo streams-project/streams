@@ -71,7 +71,7 @@ extension TitleDetail {
 }
 
 /// The side margin of the title page (reference: 10).
-private let titleEdge: CGFloat = 10
+private let titleEdge: CGFloat = PhoneTokens.titleEdge
 
 /// How tall the picture at the head of the page stands: 16 to 9 across a phone, and on a tablet no
 /// more than half the page, so its play button is in view without a scroll.

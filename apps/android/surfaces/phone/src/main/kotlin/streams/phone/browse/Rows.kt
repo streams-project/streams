@@ -82,15 +82,15 @@ val RowKinds = setOf(SectionKind.SECTION_KIND_ROW, SectionKind.SECTION_KIND_RANK
  * taller". This replaces the 184.6 x 369.2 dp panel the first row used to draw, which came from the
  * 2026-10-04 reading in `netflix-reference/00-design-tokens.md:86`.
  */
-internal val TileWide = 119.dp
-internal val TileHigh = 166.6.dp
+internal val TileWide = PhoneTokens.TILE_WIDTH
+internal val TileHigh = PhoneTokens.TILE_HEIGHT
 
 /** Between tiles, and the row's start from the screen's edge (reference: 5.9 and 12.1 dp). */
-internal val TileGap = 6.dp
-internal val RowStart = 12.dp
+internal val TileGap = PhoneTokens.TILE_GAP
+internal val RowStart = PhoneTokens.ROW_EDGE
 
-/** The picture of a Continue Watching tile, which carries its controls under the art. */
-private val ContinueHigh = 138.dp
+/** The picture of a Continue Watching tile, matching the reference's standard tile height. */
+private val ContinueHigh = PhoneTokens.TILE_HEIGHT
 
 /** Pictures read ahead of the last tile on screen, as the television surface reads its next posters. */
 private const val WARM_AHEAD = 6

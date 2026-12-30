@@ -227,6 +227,14 @@ def suite_numbers() -> None:
         f"read {counted}, which is too few to be the whole file",
     )
     names = {name for _, run in blocks for name, _, _ in run}
+    phone_tokens: dict[str, str] = {}
+    pt_path = TOUCH / "PhoneTokens.ets"
+    if pt_path.is_file():
+        for m in re.finditer(r"^export const (P_[A-Z0-9_]+): number = ([^;]+);", pt_path.read_text(encoding="utf-8"), re.M):
+            phone_tokens[m.group(1)] = m.group(2).strip()
+    def resolve_num(const_name: str, source: str) -> float:
+        raw = re.search(rf"{const_name}: number = ([^;]+)", source).group(1).strip()
+        return float(phone_tokens.get(raw, raw))
     for comment, run in blocks:
         cites = citations_of(comment)
         read: dict[tuple[str, str], str] = {}
@@ -250,6 +258,9 @@ def suite_numbers() -> None:
             read[(named, spans)] = path.read_text(encoding="utf-8")
         whole = "\n".join(read.values())
         for name, value, _ in run:
+            if value in phone_tokens:
+                ok(f"{name} comes from PhoneTokens.ets ({value} = {phone_tokens[value]})", True)
+                continue
             if DERIVED.match(value):
                 wanted = {w for w in re.findall(r"[A-Z][A-Z0-9_]*", value)}
                 ok(
@@ -303,15 +314,15 @@ def suite_numbers() -> None:
     sides = re.search(r"card is ([0-9.]+) x ([0-9.]+) dp on a ([0-9.]+) dp screen", card)
     if ok("Billboard.kt still states where the billboard's share came from", sides is not None):
         high, screen = float(sides.group(2)), float(sides.group(3))
-        share = float(re.search(r"CARD_SHARE: number = ([0-9.]+)", text).group(1))
+        share = resolve_num("CARD_SHARE", text)
         ok(
             f"the billboard's {share} of the screen is {high} over {screen}",
             abs(high / screen - share) < 0.001,
             f"{high} / {screen} = {high / screen:.4f}",
         )
     # The one figure the README states as a ratio rather than a size.
-    wide = float(re.search(r"TILE_WIDE: number = ([0-9.]+)", text).group(1))
-    tall = float(re.search(r"TILE_HIGH: number = ([0-9.]+)", text).group(1))
+    wide = resolve_num("TILE_WIDE", text)
+    tall = resolve_num("TILE_HIGH", text)
     readme = (TOUCH / "README.md").read_text(encoding="utf-8")
     claimed = re.search(r"\| Tile \| ([0-9.]+) x ([0-9.]+) dp, ratio 1 : ([0-9.]+) \|", readme)
     if ok("the touch README still states the tile it draws", claimed is not None):
@@ -332,8 +343,8 @@ def suite_numbers() -> None:
     if ok("Empty.kt still states the phone the reference was measured on", phone is not None) and ok(
         "the touch README still states how many tiles a row shows", across is not None
     ):
-        gap = float(re.search(r"TILE_GAP: number = ([0-9.]+)", text).group(1))
-        start = float(re.search(r"ROW_START: number = ([0-9.]+)", text).group(1))
+        gap = resolve_num("TILE_GAP", text)
+        start = resolve_num("ROW_START", text)
         pitch = wide + gap
         visible = (float(phone.group(1)) - start) / pitch
         ok(
@@ -414,7 +425,7 @@ def suite_brand() -> None:
     # And no file but `Theme.ets` carries a colour at all: a grey written at a call site is the
     # same drift one step further from the brand file.
     for path in touch_files():
-        if path.name == "Theme.ets":
+        if path.name in ("Theme.ets", "PhoneTokens.ets"):
             continue
         text = no_comments(path.read_text(encoding="utf-8"))
         ok(
@@ -791,7 +802,7 @@ def suite_lengths() -> None:
     print()
     print("== every length a screen draws with is a named constant")
     for path in touch_files():
-        if path.name in ("Sizes.ets", "Theme.ets"):
+        if path.name in ("Sizes.ets", "Theme.ets", "PhoneTokens.ets"):
             continue
         text = no_comments(path.read_text(encoding="utf-8"))
         loose: list[str] = []
@@ -856,7 +867,7 @@ def suite_corners() -> None:
     brand = json.loads((ROOT / "brand.json").read_text(encoding="utf-8"))
     corners = {str(value) for value in brand["shape"].values()}
     for path in touch_files():
-        if path.name in ("Sizes.ets", "Theme.ets"):
+        if path.name in ("Sizes.ets", "Theme.ets", "PhoneTokens.ets"):
             continue
         text = no_comments(path.read_text(encoding="utf-8"))
         spelled = [

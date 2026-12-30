@@ -4,10 +4,10 @@ import SurfacesShared
 import SwiftUI
 
 /// The top bar's height (reference: 51.9 pt) and the chip row's (73.4 pt, chips 49.2 tall).
-public let topBarHeight: CGFloat = 52
-public let chipRowHeight: CGFloat = 73
-private let chipHigh: CGFloat = 49
-private let outlineHigh: CGFloat = 43
+public let topBarHeight: CGFloat = PhoneTokens.topBarHeight
+public let chipRowHeight: CGFloat = PhoneTokens.chipRowHeight
+private let chipHigh: CGFloat = PhoneTokens.chipHeight
+private let outlineHigh: CGFloat = PhoneTokens.chipOutlineHeight
 
 /// The top of a main page, pinned: the brand's mark and the page's name on the left, the bell on the
 /// right (reference: mark box 48 x 44 at 3.9 pt, name from 51.9 pt, 44 pt buttons). On a page reached

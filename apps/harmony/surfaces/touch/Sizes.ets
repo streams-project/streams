@@ -13,6 +13,12 @@
 // below scales by one factor and this is the one file that changes.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import {
+  P_BAR_HEIGHT, P_BAR_ITEM_HEIGHT, P_BAR_ITEM_WIDTH_NARROW, P_BAR_LIFT, P_BAR_PAD_X, P_BAR_ROOM,
+  P_BILLBOARD_RATIO, P_BILLBOARD_SHARE, P_BILLBOARD_SIDE, P_CHIP_HEIGHT, P_CHIP_OUTLINE_HEIGHT,
+  P_CHIP_ROW_HEIGHT, P_CONTINUE_FOOT_HEIGHT, P_ROW_EDGE, P_TILE_GAP, P_TILE_HEIGHT, P_TILE_WIDTH,
+  P_TITLE_BAR_HEIGHT, P_TITLE_EDGE, P_TOP_BAR_HEIGHT,
+} from './PhoneTokens';
 
 /**
  * The width a screen has to work with, by class, never by device name: compact phones, medium
@@ -55,21 +61,21 @@ export function pageEdge(wide: number): number {
  * "row 1 reads 305 x 427 px like every row after it: the first row is not taller". 119 x 166.6 is
  * 5 : 7, and it replaced a 184.6 x 369.2 panel the first row used to draw.
  */
-export const TILE_WIDE: number = 119;
-export const TILE_HIGH: number = 166.6;
+export const TILE_WIDE: number = P_TILE_WIDTH;
+export const TILE_HIGH: number = P_TILE_HEIGHT;
 
 /** Between tiles, and the row's start from the screen's edge. `browse/Rows.kt:88-89`. */
-export const TILE_GAP: number = 6;
-export const ROW_START: number = 12;
+export const TILE_GAP: number = P_TILE_GAP;
+export const ROW_START: number = P_ROW_EDGE;
 
 /** The pitch of one tile along a row: the tile and the gap after it. `browse/Empty.kt:79-81`. */
 export const TILE_PITCH: number = TILE_WIDE + TILE_GAP;
 
-/** The picture of a Continue Watching tile, which carries its controls under the art. `browse/Rows.kt:92`. */
-export const CONTINUE_HIGH: number = 138;
+/** The picture of a Continue Watching tile, matching the reference's standard tile height. `browse/Rows.kt:92`. */
+export const CONTINUE_HIGH: number = P_TILE_HEIGHT;
 
 /** The control strip under a Continue tile's art, and one of its two round buttons. `browse/Rows.kt:367,375`. */
-export const CONTINUE_STRIP_HIGH: number = 38;
+export const CONTINUE_STRIP_HIGH: number = P_CONTINUE_FOOT_HEIGHT;
 export const CONTINUE_BUTTON: number = 34;
 
 /** A row's name box, and the gap from the name to the tiles and from the tiles to the next row. `browse/Rows.kt:152,186,146`. */
@@ -97,12 +103,12 @@ export const ROWS_AHEAD: number = 9;
 export const TILES_AHEAD: number = 7;
 
 /** The top bar's height, and the chip row's. `browse/Header.kt:46-47` (reference: 51.9 and 73.4). */
-export const TOP_BAR: number = 52;
-export const CHIP_ROW: number = 73;
+export const TOP_BAR: number = P_TOP_BAR_HEIGHT;
+export const CHIP_ROW: number = P_CHIP_ROW_HEIGHT;
 
 /** A chip, and a chip that stands alone as an outline. `browse/Header.kt:48-49`. */
-export const CHIP_HIGH: number = 49;
-export const OUTLINE_HIGH: number = 43;
+export const CHIP_HIGH: number = P_CHIP_HEIGHT;
+export const OUTLINE_HIGH: number = P_CHIP_OUTLINE_HEIGHT;
 
 /** The chip row: chips 6 apart, 16 in from each end, words 15 medium. `browse/Header.kt:157,159,207-208`. */
 export const CHIP_GAP: number = 6;
@@ -119,8 +125,8 @@ export const PAGE_NAME_TYPE: number = 24;
 export const MARK: number = 30;
 
 /** The billboard card: 0.712 wide for every 1 high, 20 in from each side. `browse/Billboard.kt:55-56`. */
-export const CARD_RATIO: number = 0.712;
-export const CARD_SIDE: number = 20;
+export const CARD_RATIO: number = P_BILLBOARD_RATIO;
+export const CARD_SIDE: number = P_BILLBOARD_SIDE;
 
 /**
  * How much of the screen's height the billboard takes.
@@ -133,7 +139,7 @@ export const CARD_SIDE: number = 20;
  * screen has its height capped at it instead -- measured on a 1280 x 800 tablet, filling the width
  * made the card 218 percent of the screen.
  */
-export const CARD_SHARE: number = 0.572;
+export const CARD_SHARE: number = P_BILLBOARD_SHARE;
 
 /** Inside the billboard: 16 in, 14 up from the bottom, the logo 70 percent wide within 108. `browse/Billboard.kt:141,149`. */
 export const CARD_PAD: number = 16;
@@ -158,10 +164,10 @@ export const CARD_TAGS_GAP: number = 14;
 export const TINT_HIGH: number = 640;
 
 /** The floating bar at the foot of a page. `parts/BottomBar.kt:55-57,61,64,72-73,91,93,97`. */
-export const BAR_HIGH: number = 63;
-export const BAR_PAD: number = 7;
-export const BAR_ITEM_HIGH: number = 48;
-export const BAR_ITEM_WIDE: number = 66;
+export const BAR_HIGH: number = P_BAR_HEIGHT;
+export const BAR_PAD: number = P_BAR_PAD_X;
+export const BAR_ITEM_HIGH: number = P_BAR_ITEM_HEIGHT;
+export const BAR_ITEM_WIDE: number = P_BAR_ITEM_WIDTH_NARROW;
 /** Narrower once the server offers a fifth place. `parts/BottomBar.kt:57`. */
 export const BAR_ITEM_WIDE_FULL: number = 58;
 export const BAR_ITEM_PAD: number = 6;
@@ -169,8 +175,8 @@ export const BAR_FACE: number = 24;
 export const BAR_WORD_TYPE: number = 11;
 export const BAR_WORD_GAP: number = 2;
 /** The bar's own lift off the foot of the page, and the room a page leaves for it. `browse/Home.kt:245,177`. */
-export const BAR_LIFT: number = 9;
-export const BAR_ROOM: number = 120;
+export const BAR_LIFT: number = P_BAR_LIFT;
+export const BAR_ROOM: number = P_BAR_ROOM;
 
 /** Rows a phone screen holds: 936.6 of screen over a 217.0 row pitch is 4.3. `browse/Empty.kt:35-36`. */
 export const WAITING_ROWS: number = 4;
@@ -185,9 +191,9 @@ export const WAITING_ROWS: number = 4;
 export const BAR_PLACEHOLDER_HIGH: number = 30.8;
 
 /** The title page: a 52 bar, 16:9 art, a 10 body margin. `title/Title.kt:138,199,209`. */
-export const TITLE_BAR: number = 52;
+export const TITLE_BAR: number = P_TITLE_BAR_HEIGHT;
 export const TITLE_ART_RATIO: number = 16 / 9;
-export const TITLE_BODY_EDGE: number = 10;
+export const TITLE_BODY_EDGE: number = P_TITLE_EDGE;
 
 /** The title page's name, or its logo at 70 percent wide within 80. `title/Title.kt:220-221,228-231`. */
 export const TITLE_NAME_TYPE: number = 24;

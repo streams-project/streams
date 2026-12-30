@@ -45,10 +45,10 @@ import streams.shared.says
 import streams.shared.saysItsWords
 
 /** The top bar's height (reference: 51.9 dp) and the chip row's (73.4 dp, chips 49.2 tall). */
-const val TOP_BAR = 52
-const val CHIP_ROW = 73
-private const val CHIP_HIGH = 49
-private const val OUTLINE_HIGH = 43
+val TOP_BAR: Int = PhoneTokens.TOP_BAR_HEIGHT.value.toInt()
+val CHIP_ROW: Int = PhoneTokens.CHIP_ROW_HEIGHT.value.toInt()
+private val CHIP_HIGH = PhoneTokens.CHIP_HEIGHT
+private val OUTLINE_HIGH = PhoneTokens.CHIP_OUTLINE_HEIGHT
 
 /**
  * The top of a main page, pinned: the brand's mark and the page's name on the left, the bell on the
@@ -157,7 +157,7 @@ fun ChipRow(chips: List<Chip>) {
     val outline = chips.size == 1 && chips[0].drops
     val high = if (outline) OUTLINE_HIGH else CHIP_HIGH
     val inner = Corner.CHIP.dp
-    val outer = minOf(Corner.CHIP_END, high / 2).dp
+    val outer = minOf(Corner.CHIP_END.dp, high / 2)
     LazyRow(
         Modifier.fillMaxWidth().height(CHIP_ROW.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -197,7 +197,7 @@ fun ChipRow(chips: List<Chip>) {
             val ink = if (chip.chosen) Color.Black else ChipInk
             Row(
                 Modifier
-                    .height(high.dp)
+                    .height(high)
                     .clip(shape)
                     .background(fill)
                     .border(1.dp, edge, shape)

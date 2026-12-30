@@ -85,6 +85,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import streams.phone.BottomBar
 import streams.phone.NavigationRailBar
+import streams.phone.PhoneTokens
 import streams.phone.TOP_BAR
 import streams.phone.TileGap
 import streams.phone.TileHigh
@@ -122,9 +123,9 @@ private const val OFFERED_LIMIT = 24
 private const val TILE_ASPECT = 119f / 166.6f
 
 /** Reference pre-query recommended row: 140.5 x 79.2 dp 16:9 thumbnail, 87 dp pitch. */
-private val PREQUERY_THUMB_WIDE = 140.5.dp
-private val PREQUERY_THUMB_HIGH = 79.dp
-private val PREQUERY_ROW_GAP = 8.dp
+private val PREQUERY_THUMB_WIDE = PhoneTokens.SEARCH_THUMB_WIDTH
+private val PREQUERY_THUMB_HIGH = PhoneTokens.SEARCH_ROW_HEIGHT
+private val PREQUERY_ROW_GAP = PhoneTokens.SEARCH_ROW_GAP
 
 private val SearchFootFade = Brush.verticalGradient(
     0f to Color.Transparent,
