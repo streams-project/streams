@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, to_bytes};
-use axum::http::header::{CONTENT_ENCODING, CONTENT_LENGTH, ETAG, HeaderName, IF_NONE_MATCH, VARY};
+use axum::http::header::{CONTENT_ENCODING, ETAG, HeaderName, IF_NONE_MATCH};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use contract::TitleKey;
@@ -24,10 +24,11 @@ use server_domain::{ProfileId, SessionId};
 use server_rules::Tier;
 use server_rules::age::RatingSystem;
 
-use crate::answer::{accepts_brotli, holds, wants_dev_json};
+use crate::answer::{holds, wants_dev_json};
 use crate::caller::Watching;
 use crate::error::ApiResult;
 use crate::live::LiveValues;
+use crate::pressed::{Way, depends};
 use crate::state::AppState;
 
 /// Memory for kept answers.
@@ -164,7 +165,7 @@ pub async fn answer(
             .map(|(scope, _)| (scope.session(), scope.profile())),
         asked,
         json: wants_dev_json(request),
-        pressed: accepts_brotli(request),
+        pressed: Way::Gzip.read_by(request),
     };
     let from = MadeFrom {
         person,
@@ -189,16 +190,16 @@ pub async fn answer(
     let Ok(raw) = to_bytes(body, usize::MAX).await else {
         return Ok(StatusCode::INTERNAL_SERVER_ERROR.into_response());
     };
-    let body = match state.pressed.small(&parts.headers, &raw) {
-        Some(small) if key.pressed => {
-            parts.headers.remove(CONTENT_LENGTH);
-            let br = HeaderValue::from_static("br");
-            parts.headers.insert(CONTENT_ENCODING, br);
-            let vary = HeaderValue::from_static("accept-encoding");
-            parts.headers.append(VARY, vary);
+    depends(&mut parts.headers);
+    let small = key
+        .pressed
+        .then(|| state.pressed.small(&parts.headers, &raw));
+    let body = match small.flatten() {
+        Some(small) => {
+            Way::Gzip.mark(&mut parts.headers);
             small
         }
-        _ => raw,
+        None => raw,
     };
     let headers = parts.headers.iter();
     let sent = Arc::new(Sent {

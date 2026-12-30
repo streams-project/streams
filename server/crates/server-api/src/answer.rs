@@ -3,9 +3,7 @@
 //! per encoded representation where a client may hold it.
 
 use axum::body::Bytes;
-use axum::http::header::{
-    ACCEPT, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY,
-};
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, VARY};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use contract::error::ErrorCode;
@@ -15,6 +13,7 @@ use server_rules::answer::Cleared;
 use sha2::{Digest, Sha256};
 
 use crate::error::{ApiError, ApiResult};
+use crate::pressed::{Way, brotli, gzip};
 use crate::state::Shared;
 
 /// Internal header stamped exclusively by `guard` (after stripping any client-supplied value) when
@@ -38,10 +37,11 @@ pub enum Keep {
     Never,
 }
 
-/// One pre-serialized, optionally pre-Brotli-compressed representation paired with its `ETag`.
+/// One pre-serialized representation paired with its `ETag`, and pressed each way a client may read.
 #[derive(Clone, Debug)]
 pub struct PreEncodedVariant {
     pub raw: Bytes,
+    pub gzip: Option<Bytes>,
     pub br: Option<Bytes>,
     pub etag: HeaderValue,
     pub content_type: HeaderValue,
@@ -151,68 +151,6 @@ pub fn varying(mut response: Response, names: &'static str) -> Response {
     response
 }
 
-pub(crate) fn accepts_brotli(headers: &HeaderMap) -> bool {
-    let Some(raw) = headers
-        .get(axum::http::header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-    else {
-        return false;
-    };
-    raw.split(',').any(|part| {
-        let mut pieces = part.split(';');
-        let enc = pieces.next().map(str::trim).unwrap_or_default();
-        if !enc.eq_ignore_ascii_case("br") {
-            return false;
-        }
-        for param in pieces {
-            let param = param.trim();
-            if let Some(q) = param
-                .strip_prefix("q=")
-                .or_else(|| param.strip_prefix("Q="))
-                && q.trim().parse::<f32>().is_ok_and(|val| val <= 0.0)
-            {
-                return false;
-            }
-        }
-        true
-    })
-}
-
-async fn compress_brotli_once(raw: &Bytes, content_type: &'static str) -> Option<Bytes> {
-    use axum::http::Request;
-    use axum::http::header::ACCEPT_ENCODING;
-    use tower::{Layer as _, ServiceExt as _};
-
-    let payload = raw.clone();
-    let svc = tower_http::compression::CompressionLayer::new().layer(tower::service_fn(
-        move |_req: Request<axum::body::Body>| {
-            let body = payload.clone();
-            async move {
-                let mut res = Response::new(axum::body::Body::from(body));
-                res.headers_mut()
-                    .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
-                Ok::<_, std::convert::Infallible>(res)
-            }
-        },
-    ));
-    let req = Request::builder()
-        .header(ACCEPT_ENCODING, "br")
-        .body(axum::body::Body::empty())
-        .ok()?;
-    let resp = svc.oneshot(req).await.ok()?;
-    let is_br = resp
-        .headers()
-        .get(CONTENT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("br"));
-    if !is_br {
-        return None;
-    }
-    axum::body::to_bytes(axum::body::Body::new(resp.into_body()), usize::MAX)
-        .await
-        .ok()
-}
-
 fn finish_response(
     request: &HeaderMap,
     body: Vec<u8>,
@@ -239,58 +177,80 @@ fn finish_response(
     (StatusCode::OK, headers, body).into_response()
 }
 
-async fn preencode_variant(raw: Vec<u8>, content_type: &'static str) -> PreEncodedVariant {
+/// How much work pressing a kept answer is worth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Effort {
+    /// None: this is the copy a developer reads.
+    None,
+    /// Kept for a while, among many like it.
+    Once,
+    /// The same for everyone, and seldom changed.
+    Most,
+}
+
+/// The gzip level and the Brotli quality of a body pressed once for everyone. The levels above
+/// these take ten times as long for a tenth less.
+const MOST_GZIP: u32 = 9;
+const MOST_BROTLI: i32 = 9;
+/// The gzip level of a body kept among many like it.
+const ONCE_GZIP: u32 = 6;
+
+fn preencode_variant(
+    raw: Vec<u8>,
+    content_type: &'static str,
+    effort: Effort,
+) -> PreEncodedVariant {
     let raw = Bytes::from(raw);
-    let etag = compute_etag_header(&raw);
-    let br = compress_brotli_once(&raw, content_type).await;
     PreEncodedVariant {
-        raw,
-        br,
-        etag,
+        gzip: match effort {
+            Effort::None => None,
+            Effort::Once => gzip(&raw, ONCE_GZIP),
+            Effort::Most => gzip(&raw, MOST_GZIP),
+        },
+        br: (effort == Effort::Most)
+            .then(|| brotli(&raw, MOST_BROTLI))
+            .flatten(),
+        etag: compute_etag_header(&raw),
         content_type: HeaderValue::from_static(content_type),
+        raw,
     }
 }
 
-/// Serialize and pre-compress (`br` + `raw`) both protobuf and JSON variants of a public/immutable
-/// contract value once for zero-copy cache hits.
-///
-/// # Errors
-/// Returns `ApiError` if serialization fails.
-pub async fn encode_precompressed<T: Serialize + ProtoWire>(
-    value: &T,
-) -> ApiResult<PreEncodedResponse> {
-    let proto_raw = value
-        .encode_proto()
-        .map_err(|_| ApiError::bad("unwritable"))?;
-    let json_raw = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-    let proto = preencode_variant(proto_raw, PROTOBUF_MEDIA_TYPE).await;
-    let json = preencode_variant(json_raw, "application/json").await;
-    Ok(PreEncodedResponse {
-        proto: Some(proto),
-        json,
-    })
+fn preencoded(proto: Vec<u8>, json: Vec<u8>, effort: Effort) -> PreEncodedResponse {
+    PreEncodedResponse {
+        proto: Some(preencode_variant(proto, PROTOBUF_MEDIA_TYPE, effort)),
+        json: preencode_variant(json, "application/json", Effort::None),
+    }
 }
 
-/// Serialize and pre-compress (`br` + `raw`) both protobuf and JSON variants of a rule-cleared
-/// value once for immutable anonymous caching.
+/// Serialize a public contract value once, as protobuf pressed hard and as JSON, so that sending it
+/// copies nothing.
 ///
 /// # Errors
 /// Returns `ApiError` if serialization fails.
-pub async fn encode_cleared_precompressed<T: Cleared>(value: &T) -> ApiResult<PreEncodedResponse>
+pub fn encode_precompressed<T: Serialize + ProtoWire>(value: &T) -> ApiResult<PreEncodedResponse> {
+    let proto = value
+        .encode_proto()
+        .map_err(|_| ApiError::bad("unwritable"))?;
+    let json = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+    Ok(preencoded(proto, json, Effort::Most))
+}
+
+/// Serialize a rule-cleared value once, as pressed protobuf and as JSON, for the visitors it is the
+/// same for.
+///
+/// # Errors
+/// Returns `ApiError` if serialization fails.
+pub fn encode_cleared_precompressed<T: Cleared>(value: &T) -> ApiResult<PreEncodedResponse>
 where
     T::Wire: ProtoWire,
 {
-    let proto_raw = value
+    let proto = value
         .cleared_wire()
         .encode_proto()
         .map_err(|_| ApiError::bad("unwritable"))?;
-    let json_raw = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-    let proto = preencode_variant(proto_raw, PROTOBUF_MEDIA_TYPE).await;
-    let json = preencode_variant(json_raw, "application/json").await;
-    Ok(PreEncodedResponse {
-        proto: Some(proto),
-        json,
-    })
+    let json = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
+    Ok(preencoded(proto, json, Effort::Once))
 }
 
 /// Send a pre-encoded, pre-compressed [`PreEncodedResponse`] with `O(1)` `Bytes` refcount clone,
@@ -314,11 +274,13 @@ pub fn send_cached_slice(request: &HeaderMap, slice: &PreEncodedResponse, keep: 
             return (StatusCode::NOT_MODIFIED, headers).into_response();
         }
     }
-    if let Some(br) = &variant.br
-        && accepts_brotli(request)
-    {
-        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("br"));
-        return (StatusCode::OK, headers, br.clone()).into_response();
+    for (way, small) in [(Way::Brotli, &variant.br), (Way::Gzip, &variant.gzip)] {
+        if let Some(small) = small
+            && way.read_by(request)
+        {
+            way.mark(&mut headers);
+            return (StatusCode::OK, headers, small.clone()).into_response();
+        }
     }
     (StatusCode::OK, headers, variant.raw.clone()).into_response()
 }
@@ -442,7 +404,7 @@ mod tests {
     use std::time::Instant;
 
     use axum::http::header::{ACCEPT_ENCODING, CONTENT_ENCODING, VARY};
-    use tower::{Layer as _, ServiceExt as _};
+    use tower::ServiceExt as _;
 
     use super::*;
 
@@ -469,7 +431,7 @@ mod tests {
         let json_raw = serde_json::to_vec(&sample).unwrap();
         let slice = PreEncodedResponse {
             proto: None,
-            json: preencode_variant(json_raw, "application/json").await,
+            json: preencode_variant(json_raw, "application/json", Effort::Most),
         };
         let br = slice.json.br.as_ref().expect("br bytes precomputed");
         assert!(br.len() < slice.json.raw.len());
@@ -488,31 +450,35 @@ mod tests {
             .unwrap();
         assert_eq!(body_br, *br);
 
-        // Passing through router's CompressionLayer must NOT double-compress pre-encoded br.
-        let layered = tower_http::compression::CompressionLayer::new().layer(tower::service_fn({
-            let slice = slice.clone();
-            move |req: axum::http::Request<axum::body::Body>| {
-                let s = slice.clone();
-                async move {
-                    Ok::<_, std::convert::Infallible>(send_cached_slice(
-                        req.headers(),
-                        &s,
-                        Keep::Public(300),
-                    ))
-                }
-            }
-        }));
-        let pass_req = axum::http::Request::builder()
-            .header(ACCEPT_ENCODING, "br")
-            .body(axum::body::Body::empty())
-            .unwrap();
-        let pass_resp = layered.oneshot(pass_req).await.unwrap();
-        assert_eq!(pass_resp.headers().get(CONTENT_ENCODING).unwrap(), "br");
-        let pass_body =
-            axum::body::to_bytes(axum::body::Body::new(pass_resp.into_body()), usize::MAX)
-                .await
+        // The layer around every route leaves a pressed body as it is.
+        let app = axum::Router::new()
+            .route(
+                "/",
+                axum::routing::get({
+                    let slice = slice.clone();
+                    move |headers: HeaderMap| async move {
+                        send_cached_slice(&headers, &slice, Keep::Public(300))
+                    }
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                crate::pressed::Pressed::default(),
+                crate::pressed::layer,
+            ));
+        for (reads, way, body) in [
+            ("br", "br", br),
+            ("gzip", "gzip", slice.json.gzip.as_ref().unwrap()),
+        ] {
+            let request = axum::http::Request::builder()
+                .uri("/")
+                .header(ACCEPT_ENCODING, reads)
+                .body(axum::body::Body::empty())
                 .unwrap();
-        assert_eq!(pass_body, *br);
+            let sent = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(sent.headers().get(CONTENT_ENCODING).unwrap(), way);
+            let sent = axum::body::to_bytes(sent.into_body(), usize::MAX).await;
+            assert_eq!(sent.unwrap(), *body);
+        }
 
         // q=0 refuses br and gets raw identity bytes.
         let mut q0_req = HeaderMap::new();
@@ -538,7 +504,7 @@ mod tests {
         let json_raw = serde_json::to_vec(&sample).unwrap();
         let slice = PreEncodedResponse {
             proto: None,
-            json: preencode_variant(json_raw, "application/json").await,
+            json: preencode_variant(json_raw, "application/json", Effort::Most),
         };
         let mut req_headers = HeaderMap::new();
         req_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("br"));
@@ -548,9 +514,7 @@ mod tests {
         let mut uncached_bytes = 0usize;
         for _ in 0..iters {
             let raw = Bytes::from(serde_json::to_vec(&sample).unwrap());
-            let br = compress_brotli_once(&raw, "application/json")
-                .await
-                .unwrap();
+            let br = brotli(&raw, MOST_BROTLI).unwrap();
             uncached_bytes += br.len();
         }
         let uncached_ns = t0.elapsed().as_nanos() / iters as u128;

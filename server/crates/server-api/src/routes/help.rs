@@ -83,7 +83,7 @@ pub async fn home(
     let page = help
         .home(query.lang.as_deref(), named(&state))
         .ok_or_else(ApiError::not_found)?;
-    let slice = encode_precompressed(&page).await?;
+    let slice = encode_precompressed(&page)?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -119,7 +119,7 @@ pub async fn article(
     let page = help
         .article(&slug, query.lang.as_deref(), named(&state))
         .ok_or_else(ApiError::not_found)?;
-    let slice = encode_precompressed(&page).await?;
+    let slice = encode_precompressed(&page)?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -155,7 +155,7 @@ pub async fn policy(
     let page = help
         .policy(&id, query.lang.as_deref(), named(&state))
         .ok_or_else(ApiError::not_found)?;
-    let slice = encode_precompressed(&page).await?;
+    let slice = encode_precompressed(&page)?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,

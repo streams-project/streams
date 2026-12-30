@@ -9,7 +9,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use contract::error::ErrorCode;
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::compression::CompressionLayer;
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::error::ApiError;
@@ -171,7 +170,6 @@ pub fn router(state: Shared) -> Router {
             state.pressed.clone(),
             crate::pressed::layer,
         ))
-        .layer(CompressionLayer::new())
         .layer(cors())
         .with_state(state)
 }

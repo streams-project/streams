@@ -169,10 +169,10 @@ async fn a_failure_is_not_kept_and_a_copy_the_client_holds_is_not_sent_again() {
         assert!(held.bytes.is_empty());
     }
     let pressed = home(None)
-        .header("accept-encoding", "br")
+        .header("accept-encoding", "br, gzip")
         .on(&server.state)
         .await;
-    assert_eq!(pressed.headers["content-encoding"], "br");
+    assert_eq!(pressed.headers["content-encoding"], "gzip");
     assert!(pressed.bytes.len() < first.bytes.len());
     let again = home(None).on(&server.state).await;
     assert_eq!(again.body, first.body);
@@ -255,6 +255,8 @@ async fn a_server_that_keeps_answers_says_what_one_that_keeps_none_says() {
                 Value::Null
             }
             _ => {
+                // A device in the children's profile may not change these.
+                enter(&keeps, &token, &grown_up).await;
                 let limits = json!({ "age_rating": if roll(2) == 0 { "12" } else { "18" },
                     "blocked_titles": [] });
                 let path = format!("/v1/profiles/{grown_up}/limits");

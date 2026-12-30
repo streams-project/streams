@@ -149,7 +149,7 @@ pub async fn hello(State(state): State<Shared>, headers: HeaderMap) -> ApiResult
             Keep::Public(HELLO_TTL_S),
         ));
     }
-    let slice = encode_precompressed(&value).await?;
+    let slice = encode_precompressed(&value)?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -269,7 +269,7 @@ pub async fn languages(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
         }
     }
     languages.sort_by_key(|language| language.name.to_lowercase());
-    let slice = encode_precompressed(&LanguageList { languages }).await?;
+    let slice = encode_precompressed(&LanguageList { languages })?;
     cache.insert(dir.clone(), slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -316,8 +316,7 @@ pub async fn strings(
         lang,
         dir: way,
         texts,
-    })
-    .await?;
+    })?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,

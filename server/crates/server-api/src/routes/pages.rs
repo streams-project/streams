@@ -219,7 +219,7 @@ async fn screen_page(
     }
     let job = state.clone();
     let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
-    let slice = encode_cleared_precompressed(&page).await?;
+    let slice = encode_cleared_precompressed(&page)?;
     state.browse_cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,

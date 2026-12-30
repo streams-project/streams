@@ -20,6 +20,7 @@ brotli.workspace = true
 contract.workspace = true
 contract-proto = { workspace = true, features = ["convert"] }
 ed25519-dalek.workspace = true
+flate2.workspace = true
 moka.workspace = true
 rand.workspace = true
 serde.workspace = true
