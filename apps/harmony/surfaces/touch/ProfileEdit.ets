@@ -9,37 +9,94 @@ import {
 } from '../../contract/contract';
 import { clearHistoryCommand, commandAction, settingCommand } from '../../contract/effects';
 import {
-  encodeConfirm, encodePinSet, encodeProfileCreate, encodeProfileUpdate, good, readAvatarSets,
+  encodeConfirm, encodePinSet, encodeProfileCreate, good, readAvatarSets,
   readHello, readLanguageList, readProfile, readProfileList, readProfileSettings,
 } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ICON_BACK, ICON_CHECK, ICON_FACE, ICON_EPISODES, ICON_INFO, ICON_LANGUAGE, ICON_LOCKED, ICON_LOCK_OPEN,
-  ICON_NEXT, ICON_ONWARD, ICON_PENCIL, ICON_PERSON, ICON_PLAY, ICON_RESTART, ICON_SUBTITLES,
+  ICON_CHECK, ICON_EPISODES, ICON_FACE, ICON_INFO, ICON_LANGUAGE, ICON_LOCKED, ICON_LOCK_OPEN,
+  ICON_NEXT, ICON_PENCIL, ICON_PLAY, ICON_RESTART, ICON_SUBTITLES,
 } from './Icons';
+import { refusal } from './Page';
+import { LineArrow, PageBar, PageSwitch, SECOND_INK } from './Parts';
 import { Art } from './Pictures';
+import {
+  DEFAULT_PROFILE_NAME_MAX, ProfileEditHost, ProfileEditSaver, ProfileEditView, ProfileSnapshot,
+} from './ProfileEditSave';
 import { fill, word } from './Words';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD,
   CORNER_PANEL, INK, JOIN, MUTED, PLATE, RAISED, round, SUBTITLE_YELLOW,
 } from './Theme';
 import {
-  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, CHIP_CARET, CHIP_PAD, EDIT_AVATAR_BOX, EDIT_BADGE_BOX,
+  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, CHIP_CARET, EDIT_AVATAR_BOX, EDIT_BADGE_BOX,
   EDIT_BADGE_CORNER, EDIT_BADGE_ICON, EDIT_NAME_HIGH, EDIT_NAME_MAX, EDIT_NAME_TYPE, FACE_BOX,
-  FACE_LETTER_TYPE, FACE_NAME_TYPE, HAIRLINE, NOTICE_BAR, NOTICE_BAR_EDGE, NOTICE_DATE_GAP,
+  FACE_LETTER_TYPE, FACE_NAME_TYPE, HAIRLINE, NOTICE_BAR_EDGE, NOTICE_DATE_GAP,
   NOTICE_DATE_TYPE, NOTICE_LIST_PAD, NOTICE_NAME_TYPE, NOTICE_PAD_HIGH, NOTICE_PAD_SIDE,
-  NOTICE_TITLE_TYPE, ROW_GAP, ROW_NAME_TYPE, SETTINGS_BAR_HIGH, SETTINGS_ROW_HIGH,
-  SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SECTION_GAP, SETTINGS_SUB_GAP,
-  SETTINGS_TITLE_TYPE, SHEET_CHEVRON, SUBTITLE_CHIP_HIGH, SUBTITLE_PREVIEW_HIGH,
+  ROW_GAP, ROW_NAME_TYPE, SETTINGS_ROW_HIGH, SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y,
+  SETTINGS_SECTION_GAP, SETTINGS_SUB_GAP, SUBTITLE_CHIP_HIGH, SUBTITLE_PREVIEW_HIGH,
   SUBTITLE_SIZE_LARGE, SUBTITLE_SIZE_SMALL, SUBTITLE_TAB_LINE, TILE_GAP, TITLE_AGE_PAD_SIDE,
-  TITLE_AGE_PAD_TOP, TITLE_FACTS_TYPE, TITLE_NAME_TYPE, TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_GAP,
-  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  TITLE_AGE_PAD_TOP, TITLE_FACTS_TYPE, TITLE_NAME_TYPE, TITLE_SYNOPSIS_TYPE, TYPED_EDGE_HERE,
+  WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
-const DEFAULT_NAME_MAX: number = 32;
 const DEFAULT_PIN_DIGITS: number = 4;
+
+function snapshotOf(person: Profile, fallbackLanguage: string): ProfileSnapshot {
+  const lang = person.language !== undefined && person.language.length > 0 ? person.language : fallbackLanguage;
+  return {
+    id: person.id,
+    name: person.name,
+    kids: person.kids,
+    main: person.main,
+    language: lang,
+    avatar: person.avatar ?? '',
+  };
+}
+
+class EditHost implements ProfileEditHost {
+  private readonly patchFn: (body: ArrayBuffer, done: (kept: ProfileSnapshot | null, error: string) => void) => void;
+  private readonly speakFn: (language: string) => void;
+  private readonly leaveFn: () => void;
+  private readonly emptyErrorFn: () => string;
+  private readonly viewFn: (view: ProfileEditView) => void;
+
+  constructor(
+    patchFn: (body: ArrayBuffer, done: (kept: ProfileSnapshot | null, error: string) => void) => void,
+    speakFn: (language: string) => void,
+    leaveFn: () => void,
+    emptyErrorFn: () => string,
+    viewFn: (view: ProfileEditView) => void,
+  ) {
+    this.patchFn = patchFn;
+    this.speakFn = speakFn;
+    this.leaveFn = leaveFn;
+    this.emptyErrorFn = emptyErrorFn;
+    this.viewFn = viewFn;
+  }
+
+  patch(body: ArrayBuffer, done: (kept: ProfileSnapshot | null, error: string) => void): void {
+    this.patchFn(body, done);
+  }
+
+  onSpeak(language: string): void {
+    this.speakFn(language);
+  }
+
+  onLeave(): void {
+    this.leaveFn();
+  }
+
+  emptyNameError(): string {
+    return this.emptyErrorFn();
+  }
+
+  onView(view: ProfileEditView): void {
+    this.viewFn(view);
+  }
+}
 
 function previewOf(person: Profile, name: string, kids: boolean, avatar: string): Profile {
   return {
@@ -65,11 +122,16 @@ export struct AddProfileScreen {
   @Local name: string = '';
   @Local kids: boolean = false;
   @Local nameError: string = '';
+  @Local nameFocused: boolean = false;
   @Local saving: boolean = false;
   @Local defaultAvatar: string = '';
-  private nameMax: number = DEFAULT_NAME_MAX;
+  private nameMax: number = DEFAULT_PROFILE_NAME_MAX;
 
   aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      this.leave();
+      return true;
+    });
     this.shell.ask('/v1/hello', (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
         return;
@@ -93,6 +155,10 @@ export struct AddProfileScreen {
     }
   }
 
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null);
+  }
+
   private save(): void {
     const trimmed = this.name.trim().slice(0, this.nameMax);
     if (trimmed.length === 0) {
@@ -109,7 +175,7 @@ export struct AddProfileScreen {
       const created = good(status) ? readProfile(replyBody) : null;
       if (created === null) {
         this.saving = false;
-        this.nameError = word(this.seen, 'error.try_again');
+        this.nameError = refusal(this.seen, replyBody);
         return;
       }
       this.shell.ask('/v1/profiles', (listStatus: number, listBody: ArrayBuffer): void => {
@@ -131,55 +197,21 @@ export struct AddProfileScreen {
 
   build() {
     Column() {
-      Row({ space: NOTICE_BAR_EDGE }) {
-        Stack() {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-        .onClick(() => this.leave())
-        .accessibilityGroup(true)
-        .accessibilityLevel(READ_ANYWAY)
-        .accessibilityText(word(this.seen, 'common.cancel'))
-
-        Text(word(this.seen, 'profile.add'))
-          .fontFamily(brandFont(this.seen, 700))
-          .fontSize(SETTINGS_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-
-        Row() {
-          Text(word(this.seen, 'common.done'))
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(WIDE_BUTTON_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.saving ? MUTED : INK)
-        }
-        .constraintSize({ minWidth: BAR_BOX, minHeight: BAR_BOX })
-        .padding({ start: LengthMetrics.vp(CHIP_PAD), end: LengthMetrics.vp(CHIP_PAD) })
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .enabled(!this.saving)
-        .onClick(() => this.save())
-        .accessibilityGroup(true)
-        .accessibilityLevel(READ_ANYWAY)
-      }
-      .width('100%')
-      .height(SETTINGS_BAR_HIGH)
-      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
-      .alignItems(VerticalAlign.Center)
+      PageBar({
+        seen: this.seen,
+        name: word(this.seen, 'profile.add'),
+        back: () => this.leave(),
+      })
 
       Scroll() {
         Column({ space: WIDE_BUTTON_GAP }) {
+          Text(fill(word(this.seen, 'profile.add.help'), 'brand', this.seen.brand))
+            .fontFamily(brandFont(this.seen, 400))
+            .fontSize(FACE_NAME_TYPE)
+            .fontColor(SECOND_INK)
+            .textAlign(TextAlign.Center)
+            .width('100%')
+
           Stack() {
             if (this.defaultAvatar.length > 0 && this.seen.server.length > 0) {
               Art({
@@ -211,16 +243,31 @@ export struct AddProfileScreen {
               .height(EDIT_NAME_HIGH)
               .backgroundColor(argb(INK, 0.16))
               .fontColor(INK)
+              .caretColor(INK)
               .placeholderColor(MUTED)
               .fontSize(EDIT_NAME_TYPE)
+              .border({
+                width: this.nameFocused || this.nameError.length > 0 ? TYPED_EDGE_HERE : 0,
+                color: this.nameError.length > 0 ? JOIN : INK,
+              })
               .borderRadius(CORNER_FIELD)
               .maxLength(this.nameMax)
+              .enterKeyType(EnterKeyType.Done)
+              .onFocus(() => {
+                this.nameFocused = true;
+              })
+              .onBlur(() => {
+                this.nameFocused = false;
+              })
               .onChange((value: string) => {
-                this.name = value;
-                this.nameError = '';
+                if (value !== this.name) {
+                  this.name = value;
+                  this.nameError = '';
+                }
               })
               .onSubmit(() => this.save())
               .accessibilityText(word(this.seen, 'profile.name'))
+              .accessibilityDescription(this.nameError)
 
             if (this.nameError.length > 0) {
               Text(this.nameError)
@@ -228,13 +275,14 @@ export struct AddProfileScreen {
                 .fontSize(NOTICE_DATE_TYPE)
                 .fontColor(JOIN)
                 .width('100%')
+                .constraintSize({ maxWidth: EDIT_NAME_MAX })
             }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Center)
 
           Row({ space: ROW_GAP }) {
-            Image(ICON_PERSON)
+            Image(ICON_FACE)
               .width(BAR_ICON)
               .height(BAR_ICON)
               .fillColor(INK)
@@ -249,18 +297,19 @@ export struct AddProfileScreen {
               Text(word(this.seen, 'profile.age.kids.help'))
                 .fontFamily(brandFont(this.seen, 400))
                 .fontSize(NOTICE_DATE_TYPE)
-                .fontColor(MUTED)
+                .fontColor(SECOND_INK)
                 .width('100%')
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
 
-            Toggle({ type: ToggleType.Switch, isOn: this.kids })
-              .selectedColor(ACCENT)
-              .onChange((isOn: boolean) => {
+            PageSwitch({
+              on: this.kids,
+              says: word(this.seen, 'profile.add.kids'),
+              changed: (isOn: boolean) => {
                 this.kids = isOn;
-              })
-              .accessibilityText(word(this.seen, 'profile.add.kids'))
+              },
+            })
           }
           .width('100%')
           .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
@@ -274,6 +323,25 @@ export struct AddProfileScreen {
           .border({ width: HAIRLINE, color: argb(INK, 0.08) })
           .borderRadius(CORNER_CARD)
           .alignItems(VerticalAlign.Center)
+
+          Row() {
+            Text(word(this.seen, 'common.save'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(WIDE_BUTTON_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.saving ? MUTED : BACK)
+          }
+          .width('100%')
+          .height(WIDE_BUTTON_HIGH)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(this.saving ? RAISED : INK)
+          .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+          .enabled(!this.saving)
+          .onClick(() => this.save())
+          .focusable(true)
+          .accessibilityGroup(true)
+          .accessibilityLevel(READ_ANYWAY)
         }
         .width('100%')
         .padding({
@@ -319,7 +387,9 @@ export struct EditProfileScreen {
   @Local language: string = '';
   @Local hasPin: boolean = false;
   @Local nameError: string = '';
-  @Local saving: boolean = false;
+  @Local saveError: string = '';
+  @Local nameFocused: boolean = false;
+  @Local deleting: boolean = false;
   @Local avatarSets: AvatarSet[] = [];
   @Local languages: Language[] = [];
 
@@ -347,19 +417,99 @@ export struct EditProfileScreen {
   @Local lockError: string = '';
   @Local lockBusy: boolean = false;
 
-  private nameMax: number = DEFAULT_NAME_MAX;
+  private nameMax: number = DEFAULT_PROFILE_NAME_MAX;
   private pinDigits: number = DEFAULT_PIN_DIGITS;
+  private saver: ProfileEditSaver | null = null;
 
   private isActiveProfile(): boolean {
     return this.start.id === this.seen.active;
   }
 
+  private applyView(view: ProfileEditView): void {
+    this.name = view.name;
+    this.kids = view.kids;
+    this.language = view.language;
+    this.avatar = view.avatar;
+    this.nameError = view.nameError;
+    this.saveError = view.saveError;
+  }
+
+  private shownError(): string {
+    return this.nameError.length > 0 ? this.nameError : this.saveError;
+  }
+
+  private close(): void {
+    if (this.saver !== null) {
+      this.saver.close();
+    } else {
+      this.leave();
+    }
+  }
+
+  private handleBack(): boolean {
+    if (this.showSubtitleLook) {
+      this.showSubtitleLook = false;
+      return true;
+    }
+    if (this.pickAvatar) {
+      this.pickAvatar = false;
+      return true;
+    }
+    if (this.pickLanguage) {
+      this.pickLanguage = false;
+      return true;
+    }
+    if (this.pickSpoken) {
+      this.pickSpoken = false;
+      return true;
+    }
+    if (this.askClearHistory) {
+      this.askClearHistory = false;
+      return true;
+    }
+    if (this.askDelete) {
+      this.askDelete = false;
+      return true;
+    }
+    if (this.lockStage !== LockStage.None) {
+      this.closeLockFlow();
+      return true;
+    }
+    this.close();
+    return true;
+  }
+
   aboutToAppear(): void {
-    this.name = this.start.name;
-    this.avatar = this.start.avatar ?? '';
-    this.kids = this.start.kids;
-    this.language = this.start.language ?? this.seen.language;
+    const initial = snapshotOf(this.start, this.seen.language);
     this.hasPin = this.start.has_pin;
+    const path = '/v1/profiles/' + encodeURIComponent(this.start.id);
+    const host = new EditHost(
+      (body: ArrayBuffer, done: (kept: ProfileSnapshot | null, error: string) => void): void => {
+        this.shell.send('PATCH', path, body, (status: number, replyBody: ArrayBuffer): void => {
+          const updated = good(status) ? readProfile(replyBody) : null;
+          if (updated !== null) {
+            this.shell.keep(updated);
+            done(snapshotOf(updated, this.seen.language), '');
+          } else {
+            done(null, refusal(this.seen, replyBody));
+          }
+        });
+      },
+      (language: string): void => {
+        this.shell.speak(language);
+      },
+      (): void => {
+        this.leave();
+      },
+      (): string => word(this.seen, 'error.name'),
+      (view: ProfileEditView): void => {
+        this.applyView(view);
+      },
+    );
+    this.saver = new ProfileEditSaver(initial, this.isActiveProfile(), host);
+    this.applyView(this.saver.view());
+
+    this.shell.holdBack?.(() => this.handleBack());
 
     this.shell.ask('/v1/hello', (status: number, body: ArrayBuffer): void => {
       if (!good(status)) {
@@ -368,6 +518,7 @@ export struct EditProfileScreen {
       const hello = readHello(body);
       if (hello?.limits?.profile_name_max !== undefined) {
         this.nameMax = hello.limits.profile_name_max;
+        this.saver?.setNameMax(this.nameMax);
       }
       if (hello?.limits?.pin_digits !== undefined) {
         this.pinDigits = hello.limits.pin_digits;
@@ -412,6 +563,11 @@ export struct EditProfileScreen {
         }
       });
     }
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null);
+    this.saver?.onDisappear();
   }
 
   private sendSetting(key: SettingKey, value: string): void {
@@ -473,56 +629,19 @@ export struct EditProfileScreen {
     return named.length === 0 ? word(this.seen, 'settings.languages') : named.join(', ');
   }
 
-  private save(): void {
-    const trimmed = this.name.trim().slice(0, this.nameMax);
-    if (trimmed.length === 0) {
-      this.nameError = word(this.seen, 'error.name');
-      return;
-    }
-    if (this.saving) {
-      return;
-    }
-    this.saving = true;
-    this.nameError = '';
-    const body = encodeProfileUpdate(
-      trimmed,
-      this.start.main ? false : this.kids,
-      this.language,
-      this.avatar.length > 0 ? this.avatar : undefined,
-    );
-    this.shell.send('PATCH', '/v1/profiles/' + encodeURIComponent(this.start.id), body, (status: number, replyBody: ArrayBuffer): void => {
-      const updated = good(status) ? readProfile(replyBody) : null;
-      if (updated === null) {
-        this.saving = false;
-        this.nameError = word(this.seen, 'error.try_again');
-        return;
-      }
-      this.shell.keep(updated);
-      if (updated.id === this.seen.active && updated.language !== undefined) {
-        this.shell.speak(updated.language);
-      }
-      this.shell.ask('/v1/profiles', (listStatus: number, listBody: ArrayBuffer): void => {
-        const list = good(listStatus) ? readProfileList(listBody) : null;
-        if (list !== null) {
-          this.shell.keepAll(list.profiles);
-        }
-        this.leave();
-      });
-    });
-  }
-
   private deleteProfile(): void {
-    if (this.start.main || this.saving) {
+    if (this.start.main || this.deleting) {
       return;
     }
-    this.saving = true;
+    this.deleting = true;
     this.askDelete = false;
-    this.shell.send('DELETE', '/v1/profiles/' + encodeURIComponent(this.start.id), new ArrayBuffer(0), (status: number, _body: ArrayBuffer): void => {
+    this.shell.send('DELETE', '/v1/profiles/' + encodeURIComponent(this.start.id), new ArrayBuffer(0), (status: number, replyBody: ArrayBuffer): void => {
       if (!good(status)) {
-        this.saving = false;
-        this.nameError = word(this.seen, 'error.try_again');
+        this.deleting = false;
+        this.saver?.reportError(refusal(this.seen, replyBody));
         return;
       }
+      this.saver?.markDeleted();
       this.shell.ask('/v1/profiles', (listStatus: number, listBody: ArrayBuffer): void => {
         const list = good(listStatus) ? readProfileList(listBody) : null;
         if (list !== null) {
@@ -644,53 +763,11 @@ export struct EditProfileScreen {
     } else {
       Stack({ alignContent: Alignment.TopStart }) {
         Column() {
-          // Header: Back, Edit Profile, Done
-          Row({ space: NOTICE_BAR_EDGE }) {
-            Stack() {
-              Image(ICON_BACK)
-                .width(BAR_ICON)
-                .height(BAR_ICON)
-                .fillColor(INK)
-                .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-                .accessibilityLevel(SKIP_ALL)
-            }
-            .width(BAR_BOX)
-            .height(BAR_BOX)
-            .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-            .onClick(() => this.leave())
-            .accessibilityGroup(true)
-            .accessibilityLevel(READ_ANYWAY)
-            .accessibilityText(word(this.seen, 'common.cancel'))
-
-            Text(word(this.seen, 'profile.edit'))
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(SETTINGS_TITLE_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-
-            Row() {
-              Text(word(this.seen, 'common.done'))
-                .fontFamily(brandFont(this.seen, 700))
-                .fontSize(WIDE_BUTTON_TYPE)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.saving ? MUTED : INK)
-            }
-            .constraintSize({ minWidth: BAR_BOX, minHeight: BAR_BOX })
-            .padding({ start: LengthMetrics.vp(CHIP_PAD), end: LengthMetrics.vp(CHIP_PAD) })
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-            .enabled(!this.saving)
-            .onClick(() => this.save())
-            .accessibilityGroup(true)
-            .accessibilityLevel(READ_ANYWAY)
-          }
-          .width('100%')
-          .height(SETTINGS_BAR_HIGH)
-          .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
-          .alignItems(VerticalAlign.Center)
+          PageBar({
+            seen: this.seen,
+            name: word(this.seen, 'profile.edit'),
+            back: () => this.close(),
+          })
 
           Scroll() {
             Column({ space: SETTINGS_SECTION_GAP }) {
@@ -739,16 +816,31 @@ export struct EditProfileScreen {
                   .height(EDIT_NAME_HIGH)
                   .backgroundColor(argb(INK, 0.16))
                   .fontColor(INK)
+                  .caretColor(INK)
                   .placeholderColor(MUTED)
                   .fontSize(EDIT_NAME_TYPE)
+                  .border({
+                    width: this.nameFocused || this.nameError.length > 0 ? TYPED_EDGE_HERE : 0,
+                    color: this.nameError.length > 0 ? JOIN : INK,
+                  })
                   .borderRadius(CORNER_FIELD)
                   .maxLength(this.nameMax)
-                  .onChange((value: string) => {
-                    this.name = value;
-                    this.nameError = '';
+                  .enterKeyType(EnterKeyType.Done)
+                  .onFocus(() => {
+                    this.nameFocused = true;
                   })
-                  .onSubmit(() => this.save())
+                  .onBlur(() => {
+                    this.nameFocused = false;
+                    this.saver?.saveName();
+                  })
+                  .onChange((value: string) => {
+                    this.saver?.onNameInput(value);
+                  })
+                  .onSubmit(() => {
+                    this.saver?.saveName();
+                  })
                   .accessibilityText(word(this.seen, 'profile.name'))
+                  .accessibilityDescription(this.shownError())
 
                 if (this.nameError.length > 0) {
                   Text(this.nameError)
@@ -756,6 +848,15 @@ export struct EditProfileScreen {
                     .fontSize(NOTICE_DATE_TYPE)
                     .fontColor(JOIN)
                     .width('100%')
+                    .constraintSize({ maxWidth: EDIT_NAME_MAX })
+                }
+                if (this.saveError.length > 0 && this.saveError !== this.nameError) {
+                  Text(this.saveError)
+                    .fontFamily(brandFont(this.seen, 500))
+                    .fontSize(NOTICE_DATE_TYPE)
+                    .fontColor(JOIN)
+                    .width('100%')
+                    .constraintSize({ maxWidth: EDIT_NAME_MAX })
                 }
               }
               .width('100%')
@@ -768,8 +869,9 @@ export struct EditProfileScreen {
                   ICON_FACE,
                   word(this.seen, 'profile.age.kids'),
                   word(this.seen, 'profile.age.kids.help'),
+                  word(this.seen, 'profile.add.kids'),
                   this.kids,
-                  (isOn: boolean) => { this.kids = isOn; },
+                  (isOn: boolean) => { this.saver?.saveKids(isOn); },
                 )
               }
 
@@ -818,8 +920,12 @@ export struct EditProfileScreen {
                   ICON_NEXT,
                   word(this.seen, 'settings.autoplay_next'),
                   '',
+                  word(this.seen, 'settings.autoplay_next'),
                   this.autoplayNext,
                   (isOn: boolean) => {
+                    if (isOn === this.autoplayNext) {
+                      return;
+                    }
                     this.autoplayNext = isOn;
                     this.sendSetting('autoplay_next', isOn ? 'true' : 'false');
                   },
@@ -828,8 +934,12 @@ export struct EditProfileScreen {
                   ICON_PLAY,
                   word(this.seen, 'settings.autoplay_previews'),
                   '',
+                  word(this.seen, 'settings.autoplay_previews'),
                   this.autoplayPreviews,
                   (isOn: boolean) => {
+                    if (isOn === this.autoplayPreviews) {
+                      return;
+                    }
                     this.autoplayPreviews = isOn;
                     this.sendSetting('autoplay_previews', isOn ? 'true' : 'false');
                   },
@@ -840,6 +950,7 @@ export struct EditProfileScreen {
                   word(this.seen, 'settings.history'),
                   '',
                   () => {
+                    this.saver?.flushBeforeNavigate();
                     this.leave();
                     this.shell.go(ADDRESS.ACTIVITY);
                   },
@@ -988,7 +1099,7 @@ export struct EditProfileScreen {
           Text(subtitle)
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(MUTED)
+            .fontColor(SECOND_INK)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
@@ -996,12 +1107,7 @@ export struct EditProfileScreen {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Image(ICON_ONWARD)
-        .width(SHEET_CHEVRON)
-        .height(SHEET_CHEVRON)
-        .fillColor(MUTED)
-        .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-        .accessibilityLevel(SKIP_ALL)
+      LineArrow({ seen: this.seen })
     }
     .width('100%')
     .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
@@ -1018,10 +1124,11 @@ export struct EditProfileScreen {
     .onClick(run)
     .focusable(true)
     .accessibilityGroup(true)
+    .accessibilityLevel(READ_ANYWAY)
   }
 
   @Builder
-  switchCard(icon: Resource, title: string, subtitle: string, on: boolean, changed: (v: boolean) => void) {
+  switchCard(icon: Resource, title: string, subtitle: string, says: string, on: boolean, changed: (v: boolean) => void) {
     Row({ space: ROW_GAP }) {
       Image(icon)
         .width(BAR_ICON)
@@ -1039,16 +1146,13 @@ export struct EditProfileScreen {
           Text(subtitle)
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(MUTED)
+            .fontColor(SECOND_INK)
             .width('100%')
         }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      Toggle({ type: ToggleType.Switch, isOn: on })
-        .selectedColor(ACCENT)
-        .onChange(changed)
-        .accessibilityText(title)
+      PageSwitch({ on: on, says: says, changed: changed })
     }
     .width('100%')
     .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
@@ -1067,32 +1171,11 @@ export struct EditProfileScreen {
   @Builder
   subtitleLookScreen() {
     Column() {
-      Row({ space: NOTICE_BAR_EDGE }) {
-        Stack() {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => { this.showSubtitleLook = false; })
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'common.back'))
-
-        Text(word(this.seen, 'settings.subtitles'))
-          .fontFamily(brandFont(this.seen, 700))
-          .fontSize(SETTINGS_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .height(SETTINGS_BAR_HIGH)
-      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(CARD_PAD) })
-      .alignItems(VerticalAlign.Center)
+      PageBar({
+        seen: this.seen,
+        name: word(this.seen, 'settings.subtitles'),
+        back: () => { this.showSubtitleLook = false; },
+      })
 
       Scroll() {
         Column({ space: SETTINGS_SECTION_GAP }) {
@@ -1259,32 +1342,11 @@ export struct EditProfileScreen {
   @Builder
   spokenPickerOverlay() {
     Column() {
-      Row({ space: NOTICE_BAR_EDGE }) {
-        Stack() {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => { this.pickSpoken = false; })
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'common.back'))
-
-        Text(word(this.seen, 'player.audio_subtitles'))
-          .fontFamily(brandFont(this.seen, 700))
-          .fontSize(SETTINGS_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .height(SETTINGS_BAR_HIGH)
-      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(CARD_PAD) })
-      .alignItems(VerticalAlign.Center)
+      PageBar({
+        seen: this.seen,
+        name: word(this.seen, 'player.audio_subtitles'),
+        back: () => { this.pickSpoken = false; },
+      })
 
       Row() {
         Column() {
@@ -1447,32 +1509,11 @@ export struct EditProfileScreen {
   @Builder
   avatarPickerOverlay() {
     Column() {
-      Row({ space: NOTICE_BAR_EDGE }) {
-        Stack() {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => { this.pickAvatar = false; })
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'common.back'))
-
-        Text(word(this.seen, 'profile.icon'))
-          .fontFamily(brandFont(this.seen, 700))
-          .fontSize(NOTICE_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .height(NOTICE_BAR)
-      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
-      .alignItems(VerticalAlign.Center)
+      PageBar({
+        seen: this.seen,
+        name: word(this.seen, 'profile.icon'),
+        back: () => { this.pickAvatar = false; },
+      })
 
       Scroll() {
         Column({ space: WIDE_BUTTON_GAP }) {
@@ -1505,8 +1546,8 @@ export struct EditProfileScreen {
                     })
                     .clip(true)
                     .onClick(() => {
-                      this.avatar = pic.path;
                       this.pickAvatar = false;
+                      this.saver?.saveAvatar(pic.path);
                     })
                     .focusable(true)
                     .accessibilityGroup(true)
@@ -1545,32 +1586,11 @@ export struct EditProfileScreen {
   @Builder
   languagePickerOverlay() {
     Column() {
-      Row({ space: NOTICE_BAR_EDGE }) {
-        Stack() {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => { this.pickLanguage = false; })
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'common.back'))
-
-        Text(word(this.seen, 'profile.language'))
-          .fontFamily(brandFont(this.seen, 700))
-          .fontSize(NOTICE_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .height(NOTICE_BAR)
-      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
-      .alignItems(VerticalAlign.Center)
+      PageBar({
+        seen: this.seen,
+        name: word(this.seen, 'profile.language'),
+        back: () => { this.pickLanguage = false; },
+      })
 
       List({ space: TILE_GAP }) {
         ForEach(this.languages, (item: Language) => {
@@ -1602,8 +1622,8 @@ export struct EditProfileScreen {
             .borderRadius(CORNER_CARD)
             .alignItems(VerticalAlign.Center)
             .onClick(() => {
-              this.language = item.code;
               this.pickLanguage = false;
+              this.saver?.saveLanguage(item.code);
             })
             .focusable(true)
             .accessibilityGroup(true)
