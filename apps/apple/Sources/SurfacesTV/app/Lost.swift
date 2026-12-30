@@ -62,9 +62,15 @@ public struct Lost: View {
                     .multilineTextAlignment(.center)
                     .frame(width: 1100.ref)
                     .padding(.top, 24.ref)
-                Text(again ?? "")
-                    .brand(32, 700)
-                    .foregroundStyle(Back)
+                // The words come from the server, so this screen may have none. An arrow round is
+                // drawn then, because a button with nothing in it says nothing.
+                Group {
+                    if let again {
+                        Text(again).brand(32, 700).foregroundStyle(Back)
+                    } else {
+                        Icon("icon_restart", 40, tint: Back)
+                    }
+                }
                     .padding(.horizontal, 56.ref)
                     .padding(.vertical, 20.ref)
                     .background(Color.white, in: Capsule())
