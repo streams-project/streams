@@ -150,6 +150,11 @@ export class Host implements Shell {
   // Carried for the screens in the same way.
   readonly sharing: Sharing;
   readonly downloads?: Downloads;
+  /** The page in view, asked first when the system's Back is used. */
+  private backUsed: (() => boolean) | null = null;
+  readonly holdBack = (used: (() => boolean) | null): void => {
+    this.backUsed = used;
+  };
   private readonly offlineWordsByLanguage: Record<string, Record<string, string>>;
   private readonly machine: Machine;
   private readonly deviceClass: DeviceClass;
@@ -332,6 +337,9 @@ export class Host implements Shell {
 
   /** Used by the native page Back action. A root page leaves Back to the system. */
   systemBack(): boolean {
+    if (this.backUsed !== null && this.backUsed()) {
+      return true;
+    }
     if (this.seen.route?.target === 'watch') {
       this.act(stopAction());
     } else if (this.trail.length === 0) {
@@ -586,6 +594,8 @@ export class Host implements Shell {
       this.seen.device = view.device_sign_in ?? this.seen.device;
       this.seen.profiles = view.profiles?.profiles ?? this.seen.profiles;
       this.seen.play = view.play ?? this.seen.play;
+      this.seen.account = view.account ?? this.seen.account;
+      this.seen.limits = view.hello?.limits ?? this.seen.limits;
       this.seen.brand = view.hello?.brand.name ?? this.seen.brand;
       this.seen.accountsRequired = view.hello?.features?.accounts_required ?? this.seen.accountsRequired;
       if (view.downloads !== undefined) {

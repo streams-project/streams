@@ -143,6 +143,7 @@ export const TILES_AHEAD: number = 7;
 
 /** The top bar's height, and the chip row's. `browse/Header.kt:46-47` (reference: 51.9 and 73.4). */
 export const TOP_BAR: number = P_TOP_BAR_HEIGHT;
+export const NOTICE_BAR: number = P_TOP_BAR_HEIGHT;
 export const CHIP_ROW: number = P_CHIP_ROW_HEIGHT;
 
 /** A chip, and a chip that stands alone as an outline. `browse/Header.kt:48-49`. */
@@ -514,9 +515,6 @@ export const GENRES_PAD: number = P_GENRES_PAD;
 export const GENRES_TYPE: number = P_GENRES_TEXT_SIZE;
 /** The air above and below that plate, and inside it. `browse/Genres.kt:81,85`. */
 export const GENRES_AIR: number = 6;
-/** The air at each end of a button of the Door. `door/Doors.kt:306`. */
-export const CATEGORY_PAD_SIDE: number = 24;
-
 /** The box round the pencil of the profile sheet. `mine/Mine.kt:583`. */
 export const CLOSE_BOX: number = 56;
 
@@ -590,51 +588,49 @@ export const SEASON_CLOSE_GLYPH_TYPE: number = 30;
 export const TITLE_RULE_TOP: number = 16;
 
 // ---------------------------------------------------------------------------------------------
-// The notifications screen, added 2026-11-13 with the screen itself. Every figure is
-// `apps/android/surfaces/phone/src/main/kotlin/streams/phone/notifications/Notifications.kt`, which
-// is the only measurement of this screen the project has.
+// The notices, from `notifications/Notifications.kt:75-226`.
 
-/** Its bar: 52 high with a 48 box 4 in, a 24 glyph and the page's name at 22 bold. `notifications/Notifications.kt:127,132-133,142,152`. */
-export const NOTICE_BAR: number = 52;
+/** The lines: 4 over the first, no wider than 720. `notifications/Notifications.kt:137-139`. */
+export const FEED_TOP: number = 4;
+export const FEED_WIDE: number = 720;
+
+/** One notice: 88 high at least, 11 above and below, a dot of 7 in 19 by 62. `notifications/Notifications.kt:193-196`. */
+export const FEED_LINE_HIGH: number = 88;
+export const FEED_PAD_HIGH: number = 11;
+export const FEED_DOT_BOX: number = 19;
+export const FEED_DOT: number = 7;
+
+/** Its picture, 110 by 62, then its words 16 on, 12 from the edge and 4 apart. `notifications/Notifications.kt:200-208`. */
+export const FEED_ART_WIDE: number = 110;
+export const FEED_ART_HIGH: number = 62;
+export const FEED_WORDS_START: number = 16;
+export const FEED_WORDS_END: number = 12;
+export const FEED_WORDS_GAP: number = 4;
+export const FEED_TYPE: number = 16;
+export const FEED_DAY_TYPE: number = 14;
+
+/** The plates before the lines arrive: 140 by 79 and 130 by 16, from 12 in and 10 down. `notifications/Notifications.kt:217-222`. */
+export const FEED_WAIT_START: number = 12;
+export const FEED_WAIT_TOP: number = 10;
+export const FEED_WAIT_GAP: number = 8.5;
+export const FEED_WAIT_BESIDE: number = 9;
+export const FEED_WAIT_WIDE: number = 140;
+export const FEED_WAIT_HIGH: number = 79;
+export const FEED_WAIT_NAME_WIDE: number = 130;
+export const FEED_WAIT_NAME_HIGH: number = 16;
+
+/**
+ * The lines Settings and the profile pages still draw with, and the 22 that stands over them.
+ * `settings/Settings.kt:304-420`, `parts/Page.kt:292`.
+ */
 export const NOTICE_BAR_EDGE: number = 4;
 export const NOTICE_TITLE_TYPE: number = 22;
-
-/** When there is nothing: a 48 bell, 16 of room, and a line at 16. `notifications/Notifications.kt:169-176`. */
-export const NOTICE_EMPTY_ICON: number = 48;
-export const NOTICE_EMPTY_GAP: number = 16;
-export const NOTICE_EMPTY_TYPE: number = 16;
-
-/** The list: 8 clear top and bottom, and 16 around the waiting mark at its foot. `notifications/Notifications.kt:184,212`. */
 export const NOTICE_LIST_PAD: number = 8;
-export const NOTICE_MORE_PAD: number = 16;
-
-/** One notice: 16 by 10 around it, a 72 x 104 poster, 16 to its words. `notifications/Notifications.kt:248,253,268`. */
 export const NOTICE_PAD_SIDE: number = 16;
 export const NOTICE_PAD_HIGH: number = 10;
-export const NOTICE_ART_WIDE: number = 72;
-export const NOTICE_ART_HIGH: number = 104;
-export const NOTICE_ART_GAP: number = 16;
-
-/** Its kind, as a chip: 8 by 2 inside, 11 semibold, 6 under it. `notifications/Notifications.kt:282,287,291`. */
-export const NOTICE_KIND_PAD_SIDE: number = 8;
-export const NOTICE_KIND_PAD_HIGH: number = 2;
-export const NOTICE_KIND_TYPE: number = 11;
-export const NOTICE_KIND_GAP: number = 6;
-
-/** Its name at 16 bold, then its date at 13 four under it. `notifications/Notifications.kt:297,303,308`. */
 export const NOTICE_NAME_TYPE: number = 16;
 export const NOTICE_DATE_GAP: number = 4;
 export const NOTICE_DATE_TYPE: number = 13;
-
-/** The unread dot, 12 clear of the words. `notifications/Notifications.kt:313,316`. */
-export const NOTICE_DOT_GAP: number = 12;
-export const NOTICE_DOT: number = 8;
-
-/**
- * How close to the end of the list the viewer comes before the next page is asked for.
- * `notifications/Notifications.kt:105`: `lastVisible >= items.size - 3`.
- */
-export const NOTICES_AHEAD: number = 3;
 
 // ---------------------------------------------------------------------------------------------
 // The player screen, read from `apps/android/surfaces/phone/src/main/kotlin/streams/phone/watch/Watch.kt`.
@@ -683,22 +679,243 @@ export const WATCH_OPTION_PAD_SIDE: number = 10;
 export const WATCH_OPTION_PAD_HIGH: number = 12;
 
 // ---------------------------------------------------------------------------------------------
-// The door and sign-in screens, read from `apps/android/surfaces/phone/src/main/kotlin/streams/phone/door/Doors.kt`.
+// The parts the pages before and beside the films are made of, from `parts/Page.kt:79-300`,
+// `parts/Lines.kt:43-105` and `parts/Typed.kt:79-162`.
 
-/** The landing screen: 32 pad, 56 brand title, 32 under it, 48 buttons 12 apart. `door/Doors.kt:55,59-60,65,69,72,79`. */
-export const DOOR_PAD: number = 32;
-export const DOOR_BRAND_TYPE: number = 56;
-export const DOOR_BRAND_GAP: number = 32;
-export const DOOR_BUTTON_HIGH: number = 48;
-export const DOOR_BUTTON_GAP: number = 12;
+/** The name of a page reached from another stands 16 after its arrow's box. `parts/PageBar.kt:42-60`. */
+export const STEP_NAME_START: number = 16;
+export const STEP_NAME_END: number = 8;
 
-/** Sign in: 32 by 48 pad, 32 heading, 24 before fields, 12 between fields, 24 before submit, 16 before notice. `door/Doors.kt:98,100-101,110,121,124,129`. */
-export const SIGNIN_PAD_SIDE: number = 32;
-export const SIGNIN_PAD_HIGH: number = 48;
-export const SIGNIN_TITLE_TYPE: number = 32;
-export const SIGNIN_GAP: number = 24;
-export const SIGNIN_FIELD_GAP: number = 12;
-export const SIGNIN_NOTICE_GAP: number = 16;
+/** A page of lines or of typing: no wider than 640, 24 clear at its foot. `parts/Page.kt:173`. */
+export const STEP_WIDE: number = 640;
+export const STEP_FOOT: number = 24;
+
+/** A white button as wide as its words, 44 high. `parts/Page.kt:212-215`. */
+export const LIGHT_HIGH: number = 44;
+export const LIGHT_SIDE: number = 24;
+export const PRESS_TYPE: number = 16;
+
+/** The buttons as wide as the page: 48 high, 16 beside their words, a ring of 20 while they work. `parts/Page.kt:224-253`. */
+export const PRESS_HIGH: number = 48;
+export const PRESS_SIDE: number = 16;
+export const PRESS_AIR: number = 10;
+export const PRESS_WAIT: number = 20;
+
+/** Words that are pressed: 15, reached in 44. `parts/Page.kt:262-265`. */
+export const WORD_HIGH: number = 44;
+export const WORD_TYPE: number = 15;
+
+/** A cross in a disc, reached in 44, drawn 1.8 wide. `parts/Page.kt:272-275`. */
+export const CROSS_BOX: number = 44;
+export const CROSS_LINE: number = 1.8;
+
+/** A page that has only a reason on it: 480 at most, 32 beside, 12 apart. `parts/Page.kt:287-294`. */
+export const REASON_WIDE: number = 480;
+export const REASON_SIDE: number = 32;
+export const REASON_GAP: number = 12;
+export const REASON_ART_GAP: number = 6;
+export const REASON_ACTION_TOP: number = 8;
+export const REASON_TYPE: number = 22;
+export const REASON_HELP_TYPE: number = 16;
+
+/** What is kept clear over and under it when it is taller than the screen. `help/Problem.kt:33`. */
+export const PROBLEM_AIR: number = 32;
+
+/** Why something typed was not taken. `parts/Page.kt:302`. */
+export const WRONG_TYPE: number = 14;
+
+/** The name of a group of lines. `parts/Lines.kt:43`. */
+export const GROUP_SIDE: number = 16;
+export const GROUP_TOP: number = 20;
+export const GROUP_FOOT: number = 4;
+export const GROUP_TYPE: number = 16;
+
+/** A line that opens something, edge to edge and in a card of its own. `parts/Lines.kt:55-75`. */
+export const OPEN_HIGH: number = 59.7;
+export const OPEN_CARD_HIGH: number = 64;
+export const OPEN_SIDE: number = 16;
+export const OPEN_CARD_SIDE: number = 14;
+export const OPEN_AIR: number = 12;
+export const OPEN_MARK: number = 24;
+export const OPEN_MARK_GAP: number = 16;
+export const OPEN_CARD_MARK_GAP: number = 12;
+export const OPEN_GAP: number = 5;
+export const OPEN_TYPE: number = 16;
+export const OPEN_HELP_TYPE: number = 13;
+export const OPEN_HELP_GAP: number = 3;
+export const OPEN_ON_GAP: number = 12;
+
+/** The marks drawn at the start of a line: a page 15 by 19, a mast 22 by 20, both 1.7 wide. `parts/Lines.kt:66-67`. */
+export const MARK_PAGE_WIDE: number = 15;
+export const MARK_PAGE_HIGH: number = 19;
+export const MARK_MAST_WIDE: number = 22;
+export const MARK_MAST_HIGH: number = 20;
+export const MARK_LINE: number = 1.7;
+
+/** A line to type in: 56 high, 16 beside its words, its name rising 13 and its text sinking 7. `parts/Typed.kt:83-125`. */
+export const TYPED_HIGH: number = 56;
+export const TYPED_SIDE: number = 16;
+export const TYPED_RISE: number = 13;
+export const TYPED_SINK: number = 7;
+export const TYPED_TYPE: number = 16;
+export const TYPED_SMALLER: number = 4;
+export const TYPED_EDGE: number = 1;
+export const TYPED_EDGE_HERE: number = 2;
+export const TYPED_LIFT_MS: number = 150;
+
+/** The way to see a password: an eye of 24 in 52. `parts/Typed.kt:143,152`. */
+export const EYE_BOX: number = 52;
+export const EYE: number = 24;
+
+/** The bell of an empty page. `parts/BellArt.kt:42`. */
+export const BELL_ART: number = 112;
+
+// ---------------------------------------------------------------------------------------------
+// The first page, sign-in and the television's code, from `door/Doors.kt:102-545`.
+
+/** How long each title stands behind the first page, and how long one takes to become the next. `door/Doors.kt:102-103`. */
+export const FIRST_STANDS_MS: number = 4400;
+export const FIRST_TURNS_MS: number = 500;
+
+/** The first page's bar: its mark in 38, 16 from the edges and 6 down. `door/Doors.kt:164-169`. */
+export const FIRST_MARK: number = 38;
+export const FIRST_BAR_SIDE: number = 16;
+export const FIRST_BAR_TOP: number = 6;
+export const FIRST_HELP_SIDE: number = 8;
+
+/** Its foot: 420 at most, 20 beside, 16 under; the large mark 48 above the words. `door/Doors.kt:173-179`. */
+export const FIRST_WIDE: number = 420;
+export const FIRST_SIDE: number = 20;
+export const FIRST_FOOT: number = 16;
+export const FIRST_LARGE_MARK: number = 96;
+export const FIRST_MARK_GAP: number = 48;
+
+/** The dots under a title's name. `door/Doors.kt:183-187`. */
+export const FIRST_DOTS_TOP: number = 18;
+export const FIRST_DOTS_FOOT: number = 26;
+export const FIRST_DOT: number = 6;
+
+/** Its line and its two buttons, 52 high and 10 apart. `door/Doors.kt:191-194`. */
+export const FIRST_LEAD_TYPE: number = 17;
+export const FIRST_LEAD_FOOT: number = 20;
+export const FIRST_PRESS_GAP: number = 10;
+export const FIRST_PRESS_HIGH: number = 52;
+export const FIRST_PRESS_TYPE: number = 17;
+
+/** A title over its picture: its lettering in 240 by 84, or its name at 30. `door/Doors.kt:216-222`. */
+export const FIRST_TITLE_GAP: number = 10;
+export const FIRST_TRENDING_TYPE: number = 14;
+export const FIRST_LOGO_WIDE: number = 240;
+export const FIRST_LOGO_HIGH: number = 84;
+export const FIRST_NAME_TYPE: number = 30;
+
+/** Sign-in's bar: 4 beside, its mark in 32. `door/Doors.kt:355-360`. */
+export const SIGN_BAR_SIDE: number = 4;
+export const SIGN_HELP_SIDE: number = 12;
+export const SIGN_MARK: number = 32;
+
+/** Its page: 28 down, 32 under, 16 between its parts. `door/Doors.kt:367-422`. */
+export const SIGN_TOP: number = 28;
+export const SIGN_FOOT: number = 32;
+export const SIGN_GAP: number = 16;
+export const SIGN_TITLE_TYPE: number = 30;
+export const SIGN_LEAD_TYPE: number = 16;
+export const SIGN_LEAD_GAP: number = 3;
+export const SIGN_GOOD_TYPE: number = 15;
+export const SIGN_GOOD_PAD: number = 14;
+export const SIGN_HINT_TYPE: number = 13;
+export const SIGN_FINISH_TOP: number = 4;
+
+/** The other ways in, 8 apart under the main one. `door/Doors.kt:425-474`. */
+export const SIGN_WAYS_GAP: number = 8;
+export const SIGN_OR_TYPE: number = 14;
+export const SIGN_OR_AIR: number = 4;
+export const SIGN_BESIDE_GAP: number = 6;
+export const SIGN_ASK_TYPE: number = 15;
+
+/** Letting a television in: 36 down, 20 apart. `door/Doors.kt:518-520,532`. */
+export const PAIR_TOP: number = 36;
+export const PAIR_GAP: number = 20;
+export const PAIR_DONE_TYPE: number = 22;
+
+/** The television drawn over it, 132 by 78 with a line of 3 round it, its foot 46 wide 7 below. `door/Doors.kt:524-529`. */
+export const PAIR_WIDE: number = 132;
+export const PAIR_HIGH: number = 78;
+export const PAIR_EDGE_WIDE: number = 135;
+export const PAIR_EDGE_HIGH: number = 81;
+export const PAIR_EDGE: number = 3;
+export const PAIR_CORNER: number = 11.5;
+export const PAIR_CHECK: number = 40;
+export const PAIR_MARK: number = 30;
+export const PAIR_STAND_TOP: number = 7;
+export const PAIR_STAND_WIDE: number = 46;
+
+// ---------------------------------------------------------------------------------------------
+// The help, from `help/Help.kt:113-190`, `help/Reading.kt:89-170` and `help/Network.kt:79-128`.
+
+/** What stands over its lines: 10 down and 11 under. `help/Help.kt:115-117`. */
+export const HELP_SIDE: number = 16;
+export const HELP_INTRO_TOP: number = 10;
+export const HELP_INTRO_FOOT: number = 11;
+export const HELP_INTRO_TYPE: number = 15;
+export const HELP_LINE_GAP: number = 1;
+export const HELP_QUIET_TYPE: number = 16;
+
+/** Its search: 48 high, 14 beside, a glass of 20 and a cross of 22. `help/Help.kt:173-189`. */
+export const HELP_ASK_FOOT: number = 13;
+export const HELP_ASK_HIGH: number = 48;
+export const HELP_ASK_SIDE: number = 14;
+export const HELP_ASK_GAP: number = 12;
+export const HELP_ASK_ICON: number = 20;
+export const HELP_ASK_TYPE: number = 16;
+export const HELP_ASK_CROSS: number = 22;
+/** How long after the last letter it asks. `help/Help.kt:96`. */
+export const HELP_ASK_MS: number = 250;
+
+/** An answer: 16 round it, its parts 20 apart. `help/Reading.kt:89-102`. */
+export const READ_PAD: number = 16;
+export const READ_GAP: number = 20;
+export const READ_WAIT_HIGH: number = 160;
+export const READ_WAIT: number = 24;
+export const READ_REASON_AIR: number = 60;
+export const READ_ALIKE_TOP: number = 12;
+export const READ_ALIKE_FOOT: number = 7;
+export const READ_ALIKE_GAP: number = 8;
+
+/** One part of it, folded or not. `help/Reading.kt:114-127`. */
+export const READ_PART_GAP: number = 12;
+export const READ_FOLD_HIGH: number = 44;
+export const READ_FOLD_MS: number = 200;
+export const READ_NAME_TYPE: number = 18;
+export const READ_CARET: number = 14;
+
+/** Its paragraphs, steps and notes. `help/Reading.kt:139-168`. */
+export const READ_STEP_GAP: number = 10;
+export const READ_STEP_BESIDE: number = 12;
+export const READ_NUMBER_WIDE: number = 18;
+export const READ_TYPE: number = 16;
+export const READ_NOTE_TYPE: number = 15;
+export const READ_NOTE_PAD: number = 14;
+export const READ_NOTE_GAP: number = 8;
+export const READ_LINE_GAP: number = 5;
+
+/** A look at the network: a mast 226 by 252, or 0.4 of the page where that is less. `help/Network.kt:87-104,124-128`. */
+export const NET_WIDE: number = 226;
+export const NET_HIGH: number = 252;
+export const NET_SHARE: number = 0.4;
+export const NET_LINE: number = 6;
+export const NET_TOP: number = 24;
+export const NET_FOOT: number = 40;
+export const NET_NAME_TYPE: number = 20;
+export const NET_TYPE: number = 16;
+export const NET_SIDE: number = 24;
+export const NET_WORDS_TOP: number = 14;
+export const NET_WORDS_FOOT: number = 28;
+export const NET_PULSE_MS: number = 700;
+
+/** One page over another comes in within 250 and goes within 220. `parts/Page.kt:193`. */
+export const STACK_IN_MS: number = 250;
+export const STACK_OUT_MS: number = 220;
 
 /** The title page's credits: names shown before the way to the rest, 13 type on 18 lines. `title/More.kt:143`. */
 export const TITLE_GENRES_FEW: number = 3;

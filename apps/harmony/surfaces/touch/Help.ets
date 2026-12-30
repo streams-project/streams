@@ -1,118 +1,44 @@
-// Separate Get Help and Help Centre screen (`ADDRESS.HELP`) for touch devices.
-//
-// A port of `apps/android/surfaces/phone/src/main/kotlin/streams/phone/help/Help.kt`: live
-// `/v1/ready` network check, `/v1/help` Help Centre articles and server policies when published,
-// account/server/language diagnostics, Reload, Settings link for adult accounts, and Sign Out.
-// Every length comes from `Sizes.ets` or `Theme.ets`, every word from `strings/*.json`, and every
-// icon from `Icons.ets` (reusing already-drawn icons `ICON_BACK` and `ICON_INFO`).
-//
-// NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+// Help (`ADDRESS.HELP`), open to every profile and to a visitor: a search over the answers, every
+// topic with its own, the policies, a look at the network, and the way to a person. A port of
+// `help/Help.kt` of the Android phone. What it opens stands over it, one page on another, and Back
+// goes down them one at a time.
 import { LengthMetrics } from '@kit.ArkUI';
-import {
-  ADDRESS, Account, HelpArticle, HelpHome, HelpPolicy, HelpSection,
-} from '../../contract/contract';
-import { signOutAction } from '../../contract/effects';
-import {
-  good, readAccount, readHelpArticle, readHelpHome, readHelpPolicy,
-} from '../../contract/read';
+import { HelpGroup, HelpHome, HelpLink, HelpPolicyLink, HelpTopic } from '../../contract/contract';
+import { good, readHello, readHelpHome, readHelpResults } from '../../contract/read';
 import { Seen, Shell } from '../../ports/Ports';
-import { canManageAccount } from './Settings';
-import { ICON_BACK, ICON_INFO } from './Icons';
-import { READ_ANYWAY, SKIP_ALL } from './Heard';
-import { fill, word } from './Words';
+import { SKIP_ALL } from './Heard';
+import { ICON_SEARCH } from './Icons';
+import { GroupName, LineMark, OpenLine } from './Lines';
+import { QUIET, RoundClose, Say, StepPage, together } from './Page';
+import { Reach } from './Reach';
+import { inLanguage, Reading } from './Reading';
+import { argb, brandFont, CORNER_FIELD, INK, RAISED } from './Theme';
+import { fill, sized, word } from './Words';
 import {
-  brandFont, ACCENT, BACK, CORNER_BUTTON, CORNER_CARD, INK, JOIN, MUTED, PLATE, RAISED, round,
-} from './Theme';
-import {
-  BAR_BOX, BAR_ICON, CARD_PAD, CHIP_PAD, NOTICE_BAR, NOTICE_BAR_EDGE, NOTICE_DATE_GAP,
-  NOTICE_DATE_TYPE, NOTICE_LIST_PAD, NOTICE_NAME_TYPE, NOTICE_PAD_HIGH, NOTICE_PAD_SIDE,
-  NOTICE_TITLE_TYPE, ROW_GAP, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  HELP_ASK_CROSS, HELP_ASK_FOOT, HELP_ASK_GAP, HELP_ASK_HIGH, HELP_ASK_ICON, HELP_ASK_MS,
+  HELP_ASK_SIDE, HELP_ASK_TYPE, HELP_INTRO_FOOT, HELP_INTRO_TOP, HELP_INTRO_TYPE, HELP_LINE_GAP,
+  HELP_QUIET_TYPE, HELP_SIDE, STACK_IN_MS, STACK_OUT_MS,
 } from './Sizes';
 
-export interface HelpEntry {
-  kind: string;
-  slugOrId: string;
-  title: string;
+/** A topic's answers, one group after another. */
+export function answersOf(topic: HelpTopic): HelpLink[] {
+  const held: HelpLink[] = [];
+  topic.groups.forEach((group: HelpGroup) => group.articles.forEach((one: HelpLink) => held.push(one)));
+  return held;
 }
 
-/** Flattens `HelpHome` popular articles, topic articles, and policies into a deduplicated list. */
-export function helpEntries(home: HelpHome | null): HelpEntry[] {
-  if (home === null) {
-    return [];
-  }
-  const out: HelpEntry[] = [];
-  const seenArticles: string[] = [];
-  if (home.popular !== undefined) {
-    for (const pop of home.popular) {
-      out.push({ kind: 'article', slugOrId: pop.slug, title: pop.title });
-      seenArticles.push(pop.slug);
-    }
-  }
-  if (home.topics !== undefined) {
-    for (const topic of home.topics) {
-      if (topic.groups === undefined) {
-        continue;
-      }
-      for (const group of topic.groups) {
-        if (group.articles === undefined) {
-          continue;
-        }
-        for (const art of group.articles) {
-          if (seenArticles.indexOf(art.slug) < 0) {
-            out.push({ kind: 'article', slugOrId: art.slug, title: art.title });
-            seenArticles.push(art.slug);
-          }
-        }
-      }
-    }
-  }
-  if (home.policies !== undefined) {
-    for (const pol of home.policies) {
-      out.push({ kind: 'policy', slugOrId: pol.id, title: pol.title });
-    }
-  }
-  return out;
-}
+/** A page opened from the help, or from another page of it. */
+class Opened {
+  /** Where it is read from, or nothing for the look at the network. */
+  readonly address: string;
+  readonly name: string;
+  readonly policy: boolean;
 
-/** Flattens `HelpSection[]` blocks into readable lines for the reader view. */
-export function flattenHelpSections(sections: HelpSection[] | undefined): string[] {
-  if (sections === undefined) {
-    return [];
+  constructor(address: string, name: string, policy: boolean) {
+    this.address = address;
+    this.name = name;
+    this.policy = policy;
   }
-  const out: string[] = [];
-  for (const section of sections) {
-    if (section.title !== undefined && section.title.length > 0) {
-      out.push(section.title);
-    }
-    if (section.blocks === undefined) {
-      continue;
-    }
-    for (const block of section.blocks) {
-      if (block.lines === undefined) {
-        continue;
-      }
-      for (let idx = 0; idx < block.lines.length; idx++) {
-        const line = block.lines[idx];
-        let text = '';
-        if (line.runs !== undefined) {
-          for (const run of line.runs) {
-            text = text + run.text;
-          }
-        }
-        if (text.length === 0) {
-          continue;
-        }
-        if (block.kind === 'steps') {
-          out.push((idx + 1).toString() + '. ' + text);
-        } else if (block.kind === 'list') {
-          out.push('• ' + text);
-        } else {
-          out.push(text);
-        }
-      }
-    }
-  }
-  return out;
 }
 
 @ComponentV2
@@ -120,468 +46,248 @@ export struct HelpScreen {
   @Require @Param shell: Shell;
   @Require @Param seen: Seen;
 
-  @Local account: Account | null = null;
-  @Local helpHome: HelpHome | null = null;
-  @Local helpLoading: boolean = true;
-  @Local helpFailed: boolean = false;
-  @Local checkingNetwork: boolean = false;
-  @Local checkResult: string = '';
-  @Local readerTitle: string = '';
-  @Local readerLines: string[] = [];
-  @Local askSignOut: boolean = false;
+  @Local home: HelpHome | null = null;
+  @Local refused: boolean = false;
+  @Local mail: string = '';
+  @Local asked: string = '';
+  @Local found: HelpLink[] | null = null;
+  @Local reading: Opened[] = [];
+
+  private language: string = '';
+  private waiting: number = -1;
+  /** Which search was asked for last. Only its answer is shown. */
+  private turn: number = 0;
 
   aboutToAppear(): void {
-    this.loadHelp();
-    if (canManageAccount(this.seen)) {
-      this.shell.ask('/v1/account', (status: number, body: ArrayBuffer): void => {
-        if (good(status)) {
-          this.account = readAccount(body);
-        }
-      });
-    }
-  }
-
-  private signedIn(): boolean {
-    return this.seen.profiles.length > 0;
-  }
-
-  private activeProfileName(): string {
-    for (const person of this.seen.profiles) {
-      if (person.id === this.seen.active) {
-        return person.name;
+    this.read();
+    this.shell.ask('/v1/hello', (status: number, body: ArrayBuffer): void => {
+      this.mail = good(status) ? readHello(body)?.brand.support_email ?? '' : '';
+    });
+    this.shell.holdBack?.(() => {
+      if (this.reading.length === 0) {
+        return false;
       }
-    }
-    return this.seen.profiles.length > 0 ? this.seen.profiles[0].name : '';
-  }
-
-  private canOpenSettings(): boolean {
-    return canManageAccount(this.seen);
-  }
-
-  private loadHelp(): void {
-    this.helpLoading = true;
-    this.helpFailed = false;
-    const path = this.seen.language.length > 0
-      ? '/v1/help?lang=' + encodeURIComponent(this.seen.language)
-      : '/v1/help';
-    this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
-      this.helpLoading = false;
-      if (!good(status)) {
-        this.helpFailed = true;
-        return;
-      }
-      const parsed = readHelpHome(body);
-      if (parsed === null) {
-        this.helpFailed = true;
-        return;
-      }
-      this.helpHome = parsed;
+      this.pop();
+      return true;
     });
   }
 
-  private openEntry(entry: HelpEntry): void {
-    this.readerTitle = entry.title;
-    this.readerLines = [];
-    const query = this.seen.language.length > 0 ? '?lang=' + encodeURIComponent(this.seen.language) : '';
-    const path = (entry.kind === 'article'
-      ? '/v1/help/articles/' + encodeURIComponent(entry.slugOrId)
-      : '/v1/help/policies/' + encodeURIComponent(entry.slugOrId)) + query;
-    this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
-      if (!good(status)) {
-        return;
-      }
-      if (entry.kind === 'article') {
-        const art: HelpArticle | null = readHelpArticle(body);
-        if (art !== null) {
-          this.readerTitle = art.title;
-          this.readerLines = flattenHelpSections(art.sections);
-        }
-      } else {
-        const pol: HelpPolicy | null = readHelpPolicy(body);
-        if (pol !== null) {
-          this.readerTitle = pol.title;
-          this.readerLines = flattenHelpSections(pol.sections);
-        }
-      }
+  aboutToDisappear(): void {
+    clearTimeout(this.waiting);
+    this.shell.holdBack?.(null);
+  }
+
+  @Monitor('seen')
+  spoken(): void {
+    if (this.seen.language !== this.language) {
+      this.read();
+    }
+  }
+
+  private read(): void {
+    this.language = this.seen.language;
+    this.shell.ask(inLanguage('/v1/help', this.seen.language), (status: number, body: ArrayBuffer): void => {
+      this.home = good(status) ? readHelpHome(body) : null;
+      this.refused = this.home === null;
     });
   }
 
-  private checkNetwork(): void {
-    if (this.checkingNetwork) {
+  /** Not on every letter: the last one typed is the one meant. */
+  private ask(typed: string): void {
+    this.asked = typed;
+    clearTimeout(this.waiting);
+    this.turn += 1;
+    const turn = this.turn;
+    if (typed.trim().length === 0) {
+      this.found = null;
       return;
     }
-    this.checkingNetwork = true;
-    const start = Date.now();
-    this.shell.ask('/v1/ready', (status: number, _body: ArrayBuffer): void => {
-      this.checkingNetwork = false;
-      const elapsed = Math.max(1, Date.now() - start);
-      if (good(status)) {
-        const withBrand = fill(word(this.seen, 'help.check.ok'), 'brand', this.seen.brand);
-        this.checkResult = fill(withBrand, 'ms', elapsed.toString());
-      } else {
-        this.checkResult = fill(word(this.seen, 'help.check.fail'), 'brand', this.seen.brand);
-      }
-    });
+    this.waiting = setTimeout(() => {
+      const path = inLanguage('/v1/help/search?q=' + encodeURIComponent(typed.trim()), this.seen.language);
+      this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
+        if (turn === this.turn) {
+          this.found = good(status) ? readHelpResults(body)?.articles ?? [] : [];
+        }
+      });
+    }, HELP_ASK_MS);
+  }
+
+  private push(open: Opened): void {
+    this.reading = this.reading.concat([open]);
+  }
+
+  private pop(): void {
+    this.reading = this.reading.slice(0, -1);
+  }
+
+  private answer(link: HelpLink): void {
+    this.push(new Opened('/v1/help/articles/' + encodeURIComponent(link.slug), link.title, false));
   }
 
   build() {
-    Column() {
-      this.bar()
-      if (this.readerTitle.length > 0) {
-        this.readerBody()
-      } else {
-        this.homeBody()
+    Stack({ alignContent: Alignment.TopStart }) {
+      Stack() {
+        StepPage({ seen: this.seen, name: word(this.seen, 'help.title'), back: () => this.shell.back() }) {
+          this.page()
+        }
       }
+      .width('100%')
+      .height('100%')
+      .accessibilityLevel(this.reading.length === 0 ? 'auto' : SKIP_ALL)
+
+      ForEach(this.reading, (open: Opened, at: number) => {
+        Stack() {
+          if (open.address.length === 0) {
+            Reach({ shell: this.shell, seen: this.seen, back: () => this.pop() })
+          } else {
+            Reading({
+              shell: this.shell, seen: this.seen, name: open.name, address: open.address, policy: open.policy,
+              back: () => this.pop(), open: (link: HelpLink) => this.answer(link),
+            })
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .accessibilityLevel(at === this.reading.length - 1 ? 'auto' : SKIP_ALL)
+        .transition(TransitionEffect.asymmetric(
+          TransitionEffect.translate({ x: this.seen.rtl ? '-100%' : '100%' })
+            .animation({ duration: STACK_IN_MS, curve: Curve.LinearOutSlowIn }),
+          TransitionEffect.translate({ x: this.seen.rtl ? '-100%' : '100%' })
+            .animation({ duration: STACK_OUT_MS, curve: Curve.LinearOutSlowIn }),
+        ))
+      }, (open: Opened, at: number) => at.toString() + open.address)
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(BACK)
+    .clip(true)
   }
 
   @Builder
-  bar() {
-    Row({ space: NOTICE_BAR_EDGE }) {
-      Stack() {
-        Image(ICON_BACK)
-          .width(BAR_ICON)
-          .height(BAR_ICON)
-          .fillColor(INK)
-          .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+  page() {
+    Row() {
+      Say({ seen: this.seen, words: together(word(this.seen, 'help.intro')), type: HELP_INTRO_TYPE, ink: QUIET })
+    }
+    .padding({
+      start: LengthMetrics.vp(HELP_SIDE),
+      end: LengthMetrics.vp(HELP_SIDE),
+      top: LengthMetrics.vp(HELP_INTRO_TOP),
+      bottom: LengthMetrics.vp(HELP_INTRO_FOOT),
+    })
+    if (this.home !== null) {
+      this.search()
+    }
+    Column({ space: HELP_LINE_GAP }) {
+      if (this.found !== null && this.asked.trim().length > 0) {
+        this.answers(this.found)
+        if (this.found.length === 0) {
+          this.quiet(word(this.seen, 'error.not_found'))
+        }
+      } else {
+        if (this.refused) {
+          this.quiet(word(this.seen, 'help.off'))
+        }
+        ForEach(this.home?.topics ?? [], (topic: HelpTopic) => {
+          GroupName({ seen: this.seen, words: topic.title })
+          this.answers(answersOf(topic))
+        }, (topic: HelpTopic) => topic.id)
+        if ((this.home?.policies ?? []).length > 0) {
+          GroupName({ seen: this.seen, words: word(this.seen, 'help.policies') })
+        }
+        ForEach(this.home?.policies ?? [], (policy: HelpPolicyLink) => {
+          OpenLine({
+            seen: this.seen, mark: LineMark.PAGE, name: policy.title,
+            go: () => this.push(new Opened('/v1/help/policies/' + encodeURIComponent(policy.id), policy.title, true)),
+          })
+        }, (policy: HelpPolicyLink) => policy.id)
+        GroupName({ seen: this.seen, words: word(this.seen, 'help.network') })
+        OpenLine({
+          seen: this.seen, mark: LineMark.MAST, name: word(this.seen, 'help.check'),
+          go: () => this.push(new Opened('', '', false)),
+        })
+        this.contact()
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  answers(links: HelpLink[]) {
+    ForEach(links, (link: HelpLink) => {
+      OpenLine({
+        seen: this.seen, mark: LineMark.PAGE, name: link.title, help: link.summary ?? '',
+        go: () => this.answer(link),
+      })
+    }, (link: HelpLink) => link.slug)
+  }
+
+  @Builder
+  contact() {
+    GroupName({ seen: this.seen, words: word(this.seen, 'help.contact') })
+    if (this.mail.length === 0) {
+      Row() {
+        Say({ seen: this.seen, words: word(this.seen, 'help.contact.none'), type: HELP_INTRO_TYPE, ink: QUIET })
+      }
+      .padding({ start: LengthMetrics.vp(HELP_SIDE), end: LengthMetrics.vp(HELP_SIDE) })
+    } else {
+      OpenLine({
+        seen: this.seen, mark: LineMark.QUESTION, name: this.mail,
+        help: fill(word(this.seen, 'help.contact.hint'), 'brand', this.seen.brand),
+        go: () => this.shell.sharing.open?.('mailto:' + this.mail),
+      })
+    }
+  }
+
+  @Builder
+  quiet(words: string) {
+    Row() {
+      Say({ seen: this.seen, words: words, type: HELP_QUIET_TYPE, ink: QUIET })
+    }
+    .padding(HELP_SIDE)
+  }
+
+  @Builder
+  search() {
+    Column() {
+      Row({ space: HELP_ASK_GAP }) {
+        Image(ICON_SEARCH)
+          .width(HELP_ASK_ICON)
+          .height(HELP_ASK_ICON)
+          .fillColor(QUIET)
           .accessibilityLevel(SKIP_ALL)
-      }
-      .width(BAR_BOX)
-      .height(BAR_BOX)
-      .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-      .onClick(() => {
-        if (this.readerTitle.length > 0) {
-          this.readerTitle = '';
-          this.readerLines = [];
-        } else {
-          this.shell.back();
-        }
-      })
-      .accessibilityGroup(true)
-      .accessibilityLevel(READ_ANYWAY)
-      .accessibilityText(word(this.seen, 'help.back'))
-
-      Text(this.readerTitle.length > 0 ? this.readerTitle : word(this.seen, 'help.title'))
-        .fontFamily(brandFont(this.seen, 700))
-        .fontSize(NOTICE_TITLE_TYPE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .height(NOTICE_BAR)
-    .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
-    .alignItems(VerticalAlign.Center)
-  }
-
-  @Builder
-  readerBody() {
-    Scroll() {
-      Column({ space: ROW_GAP }) {
-        ForEach(this.readerLines, (line: string, idx: number) => {
-          Text(line)
-            .fontFamily(brandFont(this.seen))
-            .fontSize(NOTICE_NAME_TYPE)
-            .fontColor(INK)
-            .width('100%')
-        }, (_line: string, idx: number) => idx.toString())
-      }
-      .width('100%')
-      .padding({
-        start: LengthMetrics.vp(NOTICE_PAD_SIDE),
-        end: LengthMetrics.vp(NOTICE_PAD_SIDE),
-        top: LengthMetrics.vp(NOTICE_LIST_PAD),
-        bottom: LengthMetrics.vp(NOTICE_LIST_PAD),
-      })
-    }
-    .layoutWeight(1)
-    .width('100%')
-    .scrollBar(BarState.Off)
-    .align(Alignment.TopStart)
-  }
-
-  @Builder
-  homeBody() {
-    Scroll() {
-      Column({ space: WIDE_BUTTON_GAP }) {
-        // Network diagnostics
-        Column({ space: NOTICE_DATE_GAP }) {
-          Row({ space: NOTICE_DATE_GAP }) {
-            Image(ICON_INFO)
-              .width(BAR_ICON)
-              .height(BAR_ICON)
-              .fillColor(ACCENT)
-              .accessibilityLevel(SKIP_ALL)
-            Text(word(this.seen, 'help.network'))
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(NOTICE_NAME_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-          }
-          .alignItems(VerticalAlign.Center)
-
-          if (this.seen.server.length > 0) {
-            Text(word(this.seen, 'help.server') + ': ' + this.seen.server)
-              .fontFamily(brandFont(this.seen))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(MUTED)
-          }
-          if (this.checkResult.length > 0) {
-            Text(this.checkResult)
-              .fontFamily(brandFont(this.seen))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(INK)
-          }
-          Row() {
-            Text(this.checkingNetwork ? word(this.seen, 'say.loading') : word(this.seen, 'help.check'))
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(WIDE_BUTTON_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-          }
-          .width('100%')
-          .height(WIDE_BUTTON_HIGH)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .backgroundColor(ACCENT)
-          .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-          .onClick(() => this.checkNetwork())
-          .accessibilityGroup(true)
-          .accessibilityLevel(READ_ANYWAY)
-        }
-        .width('100%')
-        .padding({
-          start: LengthMetrics.vp(CARD_PAD),
-          end: LengthMetrics.vp(CARD_PAD),
-          top: LengthMetrics.vp(CARD_PAD),
-          bottom: LengthMetrics.vp(CARD_PAD),
-        })
-        .backgroundColor(PLATE)
-        .borderRadius(round(CORNER_CARD, WIDE_BUTTON_HIGH))
-        .alignItems(HorizontalAlign.Start)
-
-        // Help Centre articles and server policies (`/v1/help`)
-        Column({ space: NOTICE_DATE_GAP }) {
-          Text(word(this.seen, 'help.centre'))
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(NOTICE_NAME_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-
-          if (this.helpLoading) {
-            LoadingProgress()
-              .width(BAR_ICON)
-              .height(BAR_ICON)
-              .color(ACCENT)
-              .accessibilityText(word(this.seen, 'say.loading'))
-          } else if (this.helpFailed || helpEntries(this.helpHome).length === 0) {
-            Text(word(this.seen, 'help.off'))
-              .fontFamily(brandFont(this.seen))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(MUTED)
-          } else {
-            ForEach(helpEntries(this.helpHome), (entry: HelpEntry) => {
-              Row() {
-                Text(entry.title)
-                  .fontFamily(brandFont(this.seen))
-                  .fontSize(NOTICE_NAME_TYPE)
-                  .fontColor(INK)
-                  .maxLines(2)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%')
-              .padding({
-                start: LengthMetrics.vp(CHIP_PAD),
-                end: LengthMetrics.vp(CHIP_PAD),
-                top: LengthMetrics.vp(NOTICE_PAD_HIGH),
-                bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
-              })
-              .backgroundColor(RAISED)
-              .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-              .onClick(() => this.openEntry(entry))
-              .accessibilityGroup(true)
-              .accessibilityLevel(READ_ANYWAY)
-            }, (entry: HelpEntry) => entry.kind + ':' + entry.slugOrId)
-          }
-        }
-        .width('100%')
-        .padding({
-          start: LengthMetrics.vp(CARD_PAD),
-          end: LengthMetrics.vp(CARD_PAD),
-          top: LengthMetrics.vp(CARD_PAD),
-          bottom: LengthMetrics.vp(CARD_PAD),
-        })
-        .backgroundColor(PLATE)
-        .borderRadius(round(CORNER_CARD, WIDE_BUTTON_HIGH))
-        .alignItems(HorizontalAlign.Start)
-
-        // Diagnostics summary
-        Column({ space: NOTICE_DATE_GAP }) {
-          Text(word(this.seen, 'help.device'))
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(NOTICE_NAME_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-
-          if (this.seen.language.length > 0) {
-            Text(word(this.seen, 'help.language') + ': ' + this.seen.language)
-              .fontFamily(brandFont(this.seen))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(MUTED)
-              .width('100%')
-          }
-          if (this.signedIn() && this.activeProfileName().length > 0) {
-            Text(word(this.seen, 'help.profile_name') + ': ' + this.activeProfileName())
-              .fontFamily(brandFont(this.seen))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(MUTED)
-              .width('100%')
-          }
-          if (this.signedIn() && this.account !== null && this.account.email.length > 0) {
-            Text(word(this.seen, 'help.account_email') + ': ' + this.account.email)
-              .fontFamily(brandFont(this.seen))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(MUTED)
-              .width('100%')
-          }
-        }
-        .width('100%')
-        .padding({
-          start: LengthMetrics.vp(CARD_PAD),
-          end: LengthMetrics.vp(CARD_PAD),
-          top: LengthMetrics.vp(CARD_PAD),
-          bottom: LengthMetrics.vp(CARD_PAD),
-        })
-        .backgroundColor(PLATE)
-        .borderRadius(round(CORNER_CARD, WIDE_BUTTON_HIGH))
-        .alignItems(HorizontalAlign.Start)
-
-        if (this.canOpenSettings()) {
-          Row() {
-            Text(word(this.seen, 'help.settings'))
-              .fontFamily(brandFont(this.seen, 700))
-              .fontSize(WIDE_BUTTON_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-          }
-          .width('100%')
-          .height(WIDE_BUTTON_HIGH)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .backgroundColor(RAISED)
-          .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-          .onClick(() => this.shell.go(ADDRESS.SETTINGS))
-          .accessibilityGroup(true)
-          .accessibilityLevel(READ_ANYWAY)
-        }
-
-        Row() {
-          Text(fill(word(this.seen, 'help.reload'), 'brand', this.seen.brand))
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(WIDE_BUTTON_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-        }
-        .width('100%')
-        .height(WIDE_BUTTON_HIGH)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(RAISED)
-        .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-        .onClick(() => this.shell.retry())
-        .accessibilityGroup(true)
-        .accessibilityLevel(READ_ANYWAY)
-
-        if (this.signedIn()) {
-          if (this.askSignOut) {
-            Column({ space: NOTICE_DATE_GAP }) {
-              Text(fill(word(this.seen, 'help.sign_out.hint'), 'brand', this.seen.brand))
-                .fontFamily(brandFont(this.seen))
-                .fontSize(NOTICE_NAME_TYPE)
-                .fontColor(INK)
-              Row({ space: ROW_GAP }) {
-                Row() {
-                  Text(word(this.seen, 'common.cancel'))
-                    .fontFamily(brandFont(this.seen))
-                    .fontSize(WIDE_BUTTON_TYPE)
-                    .fontColor(INK)
-                }
-                .layoutWeight(1)
-                .height(WIDE_BUTTON_HIGH)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
-                .backgroundColor(RAISED)
-                .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-                .onClick(() => {
-                  this.askSignOut = false;
-                })
-                Row() {
-                  Text(word(this.seen, 'menu.sign_out'))
-                    .fontFamily(brandFont(this.seen, 700))
-                    .fontSize(WIDE_BUTTON_TYPE)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(INK)
-                }
-                .layoutWeight(1)
-                .height(WIDE_BUTTON_HIGH)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
-                .backgroundColor(JOIN)
-                .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-                .onClick(() => {
-                  this.askSignOut = false;
-                  this.shell.act(signOutAction(false));
-                })
-              }
-              .width('100%')
+        TextInput({ text: this.asked, placeholder: word(this.seen, 'nav.search') })
+          .fontFamily(brandFont(this.seen))
+          .fontSize(sized(this.seen, HELP_ASK_TYPE))
+          .fontColor(INK)
+          .placeholderColor(QUIET)
+          .placeholderFont({ size: sized(this.seen, HELP_ASK_TYPE), family: brandFont(this.seen) })
+          .caretColor(INK)
+          .enterKeyType(EnterKeyType.Search)
+          .layoutWeight(1)
+          .height(HELP_ASK_HIGH)
+          .padding(0)
+          .backgroundColor(argb(INK, 0))
+          .onChange((value: string) => {
+            if (value !== this.asked) {
+              this.ask(value);
             }
-            .width('100%')
-            .padding({
-              start: LengthMetrics.vp(CARD_PAD),
-              end: LengthMetrics.vp(CARD_PAD),
-              top: LengthMetrics.vp(CARD_PAD),
-              bottom: LengthMetrics.vp(CARD_PAD),
-            })
-            .backgroundColor(PLATE)
-            .borderRadius(round(CORNER_CARD, WIDE_BUTTON_HIGH))
-          } else {
-            Row() {
-              Text(word(this.seen, 'menu.sign_out'))
-                .fontFamily(brandFont(this.seen, 700))
-                .fontSize(WIDE_BUTTON_TYPE)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(INK)
-            }
-            .width('100%')
-            .height(WIDE_BUTTON_HIGH)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-            .backgroundColor(RAISED)
-            .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-            .onClick(() => {
-              this.askSignOut = true;
-            })
-            .accessibilityGroup(true)
-            .accessibilityLevel(READ_ANYWAY)
-          }
+          })
+          .accessibilityText(word(this.seen, 'nav.search'))
+        if (this.asked.length > 0) {
+          RoundClose({ says: word(this.seen, 'say.close'), disc: HELP_ASK_CROSS, go: () => this.ask('') })
         }
       }
       .width('100%')
-      .padding({
-        start: LengthMetrics.vp(NOTICE_PAD_SIDE),
-        end: LengthMetrics.vp(NOTICE_PAD_SIDE),
-        top: LengthMetrics.vp(NOTICE_LIST_PAD),
-        bottom: LengthMetrics.vp(NOTICE_LIST_PAD),
-      })
+      .height(HELP_ASK_HIGH)
+      .padding({ start: LengthMetrics.vp(HELP_ASK_SIDE), end: LengthMetrics.vp(HELP_ASK_SIDE) })
+      .backgroundColor(RAISED)
+      .borderRadius(CORNER_FIELD)
+      .alignItems(VerticalAlign.Center)
     }
-    .layoutWeight(1)
-    .width('100%')
-    .scrollBar(BarState.Off)
-    .align(Alignment.TopStart)
+    .padding({
+      start: LengthMetrics.vp(HELP_SIDE),
+      end: LengthMetrics.vp(HELP_SIDE),
+      bottom: LengthMetrics.vp(HELP_ASK_FOOT),
+    })
   }
 }

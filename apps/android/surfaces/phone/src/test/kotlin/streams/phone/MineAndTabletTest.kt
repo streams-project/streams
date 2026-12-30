@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -445,10 +446,20 @@ class MineAndTabletTest {
         compose.onNodeWithText("Using Downloads").assertIsDisplayed()
         saveScreenshot("phone-help-411x914")
 
-        compose.onNodeWithText(words.getValue("help.check")).performClick()
+        // The network has a page of its own over the help, and Back leaves the help as it was.
+        compose.onNodeWithText(words.getValue("help.check")).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Using Downloads").assertDoesNotExist()
+        compose.onNodeWithText(words.getValue("help.check.hint")).assertIsDisplayed()
+        assertTrue("nothing is asked until the viewer asks", shell.asks.none { it == "/v1/ready" })
+        compose.onAllNodesWithText(words.getValue("help.check")).onLast().performClick()
         compose.runOnIdle {
             shell.answerWhere(200, ByteArray(0)) { it == "/v1/ready" }
         }
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("help.check.ok").substringBefore(" {ms}"), substring = true).assertIsDisplayed()
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        compose.onNodeWithContentDescription(words.getValue("common.back")).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Using Downloads").performClick()
         compose.runOnIdle {

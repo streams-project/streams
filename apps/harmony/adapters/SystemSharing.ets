@@ -1,4 +1,4 @@
-// The system's share sheet, from @kit.ShareKit. It needs the ability's own context, which the page
+// The system's share sheet, from @kit.ShareKit, and the app a web page or a mail opens in. Both need the ability's own context, which the page
 // that builds this holds.
 import { common } from '@kit.AbilityKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
@@ -24,4 +24,10 @@ export class SystemSharing implements Sharing {
       // A sheet the system would not open leaves the page as it was.
     });
   }
+
+  readonly open = (address: string): void => {
+    this.context().openLink(address).catch(() => {
+      // A device with no app for it leaves the page as it was.
+    });
+  };
 }

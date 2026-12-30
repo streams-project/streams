@@ -5,8 +5,8 @@
 // Refuses malformed bodies by returning `null` rather than throwing into a screen.
 import {
   Account, AvatarSets, DeviceDecision, DeviceList, DownloadOffer, ErrorBody, Hello, HelpArticle,
-  HelpHome, HelpPolicy, LanguageList, More, Nav, NotificationCount, Notifications, PinSet, Profile,
-  ProfileCreate, ProfileGate, ProfileList, ProfileSettings, ProfileUpdate, RecoveryFinish,
+  HelpHome, HelpPolicy, HelpResults, LanguageList, More, Nav, NotificationCount, Notifications, PinSet, Profile,
+  ProfileCreate, ProfileGate, ProfileList, ProfileSettings, ProfileUpdate, PublicTitles, RecoveryFinish,
   RecoveryStart, Screen, Season, SignUp, Strings, SubtitleBody, SubtitleList, Suggestions,
   TitleDetail,
 } from './contract';
@@ -120,6 +120,16 @@ export function readHelpArticle(body: ArrayBuffer): HelpArticle | null {
 
 export function readHelpPolicy(body: ArrayBuffer): HelpPolicy | null {
   return read<HelpPolicy>('contract.v1.HelpPolicy', body);
+}
+
+/** `GET /v1/help/search`. */
+export function readHelpResults(body: ArrayBuffer): HelpResults | null {
+  return read<HelpResults>('contract.v1.HelpResults', body);
+}
+
+/** `GET /v1/public/trending`, the titles a visitor may see. */
+export function readPublicTitles(body: ArrayBuffer): PublicTitles | null {
+  return read<PublicTitles>('contract.v1.PublicTitles', body);
 }
 
 export function readErrorBody(body: ArrayBuffer): ErrorBody | null {

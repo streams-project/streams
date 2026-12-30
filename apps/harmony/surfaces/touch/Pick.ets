@@ -33,6 +33,11 @@ export function tall(images: Art[] | undefined): string | null {
   return find(images, 'poster') ?? wide(images);
 }
 
+/** A title's own artwork with no words on it. `door/Doors.kt:146`. */
+export function bare(images: Art[] | undefined): string | null {
+  return find(images, 'art');
+}
+
 /** A title's own logo, which is its name as a picture. `browse/Billboard.kt:144`. */
 export function logo(images: Art[] | undefined): string | null {
   return find(images, 'logo');

@@ -56,6 +56,8 @@ export struct Root {
   @Local wide: number = 0;
   @Local high: number = 0;
   @Local downloadsOpen: boolean = false;
+  /** Whether the way in chosen at the door was to join. Any other way there starts at signing in. */
+  @Local joining: boolean = false;
 
   aboutToAppear(): void {
     try {
@@ -71,6 +73,9 @@ export struct Root {
     Speaking.read(this.seen);
     this.shell.watch((seen: Seen): void => {
       this.seen = seen;
+      if (this.target() !== 'start' && this.target() !== 'sign_in') {
+        this.joining = false;
+      }
       // The language decides digits and plural forms, as on the television; read once per change
       // rather than per draw.
       Speaking.read(seen);
@@ -196,11 +201,19 @@ export struct Root {
       DoorScreen({
         shell: this.shell,
         seen: this.seen,
+        screenWide: this.wide,
+        screenHigh: this.high,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
+        joins: (joining: boolean) => {
+          this.joining = joining;
+        },
       })
     } else if (this.target() === 'sign_in') {
       SignInScreen({
         shell: this.shell,
         seen: this.seen,
+        joining: this.joining,
       })
     } else if (this.target() === 'activate') {
       ActivateScreen({
@@ -226,6 +239,8 @@ export struct Root {
         shell: this.shell,
         seen: this.seen,
         pictures: this.shell.pictures,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
       })
     } else if (this.isHelp()) {
       HelpScreen({
@@ -276,7 +291,8 @@ export struct Root {
 
   /** The pages that draw under the status bar and the gesture bar and keep their own room there. */
   private goesUnderBars(): boolean {
-    return this.target() === 'profiles' || this.target() === 'title' || this.isSettings() || this.isSearch() || this.isBrowse();
+    return this.target() === 'profiles' || this.target() === 'title' || this.target() === 'start'
+      || this.isNotifications() || this.isSettings() || this.isSearch() || this.isBrowse();
   }
 
   private canBrowseDownloads(): boolean {

@@ -1,6 +1,9 @@
 package streams.phone
 
 import streams.ports.titleKey
+import contract.v1.AccountStep
+import contract.v1.AccountStepState
+import contract.v1.AccountStepView
 import contract.v1.AgeMark
 import contract.v1.AgeTone
 import contract.v1.Badge
@@ -217,6 +220,14 @@ internal fun watchSeen(): Seen = homeSeen().copy(
     positionMs = 1_800_000,
     lengthMs = 6_240_000,
 )
+
+/** The core's word that the mail with a sign-in code has gone out. */
+internal fun codeSent(resendIn: Int, expiresIn: Int = 600): AccountStepView = AccountStepView.newBuilder()
+    .setStep(AccountStep.ACCOUNT_STEP_SEND_CODE)
+    .setState(AccountStepState.ACCOUNT_STEP_STATE_DONE)
+    .setResendIn(resendIn)
+    .setExpiresIn(expiresIn)
+    .build()
 
 /** The notifications page's route. The feed itself arrives as an answer, below. */
 internal fun noticesSeen(): Seen = homeSeen().copy(

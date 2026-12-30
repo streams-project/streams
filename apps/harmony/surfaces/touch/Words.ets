@@ -37,6 +37,18 @@ export function word(seen: Seen, key: string): string {
   return builtIn === undefined ? '' : builtIn;
 }
 
+/** Letters of this size in the interface's language, which may ask for all of them larger. `app/Root.kt:82`. */
+export function sized(seen: Seen, type: number): number {
+  const asked = Number.parseFloat(word(seen, 'language.text_scale'));
+  return Number.isNaN(asked) ? type : type * Math.max(0.8, Math.min(1.4, asked));
+}
+
+/** The word for a key that only the run knows, such as the reason a server gives. */
+export function wordFor(seen: Seen, key: string): string {
+  const found = seen.words[key];
+  return found !== undefined && found.length > 0 ? found : seen.offlineWords[key] ?? '';
+}
+
 /** A number as the interface's language writes it. `Theme.kt:89-97`. */
 export function number(value: number | string): string {
   const plain = typeof value === 'string' ? value : value.toString();
@@ -56,15 +68,40 @@ export function number(value: number | string): string {
   return made;
 }
 
-/** A day the server sent as `2027-01-14`, as the interface's language writes it: 14 January. */
-export function dayWords(seen: Seen, day: string): string {
+/** The day a server means by `2027-01-14`, or null for one the calendar does not hold. */
+function dayOf(day: string): Date | null {
   const parts = day.split('-');
   if (parts.length !== 3) {
-    return '';
+    return null;
   }
-  const at = new Date(Date.UTC(Number.parseInt(parts[0]), Number.parseInt(parts[1]) - 1, Number.parseInt(parts[2])));
-  const language = seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
-  return number(new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(at));
+  const month = Number.parseInt(parts[1]) - 1;
+  const at = new Date(Date.UTC(Number.parseInt(parts[0]), month, Number.parseInt(parts[2])));
+  return Number.isNaN(at.getTime()) || at.getUTCMonth() !== month ? null : at;
+}
+
+function dayLanguage(seen: Seen): string {
+  return seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
+}
+
+/** A day the server sent as `2027-01-14`, as the interface's language writes it: 14 January. */
+export function dayWords(seen: Seen, day: string): string {
+  const at = dayOf(day);
+  return at === null
+    ? ''
+    : number(new Intl.DateTimeFormat(dayLanguage(seen), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(at));
+}
+
+/**
+ * A day that has been, in full: 29 December 2026. One that cannot be read is nothing, never the
+ * bare numbers it came as. `parts/Days.kt`.
+ */
+export function dayInFull(seen: Seen, day: string): string {
+  const at = dayOf(day);
+  return at === null
+    ? ''
+    : number(new Intl.DateTimeFormat(dayLanguage(seen), {
+      day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+    }).format(at));
 }
 
 /**

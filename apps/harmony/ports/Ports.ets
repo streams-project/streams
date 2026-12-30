@@ -10,11 +10,13 @@
 // no `any`, no intersection type, no anonymous object type inside a union, no utility type, no
 // index signature (a `Record` instead), no destructuring, no regular expression literal.
 import {
+  AccountStepView,
   Action,
   DeviceSignInView,
   DownloadsView,
   DriverCommand,
   DriverEvent,
+  Limits,
   NavItem,
   PlayView,
   Profile,
@@ -297,6 +299,10 @@ export class Seen {
   downloads: DownloadsView | null = null;
   /** Path to a verified downloaded file currently open for local offline playback. */
   localPlayback: string | null = null;
+  /** Where the last account action stands: working, done or refused. */
+  account: AccountStepView | null = null;
+  /** What the server allows: how short a password may be, how long a code is and how long it lives. */
+  limits: Limits | null = null;
 
   /**
    * This, as a second object with the same fields.
@@ -341,6 +347,8 @@ export class Seen {
     made.unreadNotifications = this.unreadNotifications;
     made.downloads = this.downloads;
     made.localPlayback = this.localPlayback;
+    made.account = this.account;
+    made.limits = this.limits;
     return made;
   }
 }
@@ -367,9 +375,11 @@ export interface Downloads {
   quiet(): void;
 }
 
-/** The system's own sheet for handing words to another app. */
+/** The system's own ways of handing something to another app. */
 export interface Sharing {
   text(words: string): void;
+  /** Opens a web page or a new mail in the app the viewer has for it. */
+  readonly open?: (address: string) => void;
 }
 
 export interface Shell {
@@ -413,6 +423,11 @@ export interface Shell {
   refreshNotifications(): void;
   /** Open a verified local download for playback, calling `onError` if unavailable or expired. */
   openDownload(key: string, onError: () => void): void;
+  /**
+   * Hands the system's own Back to the page in view, which says whether it used it. A page that
+   * opens others over itself takes it as it appears and gives null as it leaves.
+   */
+  readonly holdBack?: (used: (() => boolean) | null) => void;
   /** Close local offline playback. */
   closeLocalPlayback(): void;
   /** Report a local playback failure and close local playback. */
