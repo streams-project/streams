@@ -284,7 +284,7 @@ mod tests {
         let mut items = (*data.catalog).clone();
         let show = items.get_mut(&key).expect("the reality show");
         (show.cert, show.cert_gb, show.cert_us) = (2, 2, 9);
-        show.networks = vec!["A Channel".into()];
+        show.networks = ["A Channel"].into();
         let mut catalog = Catalog::new(items);
         let opens = |c: &Catalog| eligible(Tier::OlderKids, &c[&key], &data.profiles);
         assert!(!opens(&catalog));
@@ -307,7 +307,7 @@ mod tests {
         for id in [103, 106] {
             let key = item_key("movie", id);
             let item = items.remove(&key).expect("a title of the sample");
-            shelves.aside.insert(key, item);
+            shelves.aside.insert(item);
         }
         shelves.soon.insert(item_key("movie", 106));
         shelves.proof.insert(item_key("movie", 100), 0.8);

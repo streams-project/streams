@@ -3467,7 +3467,6 @@ dependencies = [
  "moka",
  "rand 0.9.5",
  "rayon",
- "rusqlite",
  "rustc-hash",
  "serde",
  "serde_json",

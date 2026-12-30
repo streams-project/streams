@@ -148,5 +148,6 @@ use server_catalog::det::{HashMap, HashSet};
 use server_catalog::taxonomy::TaxonomyStore;
 use server_catalog::vectors::{VectorStore, cosine_sim, l2_normalize};
 use server_domain::catalog::CatalogItem;
+use server_domain::words::Word;
 pub use server_rules::{Tier, audience_fits, eligible, is_childrens_title, kid_interest};
 use std::collections::VecDeque;

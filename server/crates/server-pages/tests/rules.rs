@@ -267,8 +267,8 @@ fn s73_the_safety_nets_keep_talk_suggestive_and_out_of_season_titles_out_of_the_
 
     // a talk show: off every page except one that asks for nonscripted titles
     let mut talk = plain.clone();
-    talk.media_type = String::from("tv");
-    talk.tv_type = Some(String::from("Talk Show"));
+    talk.media_type = "tv".into();
+    talk.tv_type = Some("Talk Show".into());
     talk.flags |= compute_flags("Late Talk", &[], Some("Talk Show"), "", None, None);
     assert_eq!(talk.flags & FLAG_NONSCRIPTED, FLAG_NONSCRIPTED);
     assert!(!pool_check(&data, &requests, &signals, None, &talk));
@@ -283,7 +283,7 @@ fn s73_the_safety_nets_keep_talk_suggestive_and_out_of_season_titles_out_of_the_
 
     // suggestive: off every page, the one that would ask for it included
     let mut suggestive = plain.clone();
-    suggestive.keywords = vec![String::from("erotic")];
+    suggestive.keywords = [String::from("erotic")].into();
     suggestive.flags |= compute_flags("A Film", &[String::from("erotic")], None, "", None, None);
     assert_eq!(suggestive.flags & FLAG_SUGGESTIVE, FLAG_SUGGESTIVE);
     assert!(!pool_check(&data, &requests, &signals, None, &suggestive));

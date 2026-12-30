@@ -1,6 +1,6 @@
 //! Bit-sliced Bloom signatures for a lossless substring filter.
 
-use super::{BitsQuery, Name, title};
+use super::{BitsQuery, Names, plain};
 
 const COLUMNS: usize = 128;
 const WORD_BITS: usize = u64::BITS as usize;
@@ -16,16 +16,16 @@ pub(super) struct Anchors {
 }
 
 impl Anchors {
-    pub(super) fn build(primary: &[(usize, f32)], rows: &[Name]) -> Option<Self> {
+    pub(super) fn build(primary: &[(u32, f32)], rows: &Names) -> Option<Self> {
         let blocks = primary.len().div_ceil(WORD_BITS);
         if blocks > MAX_BYTES / (size_of::<u64>() * COLUMNS) {
             return None;
         }
         let mut words = vec![0u64; blocks * COLUMNS];
-        for (position, &(row, _)) in primary.iter().enumerate() {
+        for (position, entry) in primary.iter().enumerate() {
             let block = position / WORD_BITS;
             let bit = 1 << (position % WORD_BITS);
-            let mut chars = title(&rows[row]).chars();
+            let mut chars = plain(rows, entry).chars();
             let (Some(a), Some(b)) = (chars.next(), chars.next()) else {
                 continue;
             };

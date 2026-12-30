@@ -217,7 +217,7 @@ impl<'a> PageContext<'a> {
         let images: Vec<String> = rows
             .iter()
             .flat_map(|r| self.titles(&r.items))
-            .filter_map(|i| i.backdrop_path.clone())
+            .filter_map(|i| i.backdrop_path.as_deref().map(str::to_owned))
             .filter(|p| !p.is_empty())
             .take(8)
             .collect();

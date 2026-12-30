@@ -18,24 +18,33 @@ const FEED_DAYS: u64 = 180;
 /// Device reports are kept this long.
 const REPORT_DAYS: u64 = 30;
 
-/// Read the manifest again. A refused set leaves the last good one in place, and the index of a
-/// new set opens or builds in the background.
+/// Get the set in service ready for its first askers: the index of what lies near what, and the
+/// words titles are searched by. Until then each is worked out for whoever asks. Takes seconds, so
+/// call on a blocking thread.
+pub fn ready_set(state: &Shared) {
+    let Some(set) = state.data.as_ref().map(|slot| slot.load()) else {
+        return;
+    };
+    state.pages.ready(&set);
+    if let Some(path) = &state.config.index_path
+        && !set.open_index(path)
+        && let Err(error) = set.build_index(path)
+    {
+        warn!("Index not built: {error}");
+    }
+}
+
+/// Read the manifest again. A refused set leaves the last good one in place, and a new one is made
+/// ready in the background.
 pub async fn reload_data(state: &Shared) {
     let Some(slot) = state.data.clone() else {
         return;
     };
-    let index = state.config.index_path.clone();
+    let state = state.clone();
     let done = tokio::task::spawn_blocking(move || {
         let changed = slot.reload();
-        if matches!(changed, Ok(true))
-            && let Some(path) = index
-        {
-            let set = slot.load();
-            if !set.open_index(&path)
-                && let Err(error) = set.build_index(&path)
-            {
-                warn!("Index not built: {error}");
-            }
+        if matches!(changed, Ok(true)) {
+            ready_set(&state);
         }
         changed
     })

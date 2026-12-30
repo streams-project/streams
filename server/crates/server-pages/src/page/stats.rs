@@ -70,7 +70,7 @@ pub(crate) fn spread_by_genre(catalog: &CatalogMap, rows: Vec<Row>) -> Vec<Row> 
 
 /// Second most common genre, if any.
 pub(crate) fn second_genre<'a>(
-    genres_iter: impl Iterator<Item = &'a [String]>,
+    genres_iter: impl Iterator<Item = &'a [Word]>,
     first: &str,
 ) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::default();
@@ -111,16 +111,16 @@ pub(crate) fn dominant_era<'a>(items: impl Iterator<Item = &'a CatalogItem>) -> 
 }
 
 /// Dominant genre from an iterator of genre slices (majority vote).
-pub(crate) fn majority_genre<'a>(genres_iter: impl Iterator<Item = &'a [String]>) -> String {
-    let mut counts: HashMap<String, usize> = HashMap::default();
+pub(crate) fn majority_genre<'a>(genres_iter: impl Iterator<Item = &'a [Word]>) -> String {
+    let mut counts: HashMap<&str, usize> = HashMap::default();
     for genres in genres_iter {
         for genre in genres {
-            *counts.entry(genre.clone()).or_insert(0) += 1;
+            *counts.entry(genre.as_str()).or_insert(0) += 1;
         }
     }
     counts
         .into_iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-        .map(|(g, _)| g)
-        .unwrap_or_else(|| "Drama".to_string())
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0)))
+        .map_or("Drama", |(g, _)| g)
+        .to_owned()
 }

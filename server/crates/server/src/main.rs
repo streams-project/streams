@@ -54,21 +54,6 @@ fn open_data(config: &Config) -> Option<Arc<DataSlot>> {
     }
 }
 
-/// Open the index in the background. Until then the exact scan serves.
-fn start_index(config: &Config, data: &Arc<DataSlot>) {
-    let Some(path) = config.index_path.clone() else {
-        return;
-    };
-    let set = data.load();
-    tokio::task::spawn_blocking(move || {
-        if !set.open_index(&path)
-            && let Err(error) = set.build_index(&path)
-        {
-            warn!("Index not built: {error}");
-        }
-    });
-}
-
 /// A connection unused this long may have been closed by whatever sits on the way.
 const ASK_AFTER: Duration = Duration::from_secs(30);
 
@@ -186,9 +171,6 @@ async fn serve(config: Config) -> Result<()> {
         bail!("SERVER_LISTEN is not set, so there is nothing to listen on");
     };
     let data = open_data(&config);
-    if let Some(data) = &data {
-        start_index(&config, data);
-    }
     let (door, library, pool) = match open_accounts(&config).await? {
         Some((door, library, pool)) => (Some(door), Some(library), Some(pool)),
         None => (None, None, None),
@@ -270,6 +252,8 @@ async fn serve(config: Config) -> Result<()> {
             }
         });
     }
+    let waiting = state.clone();
+    tokio::task::spawn_blocking(move || server_api::jobs::ready_set(&waiting));
     server_api::jobs::start(&state);
     let app = server_api::router(state);
     let app = match web_root {

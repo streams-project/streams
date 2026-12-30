@@ -324,7 +324,7 @@ impl<'a> PageContext<'a> {
         if cand_items.is_empty() {
             return Err(Skip::NoMembers);
         }
-        let dominant_genre = majority_genre(cand_items.iter().map(|item| item.genres.as_slice()));
+        let dominant_genre = majority_genre(cand_items.iter().map(|item| &*item.genres));
         if respect_genre_window {
             // documentary and reality rows are capped on default pages
             let nonscripted = dominant_genre == "Documentary" || dominant_genre == "Reality";
@@ -454,16 +454,12 @@ impl<'a> PageContext<'a> {
             });
             let dominant_genre = match prebaked {
                 Some(pre) => pre.dominant_genre.clone(),
-                None => majority_genre(
-                    self.titles(&rows[row_idx].items)
-                        .map(|item| item.genres.as_slice()),
-                ),
+                None => majority_genre(self.titles(&rows[row_idx].items).map(|item| &*item.genres)),
             };
             let taxonomy_title = taxonomy_titles.get(ti).and_then(|t| t.clone());
             let era = dominant_era(self.titles(&rows[row_idx].items));
             let second = second_genre(
-                self.titles(&rows[row_idx].items)
-                    .map(|item| item.genres.as_slice()),
+                self.titles(&rows[row_idx].items).map(|item| &*item.genres),
                 &dominant_genre,
             );
             let has_taxonomy = taxonomy_title.is_some();

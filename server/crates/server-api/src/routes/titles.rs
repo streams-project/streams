@@ -15,7 +15,7 @@ use server_catalog::{DataSet, item_key};
 use server_library::Reached;
 use server_rules::age::{RatingSystem, system_of_country};
 use server_rules::answer::{SafePublicTitles, SafeSeason, SafeTitleDetail, title_key};
-use server_rules::{Tier, Viewer};
+use server_rules::{Tier, Viewer, Visible};
 
 use crate::answer::{
     Keep, PreEncodedResponse, encode_cleared_precompressed, send_cached_slice, send_cleared,
@@ -24,7 +24,7 @@ use crate::answer::{
 use crate::caller::Reader;
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
-use crate::reuse::{self, Asked};
+use crate::reuse::{self, Asked, ResumeAt, TitleAsked};
 use crate::state::{AppState, Shared};
 
 /// Seconds a visitor's title page may be kept by anyone.
@@ -153,34 +153,34 @@ fn detail(
     key: TitleKey,
     system: RatingSystem,
 ) -> ApiResult<SafeTitleDetail> {
-    let packed = packed(key);
-    if !set.catalog.contains_key(&packed) {
-        return Err(no_longer_available());
-    }
-    let visible = viewer
-        .see(set, packed)
-        .ok_or_else(|| ApiError::refused("title_refused"))?;
+    let visible = seen(set, viewer, key)?;
     state
         .pages
         .title_page(set, viewer, visible, system)
         .ok_or_else(no_longer_available)
 }
 
+/// A title the rules let this viewer see.
+fn seen<'set>(set: &'set DataSet, viewer: &Viewer, key: TitleKey) -> ApiResult<Visible<'set>> {
+    let packed = packed(key);
+    if !set.catalog.contains_key(&packed) {
+        return Err(no_longer_available());
+    }
+    viewer
+        .see(set, packed)
+        .ok_or_else(|| ApiError::refused("title_refused"))
+}
+
 /// Where a title picks up: the same place, or the next episode of one that finished. A finished
 /// film, or the last episode, starts over from the top.
-fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<Resume> {
+fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<ResumeAt> {
     if !place.finished {
-        return Some(Resume {
-            episode: place.episode,
-            position_s: place.position_s,
-        });
+        let episode = place.episode.map(|at| (at.season, at.episode));
+        return Some((episode, place.position_s));
     }
     let now = place.episode?;
-    let (season, episode) = set.next_episode(key.id(), now.season, now.episode)?;
-    Some(Resume {
-        episode: Some(EpisodeRef { season, episode }),
-        position_s: 0,
-    })
+    let next = set.next_episode(key.id(), now.season, now.episode)?;
+    Some((Some(next), 0))
 }
 
 /// The seasons a series has. A film has none.
@@ -206,13 +206,7 @@ pub async fn season(
 ) -> ApiResult<Response> {
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
-    if !set.catalog.contains_key(&packed(key)) {
-        return Err(no_longer_available());
-    }
-    let visible = reader
-        .viewer
-        .see(set.as_ref(), packed(key))
-        .ok_or_else(|| ApiError::refused("title_refused"))?;
+    let visible = seen(&set, &reader.viewer, key)?;
     if key.kind() != TitleKind::Tv {
         return Err(ApiError::not_found());
     }
@@ -260,36 +254,44 @@ async fn title_page(
     let Some(watching) = &reader.watching else {
         return visitor_title_page(&state, &set, &reader.viewer, key, system, &headers).await;
     };
-    let asked = Asked::Title(key, system);
-    reuse::answer(
-        &state,
-        &headers,
-        Some(watching),
-        &set,
-        asked,
-        async |headers| {
-            let language = crate::routes::pages::language_of(&state, &reader).await?;
-            let page = detail(&state, &set, &reader.viewer, key, system)?
-                .with_seasons(season_list(&set, key));
-            let mut page = state
-                .pages
-                .speak_title(&set, page, packed(key), &language)
-                .coming(coming_day(&state, &set, key));
-            if let Some(library) = &state.library {
-                let (profile, store) = (watching.scope.profile(), library.store());
-                let (saved, rating) = deadline::store(store.standing(profile, key)).await?;
-                let reached = deadline::store(library.last_watched(profile, key)).await?;
-                let reminded = deadline::store(store.is_reminded(profile, key)).await?;
-                page = page
-                    .saved(saved)
-                    .rated(rating)
-                    .resuming(reached.and_then(|place| resume_from(&set, key, place)))
-                    .reminded(reminded);
-            }
-            send_cleared(headers, &page, Keep::Private)
-        },
-    )
-    .await
+    // What is refused is never answered from what others were sent.
+    seen(&set, &reader.viewer, key)?;
+    let language = crate::routes::pages::language_of(&state, &reader).await?;
+    let mut own = TitleAsked {
+        title: key,
+        system,
+        tier: reader.viewer.tier(),
+        language,
+        saved: false,
+        rating: None,
+        resume: None,
+        reminded: false,
+    };
+    if let Some(library) = &state.library {
+        let (profile, store) = (watching.scope.profile(), library.store());
+        (own.saved, own.rating) = deadline::store(store.standing(profile, key)).await?;
+        let reached = deadline::store(library.last_watched(profile, key)).await?;
+        own.resume = reached.and_then(|place| resume_from(&set, key, place));
+        own.reminded = deadline::store(store.is_reminded(profile, key)).await?;
+    }
+    let make = async |headers: &HeaderMap| {
+        let page =
+            detail(&state, &set, &reader.viewer, key, system)?.with_seasons(season_list(&set, key));
+        let page = state
+            .pages
+            .speak_title(&set, page, packed(key), &own.language)
+            .coming(coming_day(&state, &set, key))
+            .saved(own.saved)
+            .rated(own.rating)
+            .resuming(own.resume.map(|(episode, position_s)| Resume {
+                episode: episode.map(|(season, episode)| EpisodeRef { season, episode }),
+                position_s,
+            }))
+            .reminded(own.reminded);
+        send_cleared(headers, &page, Keep::Private)
+    };
+    let asked = Asked::Title(Box::new(own.clone()));
+    reuse::answer(&state, &headers, reader.apart(), &set, asked, make).await
 }
 
 /// The day a title that is not out yet comes out.

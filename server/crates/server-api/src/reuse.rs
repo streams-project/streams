@@ -14,9 +14,9 @@ use axum::body::{Body, Bytes, to_bytes};
 use axum::http::header::{CONTENT_ENCODING, ETAG, HeaderName, IF_NONE_MATCH};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
-use contract::TitleKey;
 use contract::client::DeviceClass;
 use contract::screen::ScreenName;
+use contract::{Rating, TitleKey};
 use moka::sync::Cache;
 use server_accounts::ProfileScope;
 use server_catalog::DataSet;
@@ -47,12 +47,35 @@ pub enum Asked {
     Nav(Tier, String),
     Screen(ScreenName, Option<String>, DeviceClass),
     More(String, DeviceClass),
-    Title(TitleKey, RatingSystem),
+    Title(Box<TitleAsked>),
     /// A season, once the rules let its series through. It is the same for everyone.
     Season(TitleKey, u32),
     Notifications(Option<String>),
     Unread,
     Changes(Option<String>),
+    /// Titles found for some words, at one tier and in one language.
+    Search(Tier, String, String),
+    /// The names offered for some words at one tier.
+    Suggest(Tier, String),
+    /// The names offered to one person before anything is typed.
+    Offered,
+}
+
+/// Where a title picks up: the season and episode of a series, and the second in it.
+pub type ResumeAt = (Option<(u32, u32)>, u32);
+
+/// A title page with every fact on it that is a viewer's own. Everyone at one tier for whom these
+/// are the same is sent the same page.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TitleAsked {
+    pub title: TitleKey,
+    pub system: RatingSystem,
+    pub tier: Tier,
+    pub language: String,
+    pub saved: bool,
+    pub rating: Option<Rating>,
+    pub resume: Option<ResumeAt>,
+    pub reminded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -110,20 +133,26 @@ impl Sent {
     }
 }
 
-/// The kept answers of one server.
-pub struct Reuse(Cache<Key, Arc<Sent>>);
+/// The kept answers of one server, or none for one that makes every answer anew.
+pub struct Reuse(Option<Cache<Key, Arc<Sent>>>);
+
+impl Reuse {
+    /// Keep nothing.
+    #[must_use]
+    pub const fn nothing() -> Self {
+        Self(None)
+    }
+}
 
 impl Default for Reuse {
     fn default() -> Self {
-        Self(
-            Cache::builder()
-                .max_capacity(KEPT_BYTES)
-                .weigher(|_, sent: &Arc<Sent>| {
-                    u32::try_from(ENTRY_BYTES + sent.body.len()).unwrap_or(u32::MAX)
-                })
-                .time_to_live(KEPT_AT_MOST)
-                .build(),
-        )
+        let kept = Cache::builder()
+            .max_capacity(KEPT_BYTES)
+            .weigher(|_, sent: &Arc<Sent>| {
+                u32::try_from(ENTRY_BYTES + sent.body.len()).unwrap_or(u32::MAX)
+            })
+            .time_to_live(KEPT_AT_MOST);
+        Self(Some(kept.build()))
     }
 }
 
@@ -146,6 +175,9 @@ pub async fn answer(
     asked: Asked,
     make: impl AsyncFnOnce(&HeaderMap) -> ApiResult<Response>,
 ) -> ApiResult<Response> {
+    let Some(kept) = &state.reuse.0 else {
+        return make(request).await;
+    };
     let person = match who {
         None => None,
         Some(watching) => {
@@ -173,7 +205,7 @@ pub async fn answer(
         live: state.live.values(),
         slot: state.clock.now_ms() / SLOT_MS,
     };
-    if let Some(sent) = state.reuse.0.get(&key)
+    if let Some(sent) = kept.get(&key)
         && sent.from.still_holds(&from)
     {
         return Ok(sent.answer(request));
@@ -212,7 +244,7 @@ pub async fn answer(
     let answer = sent.answer(request);
     // A page made while the catalogue file could not be read lacks something.
     if set.faults() == faults {
-        state.reuse.0.insert(key, sent);
+        kept.insert(key, sent);
     }
     Ok(answer)
 }

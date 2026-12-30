@@ -64,6 +64,8 @@ const TILE_CACHE_CAPACITY: u64 = 16_384;
 const BYTES_PER_ROW: usize = 512;
 /// The longest search kept, in bytes. A longer one is nobody else's.
 const KEPT_QUERY: usize = 48;
+/// Names a suggestion holds at most.
+const SUGGESTED: usize = 12;
 const KEPT_SEARCHES: u64 = 8192;
 const KEPT_MORE_LIKE: u64 = 16_384;
 /// Tiers times the days one set is in service for.
@@ -134,11 +136,14 @@ struct SetFacts {
 }
 
 impl SetFacts {
+    fn searched(&self, data: &DataSet) -> &(TitleIndex, Vec<Vec<String>>) {
+        self.search
+            .get_or_init(|| (TitleIndex::build(data), load_aliases(data)))
+    }
+
     fn search_keys(&self, data: &DataSet, tier: Tier, query: &str, limit: usize) -> Arc<[u32]> {
         let find = || {
-            let (titles, aliases) = self
-                .search
-                .get_or_init(|| (TitleIndex::build(data), load_aliases(data)));
+            let (titles, aliases) = self.searched(data);
             Arc::from(search_keys(data, titles, aliases, tier, query, limit))
         };
         if query.len() > KEPT_QUERY {
@@ -388,6 +393,11 @@ impl Pages {
             Some(args)
         });
         words.row_title(meta, &row.title, args.as_ref())
+    }
+
+    /// Read what is read once for a set, so the first to ask does not wait for it.
+    pub fn ready(&self, data: &DataSet) {
+        self.facts(data).searched(data);
     }
 
     fn facts(&self, data: &DataSet) -> Arc<SetFacts> {
@@ -677,6 +687,32 @@ impl Pages {
         self.tile_with_pool(data, viewer, row, key, rank, ask, None)
     }
 
+    /// A tile that says nothing of who asked, kept for everyone at the tier.
+    fn plain_tile(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        key: u32,
+        today: i64,
+        language: &str,
+    ) -> Option<SafeTile> {
+        let cache_key = TileCacheKey {
+            data_hash: data.data_hash.clone(),
+            tier: viewer.tier().as_str(),
+            lang: self.words.speaking(language).lang().to_owned(),
+            today,
+            key,
+        };
+        let cached = self.tiles.get_with(cache_key, || {
+            let tier_viewer = Viewer::visitor(viewer.tier());
+            let (proof, tile) = self.build_base_tile(data, &tier_viewer, key, today, language)?;
+            Some(CachedTile { proof, tile })
+        })?;
+        // Always verify caller's per-profile blocked_titles + tier against the cached proof.
+        viewer.visible(data, cached.proof)?;
+        Some(cached.tile)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn tile_with_pool(
         &self,
@@ -700,22 +736,7 @@ impl Pages {
                 let _visible = viewer.visible(data, *proof)?;
                 return Some(tile.clone());
             }
-            let cache_key = TileCacheKey {
-                data_hash: data.data_hash.clone(),
-                tier: viewer.tier().as_str(),
-                lang: lang_code.to_owned(),
-                today,
-                key,
-            };
-            let cached = self.tiles.get_with(cache_key, || {
-                let tier_viewer = Viewer::visitor(viewer.tier());
-                let (proof, tile) =
-                    self.build_base_tile(data, &tier_viewer, key, today, &ask.language)?;
-                Some(CachedTile { proof, tile })
-            })?;
-            // Always verify caller's per-profile blocked_titles + tier against the cached proof.
-            let _visible = viewer.visible(data, cached.proof)?;
-            return Some(cached.tile);
+            return self.plain_tile(data, viewer, key, today, &ask.language);
         }
 
         let title = viewer.see(data, key)?;
@@ -1280,20 +1301,15 @@ impl Pages {
         data: &DataSet,
         viewer: &Viewer,
         query: &str,
-        ask: &ScreenAsk,
+        language: &str,
+        now_ms: u64,
     ) -> SafeScreen {
         let set = self.facts(data);
         let keys = set.search_keys(data, viewer.tier(), query, SEARCH_TITLES);
-        let row = Row {
-            title: String::new(),
-            archetype: String::from("search"),
-            kind: String::new(),
-            items: Vec::new(),
-            meta: None,
-        };
+        let today = server_catalog::fresh::days_of_ms(now_ms);
         let tiles: Vec<SafeTile> = keys
             .iter()
-            .filter_map(|key| self.tile(data, viewer, &row, *key, None, ask))
+            .filter_map(|key| self.plain_tile(data, viewer, *key, today, language))
             .collect();
         let section = SafeSection::new(
             String::from("results"),
@@ -1365,23 +1381,25 @@ impl Pages {
         SafeScreen::new(ask.screen, sections, SCREEN_TTL_S, refresh_triggers(), None)
     }
 
-    /// Search suggestions: names that start with what was typed, best first, or the recommended
-    /// mix before anything was typed.
+    /// Search suggestions: names that start with what was typed, best first.
     #[must_use]
-    pub fn suggest(
-        &self,
-        data: &DataSet,
-        viewer: &Viewer,
-        query: &str,
-        ask: &ScreenAsk,
-    ) -> SafeSuggestions {
-        const LIMIT: usize = 12;
-        let keys = if query.trim().is_empty() {
-            Self::recommended_keys(data, viewer, ask, LIMIT).into()
-        } else {
-            let set = self.facts(data);
-            set.search_keys(data, viewer.tier(), query, LIMIT)
-        };
+    pub fn suggest(&self, data: &DataSet, viewer: &Viewer, query: &str) -> SafeSuggestions {
+        let set = self.facts(data);
+        Self::names_of(
+            data,
+            viewer,
+            &set.search_keys(data, viewer.tier(), query, SUGGESTED),
+        )
+    }
+
+    /// The names offered before anything is typed: the start of the recommended mix.
+    #[must_use]
+    pub fn offer(&self, data: &DataSet, viewer: &Viewer, ask: &ScreenAsk) -> SafeSuggestions {
+        let keys = Self::recommended_keys(data, viewer, ask, SUGGESTED);
+        Self::names_of(data, viewer, &keys)
+    }
+
+    fn names_of(data: &DataSet, viewer: &Viewer, keys: &[u32]) -> SafeSuggestions {
         let titles: Vec<Visible<'_>> = keys
             .iter()
             .filter_map(|key| viewer.see(data, *key))
@@ -1527,12 +1545,14 @@ impl Pages {
             .as_deref()
             .map(server_catalog::people::names_in)
             .unwrap_or_default();
+        let told = data.told_of(anchor);
         SafeTitleDetail::new(
             title,
             &self.images,
             DetailExtras {
                 age,
-                cast: data.cast_of(anchor).to_vec(),
+                story: told.story.to_string(),
+                cast: told.cast.to_vec(),
                 made_by,
                 seasons: Vec::new(),
                 more_like_this,

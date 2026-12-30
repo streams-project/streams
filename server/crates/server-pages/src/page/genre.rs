@@ -532,13 +532,9 @@ impl<'a> PageContext<'a> {
                 break;
             }
             let era = dominant_era(self.titles(&rows[row_idx].items));
-            let dom = majority_genre(
-                self.titles(&rows[row_idx].items)
-                    .map(|item| item.genres.as_slice()),
-            );
+            let dom = majority_genre(self.titles(&rows[row_idx].items).map(|item| &*item.genres));
             let second = second_genre(
-                self.titles(&rows[row_idx].items)
-                    .map(|item| item.genres.as_slice()),
+                self.titles(&rows[row_idx].items).map(|item| &*item.genres),
                 &dom,
             );
             let row_catalog: Vec<&CatalogItem> = rows[row_idx]

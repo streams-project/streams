@@ -1,10 +1,10 @@
 //! Search: titles first, then people, near misses, full text and topics. Every result still passes
 //! the rules, so a limited profile looks further and keeps what it may see.
 
-use rusqlite::{Connection, OpenFlags};
 use server_catalog::DataSet;
-use server_catalog::det::{HashMap, HashSet};
+use server_catalog::det::HashSet;
 use server_catalog::manifest::role;
+use server_catalog::names::{Lists, Names};
 use server_catalog::people::{normalise, within_edits};
 use server_domain::catalog::CatalogItem;
 
@@ -18,25 +18,20 @@ const FEW_TITLES: usize = 5;
 /// Normalised titles with their weight, built once per data set.
 #[derive(Debug, Default)]
 pub struct TitleIndex {
-    /// Item key, weight, normalised title with a space at each end.
-    rows: Vec<(u32, f32, String)>,
-    /// Sorted tokens with the row offsets of the title names that contain each token.
-    words: Vec<(Box<str>, Box<[usize]>)>,
+    names: Names,
+    /// The rows of the names each word stands in.
+    words: Lists<u32>,
     fuzzy: Option<FuzzyTitles>,
 }
 
 /// One continuous score, so a real title stands out among equal matches, and an entry with nothing
 /// to show sinks and is still found when it is the only match.
 fn search_weight(item: &CatalogItem) -> f32 {
-    let has = |path: &Option<String>| path.as_deref().is_some_and(|text| !text.is_empty());
+    let has = |path: &Option<Box<str>>| path.as_deref().is_some_and(|text| !text.is_empty());
     (1.0 + item.popularity.max(0.0)).ln()
         + if has(&item.poster_path) { 0.8 } else { 0.0 }
         + if has(&item.backdrop_path) { 0.3 } else { 0.0 }
-        + if item.overview.chars().count() >= 30 {
-            0.4
-        } else {
-            0.0
-        }
+        + if item.overview_chars >= 30 { 0.4 } else { 0.0 }
         + 0.25 * (1.0 + item.vote_count as f32).ln().min(6.0)
 }
 
@@ -48,7 +43,7 @@ impl TitleIndex {
         // in other languages, so a viewer can search in their own language.
         let mut items: Vec<_> = data.catalog.findable().collect();
         items.sort_unstable_by_key(|item| item.id);
-        let mut rows = Vec::new();
+        let mut found = Names::default();
         let mut primary = Vec::new();
         for item in items {
             let vouched = data.catalog.is_vouched();
@@ -65,95 +60,63 @@ impl TitleIndex {
             } else {
                 item.popularity >= 1.0
             } {
-                primary.push((rows.len(), item.popularity));
+                primary.push((found.len(), item.popularity));
             }
-            rows.extend(
-                names
-                    .into_iter()
-                    .map(|name| (item.id, weight, format!(" {name} "))),
-            );
+            for name in &names {
+                found.push(item.id, weight, name);
+            }
         }
-        let fuzzy = Some(FuzzyTitles::new(primary, &rows));
-        Self {
-            fuzzy,
-            ..Self::from_rows(rows)
-        }
+        let mut index = Self::of(found);
+        index.fuzzy = Some(FuzzyTitles::new(primary, &index.names));
+        index
     }
 
-    fn from_rows(rows: Vec<(u32, f32, String)>) -> Self {
-        let mut words: HashMap<&str, Vec<usize>> = HashMap::default();
-        for (offset, (_, _, title)) in rows.iter().enumerate() {
-            for word in title.split(' ').filter(|word| !word.is_empty()) {
-                let offsets = words.entry(word).or_default();
-                if offsets.last() != Some(&offset) {
-                    offsets.push(offset);
-                }
-            }
-        }
-        let mut words: Vec<_> = words
-            .into_iter()
-            .map(|(word, offsets)| (Box::<str>::from(word), offsets.into_boxed_slice()))
-            .collect();
-        words.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    fn of(mut names: Names) -> Self {
+        names.settle();
         Self {
-            rows,
-            words,
+            words: names.words(),
+            names,
             fuzzy: None,
         }
     }
 
     fn candidates(&self, head: &[&str], last: &str, mut visit: impl FnMut(usize)) {
-        let mut anchor: Option<&[usize]> = None;
+        let mut anchor: Option<&[u32]> = None;
         for word in head {
-            let Ok(index) = self
-                .words
-                .binary_search_by(|(key, _)| key.as_ref().cmp(word))
-            else {
+            let Some(at) = self.words.find(word) else {
                 return;
             };
-            let offsets = &self.words[index].1;
+            let offsets = self.words.list(at);
             if anchor.is_none_or(|current| offsets.len() < current.len()) {
                 anchor = Some(offsets);
             }
         }
 
-        let start = self.words.partition_point(|(word, _)| word.as_ref() < last);
-        let words = &self.words[start..];
-        let terms = words.partition_point(|(word, _)| word.starts_with(last));
-        let matching = &words[..terms];
-        let budget = anchor.map_or(self.rows.len(), <[usize]>::len);
-        // Include the dictionary entries in the work estimate. Prefixes that match many
-        // distinct rare words can cost more to expand than a sequential row scan.
-        let Some((_, first)) = matching.first() else {
-            return;
-        };
-        let prefix_budget = budget.saturating_sub(terms);
-        let prefix_cost = if terms < prefix_budget {
-            matching.iter().try_fold(0usize, |visits, (_, offsets)| {
-                let visits = visits.saturating_add(offsets.len());
-                (visits < prefix_budget).then_some(visits)
-            })
-        } else {
-            None
-        };
-        let Some(visits) = prefix_cost else {
-            if let Some(offsets) = anchor {
-                offsets.iter().copied().for_each(visit);
-            } else {
-                (0..self.rows.len()).for_each(visit);
-            }
-            return;
-        };
-        if terms == 1 {
-            first.iter().copied().for_each(visit);
+        let matching = self.words.beginning(last);
+        let terms = matching.len();
+        if terms == 0 {
             return;
         }
-        let offsets = matching
-            .iter()
-            .map(|(_, offsets)| offsets)
-            .flat_map(|offsets| offsets.iter().copied());
+        let offsets = self.words.lists(matching);
+        let visits = offsets.len();
+        let budget = anchor.map_or(self.names.len(), <[u32]>::len);
+        // Include the dictionary entries in the work estimate. Prefixes that match many
+        // distinct rare words can cost more to expand than a sequential row scan.
+        if visits >= budget.saturating_sub(terms) {
+            if let Some(offsets) = anchor {
+                offsets.iter().for_each(|&offset| visit(offset as usize));
+            } else {
+                (0..self.names.len()).for_each(visit);
+            }
+            return;
+        }
+        let offsets = offsets.iter().map(|&offset| offset as usize);
+        if terms == 1 {
+            offsets.for_each(visit);
+            return;
+        }
         const BITS: usize = u64::BITS as usize;
-        let chunks = self.rows.len().div_ceil(BITS);
+        let chunks = self.names.len().div_ceil(BITS);
         if visits < chunks {
             let mut seen = HashSet::default();
             for offset in offsets {
@@ -187,16 +150,16 @@ impl TitleIndex {
         let last_pat = format!(" {last}");
         let mut hits = Vec::new();
         self.candidates(head, last, |offset| {
-            let (key, weight, t) = &self.rows[offset];
+            let t = self.names.spaced(offset);
             if t.contains(&last_pat) && head_pats.iter().all(|p| t.contains(p.as_str())) {
-                let tier = if *t == exact {
+                let tier = if t == exact {
                     3.0
                 } else if t.starts_with(&starts) {
                     1.6
                 } else {
                     0.0
                 };
-                hits.push((tier + weight, *key));
+                hits.push((tier + self.names.weight(offset), self.names.key(offset)));
             }
         });
         hits
@@ -274,32 +237,6 @@ fn alias_variants(query: &str, aliases: &[Vec<String>]) -> Vec<String> {
     out
 }
 
-/// Titles whose overview, genres or director hold the query as a phrase. Only letters and digits
-/// reach the query, so nothing in it reads as full text syntax. The table is checked at load.
-fn full_text(data: &DataSet, query: &str, limit: usize) -> Vec<u32> {
-    let Some(path) = data.files.get(role::CATALOG) else {
-        return Vec::new();
-    };
-    let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-        return Vec::new();
-    };
-    let Ok(mut statement) = conn.prepare(
-        "SELECT c.id FROM catalog_fts f JOIN catalog c ON c.id = f.id WHERE catalog_fts MATCH ?1 \
-         ORDER BY rank, c.popularity DESC LIMIT ?2",
-    ) else {
-        return Vec::new();
-    };
-    let phrase = format!("\"{query}\"");
-    let cap = i64::try_from(limit).unwrap_or(i64::MAX);
-    let Ok(rows) = statement.query_map(rusqlite::params![phrase, cap], |row| row.get::<_, i64>(0))
-    else {
-        return Vec::new();
-    };
-    rows.filter_map(Result::ok)
-        .filter_map(|key| u32::try_from(key).ok())
-        .collect()
-}
-
 /// Near misses, only when few titles were found. Compared on the normalised title, as the old code
 /// meant to do when it compared raw title lengths.
 fn near_misses(data: &DataSet, query: &str) -> Vec<u32> {
@@ -340,7 +277,7 @@ pub fn search_keys(
     };
     let title_keys = index.matches(&query, aliases, limit);
     let text_keys = if title_keys.len() < FEW_TITLES {
-        full_text(data, &query, limit)
+        data.telling_of(&query, limit).unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -349,7 +286,7 @@ pub fn search_keys(
     if title_keys.len() < 4 && person_keys.is_empty() && query.chars().count() >= 4 {
         near = index.fuzzy.as_ref().map_or_else(
             || near_misses(data, &query),
-            |fuzzy| fuzzy.matches(&index.rows, &query),
+            |fuzzy| fuzzy.matches(&index.names, &query),
         );
     }
     let popularity = |key: &u32| catalog.get(key).map_or(0.0, |item| item.popularity);
@@ -436,6 +373,14 @@ pub fn search_keys(
 mod tests {
     use super::*;
 
+    fn indexed<T: AsRef<str>>(rows: impl IntoIterator<Item = (u32, f32, T)>) -> TitleIndex {
+        let mut names = Names::default();
+        for (key, weight, name) in rows {
+            names.push(key, weight, name.as_ref());
+        }
+        TitleIndex::of(names)
+    }
+
     // The previous production retrieval, retained as a parity oracle for the title stage.
     fn scan(index: &TitleIndex, query: &str, aliases: &[Vec<String>], limit: usize) -> Vec<u32> {
         let mut hits = Vec::new();
@@ -448,16 +393,17 @@ mod tests {
             let starts = format!(" {query}");
             let head: Vec<_> = head.iter().map(|word| format!(" {word} ")).collect();
             let last = format!(" {last}");
-            for (key, weight, title) in &index.rows {
+            for row in 0..index.names.len() {
+                let title = index.names.spaced(row);
                 if title.contains(&last) && head.iter().all(|word| title.contains(word.as_str())) {
-                    let tier = if *title == exact {
+                    let tier = if title == exact {
                         3.0
                     } else if title.starts_with(&starts) {
                         1.6
                     } else {
                         0.0
                     };
-                    hits.push((tier + weight, *key));
+                    hits.push((tier + index.names.weight(row), index.names.key(row)));
                 }
             }
         }
@@ -483,12 +429,7 @@ mod tests {
             (7, 1.0, "東京 物語 物語集"),
             (8, 3.0, "there"),
         ];
-        let index = TitleIndex::from_rows(
-            titles
-                .into_iter()
-                .map(|(id, weight, title)| (id, weight, format!(" {title} ")))
-                .collect(),
-        );
+        let index = indexed(titles);
         let aliases = vec![vec!["theater".into(), "theatre".into()]];
         for query in [
             "",
@@ -520,14 +461,10 @@ mod tests {
 
     #[test]
     fn title_ranking_extends_the_prefix_when_aliases_repeat() {
-        let index = TitleIndex::from_rows(
+        let index = indexed(
             (0..100)
-                .map(|alias| (1, 3.0, format!(" film alias{alias} ")))
-                .chain([
-                    (3, 1.0, " film three ".into()),
-                    (2, 1.0, " film two ".into()),
-                ])
-                .collect(),
+                .map(|alias| (1, 3.0, format!("film alias{alias}")))
+                .chain([(3, 1.0, "film three".into()), (2, 1.0, "film two".into())]),
         );
         assert_eq!(index.matches("film", &[], 3), [1, 2, 3]);
         for limit in [0, 1, 2, 3, 100] {
@@ -573,34 +510,27 @@ mod tests {
         use std::hint::black_box;
         use std::time::Instant;
 
-        let rows = (0..200_000)
-            .flat_map(|id| {
-                let weight = (id % 81) as f32 / 4.0;
-                [
-                    (
-                        id,
-                        weight,
-                        format!(" the saga region{} title{id:06} ", id % 203),
-                    ),
-                    (
-                        id,
-                        weight,
-                        format!(" la historia locale{} code{id:06} ", id % 119),
-                    ),
-                ]
-            })
-            .collect();
+        let rows = (0..200_000).flat_map(|id| {
+            let weight = (id % 81) as f32 / 4.0;
+            [
+                (
+                    id,
+                    weight,
+                    format!("the saga region{} title{id:06}", id % 203),
+                ),
+                (
+                    id,
+                    weight,
+                    format!("la historia locale{} code{id:06}", id % 119),
+                ),
+            ]
+        });
         let start = Instant::now();
-        let index = TitleIndex::from_rows(rows);
-        let posting_bytes: usize = index
-            .words
-            .iter()
-            .map(|(word, offsets)| word.len() + offsets.len() * size_of::<usize>())
-            .sum::<usize>()
-            + index.words.capacity() * size_of::<(Box<str>, Box<[usize]>)>();
+        let index = indexed(rows);
+        let posting_bytes = index.words.bytes();
         println!(
             "rows={} tokens={} posting_bytes={posting_bytes} build={:?}",
-            index.rows.len(),
+            index.names.len(),
             index.words.len(),
             start.elapsed()
         );

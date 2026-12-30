@@ -10,14 +10,16 @@ use rusqlite::Connection;
 
 use crate::dataset::DataSet;
 use crate::manifest::role;
-use crate::people::cast_of;
+use crate::people::{Told, told_of};
 use crate::seasons::{
     EpisodeFact, SeasonFact, SeasonStart, episode_after, episodes_of, seasons_of, seasons_starting,
 };
 use crate::sqlite::Readers;
 
-/// Titles whose cast and list of seasons are kept.
+/// Titles whose list of seasons is kept.
 const TITLES: u64 = 8192;
+/// Memory for kept stories and casts.
+const TOLD_BYTES: u64 = 6 * 1024 * 1024;
 /// Memory for kept episodes.
 const EPISODE_BYTES: u64 = 8 * 1024 * 1024;
 /// What an episode costs beside its words.
@@ -30,7 +32,7 @@ pub type Season = Option<(Option<String>, Vec<EpisodeFact>)>;
 
 /// One set's kept reads.
 pub(crate) struct Kept {
-    cast: Cache<u32, Arc<[String]>>,
+    told: Cache<u32, Arc<Told>>,
     seasons: Cache<u32, Arc<[SeasonFact]>>,
     episodes: Cache<(u32, u32), Arc<Season>>,
     starting: Cache<(String, String), Arc<[SeasonStart]>>,
@@ -50,7 +52,13 @@ fn weigh(season: &Season) -> u32 {
 impl Default for Kept {
     fn default() -> Self {
         Self {
-            cast: Cache::new(TITLES),
+            told: Cache::builder()
+                .max_capacity(TOLD_BYTES)
+                .weigher(|_, told: &Arc<Told>| {
+                    let cast: usize = told.cast.iter().map(|name| 24 + name.len()).sum();
+                    u32::try_from(EPISODE_LEAST + told.story.len() + cast).unwrap_or(u32::MAX)
+                })
+                .build(),
             seasons: Cache::new(TITLES),
             episodes: Cache::builder()
                 .max_capacity(EPISODE_BYTES)
@@ -61,6 +69,22 @@ impl Default for Kept {
             faults: AtomicU64::new(0),
         }
     }
+}
+
+fn telling_of(file: &Connection, phrase: &str, limit: usize) -> Option<Vec<u32>> {
+    let mut find = file
+        .prepare_cached(
+            "SELECT c.id FROM catalog_fts f JOIN catalog c ON c.id = f.id \
+             WHERE catalog_fts MATCH ?1 ORDER BY rank, c.popularity DESC LIMIT ?2",
+        )
+        .ok()?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    find.query_map(rusqlite::params![format!("\"{phrase}\""), limit], |row| {
+        row.get(0)
+    })
+    .ok()?
+    .collect::<Result<_, _>>()
+    .ok()
 }
 
 impl DataSet {
@@ -81,12 +105,12 @@ impl DataSet {
         nothing
     }
 
-    /// The best known of a title's cast in billing order.
+    /// A title's story and the best known of its cast.
     #[must_use]
-    pub fn cast_of(&self, key: u32) -> Arc<[String]> {
-        let read = || self.read_file(|file| cast_of(file, key)).map(Arc::from);
-        let kept = self.kept.cast.optionally_get_with(key, read);
-        kept.unwrap_or_else(|| self.failed(Arc::from([])))
+    pub fn told_of(&self, key: u32) -> Arc<Told> {
+        let read = || self.read_file(|file| told_of(file, key)).map(Arc::new);
+        let kept = self.kept.told.optionally_get_with(key, read);
+        kept.unwrap_or_else(|| self.failed(Arc::default()))
     }
 
     /// The numbered seasons of a series.
@@ -117,6 +141,15 @@ impl DataSet {
     pub fn next_episode(&self, series: u32, season: u32, episode: u32) -> Option<(u32, u32)> {
         self.read_file(|file| episode_after(file, series, season, episode))
             .unwrap_or_else(|| self.failed(None))
+    }
+
+    /// Titles whose overview, genres or director hold a phrase, the closest first. Only letters and
+    /// digits may stand in it, so nothing in it reads as the syntax of the search. None when the
+    /// file could not be read. The table is checked when a set is loaded.
+    #[must_use]
+    pub fn telling_of(&self, phrase: &str, limit: usize) -> Option<Vec<u32>> {
+        self.read_file(|file| telling_of(file, phrase, limit))
+            .or_else(|| self.failed(None))
     }
 
     /// Seasons after the first that start after `after` and on or before `until`, earliest first.

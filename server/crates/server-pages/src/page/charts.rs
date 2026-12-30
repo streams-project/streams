@@ -181,7 +181,7 @@ impl<'a> PageContext<'a> {
             if !self.matches_filters(item)
                 || item.vote_average < 7.2
                 || item.popularity < 40.0
-                || item.overview.chars().count() < 80
+                || item.overview_chars < 80
             {
                 return None;
             }

@@ -266,7 +266,7 @@ impl SafeTile {
         let item = title.item();
         Some(Self(Tile {
             title: title_key(item)?,
-            name: item.title.clone(),
+            name: item.title.to_string(),
             images: images.of_title(item),
             badges: extras.badges,
             tags: extras.tags,
@@ -367,6 +367,8 @@ impl SafeMore {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DetailExtras {
     pub age: Option<AgeMark>,
+    /// Its story in the catalogue's own language, empty when it has none.
+    pub story: String,
     pub cast: Vec<String>,
     pub made_by: Vec<String>,
     pub seasons: Vec<SeasonSummary>,
@@ -382,11 +384,11 @@ impl SafeTitleDetail {
         let item = title.item();
         Some(Self(TitleDetail {
             title: title_key(item)?,
-            name: item.title.clone(),
-            overview: (!item.overview.is_empty()).then(|| item.overview.clone()),
+            name: item.title.to_string(),
+            overview: (!extras.story.is_empty()).then_some(extras.story),
             year: item.release_year.and_then(|year| u32::try_from(year).ok()),
             runtime_min: (item.runtime > 0).then_some(item.runtime),
-            genres: item.genres.clone(),
+            genres: item.genres.to_strings(),
             cast: extras.cast,
             made_by: extras.made_by,
             age: extras.age,
@@ -570,7 +572,7 @@ impl SafeSuggestions {
         Self(Suggestions {
             items: titles
                 .iter()
-                .map(|title| title.item().title.clone())
+                .map(|title| title.item().title.to_string())
                 .collect(),
         })
     }

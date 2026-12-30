@@ -92,10 +92,16 @@ impl Viewer {
         self.tier
     }
 
-    fn blocks(&self, item: &CatalogItem) -> bool {
+    /// Whether this viewer blocked a name. One who did not sees what everyone at the tier sees.
+    #[must_use]
+    pub fn blocks_any(&self) -> bool {
         !self.blocked.is_empty()
-            && std::iter::once(&item.title)
-                .chain(&item.other_names)
+    }
+
+    fn blocks(&self, item: &CatalogItem) -> bool {
+        self.blocks_any()
+            && std::iter::once(&*item.title)
+                .chain(item.other_names.iter().map(|name| &**name))
                 .any(|name| self.blocked.contains(&normalise_name(name)))
     }
 

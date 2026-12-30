@@ -253,6 +253,9 @@ pub async fn more(
     reuse::answer(&state, &headers, Some(watching), &set, asked, make).await
 }
 
+/// The most typed bytes an answer is kept for. More than that is one person's own words.
+const KEPT_WORDS: usize = 48;
+
 /// `GET /v1/search`.
 pub async fn search(
     State(state): State<Shared>,
@@ -264,14 +267,22 @@ pub async fn search(
         return Err(ApiError::bad("q"));
     }
     let set = data(&state)?;
-    let ask = ask_of(&state, &reader, ScreenName::Search, None, &headers).await?;
-    let job = state.clone();
-    let viewer = reader.viewer;
-    let page = work(&state, move || {
-        job.pages.search(&set, &viewer, &query.q, &ask)
-    })
-    .await?;
-    send_cleared(&headers, &page, Keep::Never)
+    let language = language_of(&state, &reader).await?;
+    let make = async |headers: &HeaderMap| {
+        let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
+        let (words, language) = (query.q.clone(), language.clone());
+        let now_ms = state.clock.now_ms();
+        let page = work(&state, move || {
+            job.pages.search(&set, &viewer, &words, &language, now_ms)
+        })
+        .await?;
+        send_cleared(headers, &page, Keep::Never)
+    };
+    if query.q.len() > KEPT_WORDS {
+        return make(&headers).await;
+    }
+    let asked = Asked::Search(reader.viewer.tier(), query.q.clone(), language.clone());
+    reuse::answer(&state, &headers, reader.apart(), &set, asked, make).await
 }
 
 /// `GET /v1/search/suggest`.
@@ -282,12 +293,30 @@ pub async fn suggest(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let set = data(&state)?;
-    let ask = ask_of(&state, &reader, ScreenName::Search, None, &headers).await?;
-    let job = state.clone();
-    let viewer = reader.viewer;
-    let names = work(&state, move || {
-        job.pages.suggest(&set, &viewer, &query.q, &ask)
-    })
-    .await?;
-    send_cleared(&headers, &names, Keep::Never)
+    let words = query.q.trim();
+    let make = async |headers: &HeaderMap| {
+        // What was typed decides alone. Before that the offer is this person's.
+        let ask = match words {
+            "" => Some(ask_of(&state, &reader, ScreenName::Search, None, headers).await?),
+            _ => None,
+        };
+        let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
+        let words = words.to_owned();
+        let names = work(&state, move || match ask {
+            Some(ask) => job.pages.offer(&set, &viewer, &ask),
+            None => job.pages.suggest(&set, &viewer, &words),
+        })
+        .await?;
+        send_cleared(headers, &names, Keep::Never)
+    };
+    let (who, asked) = match (words, &reader.watching) {
+        ("", Some(watching)) => (Some(watching), Asked::Offered),
+        ("", None) => return make(&headers).await,
+        (typed, _) if typed.len() > KEPT_WORDS => return make(&headers).await,
+        (typed, _) => {
+            let asked = Asked::Suggest(reader.viewer.tier(), typed.to_owned());
+            (reader.apart(), asked)
+        }
+    };
+    reuse::answer(&state, &headers, who, &set, asked, make).await
 }

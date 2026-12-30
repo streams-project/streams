@@ -14,7 +14,7 @@ use contract::screen::ScreenName;
 use serde_json::{Value, json};
 use server_api::caller::Watching;
 use server_api::error::ApiError;
-use server_api::reuse::{self, Asked};
+use server_api::reuse::{self, Asked, Reuse};
 use server_api::{AppState, Config, Shared};
 use server_library::{KeptLibrary, Library, LibraryStore, MemoryLibrary};
 
@@ -179,6 +179,55 @@ async fn a_failure_is_not_kept_and_a_copy_the_client_holds_is_not_sent_again() {
     assert!(!again.headers.contains_key("content-encoding"));
 }
 
+/// Two people get one page of a title until one of them does something with it, and a name one of
+/// them blocks is gone for that one alone.
+#[tokio::test]
+async fn people_who_did_the_same_share_a_title_page_and_nothing_else() {
+    const PAGE: &str = "/v1/titles/movie/100";
+    let server = harness(&[]);
+    let mut people = Vec::new();
+    for _ in 0..2 {
+        let (_, token) = member(&server.door).await;
+        let [grown_up, _] = profiles(&server.state, &token).await;
+        enter(&server.state, &token, &grown_up).await;
+        people.push((token, grown_up));
+    }
+    let [(one, id), (two, _)] = &people[..] else {
+        unreachable!("two people");
+    };
+    let page = async |token: &String| get(PAGE).token(token).on(&server.state).await;
+    let plain = page(one).await;
+    assert_eq!(page(two).await.body, plain.body);
+
+    let ops = json!({ "ops": [
+        { "op_id": "a", "command": "list", "title": "movie:100", "in_list": true },
+        { "op_id": "b", "command": "rate", "title": "movie:100", "rating": "love" },
+        { "op_id": "c", "command": "position", "title": "movie:100",
+            "position_s": 777, "duration_s": 6000 },
+    ] });
+    send(&server.state, Method::POST, "/v1/commands", one, ops).await;
+    let mine = page(one).await.body;
+    assert_eq!(mine["rating"], "love");
+    assert_eq!(mine["resume"]["position_s"], 777);
+    assert_eq!(page(two).await.body, plain.body);
+
+    let path = format!("/v1/profiles/{id}/limits");
+    let limits = json!({ "age_rating": "18", "blocked_titles": [plain.body["name"]] });
+    send(&server.state, Method::PUT, &path, one, limits).await;
+    assert_eq!(page(one).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(page(two).await.body, plain.body);
+    let found = |body: &Value| body.to_string().contains("movie:100\"");
+    let word = plain.body["name"].as_str().unwrap();
+    let word = word.split(' ').next().unwrap();
+    let search = async |token: &String| {
+        let path = format!("/v1/search?q={word}");
+        get(&path).token(token).on(&server.state).await.body
+    };
+    assert!(found(&search(two).await));
+    assert!(!found(&search(one).await));
+    assert!(found(&search(two).await));
+}
+
 /// Cursors carry the mark of the server that wrote them, so two servers never agree on them.
 fn without_cursors(value: Value) -> Value {
     match value {
@@ -196,7 +245,7 @@ fn without_cursors(value: Value) -> Value {
 /// Whatever is written, both say the same.
 #[tokio::test]
 async fn a_server_that_keeps_answers_says_what_one_that_keeps_none_says() {
-    const PATHS: [&str; 13] = [
+    const PATHS: [&str; 19] = [
         "/v1/nav",
         "/v1/screens/home",
         "/v1/screens/films",
@@ -207,13 +256,19 @@ async fn a_server_that_keeps_answers_says_what_one_that_keeps_none_says() {
         "/v1/titles/movie/100",
         "/v1/titles/movie/101",
         "/v1/titles/tv/100",
+        "/v1/titles/tv/100/seasons/1",
+        "/v1/search?q=a",
+        "/v1/search?q=the",
+        "/v1/search/suggest",
+        "/v1/search/suggest?q=",
+        "/v1/search/suggest?q=th",
         "/v1/notifications",
         "/v1/notifications/count",
         "/v1/changes",
     ];
     let base = harness(&[]);
     let rows: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
-    let server = |library: Arc<dyn LibraryStore>| {
+    let server = |library: Arc<dyn LibraryStore>, keeps: bool| {
         let settings = [("BUILD_ID", "test-build"), ("DEV_JSON", "true")];
         let mut state = AppState::new(
             Config::from_pairs(&settings),
@@ -222,13 +277,19 @@ async fn a_server_that_keeps_answers_says_what_one_that_keeps_none_says() {
             Some(Library::new(library, base.clock.clone())),
         );
         state.clock = base.clock.clone();
+        if !keeps {
+            state.reuse = Reuse::nothing();
+        }
         Arc::new(state)
     };
-    let keeps = server(Arc::new(KeptLibrary::new(rows.clone(), 1 << 20)));
-    let fresh = server(rows);
+    let keeps = server(Arc::new(KeptLibrary::new(rows.clone(), 1 << 20)), true);
+    let fresh = server(rows, false);
     let (_, token) = member(&base.door).await;
     let [grown_up, kids] = profiles(&keeps, &token).await;
     enter(&keeps, &token, &grown_up).await;
+
+    let page = get("/v1/titles/movie/100").token(&token).on(&fresh).await;
+    let name = page.body["name"].as_str().expect("a name").to_owned();
 
     let mut dice = 7_u64;
     let mut roll = |sides: u64| {
@@ -236,8 +297,9 @@ async fn a_server_that_keeps_answers_says_what_one_that_keeps_none_says() {
         (dice >> 33) % sides
     };
     for round in 0..60 {
-        // The door counts what one address asks in a minute.
-        base.clock.advance_ms(10_000);
+        // The door counts what one address asks in a minute, and asks for the password again when
+        // limits are changed five minutes after it was given.
+        base.clock.advance_ms(4_000);
         let title = format!("movie:{}", 100 + roll(6));
         let op = format!("op-{round}");
         let command = match roll(9) {
@@ -258,7 +320,7 @@ async fn a_server_that_keeps_answers_says_what_one_that_keeps_none_says() {
                 // A device in the children's profile may not change these.
                 enter(&keeps, &token, &grown_up).await;
                 let limits = json!({ "age_rating": if roll(2) == 0 { "12" } else { "18" },
-                    "blocked_titles": [] });
+                    "blocked_titles": if roll(2) == 0 { vec![&name] } else { Vec::new() } });
                 let path = format!("/v1/profiles/{grown_up}/limits");
                 send(&keeps, Method::PUT, &path, &token, limits).await;
                 Value::Null

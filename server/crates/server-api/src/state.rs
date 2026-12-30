@@ -102,7 +102,7 @@ pub struct AppState {
     /// Bounded `DataSlot`-versioned cache for immutable anonymous browse page slices.
     pub(crate) browse_cache: Cache<BrowseSliceKey, CachedSlice>,
     /// Whole answers of signed in viewers, used again while nothing they were made from moved.
-    pub(crate) reuse: Reuse,
+    pub reuse: Reuse,
     /// Compressed bodies by what they hold.
     pub(crate) pressed: Pressed,
     /// Bounded, epoch-keyed `ProfileScope` cache for zero-DB `ht1` authenticated requests.

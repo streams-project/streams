@@ -73,26 +73,45 @@ pub struct DataSet {
 #[derive(Debug, Default)]
 pub struct PlayFacts {
     /// Skip marks as ratios of a video's length.
-    pub marks: HashMap<String, serde_json::Value>,
+    pub marks: KeyedLines,
     /// Content reasons.
-    pub reasons: HashMap<String, serde_json::Value>,
+    pub reasons: KeyedLines,
 }
 
-fn keyed_lines(path: Option<&Path>) -> HashMap<String, serde_json::Value> {
-    let text = path
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter_map(|value| Some((value.get("k")?.as_str()?.to_owned(), value)))
-        .collect()
+/// Lines of JSON as they stand in their file, each read when it is asked for. A line that was read
+/// takes several times the memory, and most titles are never played.
+#[derive(Debug, Default)]
+pub struct KeyedLines(HashMap<Box<str>, Box<str>>);
+
+impl KeyedLines {
+    fn load(path: Option<&Path>) -> Self {
+        #[derive(serde::Deserialize)]
+        struct Keyed<'a> {
+            #[serde(borrow)]
+            k: std::borrow::Cow<'a, str>,
+        }
+        let text = path
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        let keyed = |line: &str| {
+            let read: Keyed<'_> = serde_json::from_str(line).ok()?;
+            Some((read.k.into(), line.into()))
+        };
+        Self(text.lines().filter_map(keyed).collect())
+    }
+
+    /// The facts of a title.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<serde_json::Value> {
+        serde_json::from_str(self.0.get(key)?).ok()
+    }
 }
 
 impl PlayFacts {
     fn load(files: &DataFiles) -> Self {
         Self {
-            marks: keyed_lines(files.get(role::SKIP_MARKS)),
-            reasons: keyed_lines(files.get(role::CONTENT_REASONS)),
+            marks: KeyedLines::load(files.get(role::SKIP_MARKS)),
+            reasons: KeyedLines::load(files.get(role::CONTENT_REASONS)),
         }
     }
 }

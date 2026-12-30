@@ -331,9 +331,9 @@ impl<'a> PageContext<'a> {
         r.archetype = archetype.to_string();
         r.meta = meta(
             key,
-            json!({ "title": anchor.title }),
+            json!({ "title": anchor.title.as_str() }),
             Some(
-                json!({ "kind": kind, "title": anchor.title, "id": anchor.title_id, "media_type": anchor.media_type }),
+                json!({ "kind": kind, "title": anchor.title.as_str(), "id": anchor.title_id, "media_type": anchor.media_type.as_str() }),
             ),
         );
         Some(r)

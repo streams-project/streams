@@ -43,7 +43,7 @@ impl TitleFacts for CatalogFacts {
     fn genres(&self, title: TitleKey) -> Vec<String> {
         let set = self.0.as_ref();
         let found = set.and_then(|set| set.catalog.get(&packed(title)));
-        found.map_or_else(Vec::new, |item| item.genres.clone())
+        found.map_or_else(Vec::new, |item| item.genres.to_strings())
     }
 }
 
