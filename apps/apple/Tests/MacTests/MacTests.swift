@@ -1138,7 +1138,7 @@ final class MacTests: XCTestCase {
             ("films", .films, "Films"),
             ("new", .new, "New & Popular"),
             ("games", .games, "Games"),
-            ("mine", .mine, "My Streams"),
+            ("mine", .mine, "Mine"),
         ]
         var items: [NavItem] = primary.map { id, screen, label in
             NavItem.with { $0.id = id; $0.screen = screen; $0.label = label }
@@ -1156,6 +1156,25 @@ final class MacTests: XCTestCase {
         let capsule = MacCapsule(seen, wide: 1440, from: 237, to: 1200)
         XCTAssertEqual(capsule.wides.count, 6)
         XCTAssertGreaterThan(capsule.wides[0], 70)
+    }
+
+    func testFilmsAndSeriesEachListTheirOwnGenres() {
+        let nav: [NavItem] = [
+            (ScreenName.films, "", "Films"), (.series, "", "Series"),
+            (.genre, "film.action", "Action"), (.genre, "series.action", "Action"), (.genre, "kids.science-arts", "Science & Arts"),
+        ].map { screen, genre, label in
+            NavItem.with { $0.id = genre; $0.screen = screen; $0.label = label; if !genre.isEmpty { $0.genre = genre } }
+        }
+        XCTAssertEqual(macGenres(nav, of: .films).map(\.genre), ["film.action", "kids.science-arts"])
+        XCTAssertEqual(macGenres(nav, of: .series).map(\.genre), ["series.action", "kids.science-arts"])
+        XCTAssertEqual(macGenres(nav, of: .genre), [])
+        XCTAssertEqual(macOver(nav, screen: .genre, genre: "series.action")?.label, "Action")
+        XCTAssertEqual(macOver(nav, screen: .films, genre: "")?.label, "Films")
+        XCTAssertNil(macOver(nav, screen: .home, genre: ""))
+        // The strip comes out of the hero in a short window, and never below its least.
+        let page = CGSize(width: 1440, height: 800)
+        let (bare, under) = (MacBrowseLayout(page: page), MacBrowseLayout(page: page, head: MacBrowseLayout.headHigh))
+        XCTAssertEqual(under.hero.height, max(360, bare.heroMost - 52), accuracy: 0.01)
     }
 
     @MainActor

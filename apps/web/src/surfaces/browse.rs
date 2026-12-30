@@ -56,7 +56,7 @@ fn address_of(item: &NavItem) -> String {
 
 /// The top-level destinations that belong in the bar. Genre pages come from `/v1/nav` alongside
 /// them (thirty or more on a real catalogue) and live on their own pages rather than overflowing
-/// the computer bar, matching Vision and TV (`tabsOf`).
+/// the computer bar, matching Vision and TV (`tabsOf`). Films and Series list theirs ([`GenreMenu`]).
 fn bar_tabs(nav: &[NavItem]) -> Vec<NavItem> {
     nav.iter()
         .filter(|item| item.screen != ScreenName::Genre)
@@ -1441,6 +1441,149 @@ fn NothingFound(asked: RwSignal<String>) -> impl IntoView {
     }
 }
 
+/// What stands over a page of films, of series or of one genre: its name, and whether the menu of
+/// genres is beside it. No other page has one.
+fn head_of(
+    screen: Option<ScreenName>,
+    genre: Option<&str>,
+    nav: &[NavItem],
+) -> Option<(String, Option<ScreenName>)> {
+    let screen = screen?;
+    let name = NavItem::over(nav, screen, genre)?.label.clone();
+    let menu = nav
+        .iter()
+        .any(|item| item.is_genre_of(screen))
+        .then_some(screen);
+    Some((name, menu))
+}
+
+/// The name of the page and its genres, as the reference has them over Films and Series.
+#[component]
+fn PageHead() -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    // A title opened over the page has an address of its own, so the page keeps the last it had.
+    let at = Memo::new(move |last: Option<&(Option<ScreenName>, Option<String>)>| {
+        shared.route.with(|route| match route {
+            Some(route) if route.target == Target::Title => last.cloned().unwrap_or_default(),
+            Some(route) => (route.screen, route.genre.clone()),
+            None => (None, None),
+        })
+    });
+    let head = Memo::new(move |_| {
+        let (screen, genre) = at.get();
+        shared
+            .nav
+            .with(|nav| head_of(screen, genre.as_deref(), nav))
+    });
+    move || {
+        head.get().map(|(name, menu)| {
+            view! {
+                <div class="page-head">
+                    <h2>{name}</h2>
+                    {menu.map(|page| view! { <GenreMenu page=page/> })}
+                </div>
+            }
+        })
+    }
+}
+
+/// The genres of a page. A menu as [`AccountMenu`] is one, with the same keys.
+#[component]
+fn GenreMenu(page: ScreenName) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let open = RwSignal::new(false);
+    let whole = NodeRef::<leptos::html::Div>::new();
+    let trigger = NodeRef::<leptos::html::Button>::new();
+    let list = NodeRef::<leptos::html::Div>::new();
+    on_window(leptos::ev::pointerdown, move |event| {
+        if !open.get_untracked() {
+            return;
+        }
+        let pressed = event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Node>().ok());
+        let inside = whole
+            .get_untracked()
+            .is_some_and(|whole| whole.contains(pressed.as_ref()));
+        if !inside {
+            open.set(false);
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(list) = list.get() {
+            focus::walk(&list, focus::Walk::First);
+        }
+    });
+    let keys = move |event: leptos::ev::KeyboardEvent| {
+        let Some(list) = list.get_untracked() else {
+            if matches!(event.key().as_str(), "ArrowDown" | "ArrowUp") {
+                event.prevent_default();
+                open.set(true);
+            }
+            return;
+        };
+        let walk = match event.key().as_str() {
+            "ArrowDown" => focus::Walk::Next,
+            "ArrowUp" => focus::Walk::Back,
+            "Home" => focus::Walk::First,
+            "End" => focus::Walk::Last,
+            "Escape" => {
+                open.set(false);
+                if let Some(trigger) = trigger.get_untracked() {
+                    let _ = trigger.focus();
+                }
+                return;
+            }
+            "Tab" => {
+                open.set(false);
+                return;
+            }
+            _ => return,
+        };
+        event.prevent_default();
+        focus::walk(&list, walk);
+    };
+    view! {
+        <div class="genres" node_ref=whole on:keydown=keys>
+            <button
+                class="genres-btn"
+                type="button"
+                node_ref=trigger
+                aria-haspopup="menu"
+                aria-expanded=move || if open.get() { "true" } else { "false" }
+                on:click=move |_| open.update(|open| *open = !*open)
+            >
+                <span>{move || label_text(shared, "title.genres")}</span>
+                {icons::icon(icons::CARET)}
+            </button>
+            {move || open.get().then(|| view! {
+                <div
+                    class="genres-list"
+                    role="menu"
+                    node_ref=list
+                    aria-label=move || label_text(shared, "title.genres")
+                >
+                    {shared.nav.get().into_iter().filter(|item| item.is_genre_of(page)).map(|item| {
+                        let address = address_of(&item);
+                        view! {
+                            <button
+                                type="button"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    open.set(false);
+                                    host::go(&address);
+                                }
+                            >
+                                {item.label}
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            })}
+        </div>
+    }
+}
+
 /// A page of the service.
 #[component]
 pub fn Browse() -> impl IntoView {
@@ -1479,6 +1622,11 @@ pub fn Browse() -> impl IntoView {
         }
     });
     let searching = shared.search.open;
+    let has_rows = Memo::new(move |_| {
+        shared
+            .screen
+            .with(|screen| screen.as_ref().is_some_and(|screen| !nothing_found(screen)))
+    });
     let games = RwSignal::new(None::<Result<Screen, ()>>);
     let games_nonce = RwSignal::new(0_u64);
     let on_games = move || shared.route.with(|r| games_screen_open(r.as_ref()));
@@ -1517,6 +1665,7 @@ pub fn Browse() -> impl IntoView {
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
             {move || searching.get().then(|| view! { <SearchBox/> })}
+            {move || (!searching.get() && has_rows.get()).then(|| view! { <PageHead/> })}
             {move || if !searching.get() && on_games() {
                 match games.get() {
                     None => view! { <empty::WaitingRows/> }.into_any(),
@@ -1760,6 +1909,49 @@ mod tests {
         let shown = super::bar_tabs(&nav);
         assert_eq!(shown.len(), 6);
         assert!(shown.iter().all(|i| i.screen != ScreenName::Genre));
+    }
+
+    /// Every genre page has a way to it, and only one: Films and Series each list their own.
+    #[test]
+    fn films_and_series_carry_the_menu_of_their_own_genres() {
+        let mut nav = vec![item(ScreenName::Home, None)];
+        for (screen, id, label) in [
+            (ScreenName::Films, None, "Films"),
+            (ScreenName::Series, None, "Series"),
+            (ScreenName::Genre, Some("film.action"), "Action"),
+            (ScreenName::Genre, Some("series.action"), "Action"),
+            (
+                ScreenName::Genre,
+                Some("kids.science-arts"),
+                "Science & Arts",
+            ),
+        ] {
+            let mut one = item(screen, id);
+            one.label = label.to_owned();
+            nav.push(one);
+        }
+        let of = |page| -> Vec<&str> {
+            nav.iter()
+                .filter(|item| item.is_genre_of(page))
+                .filter_map(|item| item.genre.as_deref())
+                .collect()
+        };
+        assert_eq!(of(ScreenName::Films), ["film.action", "kids.science-arts"]);
+        assert_eq!(
+            of(ScreenName::Series),
+            ["series.action", "kids.science-arts"]
+        );
+        let head = |screen, genre| super::head_of(Some(screen), genre, &nav);
+        assert_eq!(
+            head(ScreenName::Films, None),
+            Some(("Films".to_owned(), Some(ScreenName::Films)))
+        );
+        assert_eq!(
+            head(ScreenName::Genre, Some("series.action")),
+            Some(("Action".to_owned(), None))
+        );
+        assert_eq!(head(ScreenName::Home, None), None);
+        assert_eq!(head(ScreenName::Genre, Some("film.gone")), None);
     }
 
     #[test]

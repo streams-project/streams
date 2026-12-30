@@ -33,8 +33,14 @@ struct MacBrowseLayout {
     let rowName: (size: CGFloat, high: CGFloat)
     let story: (size: CGFloat, high: CGFloat)
 
-    init(page: CGSize) {
+    /// The strip under the bar with a page's name in it. `HEAD_HIGH` in the desktop window's sizes.
+    static let headHigh: CGFloat = 52
+    /// The strip on this page, or nothing.
+    let head: CGFloat
+
+    init(page: CGSize, head: CGFloat = 0) {
         self.page = page
+        self.head = head
         let wide = page.width
         margin = macPageMargin(for: wide)
         across = wide < 1280 ? 4 : wide < 1600 ? 5 : wide < 1920 ? 6 : 7
@@ -52,7 +58,7 @@ struct MacBrowseLayout {
         story = wide < 1280 ? (18, 27) : wide < 1920 ? (20, 28) : (24, 30)
         // The first row's name and the tops of its tiles stay in the window.
         heroMost = max(360, page.height - macChromeHeight - heroTop - heroFoot - rowName.high - Self.nameGap - Self.tileAir - 64)
-        hero = CGSize(width: width, height: min(width * 741 / 1616, heroMost))
+        hero = CGSize(width: width, height: min(width * 741 / 1616, max(360, heroMost - head)))
     }
 }
 
@@ -84,6 +90,11 @@ struct MacBrowseView: SwiftUI.View {
     @State private var gamesScreen: Screen?
     @State private var gamesFailed = false
     @State private var gamesRetry = 0
+    @State private var genresOpen = false
+    @State private var genreHovered: String?
+    @FocusState private var genreAt: String?
+    /// The keys have moved in the list, so it shows where they stand.
+    @State private var genreKeyed = false
 
     var body: some SwiftUI.View {
         let isGames = seen.route?.screen == .games
@@ -181,15 +192,21 @@ struct MacBrowseView: SwiftUI.View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 GeometryReader { geo in
-                    let layout = MacBrowseLayout(page: geo.size)
+                    let over = macOver(seen.nav, screen: activeScreen?.name, genre: seen.route?.genre ?? "")
+                    let genres = over.map { macGenres(seen.nav, of: $0.screen) } ?? []
+                    let layout = MacBrowseLayout(page: geo.size, head: over == nil ? 0 : MacBrowseLayout.headHigh)
 
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
+                            if let over { pageHead(over, genres: genres, layout: layout) }
                             if let hero {
                                 heroCard(hero, layout: layout)
+                                    .padding(.top, layout.heroTop)
                                     .padding(.horizontal, layout.margin)
                                     .padding(.bottom, layout.heroFoot)
                                     .task(id: hero.title.rawValue) { await readHero(hero.title) }
+                            } else if over != nil {
+                                Color.clear.frame(height: MacBrowseLayout.rowGap)
                             }
                             ForEach(Array(rows.enumerated()), id: \.element.id) { _, section in
                                 if section.kind == .notice && section.hasNotice {
@@ -199,13 +216,16 @@ struct MacBrowseView: SwiftUI.View {
                                 }
                             }
                         }
-                        .padding(.top, macChromeHeight + (hero == nil ? MacBrowseLayout.rowGap : layout.heroTop))
+                        .overlay(alignment: .topLeading) {
+                            if genresOpen, let over { genreList(genres, over: over, layout: layout) }
+                        }
+                        .padding(.top, macChromeHeight + (hero == nil && over == nil ? MacBrowseLayout.rowGap : 0))
                         .background(alignment: .top) {
                             if let hero {
                                 // Behind the bar and down to a fifth above the card's foot. It is
                                 // part of the page, so it leaves with the card.
                                 MacHeroGlow(pictures: shell.pictures, url: wide(hero.images))
-                                    .frame(height: macChromeHeight + layout.heroTop + layout.hero.height * 0.8)
+                                    .frame(height: macChromeHeight + layout.head + layout.heroTop + layout.hero.height * 0.8)
                             }
                         }
                         .background {
@@ -235,6 +255,7 @@ struct MacBrowseView: SwiftUI.View {
                 }
             }
         }
+        .onChange(of: routeKey) { _, _ in genresOpen = false }
         .onChange(of: "\(routeKey)|\(activeScreen?.cursor ?? "")", initial: true) { _, key in
             guard pagedScreenKey != key else { return }
             pagedScreenKey = key
@@ -260,6 +281,101 @@ struct MacBrowseView: SwiftUI.View {
                 gamesFailed = true
             }
         }
+    }
+
+    /// The website's `.page-head`: the page's name, and the button of its genres where it has any.
+    private func pageHead(_ over: NavItem, genres: [NavItem], layout: MacBrowseLayout) -> some SwiftUI.View {
+        HStack(spacing: 14) {
+            Text(over.label)
+                .brand(24, 700)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if !genres.isEmpty {
+                Button { genresOpen.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Text(seen.say("title.genres")).brand(15, 500).foregroundStyle(.white).fixedSize()
+                        Icon("icon_caret_down", 18, tint: .white)
+                            .rotationEffect(.degrees(genresOpen ? 180 : 0))
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(.white.opacity(genresOpen || genreHovered == "genres" ? 0.2 : 0.12), in: MacRounded(Corner.button))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { genreHovered = $0 ? "genres" : nil }
+                .saysItsWords()
+                .accessibilityIdentifier("browse.genres")
+            }
+        }
+        .padding(.horizontal, layout.margin)
+        .frame(height: MacBrowseLayout.headHigh)
+    }
+
+    /// The website's `.genres-list`, hung from its button. A press anywhere else shuts it.
+    private func genreList(_ genres: [NavItem], over: NavItem, layout: MacBrowseLayout) -> some SwiftUI.View {
+        let high = min(560, layout.page.height - 170, CGFloat(genres.count) * 48 + 10)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { genresOpen = false }
+                .accessibilityHidden(true)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(genres, id: \.id) { item in
+                            Button { choose(item) } label: {
+                                Text(item.label)
+                                    .brand(16)
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 12)
+                                    .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48, alignment: .leading)
+                                    .background(.white.opacity(genreHovered == item.id || (genreKeyed && genreAt == item.id) ? 0.1 : 0), in: MacRounded(Corner.field))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .focusable()
+                            .focused($genreAt, equals: item.id)
+                            .focusEffectDisabled()
+                            .onHover { genreHovered = $0 ? item.id : nil }
+                            .saysItsWords()
+                            .id(item.id)
+                        }
+                    }
+                    .padding(5)
+                }
+                .scrollIndicators(.never)
+                .onChange(of: genreAt) { _, at in if let at { reader.scrollTo(at) } }
+            }
+            .frame(width: 280, height: max(58, high))
+            .background(Raised, in: MacRounded(Corner.card))
+            .clipShape(MacRounded(Corner.card))
+            .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
+            .padding(.leading, layout.margin + BrandFont.wide(over.label, 24, 700) + 14)
+            .padding(.top, 8 + 36 + 6)
+            .onAppear { genreKeyed = false; genreAt = genres.first?.id }
+            .onKeyPress(phases: .down) { press in
+                guard let at = genres.firstIndex(where: { $0.id == genreAt }) ?? genres.indices.first else { return .ignored }
+                genreKeyed = true
+                switch press.key {
+                case .downArrow: genreAt = genres[(at + 1) % genres.count].id
+                case .upArrow: genreAt = genres[(at + genres.count - 1) % genres.count].id
+                case .home: genreAt = genres.first?.id
+                case .end: genreAt = genres.last?.id
+                case .escape, .tab: genresOpen = false
+                case .return, .space: choose(genres[at])
+                default: return .ignored
+                }
+                return .handled
+            }
+        }
+    }
+
+    private func choose(_ item: NavItem) {
+        genresOpen = false
+        shell.go(macNavAddress(item))
     }
 
     private func noticeCard(_ notice: Notice, layout: MacBrowseLayout) -> some SwiftUI.View {

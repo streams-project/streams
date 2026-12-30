@@ -59,12 +59,13 @@ pub(super) fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
 
 /// How tall the hero is in this window: the reference's own ratio wherever it fits. A window too
 /// short for it gives up only what the first row needs to announce itself.
-fn hero_high(window: super::Window) -> f64 {
+/// `head` is the strip over it, which a tall window has room for.
+fn hero_high(window: super::Window, head: f64) -> f64 {
     let raw = sizes::hero(window.wide).1;
     if window.wide < sizes::WIDE_STEP {
         raw
     } else {
-        raw.min(sizes::hero_most(window))
+        raw.min((sizes::hero_most(window) - head).max(sizes::HERO_LEAST))
     }
 }
 
@@ -567,7 +568,8 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     let wide = scene.window.wide;
     let margin = sizes::margin(wide);
     let card_wide = sizes::hero(wide).0;
-    let card_high = hero_high(scene.window);
+    let head = head_high(surface);
+    let card_high = hero_high(scene.window, head);
     let top = y + sizes::hero_top(wide);
     let rect = Rect::new(margin, top, card_wide, card_high);
     let art = section.tiles.first().and_then(|tile| {
@@ -579,7 +581,7 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
     if let Some((url, _)) = &art {
         // From the window's top edge, behind the bar, to a fifth above the card's foot. It is a
         // part of the page, so it leaves with the card.
-        let from = y - sizes::BAR_HIGH;
+        let from = y - head - sizes::BAR_HIGH;
         let lit = Rect::new(0.0, from, wide, top + card_high * 0.8 - from);
         scene.add(Part::glow(lit, url.clone()));
     }
@@ -708,6 +710,163 @@ fn hero(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 
         );
     }
     sizes::hero_top(wide) + card_high + sizes::hero_foot(wide)
+}
+
+/// The entry of the menu whose name stands over the page in view, once the page is here.
+fn over(surface: &Surface) -> Option<&NavItem> {
+    let route = surface.page_behind()?;
+    let item = NavItem::over(&surface.nav, route.screen?, route.genre.as_deref())?;
+    let here = surface
+        .screen
+        .as_ref()
+        .is_some_and(|screen| screen.name == item.screen);
+    (here && !surface.downloads_open && !drawn(surface).is_empty()).then_some(item)
+}
+
+fn head_high(surface: &Surface) -> f64 {
+    over(surface).map_or(0.0, |_| sizes::HEAD_HIGH)
+}
+
+/// The genres listed under the page in view: Films and Series each have their own.
+fn genres(surface: &Surface) -> Vec<&NavItem> {
+    over(surface).map_or_else(Vec::new, |page| {
+        surface
+            .nav
+            .iter()
+            .filter(|item| item.is_genre_of(page.screen))
+            .collect()
+    })
+}
+
+/// The web's `.page-head`: the page's name, and the button of its genres where it has any. Gives
+/// back the button, which the list hangs from.
+fn head(surface: &Surface, scene: &mut Scene) -> Option<Rect> {
+    let page = over(surface)?;
+    let y = sizes::BAR_HIGH - surface.down;
+    let x = sizes::margin(scene.window.wide);
+    let name_wide = wide_of(&page.label, 24.0, 700);
+    scene.add(Part::words(
+        Rect::new(x, y + 11.0, name_wide + 2.0, 30.0),
+        Ink::Text,
+        page.label.clone(),
+        24.0,
+        700,
+    ));
+    if genres(surface).is_empty() {
+        return None;
+    }
+    let word = surface.text("title.genres");
+    let word_wide = wide_of(&word, 15.0, 500);
+    let pill = Rect::new(
+        x + name_wide + 14.0,
+        y + 8.0,
+        14.0 + word_wide + 8.0 + 18.0 + 14.0,
+        36.0,
+    );
+    let open = surface.genres_from.is_some();
+    scene.add(
+        Part::plate(pill, Ink::Text, Corner::Button)
+            .opacity(if open { 0.20 } else { 0.12 })
+            .touched(Touch::Does(Ask::Local(LocalMove::ToggleGenres)))
+            .saying(word.clone()),
+    );
+    scene.add(Part::words(
+        Rect::new(pill.x + 14.0, pill.y, word_wide + 2.0, pill.high),
+        Ink::Text,
+        word,
+        15.0,
+        500,
+    ));
+    scene.add(Part::glyph(
+        Rect::new(pill.right() - 32.0, pill.y + 9.0, 18.0, 18.0),
+        Ink::Text,
+        if open { Glyph::CaretUp } else { Glyph::Caret },
+    ));
+    Some(pill)
+}
+
+/// A line of the list of genres, the air round them all, and the tallest the list is.
+const GENRE_LINE: f64 = 48.0;
+const GENRE_PAD: f64 = 5.0;
+const GENRES_HIGH: f64 = 560.0;
+
+/// How many genres the open list shows at once: whole lines, as many as the window has room for.
+fn genres_in_view(window: super::Window, many: usize) -> usize {
+    let room = GENRES_HIGH.min(window.high - 170.0) - 2.0 * GENRE_PAD;
+    usize::try_from((room / GENRE_LINE).max(1.0) as u64)
+        .unwrap_or(1)
+        .min(many)
+}
+
+/// Move the open list by this turn of the wheel, a line at the least. Says whether it moved.
+pub(super) fn turn_genres(surface: &mut Surface, window: super::Window, by: f64) -> bool {
+    let Some(from) = surface.genres_from else {
+        return false;
+    };
+    let many = genres(surface).len();
+    let last = many - genres_in_view(window, many);
+    let lines = usize::try_from((by.abs() / GENRE_LINE).max(1.0) as u64).unwrap_or(1);
+    let to = if by < 0.0 {
+        from.saturating_sub(lines)
+    } else {
+        (from + lines).min(last)
+    };
+    surface.genres_from = Some(to);
+    to != from
+}
+
+/// The open list of genres (`.genres-list`), hung from its button. A press anywhere else shuts it.
+fn genre_list(surface: &Surface, scene: &mut Scene, pill: Rect) {
+    let Some(from) = surface.genres_from else {
+        return;
+    };
+    let every = genres(surface);
+    let shown = genres_in_view(scene.window, every.len());
+    let from = from.min(every.len() - shown);
+    scene.trap_modal();
+    let whole = Rect::new(0.0, 0.0, scene.window.wide, scene.window.high);
+    scene.add(
+        Part::plate(whole, Ink::Background, Corner::Square)
+            .opacity(0.0)
+            .touched(Touch::Does(Ask::Local(LocalMove::ToggleGenres)))
+            .saying(surface.text("say.close")),
+    );
+    let menu = Rect::new(
+        pill.x,
+        pill.bottom() + 6.0,
+        280.0_f64.min(scene.window.wide - pill.x - 16.0),
+        2.0 * GENRE_PAD + GENRE_LINE * shown as f64,
+    );
+    scene.add(Part::plate(menu, Ink::Raised, Corner::Card));
+    for (line, item) in every.iter().skip(from).take(shown).enumerate() {
+        let at = Rect::new(
+            menu.x + GENRE_PAD,
+            menu.y + GENRE_PAD + GENRE_LINE * line as f64,
+            menu.wide - 2.0 * GENRE_PAD,
+            GENRE_LINE,
+        );
+        // The last line in view goes dim while there are more below it.
+        let more = line + 1 == shown && from + shown < every.len();
+        scene.add(
+            Part::plate(at, Ink::Text, Corner::Field)
+                .opacity(0.0)
+                .touched(Touch::Does(Ask::Go(address::of_screen(
+                    item.screen,
+                    item.genre.as_deref(),
+                ))))
+                .saying(item.label.clone()),
+        );
+        scene.add(
+            Part::words(
+                Rect::new(at.x + 12.0, at.y, at.wide - 24.0, at.high),
+                Ink::Text,
+                item.label.clone(),
+                16.0,
+                400,
+            )
+            .opacity(if more { 0.4 } else { 1.0 }),
+        );
+    }
 }
 
 /// The lowest part of this box, this tall.
@@ -1392,10 +1551,11 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     }
     let wide = window.wide;
     let sections = drawn(surface);
-    let mut high = page_top(&sections);
+    let head = head_high(surface);
+    let mut high = page_top(&sections) + head;
     for section in sections {
         if section.kind.drawn_as() == SectionKind::Hero {
-            high += sizes::hero_top(wide) + hero_high(window) + sizes::hero_foot(wide);
+            high += sizes::hero_top(wide) + hero_high(window, head) + sizes::hero_foot(wide);
         } else if section.kind.drawn_as() == SectionKind::Notice {
             high += notice_pitch(wide);
         } else if ROWS.contains(&section.kind.drawn_as()) {
@@ -1520,7 +1680,7 @@ fn page(surface: &Surface, scene: &mut Scene) {
             .middle(),
         );
     }
-    let mut y = page_top(&sections) - surface.down;
+    let mut y = page_top(&sections) + head_high(surface) - surface.down;
     for section in sections {
         let kind = section.kind.drawn_as();
         if kind == SectionKind::Hero {
@@ -1534,8 +1694,12 @@ fn page(surface: &Surface, scene: &mut Scene) {
     if surface.screen.is_none() || waiting_for_mine {
         waiting(surface, scene);
     }
+    let pill = head(surface, scene);
     bar(surface, scene);
     super::peek::draw(surface, scene);
+    if let Some(pill) = pill {
+        genre_list(surface, scene, pill);
+    }
 }
 
 /// What a page draws while it is waiting: the shape of the page that is coming, in plates with
@@ -1547,7 +1711,7 @@ pub(super) fn waiting(surface: &Surface, scene: &mut Scene) {
         sizes::BAR_HIGH + sizes::ROW_GAP
     } else {
         let card_wide = sizes::hero(wide).0;
-        let card_high = hero_high(scene.window);
+        let card_high = hero_high(scene.window, 0.0);
         let top = sizes::BAR_HIGH + sizes::hero_top(wide);
         scene.add(Part::plate(
             Rect::new(margin, top, card_wide, card_high),
@@ -1779,7 +1943,7 @@ mod tests {
         assert!((hero.rect.high - 825.7).abs() < 1.0, "{:?}", hero.rect);
         assert!(hero.rect.x == 60.0, "the hero starts on the page margin");
         let short = Window::new(1920.0, 899.0);
-        let row = sizes::BAR_HIGH + 12.0 + super::hero_high(short) + 32.0;
+        let row = sizes::BAR_HIGH + 12.0 + super::hero_high(short, 0.0) + 32.0;
         let art = row + 30.5 + sizes::TITLE_GAP + sizes::SCROLLER_INSET;
         assert!((short.high - art - sizes::ROW_PEEK).abs() < 0.01);
     }
@@ -1885,6 +2049,86 @@ mod tests {
             "Home tab must not be squeezed: got {}",
             home.rect.wide
         );
+    }
+
+    /// Films carries its name and the list of its own genres, and a page of one genre its name.
+    #[test]
+    fn films_lists_its_genres_and_every_one_of_them_can_be_reached() {
+        let window = Window::new(1440.0, 900.0);
+        let mut surface = Surface::new();
+        for (screen, id, label) in [
+            (ScreenName::Films, None, "Films".to_owned()),
+            (
+                ScreenName::Genre,
+                Some("series.action".to_owned()),
+                "Series only".to_owned(),
+            ),
+        ]
+        .into_iter()
+        .chain((0..20).map(|n| {
+            (
+                ScreenName::Genre,
+                Some(format!("film.g{n}")),
+                format!("Genre {n}"),
+            )
+        })) {
+            surface.nav.push(contract::screen::NavItem {
+                id: id.clone().unwrap_or_else(|| "films".to_owned()),
+                label,
+                screen,
+                genre: id,
+            });
+        }
+        let go = |surface: &mut Surface, name: &str, genre: Option<&str>| {
+            route(surface, Target::Screen);
+            let at = surface.route.as_mut().expect("a route");
+            at.screen = Some(if genre.is_some() {
+                ScreenName::Genre
+            } else {
+                ScreenName::Films
+            });
+            at.genre = genre.map(str::to_owned);
+            surface.screen = serde_json::from_str(&a_page().replacen(
+                r#""name":"home""#,
+                &format!(r#""name":"{name}""#),
+                1,
+            ))
+            .ok();
+            assert!(surface.screen.is_some());
+        };
+        go(&mut surface, "films", None);
+        assert!((super::head_high(&surface) - sizes::HEAD_HIGH).abs() < f64::EPSILON);
+        assert!(!surface.draw(window).says("Genre 0"));
+        let word = surface.text("title.genres");
+        surface.press(window, &word);
+        let seen = |surface: &Surface| -> Vec<String> {
+            surface
+                .draw(window)
+                .words()
+                .into_iter()
+                .filter(|word| word.starts_with("Genre "))
+                .map(str::to_owned)
+                .collect()
+        };
+        let first = seen(&surface);
+        assert!(first.contains(&"Genre 0".to_owned()) && !first.contains(&"Genre 19".to_owned()));
+        assert!(!surface.draw(window).says("Series only"));
+        let down = surface.down;
+        surface.wheel(window, 5_000.0);
+        assert!(seen(&surface).contains(&"Genre 19".to_owned()));
+        assert!((surface.down - down).abs() < f64::EPSILON, "the page stays");
+        let asked = surface.press(window, "Genre 19");
+        assert_eq!(
+            asked,
+            [Ask::Go(contract::address::of_screen(
+                ScreenName::Genre,
+                Some("film.g19")
+            ))]
+        );
+        go(&mut surface, "genre", Some("film.g19"));
+        let scene = surface.draw(window);
+        assert!(scene.says("Genre 19") && !scene.says(&word));
+        assert!(scene.outside().is_empty());
     }
 
     /// A row pages by a full page of tiles, which is the content box and one gutter.
@@ -2458,7 +2702,7 @@ mod tests {
     #[test]
     fn at_1280_the_hero_keeps_its_ratio_and_the_first_row_announces_itself() {
         let window = Window::new(1280.0, 800.0);
-        let high = super::hero_high(window);
+        let high = super::hero_high(window, 0.0);
         let ratio = sizes::hero(1280.0).0 / high;
         assert!((2.1..=2.25).contains(&ratio), "the hero is {ratio:.2} to 1");
         let row = sizes::BAR_HIGH + sizes::hero_top(1280.0) + high + sizes::hero_foot(1280.0);

@@ -157,6 +157,8 @@ pub enum LocalMove {
     ToggleAutoplayNext,
     ToggleAutoplayPreviews,
     ToggleProfileMenu,
+    /// The list of genres over Films and Series.
+    ToggleGenres,
     ToggleTracksPanel,
     ToggleSpeedPanel,
     /// Turn the sound off, or back to where it was.
@@ -358,6 +360,8 @@ pub struct Surface {
     autoplay_next: bool,
     autoplay_previews: bool,
     profile_menu_open: bool,
+    /// The first genre in view in the open list of them, or none while it is shut.
+    genres_from: Option<usize>,
     tracks_panel_open: bool,
     speed_panel_open: bool,
     /// How loud it plays, of a hundred, and whether the sound is off.
@@ -505,6 +509,7 @@ impl Surface {
             autoplay_next: true,
             autoplay_previews: true,
             profile_menu_open: false,
+            genres_from: None,
             tracks_panel_open: false,
             speed_panel_open: false,
             volume: 100,
@@ -831,6 +836,10 @@ impl Surface {
                 self.profile_menu_open = false;
                 return Vec::new();
             }
+            if self.genres_from.take().is_some() {
+                self.focus = None;
+                return Vec::new();
+            }
             if self.step_up_open {
                 self.step_up_open = false;
                 self.step_up_error = false;
@@ -991,6 +1000,13 @@ impl Surface {
                     .iter()
                     .position(|(_, touch)| Some(touch) == typing.as_ref())
             });
+        // Past either end of the genres in view the list moves, and the focus stays where it is.
+        if self.genres_from.is_some()
+            && from == Some(if forward { interactive.len() - 1 } else { 1 })
+            && browse::turn_genres(self, scene.window, if forward { 1.0 } else { -1.0 })
+        {
+            return;
+        }
         let next_pos = match from {
             None if forward => 0,
             None => interactive.len() - 1,
@@ -1487,6 +1503,7 @@ impl Surface {
             self.download_error = None;
             self.pending_download = None;
             self.profile_menu_open = false;
+            self.genres_from = None;
             self.devices.clear();
             self.devices_loaded = false;
             self.settings_tab = SettingsTab::Account;
@@ -1731,6 +1748,7 @@ impl Surface {
             self.forget_secrets();
             self.leave_managing();
             self.profile_menu_open = false;
+            self.genres_from = None;
             self.detail_season_menu_open = false;
             self.door_languages_open = false;
             self.report = None;
@@ -2117,6 +2135,11 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleProfileMenu) => {
                 self.profile_menu_open = !self.profile_menu_open;
+                Vec::new()
+            }
+            Ask::Local(LocalMove::ToggleGenres) => {
+                self.genres_from = self.genres_from.is_none().then_some(0);
+                self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::ToggleTracksPanel) => {
@@ -2634,6 +2657,7 @@ impl Surface {
             }
             other => {
                 self.profile_menu_open = false;
+                self.genres_from = None;
                 self.detail_season_menu_open = false;
                 self.forget_secrets();
                 self.caret = None;
@@ -3227,6 +3251,10 @@ impl Surface {
             let travel = title::travel(self, window);
             // From where the page really is: a shorter season can have pulled it up since.
             self.detail_down = (self.detail_down.min(travel) + by).clamp(0.0, travel);
+            return;
+        }
+        if self.genres_from.is_some() {
+            browse::turn_genres(self, window, by);
             return;
         }
         let page = browse::page_high(self, window);

@@ -199,6 +199,9 @@ pub fn hero_foot(wide: f64) -> f64 {
     }
 }
 
+/// The strip under the bar with a page's name in it, over Films, Series and a genre.
+pub const HEAD_HIGH: f64 = 52.0;
+
 /// How much of the first row's artwork shows under the hero before the page is scrolled.
 pub const ROW_PEEK: f64 = 64.0;
 

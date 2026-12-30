@@ -440,15 +440,35 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
 /// The bell's unread count uses the brand accent role, matching Web and Desktop.
 let macBellBadgeColor = Accent
 
-/// Where the capsule stands and how wide each place in it is: in the middle of the window, or as near
-/// it as the brand and the viewer's controls leave, and squeezed only when the room runs out. The
-/// desktop window's rule (`browse.rs`, `bar`).
 /// The primary destinations that fit the bar. Genre pages come from `/v1/nav` alongside them
 /// (thirty or more on a real catalogue) and live on their own pages, matching Vision and TV.
 func macBarTabs(_ nav: [NavItem]) -> [NavItem] {
     nav.filter { $0.screen != .genre }
 }
 
+/// The genre pages of `page`, which is Films or Series. The first word of a genre page's id says what
+/// it holds, and `kids.` holds both. The website's and the desktop window's `NavItem::is_genre_of`.
+func macGenres(_ nav: [NavItem], of page: ScreenName) -> [NavItem] {
+    let kinds: Set<Substring> = switch page {
+    case .films: ["film", "kids-film", "kids"]
+    case .series: ["series", "kids-series", "kids"]
+    default: []
+    }
+    return nav.filter { $0.screen == .genre && kinds.contains($0.genre.prefix { $0 != "." }) }
+}
+
+/// The entry whose name stands over the page of this screen: Films, Series, or one genre.
+func macOver(_ nav: [NavItem], screen: ScreenName?, genre: String) -> NavItem? {
+    switch screen {
+    case .films, .series: nav.first { $0.screen == screen }
+    case .genre: nav.first { $0.screen == .genre && $0.genre == genre }
+    default: nil
+    }
+}
+
+/// Where the capsule stands and how wide each place in it is: in the middle of the window, or as near
+/// it as the brand and the viewer's controls leave, and squeezed only when the room runs out. The
+/// desktop window's rule (`browse.rs`, `bar`).
 struct MacCapsule: Equatable {
     static let gap: CGFloat = 2
     static let beside: CGFloat = 6

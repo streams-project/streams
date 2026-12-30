@@ -51,6 +51,39 @@ words! {
     }
 }
 
+impl NavItem {
+    /// Whether this is one of the genre pages of `page`, which is Films or Series. The first word of
+    /// a genre page's id says what it holds, and `kids.` holds both.
+    #[must_use]
+    pub fn is_genre_of(&self, page: ScreenName) -> bool {
+        let held = self
+            .genre
+            .as_deref()
+            .and_then(|id| id.split_once('.'))
+            .map(|(kind, _)| kind);
+        self.screen == ScreenName::Genre
+            && match page {
+                ScreenName::Films => matches!(held, Some("film" | "kids-film" | "kids")),
+                ScreenName::Series => matches!(held, Some("series" | "kids-series" | "kids")),
+                _ => false,
+            }
+    }
+
+    /// The entry whose name stands over the page of this screen: Films, Series, or one genre. The
+    /// other pages have nothing over them.
+    #[must_use]
+    pub fn over<'a>(nav: &'a [Self], screen: ScreenName, genre: Option<&str>) -> Option<&'a Self> {
+        nav.iter().find(|item| {
+            item.screen == screen
+                && match screen {
+                    ScreenName::Films | ScreenName::Series => true,
+                    ScreenName::Genre => item.genre.as_deref() == genre,
+                    _ => false,
+                }
+        })
+    }
+}
+
 impl SectionKind {
     /// The kind to draw. Unknown kinds become a plain row.
     #[must_use]
