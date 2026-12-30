@@ -32,11 +32,18 @@ public typealias PlatformImage = NSImage
 public final class UrlPictures: Pictures, @unchecked Sendable {
     private let session: URLSession
     private let most: Int
+    private let decodedBytes: Int
     private let decodes = OperationQueue()
     private let decoder: @Sendable (Data, Want) -> PlatformImage?
 
     private let lock = NSLock()
-    private var pictures: [Want: PlatformImage] = [:]
+    private var pictures: [Want: Kept] = [:]
+    private var heldBytes = 0
+
+    private struct Kept {
+        let image: PlatformImage
+        let bytes: Int
+    }
     private var order: [Want] = []
     private var flights: [Want: Flight] = [:]
 
@@ -51,15 +58,20 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     ///   - memoryBytes: what the fetch keeps in memory, encoded. 64 MB, which is what both entry
     ///     points asked `URLCache.shared` for before this class existed.
     ///   - diskBytes: what it keeps between runs, encoded. 512 MB, the same way.
-    ///   - most: how many decoded pictures are held. 400, which is what `Art.swift` held - a phone
-    ///     Home of 23 rows and a television page of posters both scroll back over more than a row.
-    public convenience init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400) {
-        self.init(memoryBytes: memoryBytes, diskBytes: diskBytes, most: most) { UrlPictures.decode($0, $1) }
+    ///   - most: how many decoded pictures are held.
+    ///   - decodedBytes: the separate budget for decoded bitmaps. Large artwork takes more of it
+    ///     than a poster, so the count alone cannot bound the memory kept between screens.
+    public convenience init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400,
+                            decodedBytes: Int = 96 << 20) {
+        self.init(memoryBytes: memoryBytes, diskBytes: diskBytes, most: most, decodedBytes: decodedBytes) {
+            UrlPictures.decode($0, $1)
+        }
     }
 
-    init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400,
+    init(memoryBytes: Int = 64 << 20, diskBytes: Int = 512 << 20, most: Int = 400, decodedBytes: Int = 96 << 20,
          decoder: @escaping @Sendable (Data, Want) -> PlatformImage?) {
         self.decoder = decoder
+        self.decodedBytes = decodedBytes
         decodes.maxConcurrentOperationCount = 4
         decodes.qualityOfService = .userInitiated
         let config = URLSessionConfiguration.default
@@ -118,7 +130,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         let key = Self.key(want)
         let id = UUID()
         lock.lock()
-        if let picture = pictures[key] {
+        if let picture = pictures[key]?.image {
             lock.unlock()
             deliver(.painted(picture))
             return Stop { once.close() }
@@ -168,15 +180,19 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     }
 
     private func finish(_ key: Want, _ flight: Flight, _ result: Ports.Picture) {
+        let kept: Kept?
+        if case .painted(let held) = result, let image = held as? PlatformImage {
+            kept = Kept(image: image, bytes: Self.cost(image))
+        } else {
+            kept = nil
+        }
         lock.lock()
         guard flights[key] === flight else {
             lock.unlock()
             return
         }
         flights.removeValue(forKey: key)
-        if case .painted(let held) = result, let picture = held as? PlatformImage {
-            rememberLocked(key, picture)
-        }
+        if let kept { rememberLocked(key, kept) }
         let listeners = flight.listeners.values
         lock.unlock()
         for deliver in listeners { deliver(result) }
@@ -227,23 +243,41 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     func remembered(_ want: Want) -> PlatformImage? {
         lock.lock()
         defer { lock.unlock() }
-        return pictures[Self.key(want)]
+        return pictures[Self.key(want)]?.image
     }
 
-    /// Keeps a picture, and forgets the one longest unasked for once there are more than `most`.
+    /// The bitmap backing this image, excluding copies held by a view that's still showing it.
+    private static func cost(_ image: PlatformImage) -> Int {
+        #if canImport(UIKit)
+        guard let bitmap = image.cgImage else { return 0 }
+        return bitmap.bytesPerRow * bitmap.height
+        #elseif canImport(AppKit)
+        guard let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 0 }
+        return bitmap.bytesPerRow * bitmap.height
+        #endif
+    }
+
     func remember(_ want: Want, _ picture: PlatformImage) {
         let key = Self.key(want)
+        let kept = Kept(image: picture, bytes: Self.cost(picture))
         lock.lock()
         defer { lock.unlock() }
-        rememberLocked(key, picture)
+        rememberLocked(key, kept)
     }
 
-    private func rememberLocked(_ key: Want, _ picture: PlatformImage) {
-        if pictures[key] == nil {
-            order.append(key)
-            if order.count > most { pictures.removeValue(forKey: order.removeFirst()) }
+    private func rememberLocked(_ key: Want, _ kept: Kept) {
+        guard most > 0, decodedBytes > 0, kept.bytes <= decodedBytes else { return }
+        if let previous = pictures.removeValue(forKey: key) {
+            heldBytes -= previous.bytes
+            order.removeAll { $0 == key }
         }
-        pictures[key] = picture
+        while order.count >= most || heldBytes > decodedBytes - kept.bytes {
+            let oldest = order.removeFirst()
+            heldBytes -= pictures.removeValue(forKey: oldest)?.bytes ?? 0
+        }
+        order.append(key)
+        pictures[key] = kept
+        heldBytes += kept.bytes
     }
 }
 
