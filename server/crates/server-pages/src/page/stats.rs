@@ -31,9 +31,9 @@ pub fn entry_noise(session: &str, idx: usize) -> f32 {
 }
 
 /// The genre most of a row's titles carry (at least 40 percent of them), empty when no genre leads.
-pub(crate) fn dominant_genre(row: &Row) -> String {
+pub(crate) fn dominant_genre(catalog: &CatalogMap, row: &Row) -> String {
     let mut counts: HashMap<&str, usize> = HashMap::default();
-    for i in &row.items {
+    for i in row.items.iter().filter_map(|item| catalog.get(&item.id)) {
         for g in i.genres.iter().take(3) {
             *counts.entry(g.as_str()).or_insert(0) += 1;
         }
@@ -47,8 +47,8 @@ pub(crate) fn dominant_genre(row: &Row) -> String {
 }
 
 /// Reorders rows (looking ahead at most eight rows) so that a row's leading genre differs from that of the three rows before it whenever the following rows allow; the order is otherwise kept.
-pub(crate) fn spread_by_genre(rows: Vec<Row>) -> Vec<Row> {
-    let dom: Vec<String> = rows.iter().map(dominant_genre).collect();
+pub(crate) fn spread_by_genre(catalog: &CatalogMap, rows: Vec<Row>) -> Vec<Row> {
+    let dom: Vec<String> = rows.iter().map(|r| dominant_genre(catalog, r)).collect();
     let mut slots: Vec<Option<Row>> = rows.into_iter().map(Some).collect();
     let mut left: Vec<usize> = (0..slots.len()).collect();
     let mut out: Vec<Row> = Vec::with_capacity(left.len());
@@ -70,7 +70,7 @@ pub(crate) fn spread_by_genre(rows: Vec<Row>) -> Vec<Row> {
 
 /// Second most common genre, if any.
 pub(crate) fn second_genre<'a>(
-    genres_iter: impl Iterator<Item = &'a [String]>,
+    genres_iter: impl Iterator<Item = &'a [Word]>,
     first: &str,
 ) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::default();
@@ -88,7 +88,7 @@ pub(crate) fn second_genre<'a>(
 }
 
 /// Decade label ("90s", "2010s") when at least half of the items share a decade.
-pub(crate) fn dominant_era(items: &[RowItem]) -> Option<String> {
+pub(crate) fn dominant_era<'a>(items: impl Iterator<Item = &'a CatalogItem>) -> Option<String> {
     let mut counts: HashMap<i32, usize> = HashMap::default();
     let mut total = 0usize;
     for it in items {
@@ -111,16 +111,16 @@ pub(crate) fn dominant_era(items: &[RowItem]) -> Option<String> {
 }
 
 /// Dominant genre from an iterator of genre slices (majority vote).
-pub(crate) fn majority_genre<'a>(genres_iter: impl Iterator<Item = &'a [String]>) -> String {
-    let mut counts: HashMap<String, usize> = HashMap::default();
+pub(crate) fn majority_genre<'a>(genres_iter: impl Iterator<Item = &'a [Word]>) -> String {
+    let mut counts: HashMap<&str, usize> = HashMap::default();
     for genres in genres_iter {
         for genre in genres {
-            *counts.entry(genre.clone()).or_insert(0) += 1;
+            *counts.entry(genre.as_str()).or_insert(0) += 1;
         }
     }
     counts
         .into_iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-        .map(|(g, _)| g)
-        .unwrap_or_else(|| "Drama".to_string())
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0)))
+        .map_or("Drama", |(g, _)| g)
+        .to_owned()
 }

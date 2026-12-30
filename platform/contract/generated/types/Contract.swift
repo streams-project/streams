@@ -3861,6 +3861,7 @@ public struct HttpMethod: RawRepresentable, Codable, Hashable, Sendable {
 public struct Image: Codable, Equatable, Sendable {
     public var role: ImageRole
     public var url: String
+    /// The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell.
     public var width: Int?
 
     enum CodingKeys: String, CodingKey {

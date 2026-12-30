@@ -117,7 +117,7 @@ impl EventStore {
             item.keywords
                 .iter()
                 .any(|k| e.keywords.iter().any(|w| w == k))
-                || (e.languages.contains(&item.original_language)
+                || (item.original_language.is_one_of(&e.languages)
                     && (e.genres.is_empty()
                         || item
                             .genres

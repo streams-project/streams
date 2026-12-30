@@ -19,6 +19,15 @@ pub enum Tier {
 pub struct RuleError;
 
 impl Tier {
+    /// Every tier, the strictest first.
+    pub const ALL: [Self; 5] = [
+        Self::LittleKids,
+        Self::OlderKids,
+        Self::Twelve,
+        Self::Fifteen,
+        Self::Adult,
+    ];
+
     /// From the coarse level kept on older rows.
     #[must_use]
     pub fn from_maturity(word: &str) -> Option<Self> {

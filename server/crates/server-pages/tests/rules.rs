@@ -267,8 +267,8 @@ fn s73_the_safety_nets_keep_talk_suggestive_and_out_of_season_titles_out_of_the_
 
     // a talk show: off every page except one that asks for nonscripted titles
     let mut talk = plain.clone();
-    talk.media_type = String::from("tv");
-    talk.tv_type = Some(String::from("Talk Show"));
+    talk.media_type = "tv".into();
+    talk.tv_type = Some("Talk Show".into());
     talk.flags |= compute_flags("Late Talk", &[], Some("Talk Show"), "", None, None);
     assert_eq!(talk.flags & FLAG_NONSCRIPTED, FLAG_NONSCRIPTED);
     assert!(!pool_check(&data, &requests, &signals, None, &talk));
@@ -283,7 +283,7 @@ fn s73_the_safety_nets_keep_talk_suggestive_and_out_of_season_titles_out_of_the_
 
     // suggestive: off every page, the one that would ask for it included
     let mut suggestive = plain.clone();
-    suggestive.keywords = vec![String::from("erotic")];
+    suggestive.keywords = [String::from("erotic")].into();
     suggestive.flags |= compute_flags("A Film", &[String::from("erotic")], None, "", None, None);
     assert_eq!(suggestive.flags & FLAG_SUGGESTIVE, FLAG_SUGGESTIVE);
     assert!(!pool_check(&data, &requests, &signals, None, &suggestive));
@@ -443,7 +443,10 @@ fn s89_a_composed_row_holds_its_minimum_runs_deep_and_keeps_animation_to_a_share
         .filter(|row| row.archetype == "thematic")
         .collect();
     assert!(made.len() >= 8, "a composed page of rows: {}", rows.len());
-    let animated = |item: &RowItem| item.genres.iter().any(|g| g == "Animation");
+    let animated = |item: &RowItem| {
+        let title = data.catalog.get(&item.id).unwrap();
+        title.genres.iter().any(|g| g == "Animation")
+    };
     let mut about_animation = 0;
     for row in made {
         let held = row.items.len();
@@ -815,7 +818,7 @@ fn s79_the_hero_leads_and_every_row_names_its_archetype_and_place() {
             &ask(ScreenName::Home, None, "session-a"),
         )
         .unwrap();
-    let all = page.wire().sections.clone();
+    let all = page.whole().sections;
     assert_eq!(
         all.first().map(|section| section.kind),
         Some(SectionKind::Hero)

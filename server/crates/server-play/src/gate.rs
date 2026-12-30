@@ -153,7 +153,7 @@ pub(crate) fn episode_fits(title: TitleKey, episode: Option<&EpisodeRef>) -> boo
 fn reasons_of(data: &DataSet, title: TitleKey, episode: Option<&EpisodeRef>) -> Vec<String> {
     let entry = data.play_facts.reasons.get(&title.to_string());
     let (season, number) = (episode.map(|e| e.season), episode.map(|e| e.episode));
-    crate::marks::pick_reasons(entry, season, number)
+    crate::marks::pick_reasons(entry.as_ref(), season, number)
         .as_array()
         .map(|words| {
             words
@@ -277,14 +277,14 @@ impl Play {
         let request = FindRequest {
             title,
             episode: episode.clone(),
-            name: item.title.clone(),
+            name: item.title.to_string(),
             year: item.release_year.and_then(|year| u32::try_from(year).ok()),
             budget_ms: ask.budget_ms.unwrap_or(DEFAULT_BUDGET_MS),
             imdb_id: None,
             original_language: (!item.original_language.is_empty())
-                .then(|| item.original_language.clone()),
+                .then(|| item.original_language.to_string()),
             is_anime: item.is_anime.then_some(true),
-            other_names: item.other_names.clone(),
+            other_names: item.other_names.iter().map(ToString::to_string).collect(),
             runtime_min: (item.runtime > 0).then_some(item.runtime),
         };
         let found = match self.finder.find(&request).await {
@@ -308,7 +308,7 @@ impl Play {
                 .audio_language
                 .clone()
                 .unwrap_or_else(|| String::from("en")),
-            original_language: item.original_language.clone(),
+            original_language: item.original_language.to_string(),
             kids: viewer.tier().is_kids(),
             embeds: ask.embeds,
             drm: ask.drm,

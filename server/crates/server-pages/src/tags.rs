@@ -2,9 +2,10 @@
 //! title's profile, then its genres) and badges (chart rank, new).
 use contract::screen::{Badge, BadgeKind};
 use server_domain::catalog::TitleProfile;
+use server_domain::words::Word;
 
 /// Up to `max` tags: tone words of the profile (as display names, no repeats), then genres until the list is full. A title without a profile gets genres only.
-pub fn item_tags(profile: Option<&TitleProfile>, genres: &[String], max: usize) -> Vec<String> {
+pub fn item_tags(profile: Option<&TitleProfile>, genres: &[Word], max: usize) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
     if let Some(p) = profile {
         for w in &p.tone {
@@ -23,7 +24,7 @@ pub fn item_tags(profile: Option<&TitleProfile>, genres: &[String], max: usize) 
             break;
         }
         if !tags.iter().any(|t| t.eq_ignore_ascii_case(g)) {
-            tags.push(g.clone());
+            tags.push(g.to_string());
         }
     }
     tags
@@ -63,11 +64,7 @@ mod tests {
 
     #[test]
     fn s80_tags_put_tone_before_genres_and_never_repeat() {
-        let genres = vec![
-            "Crime".to_string(),
-            "Drama".to_string(),
-            "Thriller".to_string(),
-        ];
+        let genres = ["Crime", "Drama", "Thriller"].map(Word::from);
         assert_eq!(
             item_tags(None, &genres, 3),
             vec!["Crime", "Drama", "Thriller"]

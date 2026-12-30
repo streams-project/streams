@@ -32,14 +32,14 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 
 /// One title once, the best of its versions, and at most three from a franchise.
 fn one_of_each(scored: Vec<(f32, &CatalogItem)>, limit: usize) -> Vec<&CatalogItem> {
-    let mut seen: HashSet<(String, String)> = HashSet::default();
+    let mut seen: HashSet<(&str, String)> = HashSet::default();
     let mut franchise: HashMap<String, usize> = HashMap::default();
     scored
         .into_iter()
         .map(|(_, item)| item)
         .filter(|item| {
             let name = normalise(&item.title);
-            if !seen.insert((item.media_type.clone(), name.clone())) {
+            if !seen.insert((item.media_type.as_str(), name.clone())) {
                 return false;
             }
             let first = name.split(' ').next().unwrap_or("").to_owned();

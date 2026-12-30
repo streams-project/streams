@@ -105,6 +105,21 @@ const PROFILE_SELECT: &str = "select p.id, p.user_id, p.name, p.avatar, p.kind, 
     coalesce(l.blocked_names, '[]'::jsonb) as blocked_names \
     from profiles p left join profile_limits l on l.profile_id = p.id";
 
+/// Names a row this statement wrote to every server on this database, as `writer|kind|id`: s is a
+/// session, a an account with all its sessions and profiles, and p a profile. It leaves with the
+/// commit of the write itself, or not at all.
+macro_rules! heard {
+    ($kind:literal, $id:literal) => {
+        concat!(
+            "pg_notify('writes', current_setting('application_name') || '|",
+            $kind,
+            "|' || ",
+            $id,
+            "::text)"
+        )
+    };
+}
+
 fn profile_row(row: &PgRow) -> StoreResult<Profile> {
     let kind: String = row.try_get("kind").map_err(fail)?;
     let blocked: serde_json::Value = row.try_get("blocked_names").map_err(fail)?;
@@ -244,12 +259,13 @@ impl AccountStore for PgStore {
     ) -> StoreResult<bool> {
         // The two hashes that were read are part of the where, so a refresh that read the row
         // before another one finished writes nothing instead of putting the old pair back.
-        let done = sqlx::query(
+        let done = sqlx::query(concat!(
             "update device_sessions set access_hash = $2, access_expires_at = $3, \
              refresh_current = $4, refresh_next = $5, refresh_first_used_at = $6, \
              last_seen_at = $7 where id = $1 \
-             and refresh_current = $8 and refresh_next = $9",
-        )
+             and refresh_current = $8 and refresh_next = $9 returning ",
+            heard!("s", "id")
+        ))
         .bind(s.id.0)
         .bind(s.access_hash.0.as_slice())
         .bind(to_time(s.access_expires_ms))
@@ -272,7 +288,10 @@ impl AccountStore for PgStore {
         at_ms: u64,
     ) -> StoreResult<()> {
         sqlx::query(
-            "update device_sessions set active_profile = $2, entered_at = $3 where id = $1",
+            concat!(
+"update device_sessions set active_profile = $2, entered_at = $3 where id = $1 returning ",
+heard!("s", "id")
+),
         )
         .bind(session.0)
         .bind(profile.0)
@@ -285,7 +304,10 @@ impl AccountStore for PgStore {
 
     async fn set_step_up(&self, session: SessionId, at_ms: u64, method: &str) -> StoreResult<()> {
         sqlx::query(
-            "update device_sessions set step_up_at = $2, step_up_method = $3 where id = $1",
+            concat!(
+"update device_sessions set step_up_at = $2, step_up_method = $3 where id = $1 returning ",
+heard!("s", "id")
+),
         )
         .bind(session.0)
         .bind(to_time(at_ms))
@@ -297,31 +319,40 @@ impl AccountStore for PgStore {
     }
 
     async fn delete_session(&self, account: AccountId, id: SessionId) -> StoreResult<bool> {
-        let done = sqlx::query("delete from device_sessions where id = $1 and user_id = $2")
-            .bind(id.0)
-            .bind(account.0)
-            .execute(&self.pool)
-            .await
-            .map_err(fail)?;
+        let done = sqlx::query(concat!(
+            "delete from device_sessions where id = $1 and user_id = $2 returning ",
+            heard!("s", "id")
+        ))
+        .bind(id.0)
+        .bind(account.0)
+        .execute(&self.pool)
+        .await
+        .map_err(fail)?;
         Ok(done.rows_affected() == 1)
     }
 
     async fn delete_sessions(&self, account: AccountId) -> StoreResult<()> {
-        sqlx::query("delete from device_sessions where user_id = $1")
-            .bind(account.0)
-            .execute(&self.pool)
-            .await
-            .map_err(fail)?;
+        sqlx::query(concat!(
+            "delete from device_sessions where user_id = $1 returning ",
+            heard!("a", "user_id")
+        ))
+        .bind(account.0)
+        .execute(&self.pool)
+        .await
+        .map_err(fail)?;
         Ok(())
     }
 
     async fn delete_other_sessions(&self, account: AccountId, keep: SessionId) -> StoreResult<()> {
-        sqlx::query("delete from device_sessions where user_id = $1 and id <> $2")
-            .bind(account.0)
-            .bind(keep.0)
-            .execute(&self.pool)
-            .await
-            .map_err(fail)?;
+        sqlx::query(concat!(
+            "delete from device_sessions where user_id = $1 and id <> $2 returning ",
+            heard!("a", "user_id")
+        ))
+        .bind(account.0)
+        .bind(keep.0)
+        .execute(&self.pool)
+        .await
+        .map_err(fail)?;
         Ok(())
     }
 
@@ -391,11 +422,12 @@ impl AccountStore for PgStore {
             ProfileKind::Kids => "older_kids",
             ProfileKind::Adult => "adult",
         });
-        let done = sqlx::query(
+        let done = sqlx::query(concat!(
             "update profiles set name = coalesce($3, name), avatar = coalesce($4, avatar), \
              kind = coalesce($5, kind), maturity = coalesce($6, maturity), updated_at = now() \
-             where id = $1 and user_id = $2",
-        )
+             where id = $1 and user_id = $2 returning ",
+            heard!("a", "user_id")
+        ))
         .bind(id.0)
         .bind(account.0)
         .bind(patch.name.as_deref())
@@ -421,12 +453,15 @@ impl AccountStore for PgStore {
 
     async fn delete_profile(&self, account: AccountId, id: ProfileId) -> StoreResult<()> {
         // `active_profile` is `on delete set null`, so the picker returns on every session.
-        let done = sqlx::query("delete from profiles where id = $1 and user_id = $2")
-            .bind(id.0)
-            .bind(account.0)
-            .execute(&self.pool)
-            .await
-            .map_err(fail)?;
+        let done = sqlx::query(concat!(
+            "delete from profiles where id = $1 and user_id = $2 returning ",
+            heard!("a", "user_id")
+        ))
+        .bind(id.0)
+        .bind(account.0)
+        .execute(&self.pool)
+        .await
+        .map_err(fail)?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound);
         }
@@ -443,12 +478,15 @@ impl AccountStore for PgStore {
         .execute(&mut *tx)
         .await
         .map_err(fail)?;
-        sqlx::query("update profiles set is_main = true where id = $1 and user_id = $2")
-            .bind(id.0)
-            .bind(account.0)
-            .execute(&mut *tx)
-            .await
-            .map_err(fail)?;
+        sqlx::query(concat!(
+            "update profiles set is_main = true where id = $1 and user_id = $2 returning ",
+            heard!("a", "user_id")
+        ))
+        .bind(id.0)
+        .bind(account.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(fail)?;
         tx.commit().await.map_err(fail)
     }
 
@@ -536,12 +574,15 @@ impl AccountStore for PgStore {
                     .map_err(fail)?;
             }
         }
-        sqlx::query("update profiles set has_pin = $2 where id = $1")
-            .bind(profile.0)
-            .bind(hash.is_some())
-            .execute(&mut *tx)
-            .await
-            .map_err(fail)?;
+        sqlx::query(concat!(
+            "update profiles set has_pin = $2 where id = $1 returning ",
+            heard!("p", "id")
+        ))
+        .bind(profile.0)
+        .bind(hash.is_some())
+        .execute(&mut *tx)
+        .await
+        .map_err(fail)?;
         tx.commit().await.map_err(fail)
     }
 
@@ -553,10 +594,11 @@ impl AccountStore for PgStore {
     ) -> StoreResult<()> {
         let blocked =
             serde_json::to_value(&limits.blocked_names).map_err(|_| StoreError::Unavailable)?;
-        let done = sqlx::query(
+        let done = sqlx::query(concat!(
             "update profile_limits l set age_limit = $3, blocked_names = $4, updated_at = now() \
-             from profiles p where l.profile_id = p.id and p.id = $1 and p.user_id = $2",
-        )
+             from profiles p where l.profile_id = p.id and p.id = $1 and p.user_id = $2 returning ",
+            heard!("a", "p.user_id")
+        ))
         .bind(profile.0)
         .bind(account.0)
         .bind(&limits.age_limit)
@@ -571,12 +613,15 @@ impl AccountStore for PgStore {
     }
 
     async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()> {
-        sqlx::query("update device_sessions set consent_personal = $2 where id = $1")
-            .bind(session.0)
-            .bind(consent.personal)
-            .execute(&self.pool)
-            .await
-            .map_err(fail)?;
+        sqlx::query(concat!(
+            "update device_sessions set consent_personal = $2 where id = $1 returning ",
+            heard!("s", "id")
+        ))
+        .bind(session.0)
+        .bind(consent.personal)
+        .execute(&self.pool)
+        .await
+        .map_err(fail)?;
         Ok(())
     }
 
@@ -651,7 +696,10 @@ impl AccountStore for PgStore {
         .map_err(fail)?;
         if let Some((id, name)) = main {
             sqlx::query(
-                "update profiles set name = $3, updated_at = now() where id = $2 and user_id = $1",
+                concat!(
+"update profiles set name = $3, updated_at = now() where id = $2 and user_id = $1 returning ",
+heard!("a", "user_id")
+),
             )
             .bind(account.0)
             .bind(id.0)
@@ -665,6 +713,12 @@ impl AccountStore for PgStore {
 
     async fn delete_account(&self, account: AccountId) -> StoreResult<()> {
         sqlx::query("delete from account_details where user_id = $1")
+            .bind(account.0)
+            .execute(&self.pool)
+            .await
+            .map_err(fail)?;
+        // The sign-in service has removed the account's rows by now.
+        sqlx::query(concat!("select ", heard!("a", "$1::uuid")))
             .bind(account.0)
             .execute(&self.pool)
             .await
@@ -721,6 +775,13 @@ impl AccountStore for PgStore {
             .execute(&mut *tx)
             .await
             .map_err(fail)?;
+        for account in [from, to] {
+            sqlx::query(concat!("select ", heard!("a", "$1::uuid")))
+                .bind(account.0)
+                .execute(&mut *tx)
+                .await
+                .map_err(fail)?;
+        }
         tx.commit().await.map_err(fail)
     }
 
@@ -812,7 +873,10 @@ impl AccountStore for PgStore {
         let mut gone = 0;
         for (statement, time) in [
             (
-                "delete from device_sessions where last_seen_at < $1",
+                concat!(
+                    "delete from device_sessions where last_seen_at < $1 returning ",
+                    heard!("s", "id")
+                ),
                 idle_before_ms,
             ),
             ("delete from account_events where ts < $1", events_before_ms),

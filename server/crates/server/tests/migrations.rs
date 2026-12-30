@@ -137,7 +137,9 @@ fn store_sources() -> Vec<String> {
 fn every_table_a_store_names_exists() {
     let tables = tables();
     let named = Regex::new(r"(?i)\b(?:from|into|update|join)\s+([a-z_]+)\b").unwrap();
-    let queries = Regex::new(r#"(?s)"((?:select|insert|update|delete)[^"]*)""#).unwrap();
+    let queries = Regex::new(r#"(?s)"((?:select|insert|update|delete|with)[^"]*)""#).unwrap();
+    // a name the query itself gives to one of its parts
+    let given = Regex::new(r"(?i)\b([a-z_]+)\s+as\s*\(").unwrap();
     let words = [
         "the", "a", "this", "one", "memory", "rows", "disk", "any", "every", "an", "session",
     ];
@@ -145,6 +147,10 @@ fn every_table_a_store_names_exists() {
         for query in queries.captures_iter(&source) {
             for table in named.captures_iter(&query[1]) {
                 let table = &table[1];
+                let own = given.captures_iter(&query[1]).any(|name| &name[1] == table);
+                if own || table == "unnest" {
+                    continue;
+                }
                 if table == "auth" || table == "set" || words.contains(&table) {
                     continue;
                 }

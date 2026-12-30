@@ -14,7 +14,7 @@ use server_catalog::DataSlot;
 use server_catalog::sample::{sample_trust, write_composed_sample, write_sample};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{AccountId, AccountStore, ManualClock, NewAccount};
-use server_library::{Library, LibraryStore, MemoryLibrary};
+use server_library::{KeptLibrary, Library, LibraryStore, MemoryLibrary};
 use tower::ServiceExt;
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -125,7 +125,10 @@ fn make(
     // (tests/protobuf.rs) override with `("DEV_JSON", "false")`.
     let mut settings: Vec<(&str, &str)> = vec![("BUILD_ID", "test-build"), ("DEV_JSON", "true")];
     settings.extend_from_slice(pairs);
+    // In front of it what the real server has in front of Postgres, so every test here also asks
+    // whether an answer kept from before was right to use again.
     let books: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
+    let books: Arc<dyn LibraryStore> = Arc::new(KeptLibrary::new(books, 1 << 20));
     let library = Library::new(books, clock.clone());
     let mut state = AppState::new(
         Config::from_pairs(&settings),

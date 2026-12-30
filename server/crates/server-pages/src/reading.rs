@@ -43,8 +43,6 @@ pub async fn personal_of(
         .map(packed)
         .collect();
     let continues = library.continue_watching(profile, LIST_KEYS).await?;
-    let mut version = continues.first().map_or(0, |row| row.changed_ms);
-    version = version.wrapping_add(saved.len() as u64);
     let progress = continues
         .iter()
         .map(|row| (packed(row.title), (row.percent, row.episode.clone())))
@@ -61,7 +59,6 @@ pub async fn personal_of(
             taste: Vec::new(),
             seen: Vec::new(),
             progress,
-            version,
         });
     }
     let seen: Vec<u32> = store
@@ -82,7 +79,6 @@ pub async fn personal_of(
         .map(|(title, _)| packed(*title))
         .collect();
     let taste = store.taste_of(profile).await?;
-    version = version.wrapping_add(u64::from(taste.version));
     Ok(Personal {
         signals: Signals {
             saved,
@@ -93,6 +89,5 @@ pub async fn personal_of(
         taste: taste.top(TASTE_GENRES),
         seen,
         progress,
-        version,
     })
 }

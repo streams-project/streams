@@ -4,15 +4,21 @@
 use std::path::Path;
 
 use axum::Router;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::Request;
-use axum::http::header::CACHE_CONTROL;
-use axum::http::{HeaderName, HeaderValue};
+use axum::http::header::{
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, LAST_MODIFIED, RANGE,
+};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{Next, from_fn};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
+use moka::sync::Cache;
+use tokio::task::spawn_blocking;
 use tower::{ServiceBuilder, ServiceExt};
-use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
+
+use crate::pressed::{Way, brotli, depends, gzip, worth_it};
 
 /// Scripts come only from this site. Video and images may come from anywhere a finder or the data
 /// set names, and hls.js builds its worker from a blob. The TV page runs under this same policy, so
@@ -56,6 +62,121 @@ pub fn is_hashed_asset(path: &str) -> bool {
     digest.len() >= 8 && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Memory for pressed files.
+const KEPT_BYTES: u64 = 32 * 1024 * 1024;
+/// A smaller file gains less than its header costs.
+const LEAST: u64 = 256;
+/// A larger one is sent as it is.
+const MOST: u64 = 16 * 1024 * 1024;
+/// The Brotli quality and the gzip level the first visitor gets a file at, without a wait.
+const FIRST_BROTLI: i32 = 5;
+const FIRST_GZIP: u32 = 2;
+/// Those of every visitor after. The program is a fifth smaller than at the first quality, and
+/// takes seconds to press, once.
+const BEST_BROTLI: i32 = 11;
+const BEST_GZIP: u32 = 9;
+
+/// One file as it was on the disk, and the way it is pressed.
+type File = (String, Option<HeaderValue>, u64, Way);
+
+/// The website's files, pressed once each and not for every visitor.
+#[derive(Clone)]
+struct Files(Cache<File, Bytes>);
+
+impl Files {
+    fn new() -> Self {
+        let weigh = |file: &File, body: &Bytes| {
+            u32::try_from(file.0.len() + body.len()).unwrap_or(u32::MAX)
+        };
+        let kept = Cache::builder().max_capacity(KEPT_BYTES).weigher(weigh);
+        Self(kept.build())
+    }
+
+    /// This file pressed: the kept copy, or a quick one that a better one soon stands in for.
+    fn small(&self, file: File, raw: Bytes) -> Bytes {
+        let way = file.3;
+        let first = || match way {
+            Way::Brotli => brotli(&raw, FIRST_BROTLI),
+            Way::Gzip => gzip(&raw, FIRST_GZIP),
+        };
+        let found = self.0.entry(file.clone());
+        let found = found.or_insert_with(|| first().unwrap_or_default());
+        if found.is_fresh() {
+            let kept = self.0.clone();
+            spawn_blocking(move || {
+                let best = match way {
+                    Way::Brotli => brotli(&raw, BEST_BROTLI),
+                    Way::Gzip => gzip(&raw, BEST_GZIP),
+                };
+                if let Some(best) = best {
+                    kept.insert(file, best);
+                }
+            });
+        }
+        found.into_value()
+    }
+}
+
+/// True for an address with one spelling, so nobody can have one file pressed under many names.
+fn plainly_named(path: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'/');
+    path.bytes().all(plain) && !path.contains("//") && !path.contains("/.")
+}
+
+fn is_page(response: &Response) -> bool {
+    let kind = response.headers().get(CONTENT_TYPE);
+    kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"))
+}
+
+/// The answer with its file pressed the best way this visitor reads. The page itself is what every
+/// unknown address gets, so it is small, pressed quickly and not kept by address.
+async fn pressed(files: &Files, path: String, way: Option<Way>, response: Response) -> Response {
+    // The body is read from the disk as it goes, so only the header tells its size.
+    let size = response.headers().get(CONTENT_LENGTH);
+    let size = size.and_then(|size| size.to_str().ok()?.parse().ok());
+    let kind = response.headers().get(CONTENT_TYPE);
+    let Some(size) = size.filter(|size: &u64| (LEAST..=MOST).contains(size)) else {
+        return response;
+    };
+    let page = is_page(&response);
+    if response.status() != StatusCode::OK
+        || !kind.is_some_and(worth_it)
+        || !(page || plainly_named(&path))
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    depends(&mut parts.headers);
+    let Some(way) = way else {
+        return Response::from_parts(parts, body);
+    };
+    let file = (path, parts.headers.get(LAST_MODIFIED).cloned(), size, way);
+    let small = match files.0.get(&file) {
+        // Pressed once already, for nothing.
+        Some(small) if small.is_empty() => return Response::from_parts(parts, body),
+        Some(small) => small,
+        None => {
+            let Ok(raw) = to_bytes(body, usize::MAX).await else {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            };
+            let kept = files.clone();
+            let whole = raw.clone();
+            let press = move || match (page, way) {
+                (false, _) => kept.small(file, raw),
+                (true, Way::Brotli) => brotli(&raw, FIRST_BROTLI).unwrap_or_default(),
+                (true, Way::Gzip) => gzip(&raw, FIRST_GZIP).unwrap_or_default(),
+            };
+            match spawn_blocking(press).await {
+                Ok(small) if !small.is_empty() => small,
+                _ => return Response::from_parts(parts, Body::from(whole)),
+            }
+        }
+    };
+    way.mark(&mut parts.headers);
+    parts.headers.remove(ACCEPT_RANGES);
+    Response::from_parts(parts, Body::from(small))
+}
+
 /// The API with the website around it. This looks at the path alone: routing it through the
 /// router again would add a captured value that every `Path` in the API would then read.
 pub fn with_site(api: Router, root: &Path) -> Router {
@@ -64,17 +185,28 @@ pub fn with_site(api: Router, root: &Path) -> Router {
         .layer(fixed("content-security-policy", POLICY))
         .layer(fixed("x-content-type-options", "nosniff"))
         .layer(fixed("referrer-policy", "no-referrer"))
-        .layer(CompressionLayer::new())
         .service(files);
+    let kept = Files::new();
     api.layer(from_fn(move |request: Request, next: Next| {
         let site = site.clone();
+        let kept = kept.clone();
         async move {
             let path = request.uri().path().to_owned();
             if for_the_api(&path) {
                 next.run(request).await
             } else {
+                let headers = request.headers();
+                let whole = request.method() == Method::GET && !headers.contains_key(RANGE);
+                let way = [Way::Brotli, Way::Gzip]
+                    .into_iter()
+                    .find(|way| way.read_by(headers));
                 let mut response = site.oneshot(request).await.into_response();
-                let policy = if response.status().is_success() && is_hashed_asset(&path) {
+                // A missing file gets the page, which must not be kept in the file's place.
+                let lasting = response.status().is_success() && !is_page(&response);
+                if whole {
+                    response = pressed(&kept, path.clone(), way, response).await;
+                }
+                let policy = if lasting && is_hashed_asset(&path) {
                     IMMUTABLE_CACHE
                 } else {
                     NO_CACHE
@@ -171,6 +303,74 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    /// What a visitor who reads `reads` is sent: how it was pressed, its policy and its bytes.
+    async fn sent(app: &Router, path: &str, reads: &str) -> (String, String, Vec<u8>) {
+        let request = Request::get(path).header("accept-encoding", reads);
+        let request = request.body(Body::empty()).unwrap();
+        let answer = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let said = |name: &str| {
+            let value = answer.headers().get(name);
+            value.map_or("", |value| value.to_str().unwrap()).to_owned()
+        };
+        let (way, policy) = (said("content-encoding"), said("cache-control"));
+        let body = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        (way, policy, body.to_vec())
+    }
+
+    fn unbrotli(small: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        brotli::BrotliDecompress(&mut &small[..], &mut out).unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn a_file_is_pressed_once_the_best_way_a_visitor_reads_and_better_after() {
+        let dir = folder();
+        let lines: Vec<String> = (0..4000_u32)
+            .map(|at| format!("let a{} = b{};", at.wrapping_mul(2_654_435_761), at % 97))
+            .collect();
+        let raw = lines.join("\n").into_bytes();
+        std::fs::write(dir.join("web-aaaa0000bbbb1111.js"), &raw).unwrap();
+        let app = app(&dir);
+        let path = "/web-aaaa0000bbbb1111.js";
+
+        let (way, policy, first) = sent(&app, path, "gzip, br").await;
+        assert_eq!((way.as_str(), policy.as_str()), ("br", IMMUTABLE_CACHE));
+        assert_eq!(unbrotli(&first), raw);
+        let mut later = first.clone();
+        for _ in 0..400 {
+            later = sent(&app, path, "br").await.2;
+            if later.len() < first.len() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(later.len() < first.len());
+        assert_eq!(unbrotli(&later), raw);
+
+        let (way, _, small) = sent(&app, path, "gzip").await;
+        assert_eq!(way, "gzip");
+        let mut out = Vec::new();
+        let mut reader = flate2::read::GzDecoder::new(&small[..]);
+        std::io::Read::read_to_end(&mut reader, &mut out).unwrap();
+        assert_eq!(out, raw);
+        assert_eq!(sent(&app, path, "identity").await.2, raw);
+        // The same file under another spelling is sent, and not pressed again.
+        let (way, _, other) = sent(&app, "/web-aaaa0000bbbb1111.j%73", "br").await;
+        assert_eq!((way.as_str(), other), ("", raw));
+    }
+
+    #[tokio::test]
+    async fn a_missing_file_s_page_is_never_kept_in_its_place() {
+        let dir = folder();
+        std::fs::write(dir.join("index.html"), "the page ".repeat(90)).unwrap();
+        let app = app(&dir);
+        let (way, policy, body) = sent(&app, "/web-0123456789abcdef.js", "br").await;
+        assert_eq!((way.as_str(), policy.as_str()), ("br", NO_CACHE));
+        assert_eq!(unbrotli(&body), "the page ".repeat(90).into_bytes());
     }
 
     #[tokio::test]

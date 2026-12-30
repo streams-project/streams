@@ -2,24 +2,23 @@
 
 use std::sync::Arc;
 
+use contract::command::Command;
 use contract::command::{
     Change, Changes, CommandAnswer, CommandBatch, FeedbackEvent, OpAnswer, Outcome, SettingKey,
 };
-use contract::command::{Command, PositionIntent};
 use contract::screen::Cursor;
-use contract::{EpisodeRef, Rating, TitleKey, TitleKind, is_completed, watch_percent};
+use contract::{EpisodeRef, Rating, TitleKey, watch_percent};
 use server_accounts::ProfileScope;
 use server_domain::{Clock, ProfileId};
 
+use crate::joined::Joined;
 use crate::model::{
-    Continue, EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, Limits, Reached,
-    TitleReminder, TitleState, age_to_time,
+    Continue, EpisodeProgress, FeedRow, HiddenTitle, Limits, Reached, TitleReminder, TitleState,
+    age_to_time,
 };
+use crate::positions::{PositionAsk, PositionFacts};
 use crate::store::{LibraryError, LibraryStore, LibraryTx, Row};
 use crate::taste::{DISLIKE_WEIGHT, event_weight, learn};
-
-/// Positions read to find a title's newest one.
-const RECENT_SCAN: usize = 500;
 
 /// What the library may ask about a title. The server passes this in, so this crate never reads
 /// the catalogue.
@@ -34,6 +33,7 @@ pub struct Library {
     store: Arc<dyn LibraryStore>,
     clock: Arc<dyn Clock>,
     limits: Limits,
+    joined: Arc<Joined>,
 }
 
 impl std::fmt::Debug for Library {
@@ -64,17 +64,12 @@ fn setting_ok(key: SettingKey, value: &str) -> bool {
     }
 }
 
-/// True when a command's ids and duration are ones the server keeps.
-fn position_ok(title: TitleKey, episode: Option<&EpisodeRef>, duration_s: u32) -> bool {
-    let series = title.kind() == TitleKind::Tv;
-    duration_s > 0 && (series || episode.is_none())
-}
-
 impl Library {
     /// A library with the default limits.
     #[must_use]
     pub fn new(store: Arc<dyn LibraryStore>, clock: Arc<dyn Clock>) -> Self {
         Self {
+            joined: Arc::new(Joined::new(store.clone(), clock.clone())),
             store,
             clock,
             limits: Limits::default(),
@@ -102,11 +97,20 @@ impl Library {
             return Err(LibraryError::BatchTooLarge);
         }
         let now = self.clock.now_ms();
+        if let Some(ask) = self.lone_position(scope.profile(), batch, now) {
+            let answer = OpAnswer {
+                op_id: ask.op_id.clone(),
+                outcome: self.joined.report(ask).await?,
+            };
+            return Ok(CommandAnswer {
+                answers: vec![answer],
+            });
+        }
         let consent = scope.consent().personal;
         let mut tx = self.store.begin(scope.profile()).await?;
         let mut answers = Vec::with_capacity(batch.ops.len());
         for op in &batch.ops {
-            let outcome = if op.op_id.is_empty() || op.op_id.len() > self.limits.op_id_max {
+            let outcome = if !self.op_id_ok(&op.op_id) {
                 Outcome::Rejected
             } else if let Some(old) = tx.seen_op(&op.op_id).await? {
                 old
@@ -131,6 +135,26 @@ impl Library {
         }
         tx.commit().await?;
         Ok(CommandAnswer { answers })
+    }
+
+    const fn op_id_ok(&self, op_id: &str) -> bool {
+        !op_id.is_empty() && op_id.len() <= self.limits.op_id_max
+    }
+
+    /// The report of a batch that is one position and nothing else, which is what a player sends
+    /// twice a minute. It is saved with those of other viewers.
+    fn lone_position(
+        &self,
+        profile: ProfileId,
+        batch: &CommandBatch,
+        now: u64,
+    ) -> Option<PositionAsk> {
+        let [op] = &batch.ops[..] else {
+            return None;
+        };
+        let at = age_to_time(now, op.age_ms);
+        let ask = position_ask(profile, &op.op_id, &op.command, at, op.age_ms.is_some())?;
+        self.op_id_ok(&op.op_id).then_some(ask)
     }
 
     /// Changes after a cursor. The cursor is a change number, so a slow writer can never be
@@ -185,15 +209,12 @@ impl Library {
     /// # Errors
     /// The store's failure.
     pub async fn last_watched(&self, profile: ProfileId, title: TitleKey) -> Row<Option<Reached>> {
-        let recent = self.store.recent(profile, RECENT_SCAN).await?;
-        Ok(recent
-            .into_iter()
-            .find(|row| row.title == title)
-            .map(|row| Reached {
-                finished: row.completed || near_end(row.position_s, row.duration_s),
-                position_s: row.position_s,
-                episode: row.episode,
-            }))
+        let newest = self.store.newest_of(profile, title).await?;
+        Ok(newest.map(|row| Reached {
+            finished: row.completed || near_end(row.position_s, row.duration_s),
+            position_s: row.position_s,
+            episode: row.episode,
+        }))
     }
 
     /// Where to start: 0 when a video longer than a minute is within its last 30 s; a series
@@ -223,6 +244,41 @@ const fn near_end(position_s: u32, duration_s: u32) -> bool {
     duration_s > 60 && position_s + 30 >= duration_s
 }
 
+/// A position command as the rule reads it.
+fn position_ask(
+    profile: ProfileId,
+    op_id: &str,
+    command: &Command,
+    at: u64,
+    age_known: bool,
+) -> Option<PositionAsk> {
+    let Command::Position {
+        title,
+        episode,
+        position_s,
+        duration_s,
+        watch_session_id,
+        intent,
+        base_version,
+    } = command
+    else {
+        return None;
+    };
+    Some(PositionAsk {
+        profile,
+        op_id: op_id.to_owned(),
+        title: *title,
+        episode: episode.clone(),
+        position_s: *position_s,
+        duration_s: *duration_s,
+        watch_session_id: watch_session_id.clone(),
+        intent: *intent,
+        base_version: *base_version,
+        at,
+        age_known,
+    })
+}
+
 async fn run(
     tx: &mut dyn LibraryTx,
     command: &Command,
@@ -238,31 +294,10 @@ async fn run(
         }
         Command::Hide { title } => hide(tx, *title, at).await,
         Command::ClearHistory => clear(tx, at).await,
-        Command::Position {
-            title,
-            episode,
-            position_s,
-            duration_s,
-            watch_session_id,
-            intent,
-            base_version,
-        } => {
-            position(
-                tx,
-                PositionAsk {
-                    title: *title,
-                    episode: episode.clone(),
-                    position_s: *position_s,
-                    duration_s: *duration_s,
-                    watch_session_id: watch_session_id.as_deref(),
-                    intent: *intent,
-                    base_version: *base_version,
-                    at,
-                    age_known,
-                },
-            )
-            .await
-        }
+        Command::Position { .. } => match position_ask(tx.profile(), "", command, at, age_known) {
+            Some(ask) => position(tx, &ask).await,
+            None => Ok(Outcome::Rejected),
+        },
         Command::Setting { key, value } => setting(tx, *key, value, at).await,
         Command::Feedback { title, event } => {
             feedback(tx, *title, *event, at, consent, facts).await
@@ -376,214 +411,41 @@ async fn clear(tx: &mut dyn LibraryTx, at: u64) -> Row<Outcome> {
     Ok(Outcome::Applied)
 }
 
-const WATCH_SESSION_MAX: usize = 64;
-
-struct PositionAsk<'a> {
-    title: TitleKey,
-    episode: Option<EpisodeRef>,
-    position_s: u32,
-    duration_s: u32,
-    watch_session_id: Option<&'a str>,
-    intent: Option<PositionIntent>,
-    base_version: Option<u64>,
-    at: u64,
-    age_known: bool,
-}
-
-async fn resolve_position_accept(
-    tx: &mut dyn LibraryTx,
-    ask: &PositionAsk<'_>,
-    clamped_pos: u32,
-    effective_intent: PositionIntent,
-    prev: Option<&EpisodeProgress>,
-    session_row: Option<&EpisodeWatchSession>,
-) -> Row<(bool, u64, u64, Option<String>)> {
-    let Some(prev) = prev else {
-        let epoch = u64::from(effective_intent == PositionIntent::Restart);
-        return Ok((true, epoch, ask.at, ask.watch_session_id.map(str::to_owned)));
-    };
-
-    if effective_intent == PositionIntent::Restart {
-        let same_active = ask.watch_session_id.is_some()
-            && prev.active_session_id.as_deref() == ask.watch_session_id;
-        if same_active {
-            let min_time = session_row.map_or(prev.changed_ms, |s| s.changed_ms);
-            if ask.age_known && ask.at < min_time {
-                return Ok((false, 0, 0, None));
-            }
-            return Ok((
-                true,
-                prev.restart_epoch.max(1),
-                ask.at.max(prev.changed_ms),
-                prev.active_session_id.clone(),
-            ));
-        }
-
-        if prev.restart_epoch == 0 {
-            return Ok((
-                true,
-                1,
-                ask.at.max(prev.changed_ms),
-                ask.watch_session_id.map(str::to_owned),
-            ));
-        }
-
-        let prev_active_session = match prev.active_session_id.as_deref() {
-            Some(active_id) => {
-                tx.watch_session(ask.title, ask.episode.clone(), active_id)
-                    .await?
-            }
-            None => None,
-        };
-        let accepts = if ask.base_version.is_some_and(|bv| bv >= prev.version) {
-            true
-        } else if !ask.age_known {
-            prev_active_session.as_ref().is_some_and(|s| !s.age_known)
-                && clamped_pos < prev.position_s
-        } else {
-            ask.at >= prev.changed_ms
-        };
-        return Ok(if accepts {
-            (
-                true,
-                prev.restart_epoch + 1,
-                ask.at.max(prev.changed_ms),
-                ask.watch_session_id.map(str::to_owned),
-            )
-        } else {
-            (false, 0, 0, None)
-        });
-    }
-
-    if session_row.is_some_and(|s| s.restart_epoch < prev.restart_epoch) {
-        return Ok((false, 0, 0, None));
-    }
-
-    let same_active =
-        ask.watch_session_id.is_some() && prev.active_session_id.as_deref() == ask.watch_session_id;
-    let accepts = if same_active {
-        if ask.age_known {
-            let min_time = session_row.map_or(prev.changed_ms, |s| s.changed_ms);
-            ask.at >= min_time
-        } else {
-            !ask.base_version.is_some_and(|bv| bv < prev.version)
-        }
-    } else if prev.restart_epoch > 0 {
-        if !ask.age_known {
-            ask.base_version.is_some_and(|bv| bv >= prev.version)
-        } else {
-            ask.at >= prev.changed_ms && !ask.base_version.is_some_and(|bv| bv < prev.version)
-        }
-    } else if !ask.age_known {
-        !ask.base_version.is_some_and(|bv| bv < prev.version)
-    } else {
-        ask.at >= prev.changed_ms
-    };
-
-    Ok(if accepts {
-        (
-            true,
-            prev.restart_epoch,
-            ask.at.max(prev.changed_ms),
-            ask.watch_session_id.map(str::to_owned),
-        )
-    } else {
-        (false, 0, 0, None)
-    })
-}
-
-/// Save a position. A write from before history was cleared stays cleared, delayed updates from
-/// superseded sessions still preserve per-session history without overwriting the canonical point,
-/// and a later applied position brings a hidden title back as a new viewing of it.
-async fn position(tx: &mut dyn LibraryTx, ask: PositionAsk<'_>) -> Row<Outcome> {
-    if !position_ok(ask.title, ask.episode.as_ref(), ask.duration_s)
-        || ask
-            .watch_session_id
-            .is_some_and(|id| id.is_empty() || id.len() > WATCH_SESSION_MAX)
-        || matches!(ask.intent, Some(PositionIntent::Unknown))
-    {
+/// Save one report inside an open batch. See [`PositionAsk::decide`] for the rule.
+pub(crate) async fn position(tx: &mut dyn LibraryTx, ask: &PositionAsk) -> Row<Outcome> {
+    if !ask.is_sound() {
         return Ok(Outcome::Rejected);
     }
-    if tx
-        .cleared_at()
-        .await?
-        .is_some_and(|cleared| ask.at < cleared)
-    {
-        return Ok(Outcome::Superseded);
-    }
-    let hidden = tx.hidden(ask.title).await?;
-    if hidden.as_ref().is_some_and(|row| ask.at < row.hidden_ms) {
-        return Ok(Outcome::Superseded);
-    }
-
-    let old = tx.progress(ask.title, ask.episode.clone()).await?;
-    let session_row = match ask.watch_session_id {
-        Some(ws_id) => {
-            tx.watch_session(ask.title, ask.episode.clone(), ws_id)
-                .await?
-        }
-        None => None,
+    let (title, episode) = (ask.title, &ask.episode);
+    let saved = tx.progress(title, episode.clone()).await?;
+    let mut facts = PositionFacts {
+        cleared_ms: tx.cleared_at().await?,
+        hidden_ms: tx.hidden(title).await?.map(|row| row.hidden_ms),
+        saved: saved.map(Into::into),
+        ..PositionFacts::default()
     };
-    let effective_intent = ask.intent.unwrap_or(PositionIntent::Progress);
-    let position_s = ask.position_s.min(ask.duration_s);
-    let completed = is_completed(position_s.into(), ask.duration_s.into());
-
-    let (accepts, next_epoch, next_changed_ms, next_active) = resolve_position_accept(
-        tx,
-        &ask,
-        position_s,
-        effective_intent,
-        old.as_ref(),
-        session_row.as_ref(),
-    )
-    .await?;
-
-    if let Some(ws_id) = ask.watch_session_id {
-        let should_write_session = session_row
-            .as_ref()
-            .is_none_or(|s| !ask.age_known || ask.at >= s.changed_ms);
-        if should_write_session {
-            let session_epoch = if accepts {
-                next_epoch
-            } else {
-                session_row.as_ref().map_or(0, |s| s.restart_epoch)
-            };
-            tx.put_watch_session(&EpisodeWatchSession {
-                title: ask.title,
-                episode: ask.episode.clone(),
-                watch_session_id: ws_id.to_owned(),
-                position_s,
-                duration_s: ask.duration_s,
-                completed,
-                restart_epoch: session_epoch,
-                age_known: ask.age_known,
-                changed_ms: ask.at,
-            })
-            .await?;
-        }
+    if let Some(id) = &ask.watch_session_id {
+        let own = tx.watch_session(title, episode.clone(), id).await?;
+        facts.own = own.as_ref().map(Into::into);
+    }
+    let active = facts.saved.as_ref();
+    if let Some(id) = active.and_then(|saved| saved.active_session_id.clone()) {
+        let active = tx.watch_session(title, episode.clone(), &id).await?;
+        facts.active = active.as_ref().map(Into::into);
     }
 
-    if !accepts {
-        return Ok(Outcome::Superseded);
+    let writes = ask.decide(&facts);
+    if let Some(session) = &writes.session {
+        tx.put_watch_session(session).await?;
     }
-
-    if hidden.is_some() {
-        tx.drop_hidden(ask.title).await?;
+    if writes.unhide {
+        tx.drop_hidden(title).await?;
     }
-    let row = EpisodeProgress {
-        title: ask.title,
-        episode: ask.episode,
-        position_s,
-        duration_s: ask.duration_s,
-        completed,
-        version: old.map_or(0, |row| row.version) + 1,
-        changed_ms: next_changed_ms,
-        seq: tx.next_seq().await?,
-        active_session_id: next_active,
-        restart_epoch: next_epoch,
-    };
-    tx.put_progress(&row).await?;
-    Ok(Outcome::Applied)
+    if let Some(mut row) = writes.progress {
+        row.seq = tx.next_seq().await?;
+        tx.put_progress(&row).await?;
+    }
+    Ok(writes.outcome)
 }
 
 async fn setting(tx: &mut dyn LibraryTx, key: SettingKey, value: &str, at: u64) -> Row<Outcome> {

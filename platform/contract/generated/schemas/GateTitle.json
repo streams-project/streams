@@ -111,6 +111,7 @@
           "type": "string"
         },
         "width": {
+          "description": "The picture's own width in pixels. One role may stand several times at different widths:\na client takes the narrowest that fills its place, and the first when it cannot tell.",
           "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"

@@ -252,6 +252,15 @@ pub struct Reader {
     pub watching: Option<Watching>,
 }
 
+impl Reader {
+    /// Whom an answer is kept for when it says nothing of the person who asked. Everyone at a tier
+    /// sees the same, except one who blocked a name: that answer is theirs alone.
+    #[must_use]
+    pub fn apart(&self) -> Option<&Watching> {
+        self.watching.as_ref().filter(|_| self.viewer.blocks_any())
+    }
+}
+
 impl FromRequestParts<Shared> for Reader {
     type Rejection = ApiError;
 

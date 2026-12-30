@@ -233,6 +233,8 @@ wire! {
     pub struct Image {
         pub role: ImageRole,
         pub url: String,
+        /// The picture's own width in pixels. One role may stand several times at different widths:
+        /// a client takes the narrowest that fills its place, and the first when it cannot tell.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub width: Option<u32>,
     }

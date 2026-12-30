@@ -63,32 +63,55 @@ pub struct DataSet {
     pub texts: Arc<crate::texts::TitleTexts>,
     /// Index searches that failed and fell back to the exact scan.
     pub index_errors: AtomicU64,
+    /// Reads of the catalogue file, kept.
+    pub(crate) kept: crate::kept::Kept,
+    /// What lies near a title or a taste, kept.
+    pub(crate) nearby: crate::near::Nearby,
 }
 
 /// Per title facts of a video, as lines of JSON keyed by title key.
 #[derive(Debug, Default)]
 pub struct PlayFacts {
     /// Skip marks as ratios of a video's length.
-    pub marks: HashMap<String, serde_json::Value>,
+    pub marks: KeyedLines,
     /// Content reasons.
-    pub reasons: HashMap<String, serde_json::Value>,
+    pub reasons: KeyedLines,
 }
 
-fn keyed_lines(path: Option<&Path>) -> HashMap<String, serde_json::Value> {
-    let text = path
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    text.lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter_map(|value| Some((value.get("k")?.as_str()?.to_owned(), value)))
-        .collect()
+/// Lines of JSON as they stand in their file, each read when it is asked for. A line that was read
+/// takes several times the memory, and most titles are never played.
+#[derive(Debug, Default)]
+pub struct KeyedLines(HashMap<Box<str>, Box<str>>);
+
+impl KeyedLines {
+    fn load(path: Option<&Path>) -> Self {
+        #[derive(serde::Deserialize)]
+        struct Keyed<'a> {
+            #[serde(borrow)]
+            k: std::borrow::Cow<'a, str>,
+        }
+        let text = path
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        let keyed = |line: &str| {
+            let read: Keyed<'_> = serde_json::from_str(line).ok()?;
+            Some((read.k.into(), line.into()))
+        };
+        Self(text.lines().filter_map(keyed).collect())
+    }
+
+    /// The facts of a title.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<serde_json::Value> {
+        serde_json::from_str(self.0.get(key)?).ok()
+    }
 }
 
 impl PlayFacts {
     fn load(files: &DataFiles) -> Self {
         Self {
-            marks: keyed_lines(files.get(role::SKIP_MARKS)),
-            reasons: keyed_lines(files.get(role::CONTENT_REASONS)),
+            marks: KeyedLines::load(files.get(role::SKIP_MARKS)),
+            reasons: KeyedLines::load(files.get(role::CONTENT_REASONS)),
         }
     }
 }
@@ -198,6 +221,8 @@ impl DataSet {
             dropped,
             texts,
             index_errors: AtomicU64::new(0),
+            kept: crate::kept::Kept::default(),
+            nearby: crate::near::Nearby::default(),
         })
     }
 
@@ -337,10 +362,38 @@ impl DataSet {
         })
     }
 
-    /// Nearest titles by cosine, reranked by popularity, by the index or by the exact scan. Both
-    /// paths rank the same way.
+    /// Nearest titles by cosine, reranked by popularity: by a scan of every row where that is no
+    /// more work, else by the index. Both rank the same way.
     #[must_use]
     pub fn nearest(&self, query: &[f32], k: usize) -> Vec<(u32, f32)> {
+        let found = self.keys_scanned(query, k);
+        let mut results = found.unwrap_or_else(|| self.by_index(query, k));
+        rank_neighbours(&self.catalog, &mut results);
+        results
+    }
+
+    /// The nearest titles by a scan, where [`Self::scanned`] has one.
+    pub(crate) fn keys_scanned(&self, query: &[f32], k: usize) -> Option<Vec<(u32, f32)>> {
+        let rows = self.scanned(query, &[k])?.into_iter();
+        Some(
+            rows.map(|row| row as usize)
+                .map(|row| (self.vectors.ids[row], self.vectors.likeness(query, row)))
+                .collect(),
+        )
+    }
+
+    /// The rows nearest to `query` by a scan, when that is no more work than the index, or while
+    /// there is no index. `depths` is as in [`crate::vectors::VectorStore::scan`].
+    pub(crate) fn scanned(&self, query: &[f32], depths: &[usize]) -> Option<Vec<u32>> {
+        let deepest = *depths.last()?;
+        if self.vectors.scan_is_quicker(deepest) || self.index.load().is_none() {
+            return self.vectors.scan(query, depths);
+        }
+        None
+    }
+
+    /// The nearest titles by the index, the nearest first, or by the exact scan when it fails.
+    pub(crate) fn by_index(&self, query: &[f32], k: usize) -> Vec<(u32, f32)> {
         let guard = self.index.load();
         let found = guard
             .as_ref()
@@ -353,9 +406,7 @@ impl DataSet {
                     None
                 }
             });
-        let mut results = found.unwrap_or_else(|| self.vectors.brute_force_topk(query, k));
-        rank_neighbours(&self.catalog, &mut results);
-        results
+        found.unwrap_or_else(|| self.vectors.brute_force_topk(query, k))
     }
 }
 
@@ -532,11 +583,12 @@ impl DataSlot {
     }
 
     /// Read the manifest again. A changed set is validated and loaded first; a refused one leaves
-    /// the current set in place. True when the set changed.
+    /// the current set in place. `ready` is handed the new set before anyone is served from it, so
+    /// what takes seconds to work out makes nobody wait. True when the set changed.
     ///
     /// # Errors
     /// The new set was refused: a bad signature or file, or a set older than the one in service.
-    pub fn reload(&self) -> Result<bool, SwapError> {
+    pub fn reload(&self, ready: impl FnOnce(&DataSet)) -> Result<bool, SwapError> {
         let swap = self
             .swap_lock
             .lock()
@@ -549,7 +601,9 @@ impl DataSlot {
         // Refuse an older set before reading a whole one off disk. The manifest is unsigned at
         // this point, which only ever refuses: `adopt` checks the signed one again.
         refuse_older(&offered, &serving.manifest)?;
-        self.adopt(&swap, DataSet::load(&self.manifest_path, &self.trust)?)
+        let next = DataSet::load(&self.manifest_path, &self.trust)?;
+        ready(&next);
+        self.adopt(&swap, next)
     }
 
     /// Put a loaded set in service, or refuse it. Every swap goes through here, so the age rule
