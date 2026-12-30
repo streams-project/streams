@@ -20,6 +20,7 @@ import {
 } from "../contract";
 import {
   decodeAccount,
+  decodeHello,
   decodeHelpArticle,
   decodeHelpHome,
   decodeHelpPolicy,
@@ -109,6 +110,7 @@ export function Help(props: { shell: Shell }) {
   const [at, setAt] = createSignal(1);
   const [account, setAccount] = createSignal<Account | null>(null);
   const [languages, setLanguages] = createSignal<Language[]>([]);
+  const [supportEmail, setSupportEmail] = createSignal("");
   const [checked, setChecked] = createSignal<string | null>(null);
   const [askSignOut, setAskSignOut] = createSignal(false);
   const [signOutChoice, setSignOutChoice] = createSignal<0 | 1>(1);
@@ -137,6 +139,15 @@ export function Help(props: { shell: Shell }) {
         }
       });
     }
+    props.shell.ask(ROUTE.hello(), (status, body) => {
+      if (status >= 200 && status <= 299) {
+        try {
+          setSupportEmail(decodeHello(body).brand.support_email ?? "");
+        } catch {
+          // The page says there is no address.
+        }
+      }
+    });
     props.shell.ask(ROUTE.languages(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
@@ -208,13 +219,22 @@ export function Help(props: { shell: Shell }) {
     });
   }
 
+  /** Which article was asked for last. One that comes after Back, or after another, is not shown. */
+  let asked = 0;
+
   function openEntry(entry: CentreEntry): void {
+    asked += 1;
+    const mine = asked;
     setDocTitle(entry.title);
     setDocLines([]);
     setDocScroll(0);
     const path = entry.kind === "article" ? ROUTE.helpArticle(entry.slugOrId) : ROUTE.helpPolicy(entry.slugOrId);
     props.shell.ask(path, (status, body) => {
-      if (status < 200 || status > 299) return;
+      if (mine !== asked || docTitle() === null) return;
+      if (status < 200 || status > 299) {
+        setDocLines([say(words(), KEY.errorNoServer)]);
+        return;
+      }
       try {
         if (entry.kind === "article") {
           const art: HelpArticle = decodeHelpArticle(body);
@@ -226,7 +246,7 @@ export function Help(props: { shell: Shell }) {
           setDocLines(flattenSections(pol.sections ?? []));
         }
       } catch {
-        // Leave empty lines on decode failure.
+        setDocLines([say(words(), KEY.errorNoServer)]);
       }
     });
   }
@@ -407,7 +427,7 @@ export function Help(props: { shell: Shell }) {
       software: "Roku OS",
       model: "Roku",
       server: seen().server,
-      supportEmail: "",
+      supportEmail: supportEmail(),
       checked: checked(),
     }),
   );

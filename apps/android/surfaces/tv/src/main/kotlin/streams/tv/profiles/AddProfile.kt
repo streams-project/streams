@@ -81,7 +81,7 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
     val scope = rememberCoroutineScope()
     val keys = remember { KeyboardState("") }
     var step by remember { mutableStateOf(AddStep.NAME) }
-    var refused by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
     var kidsAt by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
 
@@ -107,7 +107,7 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
                 ?.let { readOrNull { Profile.parseFrom(it) } }
                 ?.takeIf { it.hasId() }
             if (created == null) {
-                refused = true
+                refused = words["error.try_again"]
                 busy = false
                 step = AddStep.NAME
             } else {
@@ -129,10 +129,10 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
                     val handled = keys.press(word, cancel, done) { chosen ->
                         when {
                             chosen == null -> finish(null)
-                            chosen.trim().isEmpty() -> refused = true
+                            chosen.trim().isEmpty() -> refused = words["error.name"]
                             else -> {
                                 keys.text = chosen.trim().take(nameMax)
-                                refused = false
+                                refused = null
                                 step = AddStep.KIDS
                             }
                         }
@@ -154,7 +154,7 @@ fun AddProfile(shell: Shell, seen: Seen, nameMax: Int, finish: (String?) -> Unit
                             Box(Modifier.padding(start = 3.ref).width(3.ref).height(44.ref).background(Color.White))
                         }
                     },
-                    if (refused) words["error.name"].orEmpty() else null,
+                    refused,
                 )
             }
         }

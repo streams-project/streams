@@ -89,6 +89,21 @@ final class TrackPanelState {
             }
         }
     }
+
+    /// The line the remote is on, for a screen reader (`TrackPanel.kt`, `saying`).
+    func saying(_ seen: Seen, _ files: [Track]) -> String {
+        let sounds = oneOfEach(seen.audio)
+        let lines = linesOf(seen, files)
+        switch column {
+        case 0 where !sounds.isEmpty:
+            return sounds[safe: line].map { nameOf($0, seen.language) } ?? ""
+        case 2 where !isLiveStream(seen):
+            return playbackRates[safe: line].map { number(playbackRateLabel($0)) } ?? ""
+        default:
+            if line == 0 { return seen.say("player.subtitles_off") }
+            return lines[safe: line - 1].map { nameOf($0, seen.language) } ?? seen.say("player.next_subtitle")
+        }
+    }
 }
 
 private let trackRowStep: CGFloat = 69

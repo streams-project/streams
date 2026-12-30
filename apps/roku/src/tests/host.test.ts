@@ -706,6 +706,19 @@ describe("a change the viewer made", () => {
     expect(sent?.call.headers["client-class"]).toBe("tv");
   });
 
+  it("carries a changed setting to the server as its key and its value", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "setting", key: "subtitle_language", value: "" } });
+    const sent = all.network.asked[all.network.asked.length - 1];
+    expect(sent?.call.url).toBe("https://streams.example/v1/commands");
+    const op = fromBinary(CommandBatchSchema, sent?.call.body ?? new Uint8Array(0)).ops[0];
+    expect(op?.command?.command.case).toBe("setting");
+    if (op?.command?.command.case === "setting") {
+      expect(op.command.command.value.value).toBe("");
+      expect(op.command.command.value.key).toBe(4);
+    }
+  });
+
   it("retries a failed command delivery with updated age_ms and preserves position metadata", () => {
     const all = running();
     all.host.act({

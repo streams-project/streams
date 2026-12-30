@@ -5,14 +5,15 @@
 import { For, Show, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
-import type { Account, DeviceSession, Language, ProfileSettings } from "../contract";
+import type { Account, Command, DeviceSession, Language, ProfileSettings } from "../contract";
 import {
   decodeAccount,
   decodeDeviceList,
   decodeLanguageList,
   decodeProfileSettings,
 } from "../decode";
-import { encodeConfirm, encodeProfileSettings } from "../encode";
+import { encodeConfirm } from "../encode";
+import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import {
   COLOUR,
@@ -23,9 +24,21 @@ import {
   across,
   lineStart,
 } from "../numbers";
-import { SETTINGS_LAYOUT, black, white } from "../parts";
+import { LANGUAGE_GRID, SETTINGS_LAYOUT, black, white } from "../parts";
 import type { Shell } from "../ports";
-import { KEY, momentWords, say } from "../words";
+import {
+  GRID_LINES,
+  OFF,
+  SUBTITLE_YELLOW,
+  gridStep,
+  isYellow,
+  nextStyle,
+  pushedUp,
+  styleOf,
+  styleText,
+  type SubtitleStyle,
+} from "./saved";
+import { KEY, momentWords, say, sayBoth } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont, screenRemote } from "./remote";
@@ -46,17 +59,10 @@ type ConfirmKind =
   | { kind: "remove_device"; id: string; name: string }
   | { kind: "sign_out_others" };
 
-const SUB_SIZES = ["small", "medium", "large"] as const;
-const SUB_COLORS = ["white", "yellow"] as const;
-const SUB_BGS = ["none", "black"] as const;
+type SettingKey = Extract<Command, { command: "setting" }>["key"];
+type LanguageLine = "audio_language" | "subtitle_language";
 
-const DEFAULT_SETTINGS: ProfileSettings = {
-  autoplay_next: true,
-  autoplay_previews: true,
-  audio_language: "en",
-  subtitle_language: "off",
-  subtitle_style: { size: "medium", color: "white", background: "black" },
-};
+const DEFAULT_SETTINGS: ProfileSettings = { autoplay_next: true, autoplay_previews: true };
 
 export function Settings(props: { shell: Shell }) {
   const [challenge, setChallenge] = createSignal(false);
@@ -147,10 +153,13 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   );
   const [confirmPick, setConfirmPick] = createSignal<0 | 1>(1);
   const [statusMessage, setStatusMessage] = createSignal<string | null>(null);
+  const [picking, setPicking] = createSignal<LanguageLine | null>(null);
+  const [gridAt, setGridAt] = createSignal(0);
 
-  function saveSettings(next: ProfileSettings): void {
-    setSettings(next);
-    props.shell.send("PUT", ROUTE.profileSettings(), encodeProfileSettings(next), () => {});
+  /** Draw the change and send that one setting: the server takes them one at a time. */
+  function save(next: Partial<ProfileSettings>, key: SettingKey, value: string): void {
+    setSettings({ ...settings(), ...next });
+    props.shell.act({ action: "command", command: { command: "setting", key, value } });
   }
 
   onMount(() => {
@@ -220,35 +229,52 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   });
 
   function languageName(code: string | undefined): string {
-    if (!code || code === "off") return say(words(), KEY.settingsOff);
+    if (!code) return say(words(), KEY.settingsOff);
     const hit = languages().find((l) => l.code === code);
     return hit?.name ?? code;
   }
 
-  function cycleLanguage(field: "audio_language" | "subtitle_language"): void {
-    const cur = settings();
-    const list = languages().map((l) => l.code);
-    const options =
-      field === "subtitle_language" ? ["off", ...(list.length > 0 ? list : ["en"])] : list.length > 0 ? list : ["en"];
-    const curVal = cur[field] ?? options[0]!;
-    const idx = options.indexOf(curVal);
-    const nextVal = options[(idx + 1) % options.length] ?? options[0]!;
-    saveSettings({ ...cur, [field]: nextVal });
+  const audioLanguage = (): string => settings().audio_language || seen().language || "en";
+
+  /** The languages of the open grid. Subtitles can also be off, which comes first. */
+  const gridList = createMemo<Language[]>(() =>
+    picking() === "subtitle_language"
+      ? [{ code: OFF, name: say(words(), KEY.settingsOff), rtl: false }, ...languages()]
+      : languages(),
+  );
+  const ticked = (): number => {
+    const code = picking() === "subtitle_language" ? (settings().subtitle_language ?? OFF) : audioLanguage();
+    return Math.max(0, gridList().findIndex((one) => one.code === code));
+  };
+
+  function pickLanguage(line: LanguageLine): void {
+    setPicking(line);
+    setGridAt(ticked());
   }
 
-  function cycleSubStyle(field: "size" | "color" | "background", values: readonly string[]): void {
-    const cur = settings();
-    const style = { ...(cur.subtitle_style ?? {}) };
-    const currentVal = style[field] ?? values[0]!;
-    const idx = values.indexOf(currentVal);
-    style[field] = values[(idx + 1) % values.length] ?? values[0]!;
-    saveSettings({ ...cur, subtitle_style: style });
+  function readGrid(line: LanguageLine, word: Word): void {
+    const did = gridStep(gridAt(), gridList().length, word);
+    if (did === "leave") {
+      setPicking(null);
+    } else if (did === "choose") {
+      const code = gridList()[gridAt()]?.code;
+      setPicking(null);
+      if (code !== undefined) save({ [line]: code }, line, code);
+    } else {
+      setGridAt(did.at);
+    }
+  }
+
+  const style = createMemo<SubtitleStyle>(() => styleOf(settings().subtitle_style));
+
+  function changeStyle(line: keyof SubtitleStyle): void {
+    const next = nextStyle(style(), line);
+    save({ subtitle_style: { ...next } }, "subtitle_style", styleText(next));
   }
 
   const rightRows = createMemo<RightRow[]>(() => {
     const w = words();
     const cur = settings();
-    const style = cur.subtitle_style ?? {};
     const onOff = (b: boolean) => say(w, b ? KEY.settingsOn : KEY.settingsOff);
 
     switch (currentSection()) {
@@ -258,13 +284,15 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
             id: "autoplay_next",
             label: say(w, KEY.settingsAutoplayNext),
             value: onOff(cur.autoplay_next),
-            onActivate: () => saveSettings({ ...cur, autoplay_next: !cur.autoplay_next }),
+            onActivate: () =>
+              save({ autoplay_next: !cur.autoplay_next }, "autoplay_next", String(!cur.autoplay_next)),
           },
           {
             id: "autoplay_previews",
             label: say(w, KEY.settingsAutoplayPreviews),
             value: onOff(cur.autoplay_previews),
-            onActivate: () => saveSettings({ ...cur, autoplay_previews: !cur.autoplay_previews }),
+            onActivate: () =>
+              save({ autoplay_previews: !cur.autoplay_previews }, "autoplay_previews", String(!cur.autoplay_previews)),
           },
         ];
 
@@ -273,45 +301,43 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
           {
             id: "audio_lang",
             label: say(w, KEY.settingsAudioLanguage),
-            value: languageName(cur.audio_language ?? seen().language),
-            onActivate: () => cycleLanguage("audio_language"),
+            value: languageName(audioLanguage()),
+            onActivate: () => pickLanguage("audio_language"),
           },
           {
             id: "sub_lang",
             label: say(w, KEY.settingsSubtitleLanguage),
-            value: languageName(cur.subtitle_language ?? "off"),
-            onActivate: () => cycleLanguage("subtitle_language"),
+            value: languageName(cur.subtitle_language),
+            onActivate: () => pickLanguage("subtitle_language"),
           },
         ];
 
       case "subtitles": {
-        const sz = style["size"] ?? "medium";
-        const col = style["color"] ?? "white";
-        const bg = style["background"] ?? "black";
+        const look = style();
         const szWord = say(
           w,
-          sz === "small" ? KEY.settingsSizeSmall : sz === "large" ? KEY.settingsSizeLarge : KEY.settingsSizeMedium,
+          look.size === "0" ? KEY.settingsSizeSmall : look.size === "2" ? KEY.settingsSizeLarge : KEY.settingsSizeMedium,
         );
-        const colWord = say(w, col === "yellow" ? KEY.settingsColorYellow : KEY.settingsColorWhite);
-        const bgWord = say(w, bg === "none" ? KEY.settingsBgNone : KEY.settingsBgBlack);
+        const colWord = say(w, isYellow(look) ? KEY.settingsColorYellow : KEY.settingsColorWhite);
+        const bgWord = say(w, look.background === "black" ? KEY.settingsBgBlack : KEY.settingsBgNone);
         return [
           {
             id: "sub_size",
             label: say(w, KEY.settingsSubtitleSize),
             value: szWord,
-            onActivate: () => cycleSubStyle("size", SUB_SIZES),
+            onActivate: () => changeStyle("size"),
           },
           {
             id: "sub_color",
             label: say(w, KEY.settingsSubtitleColor),
             value: colWord,
-            onActivate: () => cycleSubStyle("color", SUB_COLORS),
+            onActivate: () => changeStyle("color"),
           },
           {
             id: "sub_bg",
             label: say(w, KEY.settingsSubtitleBackground),
             value: bgWord,
-            onActivate: () => cycleSubStyle("background", SUB_BGS),
+            onActivate: () => changeStyle("background"),
           },
         ];
       }
@@ -329,9 +355,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         ];
 
       case "devices": {
-        const rows: RightRow[] = devices()
-          .slice(0, 6)
-          .map((dev) => {
+        const rows: RightRow[] = devices().map((dev) => {
             const tag = dev.current ? ` · ${say(w, KEY.settingsDeviceCurrent)}` : "";
             const seenText = momentWords(dev.last_seen_ms, seen().language, w[KEY.digits]);
             return {
@@ -361,14 +385,6 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       case "account":
         return [
           {
-            id: "sign_out_everywhere",
-            label: say(w, KEY.settingsSignOutEverywhere),
-            onActivate: () => {
-              setConfirmPick(1);
-              setConfirming({ kind: "sign_out_everywhere" });
-            },
-          },
-          {
             id: "delete_account",
             label: say(w, KEY.settingsDeleteAccount),
             destructive: true,
@@ -380,7 +396,19 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         ];
 
       case "about":
-        return [];
+        // Not on a Kids profile, which has no Account section either.
+        return canManage()
+          ? [
+              {
+                id: "sign_out_everywhere",
+                label: say(w, KEY.settingsSignOutEverywhere),
+                onActivate: () => {
+                  setConfirmPick(1);
+                  setConfirming({ kind: "sign_out_everywhere" });
+                },
+              },
+            ]
+          : [];
     }
   });
 
@@ -412,6 +440,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
 
   function executeConfirmed(item: ConfirmKind): void {
     setConfirming(null);
+    setStatusMessage(null);
     if (item.kind === "clear_history") {
       props.shell.act({ action: "command", command: { command: "clear_history" } });
       setStatusMessage(say(words(), KEY.settingsCleared));
@@ -425,6 +454,8 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       props.shell.send("DELETE", ROUTE.devices(item.id), new Uint8Array(0), (status) => {
         if (status >= 200 && status <= 299) {
           setDevices((prev) => prev.filter((d) => d.id !== item.id));
+        } else {
+          setStatusMessage(say(words(), KEY.errorNoServer));
         }
       });
       return;
@@ -433,6 +464,8 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       props.shell.send("DELETE", ROUTE.devices(), new Uint8Array(0), (status) => {
         if (status >= 200 && status <= 299) {
           setDevices((prev) => prev.filter((d) => d.current));
+        } else {
+          setStatusMessage(say(words(), KEY.errorNoServer));
         }
       });
       return;
@@ -449,6 +482,11 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   }
 
   function read(word: Word): boolean {
+    const line = picking();
+    if (line !== null) {
+      readGrid(line, word);
+      return true;
+    }
     const pending = confirming();
     if (pending !== null) {
       if (word === "back") {
@@ -497,12 +535,14 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         if (cur > 0) {
           setSecAt(cur - 1);
           setRowAt(0);
+          setStatusMessage(null);
         }
         return true;
       case "down":
         if (cur + 1 < list.length) {
           setSecAt(cur + 1);
           setRowAt(0);
+          setStatusMessage(null);
         }
         return true;
       case "right":
@@ -518,10 +558,21 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   }
 
   function says(): string {
+    if (picking() !== null) {
+      const at = gridAt();
+      const name = gridList()[at]?.name ?? say(words(), KEY.cancel);
+      return at === ticked() && gridList().length > 0 ? sayBoth(name, say(words(), KEY.sayChosen)) : name;
+    }
     const pending = confirming();
     if (pending !== null) {
       return confirmPick() === 0 ? confirmYesWord(pending) : say(words(), KEY.cancel);
     }
+    const told = statusMessage();
+    if (told !== null) return sayBoth(told, saysHere());
+    return saysHere();
+  }
+
+  function saysHere(): string {
     if (inPanel()) {
       const row = rightRows()[Math.min(rowAt(), Math.max(0, rightRows().length - 1))];
       return row ? (row.value ? `${row.label}\n${row.value}` : row.label) : "";
@@ -537,13 +588,15 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
     return [acc.first_name, acc.last_name].filter((s) => Boolean(s)).join(" ");
   };
 
-  const subStyle = () => settings().subtitle_style ?? {};
   const previewFont = (): string => {
-    const sz = subStyle()["size"] ?? "medium";
-    return scaledFont(sz === "small" ? "small" : sz === "large" ? "large" : "medium", false, scale());
+    const size = style().size;
+    return scaledFont(size === "0" ? "small" : size === "2" ? "large" : "medium", false, scale());
   };
-  const previewInk = (): string => (subStyle()["color"] === "yellow" ? "0xffe64dff" : COLOUR.text);
-  const previewBg = (): string => (subStyle()["background"] === "none" ? COLOUR.none : black(82));
+  const previewInk = (): string => (isYellow(style()) ? SUBTITLE_YELLOW : COLOUR.text);
+  const previewBg = (): string => (style().background === "black" ? black(90) : COLOUR.none);
+
+  /** The first row drawn: a list longer than the page moves up under the remote. */
+  const firstRow = (): number => (inPanel() ? pushedUp(Math.min(rowAt(), Math.max(0, rightRows().length - 1))) : 0);
 
   return (
     <group ref={ref}>
@@ -558,9 +611,10 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         font={scaledFont("large", true, scale())}
         color={COLOUR.text}
       />
-      <Show when={say(words(), KEY.settingsIntro) !== ""}>
+      {/* What was asked for and did not happen is said here until the next move on. */}
+      <Show when={(statusMessage() ?? say(words(), KEY.settingsIntro)) !== ""}>
         <label
-          text={say(words(), KEY.settingsIntro)}
+          text={statusMessage() ?? say(words(), KEY.settingsIntro)}
           translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
           width={SCREEN_WIDE - SUB_EDGE * 2}
           horizAlign={lineStart(rtl())}
@@ -660,9 +714,9 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
 
         {/* Interactive rows for current section */}
         <group translation={[0, currentSection() === "account" ? 116 : currentSection() === "about" ? 176 : 0]}>
-          <For each={rightRows()}>
+          <For each={rightRows().slice(firstRow(), firstRow() + SETTINGS_LAYOUT.rowsShown)}>
             {(row: RightRow, idx: () => number) => {
-              const focused = () => inPanel() && idx() === Math.min(rowAt(), rightRows().length - 1);
+              const focused = () => inPanel() && idx() + firstRow() === Math.min(rowAt(), rightRows().length - 1);
               const rowW = SETTINGS_LAYOUT.paneWide;
               const rowH = SETTINGS_LAYOUT.rowHigh;
               const inset = SETTINGS_LAYOUT.rowInsetX;
@@ -741,19 +795,6 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
             </group>
           </group>
         </Show>
-
-        <Show when={statusMessage()} keyed>
-          {(msg: string) => (
-            <label
-              text={msg}
-              translation={[SETTINGS_LAYOUT.rowInsetX, 620]}
-              width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
-              horizAlign={lineStart(rtl())}
-              font={scaledFont("small", true, scale())}
-              color={COLOUR.accent}
-            />
-          )}
-        </Show>
       </group>
 
       {/* Confirmation dialog */}
@@ -807,6 +848,83 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
             </group>
           );
         }}
+      </Show>
+
+      {/* The language grid, over the whole page (`EditSteps.kt:225-255`, `TickGrid.kt`) */}
+      <Show when={picking() !== null}>
+        <group>
+          <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
+          <label
+            text={say(words(), KEY.profileEdit)}
+            translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
+            width={SCREEN_WIDE - SUB_EDGE * 2}
+            horizAlign={lineStart(rtl())}
+            font={scaledFont("large", true, scale())}
+            color={COLOUR.text}
+          />
+          <label
+            text={say(words(), KEY.profileLanguageHelp)}
+            translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
+            width={SCREEN_WIDE - SUB_EDGE * 2}
+            horizAlign={lineStart(rtl())}
+            font={scaledFont("small", false, scale())}
+            color={COLOUR.muted}
+          />
+          <For each={gridList()}>
+            {(one: Language, idx: () => number) => {
+              const on = () => idx() === gridAt();
+              const ink = () => (on() ? COLOUR.background : COLOUR.text);
+              const x = () => LANGUAGE_GRID.columns[Math.floor(idx() / GRID_LINES)] ?? LANGUAGE_GRID.columns[3];
+              const y = () => LANGUAGE_GRID.top + (idx() % GRID_LINES) * LANGUAGE_GRID.step;
+              return (
+                <group translation={[across(x(), LANGUAGE_GRID.wide, rtl()), y()]}>
+                  <Show when={on()}>
+                    <rectangle
+                      width={LANGUAGE_GRID.wide}
+                      height={LANGUAGE_GRID.high}
+                      color={COLOUR.focus}
+                      effect={<effect borderRadius={ROUND.button(LANGUAGE_GRID.high)} />}
+                    />
+                  </Show>
+                  <Show when={idx() === ticked()}>
+                    <poster
+                      width={LANGUAGE_GRID.tick}
+                      height={LANGUAGE_GRID.tick}
+                      translation={[
+                        across(LANGUAGE_GRID.tickX, LANGUAGE_GRID.tick, rtl(), LANGUAGE_GRID.wide),
+                        (LANGUAGE_GRID.high - LANGUAGE_GRID.tick) / 2,
+                      ]}
+                      blendColor={ink()}
+                      uri={icon(ICON.check)}
+                    />
+                  </Show>
+                  <label
+                    text={one.name}
+                    translation={[
+                      across(LANGUAGE_GRID.wordsX, LANGUAGE_GRID.wordsWide, rtl(), LANGUAGE_GRID.wide),
+                      0,
+                    ]}
+                    width={LANGUAGE_GRID.wordsWide}
+                    height={LANGUAGE_GRID.high}
+                    horizAlign={lineStart(rtl())}
+                    vertAlign="center"
+                    maxLines={1}
+                    font={scaledFont("medium", on(), scale())}
+                    color={ink()}
+                  />
+                </group>
+              );
+            }}
+          </For>
+          <Pill
+            word={say(words(), KEY.cancel)}
+            on={gridAt() >= gridList().length}
+            x={across(SUB_EDGE, pillWide(say(words(), KEY.cancel), null, scale()), rtl())}
+            y={LANGUAGE_GRID.cancelY}
+            scale={scale()}
+            rtl={rtl()}
+          />
+        </group>
       </Show>
     </group>
   );

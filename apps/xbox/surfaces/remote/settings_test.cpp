@@ -285,6 +285,21 @@ int main(int argc, char **argv) {
            "subtitle style serializes as expected JSON for CommandSetting");
     }
 
+    // A colour the phones saved is the same colour here, whichever of the three ways it is written.
+    for (const char *yellow : {"#FFFF00", "#ffd54f", "yellow"}) {
+        Settings settings("en");
+        streams::settings::Preferences saved;
+        saved.sub_color = yellow;
+        settings.setPreferences(saved);
+        press(settings, "DDRD", book);
+        ok(settings.saying(book) == book.at("settings.subtitle_color") + ", " +
+                                        book.at("settings.color_yellow") &&
+               settings.subtitlePreview().color_argb == 0xFFFFFF00u,
+           "a saved yellow reads and draws as yellow");
+        press(settings, "O", book);
+        ok(settings.preferences().sub_color == "#ffffff", "and the first press turns it white");
+    }
+
     // --------------------------------------------------------- History & confirm Question
     {
         Settings settings("en");
@@ -306,6 +321,9 @@ int main(int argc, char **argv) {
                settings.historyCleared() &&
                settings.rows(book)[0].value == book.at("settings.cleared"),
            "OK confirms ClearHistory and marks historyCleared");
+        settings.refused();
+        ok(!settings.historyCleared(), "a refused clearing does not go on reading as cleared");
+        press(settings, "OUO", book);
         press(settings, "LD", book);
         ok(!settings.historyCleared(),
            "leaving History for another section resets historyCleared");
@@ -343,6 +361,17 @@ int main(int argc, char **argv) {
         ok(press(settings, "UO", book) == Settings::Did::RemoveDevice &&
                settings.pendingDeviceId() == "d2",
            "confirming AskRemoveDevice emits RemoveDevice with target id");
+
+        ok(std::string(settings.refusedKey()).empty(), "nothing is refused until the server says so");
+        const std::string here = settings.saying(book);
+        settings.refused();
+        ok(std::string(settings.refusedKey()) == "error.no_server" &&
+               settings.saying(book) == book.at("error.no_server") + "\n" + here,
+           "a refused removal is said first, then where the remote is");
+        press(settings, "U", book);
+        ok(std::string(settings.refusedKey()).empty() && settings.line() == 0,
+           "and it goes with the next press");
+        press(settings, "D", book);
 
         press(settings, "DDDDDDDDD", book);
         ok(settings.line() == 10 && settings.scrolledLines() == 3,

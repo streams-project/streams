@@ -1,0 +1,124 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  GRID_LINES,
+  OFF,
+  gridStep,
+  nextStyle,
+  pushedUp,
+  styleOf,
+  styleText,
+} from "../screens/saved";
+
+const ROOT = join(__dirname, "..", "..", "..", "..");
+const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "utf8");
+const ROUTER = readFileSync(join(ROOT, "server/crates/server-api/src/router.rs"), "utf8");
+
+describe("a changed setting", () => {
+  it("is sent as the setting command, because the server has no route that takes the settings whole", () => {
+    expect(ROUTER).toContain('.route("/v1/profiles/me/settings", get(commands::settings))');
+    expect(SCREEN).not.toContain('"PUT"');
+    expect(SCREEN).toContain('command: { command: "setting", key, value }');
+  });
+});
+
+describe("the subtitle look, as every app saves it", () => {
+  it("starts at medium, white, no background", () => {
+    expect(styleOf(undefined)).toEqual({ size: "1", color: "#ffffff", background: "none" });
+    expect(styleOf({})).toEqual({ size: "1", color: "#ffffff", background: "none" });
+  });
+
+  it("reads what the other apps wrote, whichever way they spell yellow", () => {
+    for (const yellow of ["#ffff00", "#FFFF00", "#ffd54f", "yellow"]) {
+      expect(styleOf({ size: "2", color: yellow, background: "black" })).toEqual({
+        size: "2",
+        color: "#ffff00",
+        background: "black",
+      });
+    }
+  });
+
+  it("steps through the same values as the other televisions", () => {
+    const start = styleOf(undefined);
+    expect(nextStyle(start, "size").size).toBe("2");
+    expect(nextStyle(nextStyle(start, "size"), "size").size).toBe("0");
+    expect(nextStyle(start, "color").color).toBe("#ffff00");
+    expect(nextStyle(nextStyle(start, "color"), "color").color).toBe("#ffffff");
+    expect(nextStyle(start, "background").background).toBe("black");
+  });
+
+  it("is sent as the JSON text the setting command carries", () => {
+    expect(JSON.parse(styleText(styleOf({ size: "0" })))).toEqual({
+      size: "0",
+      color: "#ffffff",
+      background: "none",
+    });
+  });
+});
+
+describe("the language grid", () => {
+  const COUNT = 18;
+
+  it("keeps subtitles off as the empty language, as the other apps do", () => {
+    expect(OFF).toBe("");
+  });
+
+  it("goes down a column, then to Cancel, and back up to the end of the first column", () => {
+    expect(gridStep(0, COUNT, "down")).toEqual({ at: 1 });
+    expect(gridStep(GRID_LINES - 1, COUNT, "down")).toEqual({ at: COUNT });
+    expect(gridStep(COUNT - 1, COUNT, "down")).toEqual({ at: COUNT });
+    expect(gridStep(COUNT, COUNT, "down")).toEqual({ at: COUNT });
+    expect(gridStep(COUNT, COUNT, "up")).toEqual({ at: GRID_LINES - 1 });
+    expect(gridStep(0, COUNT, "up")).toEqual({ at: 0 });
+  });
+
+  it("moves a column at a time, and Left from the first column leaves", () => {
+    expect(gridStep(0, COUNT, "right")).toEqual({ at: GRID_LINES });
+    expect(gridStep(GRID_LINES * 2, COUNT, "right")).toEqual({ at: GRID_LINES * 2 });
+    expect(gridStep(GRID_LINES, COUNT, "left")).toEqual({ at: 0 });
+    expect(gridStep(3, COUNT, "left")).toBe("leave");
+    expect(gridStep(COUNT, COUNT, "left")).toBe("leave");
+  });
+
+  it("chooses with OK, and leaves with Back or OK on Cancel", () => {
+    expect(gridStep(4, COUNT, "ok")).toBe("choose");
+    expect(gridStep(COUNT, COUNT, "ok")).toBe("leave");
+    expect(gridStep(4, COUNT, "back")).toBe("leave");
+  });
+
+  it("never leaves the remote stuck when the languages did not arrive", () => {
+    expect(gridStep(0, 0, "up")).toEqual({ at: 0 });
+    expect(gridStep(0, 0, "ok")).toBe("leave");
+  });
+});
+
+describe("a long list of devices", () => {
+  it("moves up under the remote once it is past the eighth line", () => {
+    expect(pushedUp(0)).toBe(0);
+    expect(pushedUp(7)).toBe(0);
+    expect(pushedUp(8)).toBe(1);
+    expect(pushedUp(20)).toBe(13);
+  });
+
+  it("draws every device and not the first six", () => {
+    expect(SCREEN).not.toContain("slice(0, 6)");
+    expect(SCREEN).toContain("pushedUp(");
+  });
+});
+
+describe("a request the server did not take", () => {
+  it("is said when a device could not be signed out", () => {
+    const from = SCREEN.indexOf('item.kind === "remove_device") {\n      props.shell.send');
+    const until = SCREEN.indexOf("ROUTE.account(), new Uint8Array(0)");
+    expect(from).toBeGreaterThan(0);
+    const part = SCREEN.slice(from, until);
+    expect(part.split("KEY.errorNoServer").length - 1).toBe(2);
+  });
+
+  it("stops being said when the remote goes to another section", () => {
+    const moves = SCREEN.split("setSecAt(cur").slice(1);
+    expect(moves).toHaveLength(2);
+    for (const move of moves) expect(move.slice(0, 120)).toContain("setStatusMessage(null)");
+  });
+});

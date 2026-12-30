@@ -65,6 +65,21 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     }
   });
 
+  it("gives the support address the server names, and does not always say there is none", () => {
+    const pane = helpPaneOf("contact", { ...BASE_INPUT, supportEmail: "help@example.test" });
+    expect(pane.kind === "facts" ? pane.facts[0]?.value : "").toBe("help@example.test");
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Help.tsx"), "utf8");
+    expect(src).not.toContain('supportEmail: ""');
+    expect(src).toContain("ROUTE.hello()");
+  });
+
+  it("says when an article did not come, and does not open one after Back", () => {
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Help.tsx"), "utf8");
+    const open = src.slice(src.indexOf("function openEntry"), src.indexOf("function runNetworkCheck"));
+    expect(open.split("KEY.errorNoServer").length - 1).toBe(2);
+    expect(open).toContain("if (mine !== asked || docTitle() === null) return;");
+  });
+
   it("matches GetHelp.kt/GetHelp.swift coordinates and draws the right pane without a surface box", () => {
     expect(HELP_LAYOUT.paneX).toBe(720);
     expect(HELP_LAYOUT.paneY).toBe(136);

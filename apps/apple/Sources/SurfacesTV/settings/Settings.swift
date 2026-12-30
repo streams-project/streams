@@ -33,6 +33,8 @@ public struct Settings: View {
     @State private var line = 0
     @State private var langPicker: LanguageTarget?
     @State private var pendingConfirm: SettingsAction?
+    /// What was asked for and did not happen, said under the title until the next move on.
+    @State private var refused: String?
     // The two line question a row can ask, and where the remote is on it. Both are `parts/Question`,
     // which the reminder screen asks with as well, so the panel cannot answer one word here and a
     // different one there.
@@ -61,18 +63,23 @@ public struct Settings: View {
 
     private func executeConfirmed(_ action: SettingsAction) {
         pendingConfirm = nil
+        refused = nil
         switch action {
         case .askClearHistory:
             historyCleared = true
             shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
         case let .askRemoveDevice(id, _):
             Task {
-                _ = await shell.write("DELETE", "/v1/devices?id=\(id)")
+                if await shell.write("DELETE", "/v1/devices?id=\(id)") == nil {
+                    refused = seen.words["error.no_server"]
+                }
                 await refreshDevices()
             }
         case .askRemoveOtherDevices:
             Task {
-                _ = await shell.write("DELETE", "/v1/devices")
+                if await shell.write("DELETE", "/v1/devices") == nil {
+                    refused = seen.words["error.no_server"]
+                }
                 await refreshDevices()
             }
         case .askSignOutEverywhere:
@@ -103,7 +110,7 @@ public struct Settings: View {
             }
             sendSubtitleStyle(size: subSize, color: subColor, bg: subBg)
         case .cycleSubtitleColor:
-            subColor = subColor.lowercased() == "#ffff00" ? "#ffffff" : "#ffff00"
+            subColor = isYellow(subColor) ? "#ffffff" : "#ffff00"
             sendSubtitleStyle(size: subSize, color: subColor, bg: subBg)
         case .cycleSubtitleBackground:
             subBg = subBg == "black" ? "none" : "black"
@@ -146,12 +153,14 @@ public struct Settings: View {
                 sectionIndex -= 1
                 line = 0
                 historyCleared = false
+                refused = nil
             }
         case .down where !right:
             if sectionIndex < SettingsSection.allCases.count - 1 {
                 sectionIndex += 1
                 line = 0
                 historyCleared = false
+                refused = nil
             }
         case .right, .ok:
             if !right && rowsCount > 0 {
@@ -237,7 +246,7 @@ public struct Settings: View {
 
             ZStack(alignment: .topLeading) {
                 Back
-                PageHead(title: seen.words["settings.title"] ?? "", help: seen.words["settings.intro"] ?? "")
+                PageHead(title: seen.words["settings.title"] ?? "", help: refused ?? seen.words["settings.intro"] ?? "")
 
                 let menuLines = sections.map { MenuLine(word: seen.words[$0.key] ?? "") }
                 Menu(
@@ -293,7 +302,7 @@ public struct Settings: View {
             // What the remote is on: a section in the column on the left, a row of that section on
             // the right, or a line of the question a row asked. A row is said with how it stands,
             // because on this screen the value is the point of stopping on the row at all.
-            .remote(says: hereIs(sections: sections, rows: rows)) { press($0, rowsCount: rows.count) }
+            .remote(says: sayBoth(refused, hereIs(sections: sections, rows: rows))) { press($0, rowsCount: rows.count) }
             .task {
                 if let text = await shell.read("/v1/languages"),
                    let list = try? LanguageList(serializedBytes: text) {

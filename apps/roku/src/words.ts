@@ -147,6 +147,7 @@ export const KEY = {
   profileEditHelp: "profile.edit.help",
   profileName: "profile.name",
   profileLanguage: "profile.language",
+  profileLanguageHelp: "profile.language.help",
   profileLock: "profile.lock",
   profileDelete: "profile.delete",
   profileDeleteAsk: "profile.delete.ask",
@@ -368,6 +369,74 @@ function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+// The months, by language, in the form a full day takes ("29 December", "29 grudnia").
+//
+// They are written out because this device may have no `Intl`: nothing in the SDK mentions one, and
+// without it every date on the screen was empty. `apps/xbox/surfaces/remote/days.cpp` holds the
+// same table for the same reason. Japanese, Korean and Chinese write the month as its number.
+const MONTHS: Readonly<Record<string, readonly string[]>> = {
+  en: [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ],
+  ar: [
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+  ],
+  de: [
+    "Januar", "Februar", "März", "April", "Mai", "Juni",
+    "Juli", "August", "September", "Oktober", "November", "Dezember",
+  ],
+  es: [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+  ],
+  fa: [
+    "ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
+    "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر",
+  ],
+  fr: [
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+  ],
+  he: [
+    "ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
+    "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר",
+  ],
+  hi: [
+    "जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
+    "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर",
+  ],
+  it: [
+    "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+    "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+  ],
+  nl: [
+    "januari", "februari", "maart", "april", "mei", "juni",
+    "juli", "augustus", "september", "oktober", "november", "december",
+  ],
+  pl: [
+    "stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca",
+    "lipca", "sierpnia", "września", "października", "listopada", "grudnia",
+  ],
+  pt: [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+  ],
+  ru: [
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря",
+  ],
+  sv: [
+    "januari", "februari", "mars", "april", "maj", "juni",
+    "juli", "augusti", "september", "oktober", "november", "december",
+  ],
+  tr: [
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+  ],
+};
+
 function addMonths(base: CalendarParts, months: number): CalendarParts {
   const zeroMonth = base.month - 1 + months;
   const year = base.year + Math.floor(zeroMonth / 12);
@@ -387,39 +456,22 @@ function todayLocal(): CalendarParts {
   return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
 }
 
-function localeTag(language: string | undefined, digits: string | undefined): string {
-  const trimmed = (language ?? "").trim();
-  const base = trimmed === "" || trimmed === "en" ? "en-GB" : trimmed;
-  const ext =
-    digits === "arab" || digits === "arabext"
-      ? `ca-gregory-nu-${digits}`
-      : "ca-gregory";
-  return base.includes("-u-") ? `${base}-${ext}` : `${base}-u-${ext}`;
-}
-
-function formatWith(
-  date: Date,
-  language: string | undefined,
-  digits: string | undefined,
-  withYear: boolean,
-  utc: boolean,
-): string {
-  const options: Intl.DateTimeFormatOptions = withYear
-    ? utc
-      ? { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }
-      : { day: "numeric", month: "long", year: "numeric" }
-    : utc
-      ? { day: "numeric", month: "long", timeZone: "UTC" }
-      : { day: "numeric", month: "long" };
-  try {
-    return new Intl.DateTimeFormat(localeTag(language, digits), options).format(date);
-  } catch {
-    try {
-      return new Intl.DateTimeFormat("en-GB-u-ca-gregory", options).format(date);
-    } catch {
-      return "";
-    }
-  }
+/** A day in the order of its language, and in its digits. (`days.cpp`, `formatParts`) */
+function written(at: CalendarParts, language: string | undefined, digits: string | undefined, withYear: boolean): string {
+  const lang = ((language ?? "").trim().split(/[-_]/)[0] ?? "").toLowerCase() || "en";
+  const { year, month, day } = at;
+  const tail = (before: string): string => (withYear ? `${before}${year}` : "");
+  const line = (): string => {
+    if (lang === "ja" || lang === "zh") return `${withYear ? `${year}年` : ""}${month}月${day}日`;
+    if (lang === "ko") return `${withYear ? `${year}년 ` : ""}${month}월 ${day}일`;
+    const name = (MONTHS[lang === "iw" ? "he" : lang] ?? MONTHS["en"])?.[month - 1] ?? "";
+    if (lang === "de") return `${day}. ${name}${tail(" ")}`;
+    if (lang === "es" || lang === "pt") return `${day} de ${name}${tail(" de ")}`;
+    if (lang === "he" || lang === "iw") return `${day} ב${name}${tail(" ")}`;
+    if (lang === "ru") return `${day} ${name}${withYear ? ` ${year} г.` : ""}`;
+    return `${day} ${name}${tail(" ")}`;
+  };
+  return number(line(), digits || (lang === "ar" ? "arab" : lang === "fa" ? "arabext" : "latn"));
 }
 
 /** Full calendar day: "29 December 2026" in English, or nothing when unreadable. */
@@ -430,13 +482,7 @@ export function dayWords(
 ): string {
   const parsed = parseDay(raw);
   if (parsed === null) return "";
-  return formatWith(
-    new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)),
-    language,
-    digits,
-    true,
-    true,
-  );
+  return written(parsed, language, digits, true);
 }
 
 /**
@@ -453,13 +499,7 @@ export function comingDayWords(
   if (parsed === null) return "";
   const limit = addMonths(today ?? todayLocal(), 11);
   const withYear = compareDay(parsed, limit) > 0;
-  return formatWith(
-    new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)),
-    language,
-    digits,
-    withYear,
-    true,
-  );
+  return written(parsed, language, digits, withYear);
 }
 
 /** An epoch millisecond timestamp as day, full month, and year ("29 December 2026"), or nothing if <= 0. */
@@ -470,5 +510,9 @@ export function momentWords(
   utc = false,
 ): string {
   if (ms === undefined || ms === null || !Number.isFinite(ms) || ms <= 0) return "";
-  return formatWith(new Date(ms), language, digits, true, utc);
+  const at = new Date(ms);
+  const day = utc
+    ? { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1, day: at.getUTCDate() }
+    : { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate() };
+  return written(day, language, digits, true);
 }

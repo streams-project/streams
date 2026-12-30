@@ -308,6 +308,10 @@ public:
     const streams::keys::Keys &keys() const { return keys_; }
 
     bool refused() const { return refused_; }
+    // Why, as a key of `strings/`: a name is missing, or the server said no. Empty when neither.
+    const char *refusedKey() const {
+        return !refused_ ? "" : nameless_ ? "error.name" : "error.try_again";
+    }
     int kidsAt() const { return kids_at_; }
     bool busy() const { return busy_; }
 
@@ -325,6 +329,7 @@ private:
     AddStep step_ = AddStep::Name;
     streams::keys::Keys keys_;
     bool refused_ = false;
+    bool nameless_ = false; // refused here, for want of a name, and never sent
     int kids_at_ = 0;
     bool busy_ = false;
     std::string pending_name_;
@@ -372,6 +377,10 @@ public:
     bool askingDelete() const { return asking_delete_; }
     int deleteAt() const { return delete_at_; }
     bool refused() const { return refused_; }
+    // Why, as a key of `strings/`: a name is missing, or the server said no. Empty when neither.
+    const char *refusedKey() const {
+        return !refused_ ? "" : nameless_ ? "error.name" : "error.try_again";
+    }
     bool busy() const { return busy_; }
 
     streams::keys::Keys &nameKeys() { return name_keys_; }
@@ -410,6 +419,7 @@ private:
     bool asking_delete_ = false;
     int delete_at_ = 1;
     bool refused_ = false;
+    bool nameless_ = false; // refused here, for want of a name, and never sent
     bool busy_ = false;
 
     streams::keys::Keys name_keys_;

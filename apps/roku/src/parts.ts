@@ -220,6 +220,21 @@ export const SETTINGS_LAYOUT = {
   rowStep: 78, // `Settings.swift:5`
   rowInsetX: 32,
   valueWide: 380,
+  rowsShown: 9, // 262 + 9 * 78 = 964: the page ends at 1020 (`Settings.kt`)
+} as const;
+
+/** The four columns of languages (`TickGrid.kt:25-46`) and the Cancel below them (`EditSteps.kt:253`). */
+export const LANGUAGE_GRID = {
+  columns: [212 - 90, 612 - 90, 1015 - 90, 1425 - 90],
+  top: 293 - 31,
+  step: 75,
+  wide: 390,
+  high: 63,
+  tickX: 32,
+  tick: 34,
+  wordsX: 90,
+  wordsWide: 276,
+  cancelY: 900,
 } as const;
 
 /** Notifications full-width card layout matching `NoticesView.java` / `Spot.java` / `Spot.swift`. */

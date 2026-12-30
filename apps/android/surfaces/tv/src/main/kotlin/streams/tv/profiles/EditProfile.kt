@@ -35,7 +35,8 @@ private fun rowsOf(sets: AvatarSets?, history: String, person: Profile): List<Pi
 fun EditProfile(shell: Shell, seen: Seen, start: Profile, pinDigits: Int = 4, leave: () -> Unit) {
     var person by remember { mutableStateOf(start) }
     var step by remember { mutableStateOf(EditStep.MENU) }
-    var refused by remember { mutableStateOf(false) }
+    // What was asked for and did not happen, said on the page it was asked from until it is left.
+    var refused by remember { mutableStateOf<String?>(null) }
     var menuAt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val words = seen.words
@@ -53,13 +54,20 @@ fun EditProfile(shell: Shell, seen: Seen, start: Profile, pinDigits: Int = 4, le
     val language = person.language.takeIf { person.hasLanguage() }
     LaunchedEffect(language) { shell.speak(language) }
 
+    fun open(next: EditStep) {
+        refused = null
+        step = next
+    }
+
     fun save(change: ProfileUpdate) {
+        refused = null
         scope.launch {
             val updated = shell.write("PATCH", "/v1/profiles/${person.id}", change.toByteArray())
                 ?.let { readOrNull { Profile.parseFrom(it) } }
                 ?.takeIf { it.hasId() }
-            refused = updated == null
-            if (updated != null) {
+            if (updated == null) {
+                refused = words["error.try_again"]
+            } else {
                 person = updated
                 shell.keep(person)
                 step = EditStep.MENU
@@ -68,12 +76,15 @@ fun EditProfile(shell: Shell, seen: Seen, start: Profile, pinDigits: Int = 4, le
     }
 
     fun remove() {
+        refused = null
         scope.launch {
             if (shell.write("DELETE", "/v1/profiles/${person.id}", byteArrayOf()) != null) {
                 val updated = shell.read("/v1/profiles", ProfileList::parseFrom)?.profilesList
                     ?: seen.profiles.filter { it.id != person.id }
                 shell.keepAll(updated)
                 leave()
+            } else {
+                refused = words["error.try_again"]
             }
         }
     }
@@ -88,18 +99,24 @@ fun EditProfile(shell: Shell, seen: Seen, start: Profile, pinDigits: Int = 4, le
             sets?.setsList.orEmpty().isNotEmpty(),
             server,
             menuAt,
+            refused,
+            { refused = null },
             { menuAt = it },
-            { chosen -> if (chosen == EditStep.DELETE) remove() else step = chosen },
+            { chosen -> if (chosen == EditStep.DELETE) remove() else open(chosen) },
             leave,
         )
         EditStep.NAME -> EditName(words, person, server, refused) { name ->
-            if (name == null) step = EditStep.MENU else save(ProfileUpdate.newBuilder().setName(name).build())
+            when {
+                name == null -> open(EditStep.MENU)
+                name.isBlank() -> refused = words["error.name"]
+                else -> save(ProfileUpdate.newBuilder().setName(name).build())
+            }
         }
-        EditStep.ICON -> EditIcon(words, person, rowsOf(sets, words["profile.icon.history"].orEmpty(), person), server) {
-            if (it == null) step = EditStep.MENU else save(ProfileUpdate.newBuilder().setAvatar(it).build())
+        EditStep.ICON -> EditIcon(words, person, rowsOf(sets, words["profile.icon.history"].orEmpty(), person), server, refused) {
+            if (it == null) open(EditStep.MENU) else save(ProfileUpdate.newBuilder().setAvatar(it).build())
         }
-        EditStep.LANGUAGE -> EditLanguage(words, languages, language ?: seen.language) { code ->
-            if (code == null) step = EditStep.MENU else save(ProfileUpdate.newBuilder().setLanguage(code).build())
+        EditStep.LANGUAGE -> EditLanguage(words, languages, language ?: seen.language, refused) { code ->
+            if (code == null) open(EditStep.MENU) else save(ProfileUpdate.newBuilder().setLanguage(code).build())
         }
         EditStep.LOCK -> EditLock(shell, seen, person, pinDigits) { updated ->
             if (updated != null) person = updated

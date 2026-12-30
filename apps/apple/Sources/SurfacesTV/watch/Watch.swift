@@ -213,11 +213,11 @@ public struct Watch: View {
         let asking = play?.stillAsking == true
         let sideTracks = coreSidecarTracks(for: play)
         let choices = choicesOf(seen, sideTracks)
-        let part = seen.windowNow([.intro, .recap])
-        let next = play.flatMap { $0.hasNextEpisode ? $0.nextEpisode : nil }
-        let closing = next != nil ? seen.windowNow([.credits]) : nil
-        let age = seen.windowNow([.ageCard])?.text
         let live = isLiveStream(seen)
+        let part = live ? nil : seen.windowNow([.intro, .recap])
+        let next = play.flatMap { $0.hasNextEpisode ? $0.nextEpisode : nil }
+        let closing = next != nil && !live ? seen.windowNow([.credits]) : nil
+        let age = seen.windowNow([.ageCard])?.text
         var controls: [Control] = [.back]
         if !live { controls.append(.restart) }
         if !live && next != nil { controls.append(.next) }
@@ -226,8 +226,8 @@ public struct Watch: View {
 
         /// Presses add up from where the last one aimed, as the position only moves once a second.
         func seek(_ by: Int64) {
-            let end = seen.lengthMs > 0 ? seen.lengthMs : Int64.max
-            aim = min(max((aim ?? seen.positionMs) + by, 0), end)
+            guard let to = seekAim(from: aim ?? seen.positionMs, by: by, length: seen.lengthMs, live: live) else { return }
+            aim = to
         }
 
         func goNext() {
@@ -266,9 +266,14 @@ public struct Watch: View {
                 panel.press(word, shell, seen, sideTracks, chooseLine)
                 return true
             }
-            // Back leaves the film. On Apple TV an unused Back leaves the app, so the page acts itself.
+            // On Apple TV an unused Back leaves the app, so the page acts itself.
             if word == .back {
-                leave()
+                switch playerBack(blocked: failed || asking, paused: paused, shown: shown, onBar: zone == .bar) {
+                case .hideControls:
+                    shown = false
+                    zone = .bar
+                case .leave: leave()
+                }
                 return true
             }
             if asking {
@@ -359,7 +364,7 @@ public struct Watch: View {
         func hereIs() -> String {
             if asking { return seen.say(stay == 0 ? "player.still.yes" : "player.still.no") }
             if failed { return seen.notice ?? seen.say("error.no_source") }
-            if panel.open { return "" }
+            if panel.open { return panel.saying(seen, sideTracks) }
             switch zone {
             case .top: return controls[safe: top].map { controlWord($0, seen) } ?? ""
             case .rate: return seen.say(rateChoices[safe: rate]?.word ?? "")
@@ -398,7 +403,7 @@ public struct Watch: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if shown {
+            } else if shown && !panel.open {
                 shade
                 TopIcons(controls: controls, focus: zone == .top ? top : -1, seen: seen)
                 // What is playing: the title's name, and which episode under it. Read as one thing,
@@ -452,9 +457,10 @@ public struct Watch: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: hereIs()) { press($0) }
-        .task(id: "\(awake) \(paused)") {
+        // Closing the panel counts as a press: the controls it was opened from come back.
+        .task(id: "\(awake) \(paused) \(panel.open)") {
             shown = true
-            guard !paused else { return }
+            guard !paused && !panel.open else { return }
             try? await Task.sleep(nanoseconds: UInt64(shownFor * 1e9))
             if Task.isCancelled { return }
             shown = false

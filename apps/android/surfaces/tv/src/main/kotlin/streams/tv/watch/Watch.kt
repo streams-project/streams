@@ -636,7 +636,7 @@ fun Watch(shell: Shell, seen: Seen) {
                 else -> null
             }
             moment?.let { MomentPill(it, !shown, shown) }
-            SideLine(side, shell, aim ?: seen.positionMs, playing, shown)
+            SideLine(side, shell, aim ?: seen.positionMs, playing, shown, sideLook(kept?.subtitleStyleMap.orEmpty()))
         }
         if (panel.open) TrackPanel(panel, seen, sideTracks)
         if (asking) StillAsking(words, stay)
