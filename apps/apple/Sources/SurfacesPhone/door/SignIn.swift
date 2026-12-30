@@ -106,8 +106,9 @@ struct SignIn: View {
         }
         .onChange(of: seen.notices) { _, now in
             guard let before, now > before else { return }
+            // The notice comes in the viewer's words, or as the key to them.
             let said = seen.notice ?? ""
-            wrong = seen.words[said] ?? seen.words["error.try_again"]
+            wrong = said.isEmpty ? seen.words["error.try_again"] : seen.words[said] ?? said
             self.before = nil
         }
         .onChange(of: step) { _, now in

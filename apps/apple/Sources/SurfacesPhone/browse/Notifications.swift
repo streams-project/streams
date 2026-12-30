@@ -132,7 +132,7 @@ struct NoticeLine: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(Self.kinds[item.kind].flatMap { words[$0] } ?? "").brand(16, 700).foregroundStyle(.white)
                 Text(item.tile.name).brand(16, 400).foregroundStyle(quietInk).lineLimit(2)
-                Text(dayWords(item.date, language)).brand(14, 400).foregroundStyle(Muted)
+                Text(dayWords(item.date, language, "dMMMMy")).brand(14, 400).foregroundStyle(Muted)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
