@@ -94,10 +94,10 @@ final class Place {
     func refused(_ seen: Seen) -> Bool { seen.notices > heard || seen.offline }
 
     /// The app has gone to a page: the bar follows it, and a sheet over the old one goes.
-    func follow(_ route: RouteTarget?, _ seen: Seen) {
+    func follow(_ route: RouteTarget?, _ seen: Seen, leaveSaved: Bool = true) {
         heard = seen.notices
         if sheet != nil { close() }
-        if savedOpen { closeSaved() }
+        if leaveSaved, savedOpen { closeSaved() }
         guard let route else { return }
         if route.target != .screen || route.screen != .settings { enter([]) }
         switch route.target {

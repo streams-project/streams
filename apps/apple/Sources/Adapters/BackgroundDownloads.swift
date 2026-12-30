@@ -50,7 +50,7 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
         }
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
-            self?.reached(path.status != .satisfied ? .none : path.isExpensive || path.isConstrained ? .metered : .free)
+            self?.onReach(path.status != .satisfied ? .none : path.isExpensive || path.isConstrained ? .metered : .free)
         }
         monitor.start(queue: work)
         watch = monitor
@@ -232,6 +232,10 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
     }
 
     func reached(_ now: Reach) {
+        work.async { self.onReach(now) }
+    }
+
+    private func onReach(_ now: Reach) {
         reach = now
         for (key, task) in tasks { standing(key, task) }
     }

@@ -173,7 +173,7 @@ struct SaveButton: View {
     private var season: UInt32? { next?.season ?? data.seasons.first?.number }
 
     var body: some View {
-        let words = seen.words
+        let words = seen.anyWords
         let which = episode.flatMap { here in season.map { season in EpisodeRef.with { $0.season = season; $0.episode = here.number } } }
         // A stack and not a group: work hung on a group with nothing in it is never begun.
         VStack(spacing: 0) {
@@ -225,7 +225,7 @@ struct SaveArrow: View {
     @Environment(Place.self) private var place: Place?
 
     var body: some View {
-        let words = seen.words
+        let words = seen.anyWords
         let which = EpisodeRef.with { $0.season = season; $0.episode = episode.number }
         let held = seen.savedOf(data.title, which)
         Button {

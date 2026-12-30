@@ -86,8 +86,8 @@ public struct Phone: View {
         .preferredColorScheme(.dark)
         // The reference draws no line for how far a page is scrolled.
         .scrollIndicators(.hidden)
-        .onAppear { arrived(seen) }
-        .onChange(of: seen.route) { _, _ in arrived(seen) }
+        .onAppear { arrived(seen, leaveSaved: false) }
+        .onChange(of: seen.route) { _, _ in arrived(seen, leaveSaved: true) }
         .onChange(of: seen.notices) { _, _ in
             // A notice about a page that is not there is drawn by the page itself; the player, the
             // doors and the gate have places of their own for theirs.
@@ -108,9 +108,9 @@ public struct Phone: View {
     /// There is a place to keep files and someone they are kept for.
     private var canOpenSaved: Bool { shell.downloads != nil && shell.seen.active != nil }
 
-    private func arrived(_ seen: Seen) {
+    private func arrived(_ seen: Seen, leaveSaved: Bool) {
         aside = 0
-        place.follow(seen.route, seen)
+        place.follow(seen.route, seen, leaveSaved: leaveSaved)
         if let route = seen.route, route.isGround { ground = route }
     }
 

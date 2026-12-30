@@ -42,10 +42,11 @@ final class SavedPageTests: XCTestCase {
     }
 
     private var spoken: [String: String] { BuiltInWords.of("en") }
+    private func plain(_ text: String) -> String { text.filter { !"\u{2068}\u{2069}".contains($0) } }
 
     func testEveryStateSaysWhatItIs() {
         let words = spoken
-        let of: (DownloadState) -> String = { kept(film, $0, 300_000_000, of: 1_200_000_000).stateWords(words) }
+        let of: (DownloadState) -> String = { self.plain(kept(film, $0, 300_000_000, of: 1_200_000_000).stateWords(words)) }
         XCTAssertEqual(of(.queued), words["downloads.queued"])
         XCTAssertEqual(of(.running), "300 MB of 1.2 GB")
         XCTAssertEqual(of(.paused), "Paused · 300 MB of 1.2 GB")
@@ -74,7 +75,7 @@ final class SavedPageTests: XCTestCase {
         let (shell, _) = made([])
         let held = [kept(series, .done, 500_000_000, of: 500_000_000, episode: 1), kept(series, .running, 100_000_000, of: 400_000_000, episode: 2)]
         let found = heard(SavedRow(shell: shell, held: held, words: spoken, isSeries: true, picked: nil, mark: {}, open: {}), size: phone)
-        XCTAssertTrue(words(found).contains { $0.contains("Harbour") && $0.contains("2 episodes") && $0.contains("100 MB of 400 MB") }, "\(words(found))")
+        XCTAssertTrue(words(found).map(plain).contains { $0.contains("Harbour") && $0.contains("2 episodes") && $0.contains("100 MB of 400 MB") }, "\(words(found))")
     }
 
     func testAnEmptyPageSaysSoAndLeadsSomewhere() {
@@ -134,7 +135,7 @@ final class SavedPageTests: XCTestCase {
             let found = heard(SaveArrow(shell: shell, seen: seen, data: data, season: 1, episode: Episode(name: "Part", number: number)).environment(Place()), size: phone)
             let one = found.first { $0.label.contains("S1:E\(number)") }
             XCTAssertNotNil(one, "\(words(found))")
-            XCTAssertEqual(one?.value, state)
+            XCTAssertEqual(one.map { plain($0.value) }, state)
         }
     }
 
@@ -282,7 +283,7 @@ final class BackgroundDownloadsTests: XCTestCase {
     }
 
     /// Starts one file and returns what the port said of it up to its end.
-    private func run(_ answers: [(Int, Data)], _ order: TransferFile, reach: BackgroundDownloads.Reach = .free, until last: Set<TransferState> = [.done, .failed, .stale, .noRoom]) -> ([TransferState], Int64?, BackgroundDownloads) {
+    private func run(_ answers: [(Int, Data)], _ order: TransferFile, key: String = "k", reach: BackgroundDownloads.Reach = .free, until last: Set<TransferState> = [.done, .failed, .stale, .noRoom]) -> ([TransferState], Int64?, BackgroundDownloads) {
         Answers.next = answers
         let port = BackgroundDownloads(files: KeptFiles(folder: folder, now: { 1_000 }, room: { (10 << 30, 64 << 30) })) { _ in
             let made = URLSessionConfiguration.ephemeral
@@ -293,12 +294,17 @@ final class BackgroundDownloadsTests: XCTestCase {
         let end = expectation(description: "an end")
         nonisolated(unsafe) var said: [TransferState] = []
         nonisolated(unsafe) var size: Int64?
+        nonisolated(unsafe) var finished = false
         port.listen { _, state, bytes in
+            guard !finished else { return }
             said.append(state)
             size = bytes
-            if last.contains(state) { end.fulfill() }
+            if last.contains(state) {
+                finished = true
+                end.fulfill()
+            }
         }
-        port.start("k", order)
+        port.start(key, order)
         wait(for: [end], timeout: 10)
         return (said, size, port)
     }
@@ -331,8 +337,8 @@ final class BackgroundDownloadsTests: XCTestCase {
     }
 
     func testWhatAFileWaitsForIsSaid() {
-        XCTAssertEqual(run([(200, bytes)], file(wifiOnly: true), reach: .metered, until: [.waitingWifi]).0, [.waitingWifi])
-        XCTAssertEqual(run([(200, bytes)], file(), reach: .none, until: [.waitingConnection]).0, [.waitingConnection])
+        XCTAssertEqual(run([(200, bytes)], file(wifiOnly: true), key: "k1", reach: .metered, until: [.waitingWifi]).0, [.waitingWifi])
+        XCTAssertEqual(run([(200, bytes)], file(), key: "k2", reach: .none, until: [.waitingConnection]).0, [.waitingConnection])
     }
 }
 #endif

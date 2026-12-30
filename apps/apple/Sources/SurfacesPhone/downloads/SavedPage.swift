@@ -83,11 +83,12 @@ struct SavedPage: View {
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
-                    .padding(.bottom, barRoom)
+                    .padding(.bottom, editing ? 24 : barRoom + 24)
                 }
+                .clipped()
+                if editing { delete(all, words) }
             }
         }
-        .overlay(alignment: .bottom) { if editing { delete(all, words) } }
         .onChange(of: all.isEmpty) { _, none in if none { leave() } }
         // The last episode of a series was deleted: its page has nothing left to show.
         .onChange(of: open) { _, open in if !open { series = nil } }
@@ -136,16 +137,11 @@ struct SavedPage: View {
         .disabled(!some)
         .saysItsWords()
         .padding(.horizontal, 12)
-        .padding(.top, 16)
-        .padding(.bottom, 9)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-        // The list goes out under the button as it does under the bar.
-        .background {
-            LinearGradient(colors: [Back.opacity(0), Back.opacity(0.9)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-                .decoration()
-        }
+        .background(Back.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { hairline.frame(height: 1) }
     }
 
     @ViewBuilder

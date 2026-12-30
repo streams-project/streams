@@ -114,7 +114,16 @@ struct BarAtFoot: View {
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, foot > 0 ? max(0, 33 - foot) : 16)
                 .background(alignment: .bottom) {
-                    LinearGradient(colors: [Back.opacity(0), Back.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(
+                        stops: [
+                            .init(color: Back.opacity(0), location: 0),
+                            .init(color: Back.opacity(0.35), location: 0.35),
+                            .init(color: Back.opacity(0.88), location: 0.75),
+                            .init(color: Back, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                         .frame(height: 110 + foot)
                         .offset(y: foot)
                         .allowsHitTesting(false)
