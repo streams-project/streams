@@ -506,7 +506,7 @@ def run(args: argparse.Namespace) -> None:
         # The first evening finds nothing kept. The second is a server that has been up a while.
         whole = [line for _, line in asks]
         measure("evening_cold", whole)
-        measure("evening", whole)
+        measure("evening", whole, args.rounds)
         if args.steps:
             # Every viewer goes through one evening together, so each request finds what the one
             # ahead of it left behind, and is measured by itself.
@@ -544,6 +544,9 @@ def main() -> None:
     runs.add_argument("--viewers", type=int, default=100)
     runs.add_argument("--connections", type=int, default=16)
     runs.add_argument("--cores", type=int, default=2)
+    runs.add_argument(
+        "--rounds", type=int, default=1, help="evenings in a row in the second measure"
+    )
     runs.add_argument(
         "--each",
         type=int,
