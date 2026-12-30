@@ -35,7 +35,7 @@ private const val PHONE_DISK_BYTES = 64L * 1024 * 1024
 
 /** Pure device-class picture cache budget, tested directly on host without an Android device. */
 fun imageCacheBudget(isLowRam: Boolean, isTelevision: Boolean): ImageCacheBudget = when {
-    isLowRam -> ImageCacheBudget(LOW_RAM_MEMORY_SHARE, LOW_RAM_DISK_BYTES, allowRgb565 = true)
+    isLowRam -> ImageCacheBudget(LOW_RAM_MEMORY_SHARE, LOW_RAM_DISK_BYTES, allowRgb565 = false)
     isTelevision -> ImageCacheBudget(TV_MEMORY_SHARE, TV_DISK_BYTES, allowRgb565 = false)
     else -> ImageCacheBudget(PHONE_MEMORY_SHARE, PHONE_DISK_BYTES, allowRgb565 = false)
 }

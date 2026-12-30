@@ -145,7 +145,10 @@ class TvPerfTest {
         val phone = imageCacheBudget(isLowRam = false, isTelevision = false)
         org.junit.Assert.assertEquals(0.10, lowRam.memoryShare, 0.0001)
         org.junit.Assert.assertEquals(24L * 1024 * 1024, lowRam.diskBytes)
-        org.junit.Assert.assertTrue(lowRam.allowRgb565)
+        org.junit.Assert.assertFalse(
+            "Low-RAM boxes must still decode in full 32-bit colour to avoid dark-scene banding",
+            lowRam.allowRgb565,
+        )
         org.junit.Assert.assertEquals(0.12, tv.memoryShare, 0.0001)
         org.junit.Assert.assertEquals(36L * 1024 * 1024, tv.diskBytes)
         org.junit.Assert.assertFalse(tv.allowRgb565)
