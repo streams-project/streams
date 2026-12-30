@@ -1,4 +1,4 @@
-import { CloseCross } from './Parts';
+import { CloseCross, PageBar } from './Parts';
 // Downloads screen, storage bar, download mark, action sheet, title save controls, and local
 // offline playback for touch devices. Ported from
 // `apps/android/surfaces/phone/src/main/kotlin/streams/phone/downloads/{Downloads,Parts}.kt` and
@@ -26,12 +26,12 @@ import {
   DOWNLOAD_PLAY_DISC, DOWNLOAD_PLAY_EDGE, DOWNLOAD_PLAY_ICON, DOWNLOAD_RING_INNER_SHARE,
   DOWNLOAD_RING_STROKE, DOWNLOAD_ROW_GAP, DOWNLOAD_ROW_MAX, DOWNLOAD_SAVE_ICON,
   DOWNLOAD_SAVE_TOP, DOWNLOAD_TEXT_GAP, DOWNLOAD_THUMB_HIGH,
-  DOWNLOAD_THUMB_WIDE, DOWNLOAD_TITLE_LINE, DOWNLOAD_TITLE_TYPE, HAIRLINE, PAGE_NAME_TYPE,
+  DOWNLOAD_THUMB_WIDE, DOWNLOAD_TITLE_LINE, DOWNLOAD_TITLE_TYPE, HAIRLINE,
   ROW_START, SETTINGS_ROW_PAD_Y, SHEET_BAR_EDGE, SHEET_BAR_HIGH,
   SHEET_HANDLE_HIGH, SHEET_HANDLE_TOP, SHEET_HANDLE_WIDE, SHEET_ROW_HIGH, SHEET_ROW_ICON_GAP,
   SHEET_ROW_TYPE, STORAGE_BAR_CORNER, STORAGE_BAR_HIGH, STORAGE_CARD_PAD_X,
   STORAGE_CARD_PAD_Y, STORAGE_DOT, STORAGE_DOT_GAP, STORAGE_TEXT_TYPE, TITLE_BUTTON_WORD_GAP,
-  TITLE_PLAY_HIGH, TITLE_PLAY_TYPE, TOP_BAR, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  TITLE_PLAY_HIGH, TITLE_PLAY_TYPE, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_PANEL, INK, MUTED,
@@ -756,69 +756,52 @@ export struct DownloadsScreen {
 
   @Builder
   topBar() {
-    Row() {
+    PageBar({
+      seen: this.seen,
+      name: this.openSeries !== null && this.seriesItems().length > 0
+        ? this.seriesItems()[0].card.name
+        : word(this.seen, 'downloads.title'),
+      back: () => this.handleBack(),
+    }) {
+      this.topBarAction()
+    }
+  }
+
+  @Builder
+  topBarAction() {
+    if (this.editing) {
+      Row() {
+        Text(word(this.seen, 'common.done'))
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(WIDE_BUTTON_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+      }
+      .constraintSize({ minHeight: BAR_BOX })
+      .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => this.leaveEdit())
+      .focusable(true)
+      .accessibilityGroup(true)
+    } else if (savedItems(this.seen).length > 0) {
       Stack() {
-        Image(ICON_BACK)
+        Image(ICON_PENCIL)
           .width(BAR_ICON)
           .height(BAR_ICON)
           .fillColor(INK)
-          .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
           .accessibilityLevel(SKIP_ALL)
       }
       .width(BAR_BOX)
       .height(BAR_BOX)
-      .margin({ start: LengthMetrics.vp(BAR_BOX_EDGE) })
-      .onClick(() => this.handleBack())
+      .margin({ end: LengthMetrics.vp(BAR_BOX_EDGE) })
+      .onClick(() => {
+        this.editing = true;
+      })
+      .focusable(true)
       .accessibilityGroup(true)
       .accessibilityLevel(READ_ANYWAY)
-      .accessibilityText(word(this.seen, 'common.back'))
-
-      Text(this.openSeries !== null && this.seriesItems().length > 0
-        ? this.seriesItems()[0].card.name
-        : word(this.seen, 'downloads.title'))
-        .fontFamily(brandFont(this.seen, 700))
-        .fontSize(PAGE_NAME_TYPE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-
-      if (this.editing) {
-        Row() {
-          Text(word(this.seen, 'common.done'))
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(WIDE_BUTTON_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-        }
-        .constraintSize({ minHeight: BAR_BOX })
-        .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-        .alignItems(VerticalAlign.Center)
-        .onClick(() => this.leaveEdit())
-        .accessibilityGroup(true)
-      } else if (savedItems(this.seen).length > 0) {
-        Stack() {
-          Image(ICON_PENCIL)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .margin({ end: LengthMetrics.vp(BAR_BOX_EDGE) })
-        .onClick(() => {
-          this.editing = true;
-        })
-        .accessibilityGroup(true)
-        .accessibilityLevel(READ_ANYWAY)
-        .accessibilityText(word(this.seen, 'profiles.edit'))
-      }
+      .accessibilityText(word(this.seen, 'profiles.edit'))
     }
-    .width('100%')
-    .height(TOP_BAR)
-    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
