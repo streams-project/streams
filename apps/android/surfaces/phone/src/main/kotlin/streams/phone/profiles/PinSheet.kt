@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -72,9 +76,11 @@ fun PinSheet(
     val count = hello?.takeIf { it.hasLimits() }?.limits
         ?.takeIf { it.hasPinDigits() }?.pinDigits ?: DEFAULT_PIN_DIGITS
     var pin by remember { mutableStateOf("") }
-    // How many notices had been said when this sheet submitted a PIN. The notice slot is app wide,
-    // so a notice is this sheet's answer only once the count has moved past this.
+    // How many notices had been said when this sheet submitted a PIN, until it is answered. The
+    // notice slot is app wide, so a notice is this sheet's answer only once the count has moved
+    // past this.
     var noticesAtSubmit by remember { mutableStateOf<Int?>(null) }
+    var refused by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
     val words = seen.words
 
@@ -84,10 +90,32 @@ fun PinSheet(
 
     LaunchedEffect(pin) {
         if (pin.length == count) {
+            refused = null
             noticesAtSubmit = seen.notices
-            shell.speak(person.takeIf { it.hasLanguage() }?.language)
             shell.act(ActionEnterProfile(profile = person.id, pin = pin))
+        }
+    }
+
+    // The sheet stays until the server has answered: a refusal is said here, and the right PIN
+    // makes this the profile in use.
+    LaunchedEffect(seen.notices, seen.active) {
+        val before = noticesAtSubmit ?: return@LaunchedEffect
+        if (seen.notices > before) {
+            noticesAtSubmit = null
+            pin = ""
+            refused = seen.notice?.takeIf { it.isNotEmpty() } ?: words["error.pin_wrong"].orEmpty()
+        } else if (seen.active == person.id) {
             onDismiss()
+        }
+    }
+
+    // The app speaks the profile's language once it is in, and not for a PIN that was refused. The
+    // page under the sheet may leave with the same answer, so this is asked on the way out.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (noticesAtSubmit != null && shell.seen.value.active == person.id) {
+                shell.speak(person.takeIf { it.hasLanguage() }?.language)
+            }
         }
     }
 
@@ -193,8 +221,7 @@ fun PinSheet(
                 BasicTextField(
                     value = pin,
                     onValueChange = { input ->
-                        val digits = input.filter { it.isDigit() }.take(count)
-                        pin = digits
+                        if (noticesAtSubmit == null) pin = input.filter { it.isDigit() }.take(count)
                     },
                     // This is the PIN control: 1 dp wide and invisible, with the boxes above
                     // standing in for it. Nothing about it can be seen, so without words here a
@@ -208,11 +235,11 @@ fun PinSheet(
                     cursorBrush = SolidColor(Color.Transparent),
                 )
 
-                val said = noticesAtSubmit
-                if (said != null && seen.notices > said) {
+                refused?.let { why ->
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        words["error.pin_wrong"].orEmpty(),
+                        why,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         color = Join,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
