@@ -4,7 +4,7 @@
 // `SettingsRows.swift`, `settings.cpp`). A profile is used on more than one device, so a word of
 // this app's own here would read as nothing on all the others.
 
-import type { Word } from "./keys";
+import type { Word } from "../keys";
 
 /** Subtitles off, as a language: the empty one. */
 export const OFF = "";

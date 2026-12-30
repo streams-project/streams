@@ -9,7 +9,7 @@ import {
   pushedUp,
   styleOf,
   styleText,
-} from "../settings";
+} from "../screens/saved";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "utf8");

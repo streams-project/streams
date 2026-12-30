@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Clock, Stop } from "../ports";
-import { PANEL_ROWS, SPEED_WORKS, Waiting, cueLook, panelPushed, seekSeconds, stillYes } from "../watching";
+import { PANEL_ROWS, SPEED_WORKS, Waiting, cueLook, panelPushed, seekSeconds, stillYes } from "../screens/watching";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Watch.tsx"), "utf8");

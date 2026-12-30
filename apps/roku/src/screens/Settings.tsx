@@ -37,7 +37,7 @@ import {
   styleOf,
   styleText,
   type SubtitleStyle,
-} from "../settings";
+} from "./saved";
 import { KEY, momentWords, say, sayBoth } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";

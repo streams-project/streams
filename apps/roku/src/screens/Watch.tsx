@@ -38,7 +38,7 @@ import {
   skipWindowTargetMs,
 } from "../playback";
 import type { Shell, VideoSurfacePort } from "../ports";
-import { SUBTITLE_YELLOW, styleOf } from "../settings";
+import { SUBTITLE_YELLOW, styleOf } from "./saved";
 import { textWide } from "../type";
 import {
   ENDED_WAIT_MS,
@@ -50,7 +50,7 @@ import {
   panelPushed,
   seekSeconds,
   stillYes,
-} from "../watching";
+} from "./watching";
 import { KEY, fill, number as localizedDigits, say } from "../words";
 import { AgeTicket, Pill, ageTicketWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";

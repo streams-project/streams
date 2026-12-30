@@ -1,8 +1,8 @@
 // What the player screen decides, apart from the drawing, so it is checked without a Roku.
 
-import type { EpisodeRef } from "./contract";
-import type { Stop } from "./ports";
-import { isYellow, type SubtitleStyle } from "./settings";
+import type { EpisodeRef } from "../contract";
+import type { Stop } from "../ports";
+import { isYellow, type SubtitleStyle } from "./saved";
 
 /** How long the controls stay after the last press. (`Watch.kt:83`) */
 export const SHOWN_MS = 3_000;
