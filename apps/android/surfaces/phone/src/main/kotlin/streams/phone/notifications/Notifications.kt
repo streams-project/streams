@@ -1,37 +1,28 @@
 package streams.phone.notifications
 
-import contract.v1.NotificationRead
-import streams.ports.readOrNull
-import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -42,301 +33,195 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import contract.v1.ImageRole
 import contract.v1.NoticeItem
 import contract.v1.NoticeKind
+import contract.v1.NotificationRead
 import contract.v1.Notifications
+import streams.phone.BellArt
+import streams.phone.BottomBar
+import streams.phone.FootFade
+import streams.phone.NavigationRailBar
+import streams.phone.PhoneTokens
+import streams.phone.PageBar
+import streams.phone.PlainProblem
+import streams.phone.QuietInk
+import streams.phone.Say
+import streams.phone.dayInFull
+import streams.phone.phoneBottomBar
+import streams.phone.useNavigationRail
+import streams.phone.word
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.readOrNull
+import streams.ports.text
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.decoration
-import streams.shared.says
-import streams.shared.saysItsWords
-import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Muted
+import streams.shared.PhoneBack as Back
 import streams.shared.Plate
-import streams.shared.R
-import streams.shared.Raised
+import streams.shared.decoration
+import streams.shared.saysItsWords
+import streams.shared.tall
 import streams.shared.titleAddress
+import streams.shared.wide
 
+/** How a read of the notices went: still waiting, answered, refused, or never reached a server. */
+private enum class Feed { WAITING, READ, REFUSED, OFFLINE }
+
+/**
+ * The notices (`Address.NOTIFICATIONS`): a line for each, newest first, with a dot while it is not
+ * read. A tap marks it read and opens its title.
+ */
 @Composable
 fun NotificationsScreen(shell: Shell, seen: Seen) {
-    val words = seen.words
     var items by remember { mutableStateOf<List<NoticeItem>>(emptyList()) }
     var cursor by remember { mutableStateOf<String?>(null) }
-    var hasMore by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
+    var feed by remember { mutableStateOf(Feed.WAITING) }
     var loadingMore by remember { mutableStateOf(false) }
 
-    fun loadPage(c: String?, append: Boolean) {
-        val path = if (c != null) "/v1/notifications?cursor=$c" else "/v1/notifications"
-        shell.ask(path) { status, text ->
-            loading = false
+    fun load(from: String?) {
+        if (from == null) feed = Feed.WAITING else loadingMore = true
+        shell.ask(if (from == null) "/v1/notifications" else "/v1/notifications?cursor=$from") { status, body ->
             loadingMore = false
-            if (status in 200..299) {
-                val parsed = readOrNull { Notifications.parseFrom(text) } ?: return@ask
-                cursor = parsed.takeIf { it.hasCursor() }?.cursor
-                hasMore = parsed.hasMore
-                items = if (append) items + parsed.itemsList else parsed.itemsList
+            val page = if (status in 200..299) readOrNull { Notifications.parseFrom(body) } else null
+            if (page != null) {
+                cursor = page.cursor.takeIf { page.hasMore && page.hasCursor() }
+                items = if (from == null) page.itemsList else items + page.itemsList
+            }
+            if (from == null) {
+                feed = when {
+                    // Someone who may not read them has none.
+                    page != null || status == 401 || status == 403 -> Feed.READ
+                    status == 0 -> Feed.OFFLINE
+                    else -> Feed.REFUSED
+                }
             }
         }
     }
-
-    LaunchedEffect(Unit) {
-        loadPage(null, false)
-    }
-
+    LaunchedEffect(Unit) { load(null) }
     BackHandler { shell.back() }
 
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val listState = rememberLazyListState()
+    val list = rememberLazyListState()
+    val atEnd by remember {
+        derivedStateOf { cursor != null && !loadingMore && (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= items.lastIndex }
+    }
+    LaunchedEffect(atEnd) { if (atEnd) cursor?.let(::load) }
 
-    val shouldLoadMore by remember(listState, hasMore, loadingMore) {
-        derivedStateOf {
-            if (!hasMore || loadingMore || items.isEmpty()) false
-            else {
-                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= items.size - 3
+    fun open(item: NoticeItem) {
+        if (item.unread) {
+            shell.send("POST", "/v1/notifications/read", NotificationRead.newBuilder().setUpTo(item.id).build().toByteArray()) { _, _ ->
+                shell.refreshNotifications()
             }
+            items = items.map { if (it.id == item.id) it.toBuilder().setUnread(false).build() else it }
         }
+        shell.go(titleAddress(item.tile.title))
     }
 
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && cursor != null) {
-            loadingMore = true
-            loadPage(cursor, true)
-        }
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Back)
-            .padding(top = top)
-            .navigationBarsPadding(),
-    ) {
-        val layoutDirection = LocalLayoutDirection.current
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .padding(start = 4.dp)
-                    .size(48.dp)
-                    .clickable(onClick = { shell.back() })
-                    .says(words["common.back"].orEmpty()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(R.drawable.icon_back),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(24.dp),
-                    // icon_back.xml sets android:autoMirrored="true", so Compose mirrors it in RTL.
-                    // Keeping line numbers stable for Sizes.ets citations.
-                    tint = Color.White,
-                )
-            }
-            Text(
-                words["notifications.title"] ?: "Notifications",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-        }
-
-        if (loading && items.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Accent)
-            }
-        } else if (items.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .size(88.dp)
-                            .clip(CircleShape)
-                            .background(Plate)
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        // A picture beside words that already say there is nothing here.
-                        Icon(
-                            painterResource(R.drawable.icon_bell),
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp).decoration(),
-                            tint = Muted,
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        words["notifications.empty"] ?: "No notifications yet.",
-                        color = Muted,
-                        fontSize = 16.sp,
-                    )
+    val rail = useNavigationRail()
+    val page: @Composable (Modifier) -> Unit = { room ->
+        Column(room.statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            PageBar(seen.word("notifications.title"), seen.word("common.back"), { shell.back() })
+            val whole = Modifier.weight(1f).navigationBarsPadding()
+            when {
+                items.isNotEmpty() -> LazyColumn(
+                    Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth(),
+                    state = list,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = if (rail) 24.dp else PhoneTokens.BAR_ROOM),
+                ) {
+                    items(items, key = { it.id }) { NoticeLine(it, seen) { open(it) } }
                 }
+                feed == Feed.WAITING -> WaitingLines(seen.word("say.loading"))
+                feed == Feed.READ -> PlainProblem(seen.word("notifications.empty"), whole, art = { BellArt() })
+                else -> {
+                    val offline = feed == Feed.OFFLINE
+                    PlainProblem(
+                        if (offline) seen.word("problem.offline") else seen.word("problem-failed"),
+                        whole,
+                        help = if (offline) seen.word("problem.offline.help") else "",
+                        action = seen.word("problem.retry"),
+                    ) { load(null) }
+                }
+            }
+        }
+    }
+    val places = phoneBottomBar(shell, seen, activeScreen = "home")
+    Box(Modifier.fillMaxSize().background(Back)) {
+        if (rail) {
+            Row(Modifier.fillMaxSize()) {
+                NavigationRailBar(places)
+                page(Modifier.weight(1f).fillMaxHeight().navigationBarsPadding())
             }
         } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),
-                contentPadding = PaddingValues(vertical = 8.dp),
-            ) {
-                items(items, key = { it.id }) { item ->
-                    NotificationRow(
-                        item = item,
-                        words = words,
-                        onClick = {
-                            if (item.unread) {
-                                shell.send(
-                                    "POST",
-                                    "/v1/notifications/read",
-                                    NotificationRead.newBuilder().setUpTo(item.id).build().toByteArray(),
-                                ) { _, _ ->
-                                    shell.refreshNotifications()
-                                }
-                                items = items.map {
-                                    if (it.id == item.id) it.toBuilder().setUnread(false).build() else it
-                                }
-                            }
-                            shell.go(titleAddress(item.tile.title))
-                        },
-                    )
-                }
-                if (loadingMore) {
-                    item {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Accent)
-                        }
-                    }
-                }
-            }
-            }
+            page(Modifier.fillMaxSize())
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(FootFade).navigationBarsPadding().padding(top = 16.dp, bottom = 9.dp)
+                    .semantics { isTraversalGroup = true; traversalIndex = 1f },
+                contentAlignment = Alignment.Center,
+            ) { BottomBar(places) }
         }
     }
 }
 
+/** What each kind of notice is called. A kind this app does not know has no name to say. */
+private fun kindKey(kind: NoticeKind): String? = when (kind) {
+    NoticeKind.NOTICE_KIND_COMING -> "notification.coming"
+    NoticeKind.NOTICE_KIND_REMINDER_LIVE -> "notification.reminder_live"
+    NoticeKind.NOTICE_KIND_NEW_ARRIVAL -> "notification.new_arrival"
+    NoticeKind.NOTICE_KIND_NEW_SEASON -> "notification.new_season"
+    NoticeKind.NOTICE_KIND_NEW_EPISODE -> "notification.new_episode"
+    else -> null
+}
+
+/** One notice: its dot, the title's wide picture, what happened in bold, to which title, and when. */
 @Composable
-private fun NotificationRow(
-    item: NoticeItem,
-    words: Map<String, String>,
-    onClick: () -> Unit,
-) {
-    val poster = item.tile.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_POSTER }
-    val kindLabel = when (item.kind) {
-        NoticeKind.NOTICE_KIND_COMING -> words["notification.coming"] ?: "Coming Soon"
-        NoticeKind.NOTICE_KIND_REMINDER_LIVE -> words["notification.reminder_live"] ?: "Now Available"
-        NoticeKind.NOTICE_KIND_NEW_ARRIVAL -> words["notification.new_arrival"] ?: "New Arrival"
-        NoticeKind.NOTICE_KIND_NEW_SEASON -> words["notification.new_season"] ?: "New Season"
-        NoticeKind.NOTICE_KIND_NEW_EPISODE -> words["notification.new_episode"] ?: "New Episode"
-        else -> ""
-    }
-
-    val thumbShape = RoundedCornerShape(Corner.CARD.dp)
+private fun NoticeLine(item: NoticeItem, seen: Seen, go: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (item.unread) Plate.copy(alpha = 0.72f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            // The notice draws its kind, the title's name and its date, which is what a reader
-            // wants in that order. Whether it has been read is a dot with no words, so it is said
-            // as the control's state.
-            .saysItsWords(if (item.unread) words["say.unread"].orEmpty() else "")
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clickable(onClick = go)
+            // The dot is the one thing on the line a person listening cannot see at all, so it is
+            // read as the line's state.
+            .saysItsWords(if (item.unread) seen.word("say.unread") else "")
+            .heightIn(min = 88.dp).padding(vertical = 11.dp),
     ) {
-        Box(
-            Modifier
-                .size(72.dp, 104.dp)
-                .clip(thumbShape)
-                .background(Plate)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), thumbShape),
-        ) {
-            Art(
-                url = poster?.url,
-                modifier = Modifier.fillMaxSize(),
-                wide = 72.dp,
-                high = 104.dp,
-                fallbackTitle = item.tile.name,
-                fallbackTextSize = 11.sp,
-            )
+        Box(Modifier.size(19.dp, 62.dp).decoration(), contentAlignment = Alignment.Center) {
+            if (item.unread) Box(Modifier.size(7.dp).background(Accent, CircleShape))
         }
+        Art(
+            wide(item.tile.imagesList) ?: tall(item.tile.imagesList),
+            Modifier.size(110.dp, 62.dp).clip(RoundedCornerShape(Corner.CARD.dp)).background(Plate),
+            wide = 110.dp,
+            high = 62.dp,
+        )
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            kindKey(item.kind)?.let { Say(seen.word(it), 16, weight = FontWeight.Bold) }
+            Say(item.tile.name, 16, ink = QuietInk, most = 2)
+            val day = dayInFull(item.date.text, seen.language)
+            if (day.isNotEmpty()) Say(day, 14, ink = Muted)
+        }
+    }
+}
 
-        Spacer(Modifier.width(16.dp))
-
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (kindLabel.isNotEmpty()) {
-                val isAccentKind = item.kind == NoticeKind.NOTICE_KIND_REMINDER_LIVE || item.kind == NoticeKind.NOTICE_KIND_NEW_ARRIVAL
-                Box(
-                    Modifier
-                        .background(
-                            if (isAccentKind) Accent else Raised,
-                            RoundedCornerShape(Corner.CHIP.dp),
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        kindLabel,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+/** The lines before they arrive: flat plates at their own size, still. */
+@Composable
+private fun WaitingLines(says: String) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().clearAndSetSemantics { contentDescription = says }) {
+        val lines = (maxHeight / 87.dp).toInt() + 1
+        Column(Modifier.padding(start = 12.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.5.dp)) {
+            repeat(lines) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(140.dp, 79.dp).background(Plate, RoundedCornerShape(Corner.CARD.dp)))
+                    Box(Modifier.size(130.dp, 16.dp).background(Plate, RoundedCornerShape(Corner.CARD.dp)))
                 }
-                Spacer(Modifier.height(6.dp))
             }
-
-            Text(
-                item.tile.name,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                item.date.text,
-                color = Muted,
-                fontSize = 13.sp,
-            )
-        }
-
-        if (item.unread) {
-            Spacer(Modifier.width(12.dp))
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .background(Accent, CircleShape)
-                    .decoration(),
-            )
         }
     }
 }
