@@ -577,7 +577,7 @@ export function Help(props: { shell: Shell }) {
                     horizAlign={lineStart(rtl())}
                     vertAlign="center"
                     maxLines={1}
-                    font={scaledFont("small", focused(), scale())}
+                    font={scaledFont("medium", focused(), scale())}
                     color={focused() ? COLOUR.background : COLOUR.text}
                   />
                 </group>
@@ -608,7 +608,7 @@ export function Help(props: { shell: Shell }) {
                       horizAlign={lineStart(rtl())}
                       maxLines={2}
                       wrap={true}
-                      font={scaledFont("small", false, scale())}
+                      font={scaledFont("medium", false, scale())}
                       color={COLOUR.muted}
                     />
                   </group>

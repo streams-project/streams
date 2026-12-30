@@ -16,6 +16,7 @@
 
 import type { AgeMark } from "./contract";
 import { COLOUR } from "./numbers";
+import { textWide } from "./type";
 import { KEY, fill, say } from "./words";
 
 /**
@@ -45,9 +46,18 @@ export const AGE_TICKET = {
   high: Math.round(20 * 1.7),
   minWide: Math.round(20 * 2.4),
   beside: Math.round(20 * 0.85),
+  capWide: 10,
   corner: 2,
   rimShare: 55,
 };
+
+/**
+ * Default profile face plate colour shared across every TV surface (`Face.kt:34`, `Face.swift:36`,
+ * `paint.h:107-110`): `COLOUR.join` for kids profiles, `COLOUR.accent` for all other profiles.
+ */
+export function faceColour(person?: { kids?: boolean } | null): string {
+  return person?.kids === true ? COLOUR.join : COLOUR.accent;
+}
 
 /** Fallback colours when only a raw certificate label arrives without a server-picked tone. */
 export function ageInkOfLabel(label: string): AgeInk {
@@ -181,7 +191,36 @@ export function badgeHigh(): number {
   return BADGE.size + BADGE.down * 2;
 }
 
-// ----------------------------------------------------------------------- Get Help right pane
+/**
+ * How wide a badge plate must be so `SmallBoldSystemFont` (24 px bold on FHD Roku) never clips
+ * short labels like "New" or "#4" or wide glyphs in any of the 18 interface languages.
+ */
+export function badgePlateWide(word: string, scale = "1"): number {
+  const n = Number(scale);
+  const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+  const fontPx = Math.max(BADGE.size, 24);
+  return Math.round(textWide(word, fontPx) * 1.42 * factor) + 14 + BADGE.across * 2;
+}
+
+// ----------------------------------------------------------------------- Settings & Get Help layout
+
+/** Settings layout matching `Settings.kt` and `Settings.swift`: boxless rows, white pill focus. */
+export const SETTINGS_LAYOUT = {
+  headingY: 60,
+  introY: 126,
+  firstLine: 262,
+  railX: 130 - 36, // SUB_EDGE - MENU_WORDS (`Menu.kt:33`)
+  railWide: 480,
+  railRowHigh: 63,
+  railStep: 69, // 63 + 6 gap (`Menu.kt:43`)
+  railWordsX: 36,
+  paneX: 700,
+  paneWide: 1080,
+  rowHigh: 68,
+  rowStep: 78, // `Settings.swift:5`
+  rowInsetX: 32,
+  valueWide: 380,
+} as const;
 
 /** Get Help layout matching `GetHelp.kt` and `GetHelp.swift`: no surface box on the right pane. */
 export const HELP_LAYOUT = {
@@ -189,16 +228,16 @@ export const HELP_LAYOUT = {
   railX: 130 - 36, // SUB_EDGE - MENU_WORDS (`Menu.kt:33`)
   railY: 136,
   railWide: 560,
-  railRowHigh: 64,
-  railStep: 72,
-  railIconX: 36,
+  railRowHigh: 63,
+  railStep: 69, // 63 + 6 gap (`Menu.kt:43`)
+  railIconX: 33,
   railWordsX: 90, // `Menu.kt:42`
   paneX: 720,
   paneY: 136,
   paneWide: 1040,
   hintWide: 900,
-  factHeadToValue: 40,
-  factStep: 102,
+  factHeadToValue: 48, // Android Material 3 48 ref-px line height (`GetHelp.kt:61`)
+  factStep: 118, // 48 head + 48 value + 22 bottom padding (`GetHelp.kt:60-64`)
 } as const;
 
 export type HelpLineId =

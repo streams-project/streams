@@ -55,19 +55,23 @@ export function laidOut(words: string[], size: number, gap: number): { at: numbe
   return { at, wide: words.length === 0 ? 0 : x - gap };
 }
 
+/** The share of its type size a character takes in wrapped body prose (lower-case proportional). */
+const PROSE_PER_CHARACTER = 0.48;
+
 /**
  * About how many lines this text takes when wrapped at `wide`, word by word, capped at `most`. For
- * placing what follows a wrapped label, which a Roku label does not report. Errs the same way
- * `textWide` does: a line too many leaves a gap, a line too few collides.
+ * placing what follows a wrapped label, which a Roku label does not report.
  */
 export function wrappedLines(text: string, size: number, wide: number, most: number): number {
   const words = text.split(/\s+/).filter((w) => w !== "");
   if (words.length === 0) return 0;
+  const proseWide = (s: string): number =>
+    Math.round(s.replace(INVISIBLE, "").length * size * PROSE_PER_CHARACTER);
   let lines = 1;
   let used = 0;
-  const space = textWide(" ", size);
+  const space = proseWide(" ");
   for (const word of words) {
-    const w = textWide(word, size);
+    const w = proseWide(word);
     if (used > 0 && used + space + w > wide) {
       lines += 1;
       used = w;

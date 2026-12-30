@@ -13,18 +13,10 @@ import { GATE_LAYOUT, GateFocus, PIN_KEYS, gateLineText } from "../focus";
 import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE, across, lineStart } from "../numbers";
-import { black, white } from "../parts";
+import { black, faceColour, white } from "../parts";
 import type { Pictures, Shell } from "../ports";
 import { KEY, number as localizedDigits, say } from "../words";
 import { scaledFont, screenRemote } from "./remote";
-
-const AVATAR_SWATCHES = [
-  "0x5f28ebff",
-  "0x2b6cb0ff",
-  "0x2f855aff",
-  "0xb7791fff",
-  "0x9b2c2cff",
-] as const;
 
 export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
   const seen = () => props.shell.seen();
@@ -295,7 +287,7 @@ export function Gate(props: { shell: Shell; pictures?: Pictures | undefined }) {
           const size = entry.focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall;
           const rawX = entry.focused ? GATE_LAYOUT.faceLargeX : GATE_LAYOUT.faceSmallX;
           const faceRadius = Math.round(size * 0.16);
-          const swatch = AVATAR_SWATCHES[entry.index % AVATAR_SWATCHES.length] ?? COLOUR.accent;
+          const swatch = faceColour(entry.person);
           const avatarUrl = pictureOf(entry.person.avatar);
           const kidsWide = Math.round(size * 0.56);
           return (

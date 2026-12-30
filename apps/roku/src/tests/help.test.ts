@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { HELP_LAYOUT, helpPaneOf } from "../parts";
+import { HELP_LAYOUT, SETTINGS_LAYOUT, helpPaneOf } from "../parts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
@@ -70,11 +70,34 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     expect(HELP_LAYOUT.paneY).toBe(136);
     expect(HELP_LAYOUT.paneWide).toBe(1040);
     expect(HELP_LAYOUT.railWide).toBe(560);
+    expect(HELP_LAYOUT.railRowHigh).toBe(63);
+    expect(HELP_LAYOUT.railStep).toBe(69);
+    expect(HELP_LAYOUT.factHeadToValue).toBe(48);
+    expect(HELP_LAYOUT.factStep).toBe(118);
     const src = readFileSync(join(ROOT, "apps/roku/src/screens/Help.tsx"), "utf8");
     const paneIdx = src.indexOf("HELP_LAYOUT.paneX");
     expect(paneIdx).toBeGreaterThan(0);
     const paneSlice = src.slice(paneIdx, paneIdx + 900);
     expect(paneSlice).not.toContain("COLOUR.surface");
     expect(paneSlice).not.toContain("<rectangle");
+  });
+
+  it("matches Android/Apple Settings layout with boxless right rows and shared rail step", () => {
+    expect(SETTINGS_LAYOUT.firstLine).toBe(262);
+    expect(SETTINGS_LAYOUT.railX).toBe(94);
+    expect(SETTINGS_LAYOUT.railWide).toBe(480);
+    expect(SETTINGS_LAYOUT.railRowHigh).toBe(63);
+    expect(SETTINGS_LAYOUT.railStep).toBe(69);
+    expect(SETTINGS_LAYOUT.paneX).toBe(700);
+    expect(SETTINGS_LAYOUT.paneWide).toBe(1080);
+    expect(SETTINGS_LAYOUT.rowStep).toBe(78);
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "utf8");
+    const panelStart = src.indexOf("SETTINGS_LAYOUT.paneX");
+    const confirmStart = src.indexOf("Confirmation dialog");
+    expect(panelStart).toBeGreaterThan(0);
+    expect(confirmStart).toBeGreaterThan(panelStart);
+    const panelSlice = src.slice(panelStart, confirmStart);
+    expect(panelSlice).not.toContain("COLOUR.surface");
+    expect(panelSlice).not.toContain("return COLOUR.raised;");
   });
 });

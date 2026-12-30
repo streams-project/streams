@@ -11,12 +11,14 @@
 // The expected output is derived from `Facts.kt:37-48` and the words in the language file, never
 // from running this code and writing down what it said.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { TitleDetail } from "../contract";
+import { badgeWords } from "../badges";
 import { ageOf, facts, factsWithoutAge, lengthWord } from "../facts";
-import { AGE_INK, ageInkOf, ageInkOfLabel, ageMarkOf } from "../parts";
+import { COLOUR } from "../numbers";
+import { AGE_INK, AGE_TICKET, ageInkOf, ageInkOfLabel, ageMarkOf, badgePlateWide, faceColour } from "../parts";
 
 /** The repository root, four folders up from `apps/roku/src/tests`. */
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -182,5 +184,46 @@ describe("age ticket colours and separation from dotted facts", () => {
     const watchSrc = readFileSync(join(ROOT, "apps/roku/src/screens/Watch.tsx"), "utf8");
     expect(watchSrc).not.toContain("0xeb287fff");
     expect(watchSrc).not.toContain("0xdc1420ff");
+  });
+
+  it("ships notched cinema-ticket cap art and shares default profile face colours with Android/Apple/Xbox", () => {
+    const caps = readdirSync(join(ROOT, "apps/roku/pkg/images/ticket"));
+    for (const file of ["left.png", "right.png", "left-rim.png", "right-rim.png"]) {
+      expect(caps).toContain(file);
+    }
+    expect(AGE_TICKET.capWide).toBe(10);
+    expect(faceColour({ kids: false })).toBe(COLOUR.accent);
+    expect(faceColour({ kids: true })).toBe(COLOUR.join);
+    expect(faceColour(null)).toBe(COLOUR.accent);
+    for (const screen of ["Gate.tsx", "ProfileMenu.tsx", "TopBar.tsx"]) {
+      const src = readFileSync(join(ROOT, "apps/roku/src/screens", screen), "utf8");
+      expect(src).not.toContain("AVATAR_SWATCHES");
+    }
+  });
+
+  it("sizes every badge across all 18 interface languages wide enough for 24 px bold glyphs without clipping", () => {
+    const langs = readdirSync(join(ROOT, "strings")).filter((f) => f.endsWith(".json"));
+    expect(langs.length).toBeGreaterThanOrEqual(18);
+    // Conservative upper bound for 24 px bold glyph advance (~16 px/char for wide/CJK/uppercase)
+    // plus at least 16 px horizontal padding so short labels ("New", "#4") never truncate to "...".
+    for (const file of langs) {
+      const book = JSON.parse(readFileSync(join(ROOT, "strings", file), "utf8")) as Record<string, string>;
+      const words = badgeWords(
+        [
+          { kind: "new" },
+          { kind: "ranked", rank: 4 },
+          { kind: "ranked", rank: 10 },
+          { kind: "new_episodes" },
+          { kind: "coming_soon" },
+        ],
+        book,
+      );
+      for (const word of words) {
+        const visibleChars = word.replace(/[⁦-⁩‎‏]/g, "").length;
+        expect(badgePlateWide(word)).toBeGreaterThanOrEqual(Math.ceil(visibleChars * 16) + 20);
+      }
+    }
+    expect(badgePlateWide("New")).toBeGreaterThanOrEqual(80);
+    expect(badgePlateWide("#4")).toBeGreaterThanOrEqual(64);
   });
 });
