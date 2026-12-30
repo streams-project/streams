@@ -55,6 +55,7 @@ impl NavItem {
     /// Whether this is one of the genre pages of `page`, which is Films or Series. The first word of
     /// a genre page's id says what it holds, and `kids.` holds both.
     #[must_use]
+    #[inline]
     pub fn is_genre_of(&self, page: ScreenName) -> bool {
         let held = self
             .genre
@@ -72,6 +73,7 @@ impl NavItem {
     /// The entry whose name stands over the page of this screen: Films, Series, or one genre. The
     /// other pages have nothing over them.
     #[must_use]
+    #[inline]
     pub fn over<'a>(nav: &'a [Self], screen: ScreenName, genre: Option<&str>) -> Option<&'a Self> {
         nav.iter().find(|item| {
             item.screen == screen
