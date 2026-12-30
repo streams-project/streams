@@ -99,7 +99,7 @@ import streams.shared.tall
 import streams.shared.wide
 
 /** How long each title stands behind the first page, and how long one takes to become the next. */
-private const val STANDS_MS = 4_400
+private const val STANDS_MS = 4400
 private const val TURNS_MS = 500
 
 private val DoorShade = Brush.verticalGradient(
