@@ -215,6 +215,8 @@ public:
     // Appends `a` + `b` into the string arena without heap allocation.
     Span internJoin(std::string_view a, std::string_view b);
     Span internJoin3(std::string_view a, std::string_view b, std::string_view c);
+    // Replaces `{hole}` in `pattern` with `value` inside the string arena without heap allocation.
+    Span internFill(std::string_view pattern, std::string_view hole, std::string_view value);
 
     void fillRect(Rect r, float radius, std::uint32_t color, Role role = Role::None,
                   std::int32_t index = -1, bool focused = false);

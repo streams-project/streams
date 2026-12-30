@@ -144,6 +144,12 @@ Span Frame::internJoin3(std::string_view a, std::string_view b, std::string_view
     return {off, static_cast<std::uint32_t>(a.size() + b.size() + c.size())};
 }
 
+Span Frame::internFill(std::string_view pattern, std::string_view hole, std::string_view value) {
+    std::size_t pos = pattern.find(hole);
+    if (pos == std::string_view::npos) return intern(pattern);
+    return internJoin3(pattern.substr(0, pos), value, pattern.substr(pos + hole.size()));
+}
+
 void Frame::fillRect(Rect r, float radius, std::uint32_t color, Role role, std::int32_t index,
                      bool focused) {
     if (r.empty() || (color >> 24) == 0) return;

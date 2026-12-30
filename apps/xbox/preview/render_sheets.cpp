@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "../scene/browse_scene.h"
 #include "../scene/door_scene.h"
 #include "../scene/gate_scene.h"
 #include "../scene/parts.h"
@@ -165,6 +166,94 @@ int main(int argc, char **argv) {
         buildGateScene(frame, {&gate, nullptr, {}}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "03b-gate-edit", "",
                        "03b · Profile Gate — Edit Profile");
+    }
+
+    // 5. Browse — Home Hero, Open Row, Profile Menu
+    {
+        streams::place::Feed feed;
+        feed.has_who = true;
+        feed.who.name = "Test";
+        feed.has_bell = true;
+        feed.unread = 0;
+        feed.active = 0;
+        feed.server = "http://127.0.0.1:18080";
+        feed.tabs = {{"Home", "home"},           {"Series", "series"}, {"Films", "films"},
+                     {"New & Popular", "new"},   {"Games", "games"},   {"My Streams", "list"}};
+        feed.has_hero = true;
+        feed.hero.key = "mv:hero";
+        feed.hero.name = "Copsun Lanbel";
+
+        streams::place::Feed::Row r0;
+        r0.id = "picked";
+        r0.title = "Drama Evenings";
+        r0.kind = "row";
+        for (const char *n : {"Coptor Orchfel", "Quilin Complom", "Amvex Compjar", "Vellin Compbel",
+                              "Norric Orchcot", "Pappen Meadjar"}) {
+            streams::place::Feed::Card c;
+            c.key = std::string("mv:") + n;
+            c.name = n;
+            r0.cards.push_back(c);
+        }
+        feed.rows.push_back(r0);
+
+        streams::place::Feed::Row r1;
+        r1.id = "comedy";
+        r1.title = "Comedy Evenings";
+        r1.kind = "row";
+        for (int i = 0; i < 6; ++i) {
+            streams::place::Feed::Card c;
+            c.key = "mv:c" + std::to_string(i);
+            c.name = "Comedy " + std::to_string(i + 1);
+            r1.cards.push_back(c);
+        }
+        feed.rows.push_back(r1);
+
+        streams::place::Place place(feed, 0);
+
+        BrowseStory hero_story;
+        hero_story.overview =
+            "An invented story about Copsun Lanbel that only exists for tests of this server.";
+        hero_story.genre = "History";
+        hero_story.year = 1980;
+        hero_story.runtime_min = 100;
+        hero_story.age_label = "12+";
+        hero_story.age_tone = "teen";
+
+        frame.reset();
+        buildBrowseScene(frame, {&place, &hero_story, 320, 0, nullptr, nullptr}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "04-browse-home", "gtv-04-home.png",
+                       "04 · Browse — Home Hero");
+
+        // Open Row view
+        feed.rows[0].title = "Picked for You Today";
+        place.arrived(feed);
+        place.press(streams::remote::Word::Down);
+        BrowseStory row_story;
+        row_story.overview =
+            "An invented story about Coptor Orchfel that only exists for tests of this server.";
+        row_story.genre = "Romance";
+        row_story.year = 1986;
+        row_story.runtime_min = 45;
+        row_story.age_label = "TV-14";
+        row_story.age_tone = "teen";
+        frame.reset();
+        buildBrowseScene(frame, {&place, &row_story, 320, 0, nullptr, nullptr}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "04b-browse-row", "gtv-after-browse-row.png",
+                       "04b · Browse — Open Row");
+
+        // Profile Menu overlay over Hero
+        place.press(streams::remote::Word::Up);
+        streams::gate::Person cur{"p2", "Kids", "", true, false, "en", false, ""};
+        std::vector<streams::gate::Person> all = {
+            cur,
+            {"p1", "Test", "", false, false, "en", true, ""},
+        };
+        streams::gate::ProfileMenu menu(cur, all, true);
+        menu.press(streams::remote::Word::Down);
+        frame.reset();
+        buildBrowseScene(frame, {&place, &hero_story, 320, 0, &menu, &cur}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "04c-browse-profile-menu", "gtv-10-settings.png",
+                       "04c · Browse — Profile Menu Overlay");
     }
 
     return 0;
