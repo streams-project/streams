@@ -9,11 +9,14 @@ import android.graphics.Shader
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -609,7 +612,7 @@ class Dec27AdaptiveAndFlowsTest {
     )
 
     private class RecordingShell(
-        private val base: Showing,
+        val base: Showing,
     ) : Shell by base {
         val sent = mutableListOf<SentCall>()
         val went: MutableList<String> get() = base.went
@@ -658,17 +661,36 @@ class Dec27AdaptiveAndFlowsTest {
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("error.device_decided")).assertIsDisplayed()
 
-        // Second attempt (deny) succeeds and transitions to Done state, then Back returns cleanly.
+        // Second attempt succeeds: the page says so, and Back from it returns cleanly.
+        compose.onNodeWithText(words.getValue("common.done")).performClick()
+        compose.runOnIdle { shell.sent.last { it.path == "/v1/auth/device/approve" }.reply(200, ByteArray(0)) }
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("common.done")).assertIsDisplayed()
+        compose.onNodeWithText("ABCD-1234").assertDoesNotExist()
+        compose.onNodeWithText(words.getValue("common.back")).performClick()
+        assertEquals(listOf("back"), shell.went)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
+    fun `saying no to a television leaves the page once the server has heard it`() {
+        val seen = homeSeen().copy(
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_ACTIVATE).setCode("abcd-1234").build(),
+        )
+        val shell = RecordingShell(Showing(seen))
+        thisRun.finish()
+        compose.setContent { Root(shell, tv = false) }
+        compose.waitForIdle()
+
         compose.onNodeWithText(words.getValue("common.cancel")).performClick()
         compose.runOnIdle {
             val req = shell.sent.last { it.path == "/v1/auth/device/deny" }
             assertEquals("POST", req.method)
             assertEquals("ABCD-1234", DeviceDecision.parseFrom(req.body).userCode)
+            assertEquals("nothing is left before the answer", emptyList<String>(), shell.went)
             req.reply(200, ByteArray(0))
         }
         compose.waitForIdle()
-        compose.onNodeWithText(words.getValue("common.done")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("common.back")).performClick()
         assertEquals(listOf("back"), shell.went)
     }
 
@@ -682,7 +704,10 @@ class Dec27AdaptiveAndFlowsTest {
             route = RouteTarget.newBuilder().setTarget(Target.TARGET_SIGN_IN).build(),
         )
         val shell = RecordingShell(Showing(seen))
-        compose.setContent { Brand { SignIn(shell, seen) } }
+        compose.setContent {
+            val now by shell.seen.collectAsState()
+            Brand { SignIn(shell, now) }
+        }
         compose.waitForIdle()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         savePng("dec27-phone-signin-password-411x914.png")
@@ -694,21 +719,29 @@ class Dec27AdaptiveAndFlowsTest {
         assertEquals(ActionSignIn("viewer@streams.local", "correct-horse-9"), shell.acted.last())
 
         // 2. Email-code mode emits ActionSendCode then ActionSignInCode.
-        compose.onNodeWithText(words.getValue("signin.code.send")).performScrollTo().performClick()
+        compose.onNodeWithText(words.getValue("signin.use_code")).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("signin.code.send")).performClick()
         assertEquals(ActionSendCode("viewer@streams.local"), shell.acted.last())
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("signin.code")).assertDoesNotExist()
+        // The core says the mail has gone out; only then is there a code to type.
+        shell.base.show(seen.copy(account = codeSent(resendIn = 0)))
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("signin.code")).performTextInput("482910")
         compose.onAllNodesWithText(words.getValue("door.sign_in"))[1].performClick()
         assertEquals(ActionSignInCode("viewer@streams.local", "482910"), shell.acted.last())
 
         // 3. Sign-Up mode sends SignUp proto to /v1/auth/signup and shows join_done on 200.
+        compose.onNodeWithText(words.getValue("signin.use_password")).performScrollTo().performClick()
+        compose.waitForIdle()
         compose.onNodeWithText(words.getValue("door.join")).performScrollTo().performClick()
         compose.waitForIdle()
         savePng("dec27-phone-signin-signup-411x914.png")
         compose.onNodeWithText(words.getValue("profile.name")).performTextInput("Ibrahim")
-        compose.onAllNodesWithText(words.getValue("door.join"))[1].performClick()
+        // A password typed for another way in is not carried into this one.
+        compose.onNodeWithText(words.getValue("signin.password")).performTextInput("correct-horse-9")
+        compose.onAllNodesWithText(words.getValue("door.join")).onLast().performScrollTo().performClick()
         compose.runOnIdle {
             val req = shell.sent.last { it.path == "/v1/auth/signup" }
             val body = SignUp.parseFrom(req.body)
@@ -723,7 +756,7 @@ class Dec27AdaptiveAndFlowsTest {
         // 4. Recovery mode posts RecoveryStart then RecoveryFinish and returns to password mode.
         compose.onNodeWithText(words.getValue("signin.forgot")).performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(words.getValue("common.next")).performClick()
+        compose.onNodeWithText(words.getValue("recover.send")).performClick()
         compose.runOnIdle {
             val req = shell.sent.last { it.path == "/v1/auth/recovery/start" }
             assertEquals("viewer@streams.local", RecoveryStart.parseFrom(req.body).email)
@@ -732,7 +765,7 @@ class Dec27AdaptiveAndFlowsTest {
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("signin.code")).performTextInput("991122")
         compose.onNodeWithText(words.getValue("signin.new_password")).performTextInput("new-secret-88")
-        compose.onAllNodesWithText(words.getValue("signin.reset_password"))[1].performClick()
+        compose.onAllNodesWithText(words.getValue("signin.reset_password")).onLast().performScrollTo().performClick()
         compose.runOnIdle {
             val req = shell.sent.last { it.path == "/v1/auth/recovery/finish" }
             val body = RecoveryFinish.parseFrom(req.body)
@@ -742,7 +775,10 @@ class Dec27AdaptiveAndFlowsTest {
             req.reply(200, ByteArray(0))
         }
         compose.waitForIdle()
-        compose.onNodeWithText(words.getValue("common.done")).assertIsDisplayed()
+
+        // Back in password mode with the new password in hand: one press signs in with it.
+        compose.onAllNodesWithText(words.getValue("door.sign_in")).onLast().performClick()
+        assertEquals(ActionSignIn("viewer@streams.local", "new-secret-88"), shell.acted.last())
 
         // Back from Password mode calls shell.back().
         compose.onNodeWithContentDescription(words.getValue("common.back")).performClick()

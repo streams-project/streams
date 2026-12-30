@@ -84,6 +84,9 @@ class SpokenTest {
      * shared), and 93, 97 or 101 counting matching lines with `rg` depending on whether the two
      * helper definition files and `sayBoth` are included. The order is right and the exact number
      * is method-dependent, so the method is recorded here rather than the number quoted.
+     *
+     * On 2026-12-30 the help and the notices gave up controls of their own for the shared ones in
+     * `parts/`, which say their words once for every page that uses them.
      */
     @Test
     fun `every screen that spoke still speaks`() {
@@ -93,7 +96,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(168, census.values.sum())
+        assertEquals(177, census.values.sum())
     }
 
     /**
@@ -163,13 +166,20 @@ class SpokenTest {
             "browse/Rows.kt" to 10,
             "door/Doors.kt" to 4,
             "downloads/Downloads.kt" to 9,
-            "help/Help.kt" to 5,
+            "help/Help.kt" to 1,
+            "help/Network.kt" to 1,
             "help/Problem.kt" to 1,
+            "help/Reading.kt" to 1,
             "mine/Mine.kt" to 14,
             "mine/ShelfArtwork.kt" to 1,
-            "notifications/Notifications.kt" to 4,
+            "notifications/Notifications.kt" to 2,
+            "parts/BellArt.kt" to 1,
             "parts/BottomBar.kt" to 1,
+            "parts/Lines.kt" to 2,
+            "parts/Page.kt" to 8,
+            "parts/PageBar.kt" to 1,
             "parts/Sheet.kt" to 2,
+            "parts/Typed.kt" to 1,
             "profiles/AddProfile.kt" to 5,
             "profiles/EditProfile.kt" to 32,
             "profiles/GateGrid.kt" to 5,
