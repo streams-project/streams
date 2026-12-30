@@ -60,9 +60,8 @@ const val LOST_AFTER_MS: Long = 2 * (WAIT_AT_MOST * 1000).toLong()
  * So this screen is built to say something anyway. The server's address is the viewer's own data,
  * not an interface word, so it is there whether the strings arrived or not, and it is drawn and
  * read aloud. A reader is handed the address and lands on a focusable control; when the strings did
- * arrive it is handed a sentence and a named button as well. What it cannot do with no strings is
- * explain *what* to press, and no amount of work inside this surface can fix that: the fix is for
- * the app to carry words it did not have to ask the server for.
+ * arrive it is handed a sentence and a named button as well. Until any
+ * have, the few words the app carries inside it are read (`strings/built-in.txt`).
  */
 @Composable
 fun Reaching(shell: Shell, seen: Seen) {
@@ -78,7 +77,8 @@ fun Reaching(shell: Shell, seen: Seen) {
 @Composable
 fun Lost(shell: Shell, seen: Seen) {
     val words = seen.words
-    val trouble = words["error.no_server"]
+    // The words the app carries inside it are for a start before any have come.
+    val trouble = words["error.no_server"]?.takeIf { it.isNotEmpty() } ?: seen.offlineWords["error.no_server"]
     val again = words["say.try_again"]?.takeIf { it.isNotEmpty() } ?: seen.offlineWords["problem.retry"]
     // What the remote is on, said when the screen opens and again whenever it changes. The address
     // is last and never missing, so this is never the empty string -- an empty `says` leaves the

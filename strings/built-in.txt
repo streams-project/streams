@@ -1,4 +1,4 @@
-# The words a phone app carries inside it, for a start with no connection to the server. One key to a line.
+# The words an app carries inside it, for a start with no connection to the server. One key to a line.
 common.back
 common.cancel
 common.done
@@ -19,6 +19,7 @@ downloads.title
 downloads.used
 downloads.waiting_connection
 downloads.waiting_wifi
+error.no_server
 player.delete_download
 player.download_failed
 player.downloaded

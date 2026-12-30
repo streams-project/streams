@@ -2,8 +2,7 @@
 //
 // The hard case is not the sentence. It is that this screen may have no words at all: every word
 // this app draws arrives from `GET /v1/strings/{lang}`, so a device that cannot reach its server
-// has no vocabulary to say so with. `error.no_server` and `say.try_again` exist in all eighteen
-// languages (`src/tests/words.test.ts` holds that) and none of them is on the device.
+// has only the two the app carries inside it (`src/built-in.ts`), and none in a language it lacks.
 //
 // So the cases below are mostly the empty ones, and the rule they hold is `Lost.kt:114-115`: the
 // address is the one thing on the screen that did not have to be fetched to be known, it is last,
@@ -13,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { lostSays, lostTrouble, tryAgainWord } from "../lost";
+import { lostSays, lostTrouble, lostWords, tryAgainWord } from "../lost";
 import { KEY } from "../words";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -77,6 +76,24 @@ describe("what a person is handed when they did not", () => {
     const said = lostSays({}, ADDRESS);
     expect(said.indexOf("\n")).toBe(-1);
     expect(said).toBe(ADDRESS);
+  });
+});
+
+describe("the words the app carries inside it", () => {
+  it("are said until the server has sent any, in the language last heard or in English", () => {
+    const words = lostWords({}, "");
+    expect(lostSays(words, ADDRESS).split("\n")).toEqual([
+      ENGLISH[KEY.errorNoServer],
+      ENGLISH[KEY.problemRetry],
+      ADDRESS,
+    ]);
+    expect(lostTrouble(lostWords({}, "ar"))).toBe(ARABIC[KEY.errorNoServer]);
+    expect(lostTrouble(lostWords({}, "ar-EG"))).toBe(ARABIC[KEY.errorNoServer]);
+  });
+
+  it("and give way to the server's", () => {
+    expect(tryAgainWord(lostWords(ENGLISH, "ar"))).toBe(ENGLISH[KEY.sayTryAgain]);
+    expect(lostTrouble(lostWords(ENGLISH, "ar"))).toBe(ENGLISH[KEY.errorNoServer]);
   });
 });
 

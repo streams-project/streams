@@ -11,7 +11,7 @@
 
 import { Show } from "@roku-sdk/solid";
 
-import { lostSays, lostTrouble, tryAgainWord } from "../lost";
+import { lostSays, lostTrouble, lostWords, tryAgainWord } from "../lost";
 import {
   COLOUR,
   ROUND,
@@ -25,6 +25,7 @@ import { scaledFont, screenRemote } from "./remote";
 
 export function Lost(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
+  const words = () => lostWords(seen().words, seen().language);
   // The address, always: it is the one thing on this screen that did not have to be fetched to be
   // known. A run that was given an address this app refused has `refused` instead (`src/host.ts`).
   const address = () => (seen().server !== "" ? seen().server : seen().refused);
@@ -36,19 +37,19 @@ export function Lost(props: { shell: Shell }) {
       return true;
     },
     rtl: () => seen().rtl,
-    says: () => lostSays(seen().words, address()),
+    says: () => lostSays(words(), address()),
   });
 
   const left = Math.round((SCREEN_WIDE - LOST_LAYOUT.bodyWide) / 2);
   const buttonLeft = Math.round((SCREEN_WIDE - LOST_LAYOUT.buttonWide) / 2);
-  const scale = () => seen().words[KEY.textScale] ?? "1";
+  const scale = () => words()[KEY.textScale] ?? "1";
 
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-      <Show when={lostTrouble(seen().words) !== ""}>
+      <Show when={lostTrouble(words()) !== ""}>
         <label
-          text={lostTrouble(seen().words)}
+          text={lostTrouble(words())}
           translation={[left, LOST_LAYOUT.troubleY]}
           width={LOST_LAYOUT.bodyWide}
           horizAlign="center"
@@ -74,9 +75,9 @@ export function Lost(props: { shell: Shell }) {
         color={COLOUR.text}
         effect={<effect borderRadius={ROUND.button(PILL.high)} />}
       />
-      <Show when={tryAgainWord(seen().words) !== ""}>
+      <Show when={tryAgainWord(words()) !== ""}>
         <label
-          text={tryAgainWord(seen().words)}
+          text={tryAgainWord(words())}
           translation={[buttonLeft, LOST_LAYOUT.buttonY]}
           width={LOST_LAYOUT.buttonWide}
           height={PILL.high}

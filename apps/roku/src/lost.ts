@@ -6,12 +6,11 @@
 // force-stop and cold start (`Lost.kt:39-42`). There was no number to be too long or too short,
 // because nothing was ever drawn.
 //
-// **This family has the same hole, and one more of its own.** Every word this app draws arrives
-// from `GET /v1/strings/{lang}`, so an app that cannot reach its server has no vocabulary at all:
-// `error.no_server` and `say.try_again` exist in all eighteen languages and none of them is on
-// the device. The hole Roku adds is at the other end of the run: this family has no address
-// screen (`src/door.ts`), so a device that was never handed an address has no server to name
-// either, and `src/host.ts` leaves `refused` holding the address it would not take.
+// **This family had the same hole, closed on 2026-12-30 by `built-in.ts`, and has one more of its
+// own.** Every other word this app draws arrives from `GET /v1/strings/{lang}`. The hole Roku adds is
+// at the other end of the run: this family has no address screen (`src/door.ts`), so a device that
+// was never handed an address has no server to name either, and `src/host.ts` leaves `refused`
+// holding the address it would not take.
 //
 // So the rule this file carries is the one `Lost.kt:114-115` found: the address is the one thing
 // on the screen that did not have to be fetched to be known, and with no strings it is the whole
@@ -19,7 +18,17 @@
 // the sentence from being empty - an empty sentence leaves the only focusable node on the screen
 // unnamed.
 
+import { BUILT_IN_WORDS } from "./built-in";
 import { KEY, say, sayBoth } from "./words";
+
+/**
+ * The words this screen reads: the ones the server sent, and until any have come the two the app
+ * carries inside it, in the language last heard or English. (`Lost.kt`, `offlineWords`)
+ */
+export function lostWords(words: Record<string, string>, language: string): Record<string, string> {
+  const carried = BUILT_IN_WORDS[language] ?? BUILT_IN_WORDS[language.slice(0, 2)] ?? BUILT_IN_WORDS["en"] ?? {};
+  return { ...carried, ...words };
+}
 
 /**
  * What the remote is on, said when the screen opens and again whenever it changes.
@@ -28,7 +37,7 @@ import { KEY, say, sayBoth } from "./words";
  * (`Lost.kt:83-86`)
  */
 export function lostSays(words: Record<string, string>, server: string): string {
-  return sayBoth(sayBoth(say(words, KEY.errorNoServer), say(words, KEY.sayTryAgain)), server);
+  return sayBoth(sayBoth(say(words, KEY.errorNoServer), tryAgainWord(words)), server);
 }
 
 /**
@@ -40,7 +49,7 @@ export function lostSays(words: Record<string, string>, server: string): string 
  * the words did not arrive. (`Lost.kt:123-126`)
  */
 export function tryAgainWord(words: Record<string, string>): string {
-  return say(words, KEY.sayTryAgain);
+  return say(words, KEY.sayTryAgain) || say(words, KEY.problemRetry);
 }
 
 /**

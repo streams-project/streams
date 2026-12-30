@@ -319,7 +319,7 @@ write(
     + "}\n",
 )
 
-# The words the phone carries inside it, for a start with no connection (strings/built-in.txt).
+# The words an app carries inside it, for a start with no connection (strings/built-in.txt).
 built_in = [
     line.strip()
     for line in (ROOT / "strings/built-in.txt").read_text("utf-8").splitlines()
@@ -329,14 +329,16 @@ languages = {}
 for path in sorted((ROOT / "strings").glob("*.json")):
     texts = json.loads(path.read_text("utf-8"))
     languages[path.stem] = {key: texts[key] for key in built_in if isinstance(texts.get(key), str)}
+# Where it was until 2026-12-30: a copy left there would be read instead of this one.
+(HERE / "Sources/SurfacesPhone/app/BuiltInWords.swift").unlink(missing_ok=True)
 write(
-    HERE / "Sources/SurfacesPhone/app/BuiltInWords.swift",
+    HERE / "Sources/SurfacesShared/BuiltInWords.swift",
     "// Generated from strings/ by write-brand.py. Do not commit.\n"
     "import Foundation\n\n"
     "/// The words the app has with no connection, for each language of `strings/`.\n"
-    "enum BuiltInWords {\n"
+    "public enum BuiltInWords {\n"
     "    /// The words of this language, or of the device's when none is known yet.\n"
-    "    static func of(_ language: String) -> [String: String] {\n"
+    "    public static func of(_ language: String) -> [String: String] {\n"
     "        let wanted = language.isEmpty ? Locale.current.language.languageCode?.identifier ?? \"en\" : language\n"
     "        return all[wanted] ?? all[String(wanted.prefix(2))] ?? all[\"en\"] ?? [:]\n"
     "    }\n\n"

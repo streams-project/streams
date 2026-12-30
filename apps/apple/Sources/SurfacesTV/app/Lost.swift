@@ -1,4 +1,5 @@
 import Ports
+import SurfacesShared
 import SwiftUI
 
 /// How long the television waits for its server before saying it cannot reach it (`Lost.kt:46`:
@@ -40,10 +41,10 @@ public struct Lost: View {
     }
 
     public var body: some View {
-        let words = seen.words
+        // The words the app carries inside it are for a start before any have come.
+        let words = BuiltInWords.of(seen.language).merging(seen.words.filter { !$0.value.isEmpty }) { _, sent in sent }
         let trouble = words["error.no_server"]
-        let again = (words["say.try_again"].flatMap { $0.isEmpty ? nil : $0 })
-            ?? (words["problem.retry"].flatMap { $0.isEmpty ? nil : $0 })
+        let again = words["say.try_again"] ?? words["problem.retry"]
         let saying = sayBoth(sayBoth(trouble, again), seen.server)
         return ZStack {
             Back
@@ -62,15 +63,9 @@ public struct Lost: View {
                     .multilineTextAlignment(.center)
                     .frame(width: 1100.ref)
                     .padding(.top, 24.ref)
-                // The words come from the server, so this screen may have none. An arrow round is
-                // drawn then, because a button with nothing in it says nothing.
-                Group {
-                    if let again {
-                        Text(again).brand(32, 700).foregroundStyle(Back)
-                    } else {
-                        Icon("icon_restart", 40, tint: Back)
-                    }
-                }
+                Text(again ?? "")
+                    .brand(32, 700)
+                    .foregroundStyle(Back)
                     .padding(.horizontal, 56.ref)
                     .padding(.vertical, 20.ref)
                     .background(Color.white, in: Capsule())

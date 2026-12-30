@@ -146,19 +146,18 @@ class NoServerHeardTest {
     }
 
     @Test
-    fun `offline retry button falls back to bundled offlineWords when server strings never arrived`() {
+    fun `the words the app carries are said when none came from the server`() {
         compose.mainClock.autoAdvance = false
         val seen = Seen(
             server = ADDRESS,
             words = emptyMap(),
-            offlineWords = mapOf("problem.retry" to book.getValue("problem.retry")),
+            offlineWords = File(repoRoot(), "strings/built-in.txt").readLines().mapNotNull { key -> book[key]?.let { key to it } }.toMap(),
         )
         compose.setContent { Lost(Watching(seen), seen) }
         val heard = heard()
-        assertTrue(
-            "Lost screen should surface bundled problem.retry when words are empty, got: $heard",
-            heard.any { it.label.contains(book.getValue("problem.retry")) },
-        )
+        for (key in listOf("error.no_server", "problem.retry")) {
+            assertTrue("$key is not said: $heard", heard.any { it.label.contains(book.getValue(key)) })
+        }
     }
 
     /** The centre of a remote's ring, pressed down: this surface acts on key down. */

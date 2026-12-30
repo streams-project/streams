@@ -11,10 +11,14 @@ What this reads, and it is the whole of it:
                 -- the English names the page builder makes, written by the row_names test in
                 server-pages -- with no blank left standing in for one
 
+  built in      `strings/built-in.txt` names words that exist, and the two apps that carry those words
+                as a committed file (Harmony and Roku) carry the ones `strings/` has today. Run with
+                `--write` to write both files again
+
 What it does NOT read, written down because two separate agents on 2026-11-13 each believed one of
 these was already here and built on it:
 
-  * **No source file is opened.** Not a `.kt`, `.swift`, `.rs`, `.ets`, `.ts` or `.java`. An
+  * **No other source file is opened.** Not a `.kt`, `.swift`, `.rs`, `.ets`, `.ts` or `.java`. An
     English sentence typed straight into a screen is invisible here: this compares one JSON file
     against another and nothing else. The families that have such a guard each wrote their own --
     `touch_check.py` holds the HarmonyOS surface to it, `check_roku.py` the Roku one -- and the
@@ -43,6 +47,31 @@ def placeholders(text: str) -> set[str]:
     return set(PLACEHOLDER_RE.findall(text))
 
 
+# The Roku draws only the screen for a server that cannot be reached with these.
+ROKU_KEYS = ("error.no_server", "problem.retry")
+
+
+def built_in_files(root: Path) -> dict[Path, str]:
+    """The files that carry the built-in words inside an app, each with what it should hold."""
+    keys = [
+        line.strip()
+        for line in (root / "strings/built-in.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    said = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in sorted((root / "strings").glob("*.json"))}
+
+    def table(wanted) -> str:
+        words = {lang: {key: texts[key] for key in wanted if key in texts} for lang, texts in said.items()}
+        return json.dumps(words, ensure_ascii=False, indent=2)
+
+    head = "// Written from strings/ by platform/tools/check_strings.py --write. Do not edit.\n"
+    name = "export const BUILT_IN_WORDS: Record<string, Record<string, string>> = "
+    return {
+        root / "apps/harmony/core/BuiltInWords.ts": f"{head}{name}{table(sorted(keys))};\n",
+        root / "apps/roku/src/built-in.ts": f"{head}{name}{table(ROKU_KEYS)};\n",
+    }
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[2]
     strings_dir = root / "strings"
@@ -59,6 +88,13 @@ def main() -> int:
     for key in (strings_dir / "built-in.txt").read_text(encoding="utf-8").splitlines():
         if key.strip() and not key.startswith("#") and key.strip() not in en_data:
             print(f"built-in.txt names {key.strip()}, which en.json does not have")
+            failed = True
+
+    for path, wanted in built_in_files(root).items():
+        if "--write" in sys.argv[1:]:
+            path.write_text(wanted, encoding="utf-8")
+        elif not path.is_file() or path.read_text(encoding="utf-8") != wanted:
+            print(f"{path.relative_to(root)} is not what strings/ says: run {Path(__file__).name} --write")
             failed = True
 
     for path in sorted(strings_dir.glob("*.json")):

@@ -136,7 +136,7 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     expect(LOST_LAYOUT.addressY - LOST_LAYOUT.troubleY).toBeGreaterThanOrEqual(120);
     expect(LOST_LAYOUT.buttonY - LOST_LAYOUT.addressY).toBeGreaterThanOrEqual(60);
     const src = readFileSync(join(ROOT, "apps/roku/src/screens/Lost.tsx"), "utf8");
-    const troubleIdx = src.indexOf("text={lostTrouble(seen().words)}");
+    const troubleIdx = src.indexOf("text={lostTrouble(words())}");
     expect(troubleIdx).toBeGreaterThan(0);
     const troubleTag = src.slice(troubleIdx, troubleIdx + 300);
     expect(troubleTag).toContain("wrap={true}");
