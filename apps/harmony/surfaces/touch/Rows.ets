@@ -15,7 +15,7 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { Section, SectionKind, Tile } from '../../contract/contract';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Depth } from './Paging';
-import { ContinueCard, RankedTileCard, rankOf, TileCard } from './Tiles';
+import { ContinueCard, LikedTileCard, RankedTileCard, rankOf, TileCard } from './Tiles';
 import { Art } from './Pictures';
 import { tall } from './Pick';
 import { warm } from './Pictures';
@@ -24,9 +24,10 @@ import { SKIP_ALL } from './Heard';
 import { BACK, brandFont, CORNER_CARD, INK, RAISED } from './Theme';
 import { ICON_BACK, ICON_ONWARD } from './Icons';
 import {
-  BAR_BOX, BAR_ICON, CONTINUE_HIGH, CONTINUE_STRIP_HIGH, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP,
-  GRID_EDGE_HIGH, GRID_TITLE_TYPE, ROW_GAP, ROW_NAME_GAP, ROW_NAME_HIGH, ROW_NAME_TYPE,
-  ROW_OPENS_PAST, ROW_START, TILE_GAP, TILE_HIGH, TILE_WIDE, WARM_AHEAD,
+  BAR_BOX, BAR_ICON, CONTINUE_HIGH, CONTINUE_PROGRESS_PAD_TOP, CONTINUE_STRIP_HIGH, GRID_ACROSS,
+  GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE, LIKED_SHARE_HIGH, PROGRESS_HIGH, ROW_GAP,
+  ROW_NAME_GAP, ROW_NAME_HIGH, ROW_NAME_TYPE, ROW_OPENS_PAST, ROW_SEE_ALL_GAP, ROW_SEE_ALL_ICON,
+  ROW_SEE_ALL_TYPE, ROW_START, TILE_GAP, TILE_HIGH, TILE_WIDE, WARM_AHEAD,
 } from './Sizes';
 
 /** The rows a page shows, in the server's order. `browse/Rows.kt:76`. */
@@ -55,9 +56,11 @@ export struct SectionRow {
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
   @Require @Param depth: Depth;
+  @Param hasShare: boolean = false;
   @Event open: (tile: Tile) => void = () => {};
   @Event openInfo: (tile: Tile) => void = () => {};
   @Event remove: (tile: Tile) => void = () => {};
+  @Event share: (tile: Tile) => void = () => {};
   @Event openGrid: (section: Section, tiles: Tile[]) => void = () => {};
 
   /** Every title of this row the viewer can reach. The depth answers with more as they fling. */
@@ -102,7 +105,7 @@ export struct SectionRow {
       Stack({ alignContent: Alignment.Start }) {
         Row() {
           Text(this.section.title ?? '')
-            .fontFamily(brandFont(this.seen))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(ROW_NAME_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(INK)
@@ -110,16 +113,34 @@ export struct SectionRow {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
 
-          if (this.hasMore()) {
+          if (this.section.id === 'my-list') {
+            Row({ space: ROW_SEE_ALL_GAP }) {
+              Text(word(this.seen, 'row.see_all'))
+                .fontFamily(brandFont(this.seen, 700))
+                .fontSize(ROW_SEE_ALL_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(INK)
+                .maxLines(1)
+                .accessibilityLevel(SKIP_ALL)
+              Image(ICON_ONWARD)
+                .width(ROW_SEE_ALL_ICON)
+                .height(ROW_SEE_ALL_ICON)
+                .fillColor(INK)
+                .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+                .accessibilityLevel(SKIP_ALL)
+            }
+            .alignItems(VerticalAlign.Center)
+          } else if (this.hasMore()) {
             Image(ICON_ONWARD)
-              .width(BAR_ICON)
-              .height(BAR_ICON)
+              .width(ROW_SEE_ALL_ICON)
+              .height(ROW_SEE_ALL_ICON)
               .fillColor(INK)
               .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
               .accessibilityLevel(SKIP_ALL)
           }
         }
         .width('100%')
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
       .constraintSize({ minHeight: ROW_NAME_HIGH })
@@ -171,7 +192,13 @@ export struct SectionRow {
    * its 138 of art (`browse/Rows.kt:336,367`) and every other tile is the measured 166.6.
    */
   private rowHigh(): number {
-    return this.section.kind === 'continue' ? CONTINUE_HIGH + CONTINUE_STRIP_HIGH : TILE_HIGH;
+    if (this.section.kind === 'continue') {
+      return CONTINUE_HIGH + CONTINUE_PROGRESS_PAD_TOP + PROGRESS_HIGH + CONTINUE_STRIP_HIGH;
+    }
+    if (this.hasShare) {
+      return TILE_HIGH + LIKED_SHARE_HIGH;
+    }
+    return TILE_HIGH;
   }
 
   @Builder
@@ -196,6 +223,14 @@ export struct SectionRow {
           this.hidden = this.hidden.concat([tile.title]);
           this.remove(tile);
         },
+      })
+    } else if (this.hasShare) {
+      LikedTileCard({
+        tile: tile,
+        seen: this.seen,
+        pictures: this.pictures,
+        open: () => this.open(tile),
+        share: () => this.share(tile),
       })
     } else {
       TileCard({
@@ -224,7 +259,7 @@ export struct SectionRow {
 
   /** `browse/Rows.kt:122`. */
   private hasMore(): boolean {
-    return this.section.cursor !== undefined || this.tiles.length > ROW_OPENS_PAST;
+    return this.section.id === 'my-list' || this.section.cursor !== undefined || this.tiles.length > ROW_OPENS_PAST;
   }
 
   private reached(end: number): void {
@@ -280,7 +315,7 @@ export struct RowGrid {
         Stack().width(GRID_BAR_GAP)
 
         Text(this.section.title ?? '')
-          .fontFamily(brandFont(this.seen))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(GRID_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)

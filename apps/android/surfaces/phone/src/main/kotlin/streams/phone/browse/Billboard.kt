@@ -49,13 +49,10 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import contract.v1.AgeMark
 import contract.v1.Image
 import contract.v1.ImageRole
 import contract.v1.Tile
 import streams.shared.Accent
-import streams.shared.AgeInk
-import streams.shared.AgeTicket
 import streams.shared.Art
 import streams.shared.Corner
 import streams.shared.R
@@ -136,7 +133,6 @@ fun Billboard(
     list: () -> Unit,
     open: () -> Unit,
     tint: (Color) -> Unit,
-    age: AgeMark? = null,
     overview: String? = null,
 ) {
     val context = LocalContext.current
@@ -236,10 +232,10 @@ fun Billboard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        Tags(tile, words, age, TextAlign.Center)
-                        Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Spacer(Modifier.height(PhoneTokens.BILLBOARD_LOGO_GAP))
+                        Tags(tile, words, TextAlign.Center)
+                        Spacer(Modifier.height(PhoneTokens.BILLBOARD_TAGS_GAP))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PhoneTokens.BILLBOARD_BUTTON_GAP)) {
                             Wide(words["common.play"].orEmpty(), R.drawable.icon_play, Color.White, Color.Black, play, Modifier.weight(1f))
                             Wide(
                                 words["list.add"].orEmpty(),
@@ -302,7 +298,7 @@ fun Billboard(
                             )
                         }
                         Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
-                        Tags(tile, words, age, TextAlign.Start)
+                        Tags(tile, words, TextAlign.Start)
                         if (!shortHeight && cfg.screenHeightDp >= 600 && !overview.isNullOrBlank()) {
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -385,7 +381,7 @@ fun Billboard(
                                 )
                             }
                             Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
-                            Tags(tile, words, age, TextAlign.Start)
+                            Tags(tile, words, TextAlign.Start)
                             if (!shortHeight && cfg.screenHeightDp >= 600 && !overview.isNullOrBlank()) {
                                 Spacer(Modifier.height(10.dp))
                                 Text(
@@ -453,20 +449,15 @@ fun Billboard(
     }
 }
 
-/**
- * The line of tags: the title's age ticket, its kind in bold, then its tags, each apart by a dot. A
- * tile carries no mark, so [age] comes with the title's own facts, a moment after the page. The
- * line keeps a ticket's height from the start, so nothing moves when it arrives.
- */
+/** The line of tags: the title's kind in bold, then its tags, each apart by a dot (no age ticket on Home). */
 @Composable
-private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlign: TextAlign = TextAlign.Center) {
+private fun Tags(tile: Tile, words: Map<String, String>, textAlign: TextAlign = TextAlign.Center) {
     val kind = words[if (tile.isSeries()) "title.kind.series" else "title.kind.film"].orEmpty()
     Row(
         (if (textAlign == TextAlign.Center) Modifier.padding(horizontal = 8.dp) else Modifier).heightIn(min = 21.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        age?.let { AgeTicket(it.label, AgeInk.of(it), 12.sp) }
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(kind) }
@@ -474,7 +465,7 @@ private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlig
             },
             modifier = Modifier.weight(1f, fill = false),
             color = TagInk,
-            fontSize = 14.sp,
+            fontSize = PhoneTokens.BILLBOARD_TAGS_SIZE,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = textAlign,
@@ -487,7 +478,7 @@ private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlig
 private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Unit, modifier: Modifier) {
     Row(
         modifier
-            .height(48.dp)
+            .height(PhoneTokens.BILLBOARD_BUTTON_HEIGHT)
             .clip(RoundedCornerShape(Corner.BUTTON.dp))
             .background(fill)
             .clickable(onClick = go)
@@ -498,13 +489,13 @@ private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Uni
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = ink)
-        Spacer(Modifier.width(6.dp))
+        Icon(painterResource(icon), null, Modifier.size(PhoneTokens.BILLBOARD_BUTTON_ICON), tint = ink)
+        Spacer(Modifier.width(PhoneTokens.BILLBOARD_BUTTON_ICON_GAP))
         Text(
             word,
             color = ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = PhoneTokens.BILLBOARD_BUTTON_TEXT_SIZE,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

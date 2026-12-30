@@ -62,29 +62,29 @@ struct BottomBar: View {
     let items: [BarItem]
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: min(Corner.button, 31.5))
+        let shape = RoundedRectangle(cornerRadius: min(Corner.button, PhoneTokens.barHeight / 2))
 
-        HStack(spacing: 2) {
+        HStack(spacing: PhoneTokens.barItemGap) {
             ForEach(items) { item in
                 Button(action: item.go) {
-                    VStack(spacing: 2) {
+                    VStack(spacing: PhoneTokens.barLabelGap) {
                         if let face = item.face {
                             // The face stands where the other places draw an icon, and the word
                             // beside it already names the place. A line round it says it is chosen.
-                            ProfileAvatar(pictures: pictures, profile: face, server: item.server, size: 24, cornerRadius: 6)
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: item.here ? 1.5 : 0))
+                            ProfileAvatar(pictures: pictures, profile: face, server: item.server, size: PhoneTokens.barIcon, cornerRadius: PhoneTokens.barAvatarCorner)
+                                .overlay(RoundedRectangle(cornerRadius: PhoneTokens.barAvatarCorner).stroke(.white, lineWidth: item.here ? 1.5 : 0))
                         } else {
-                            Icon(item.icon, 24, tint: item.here ? .white : quietInk)
+                            Icon(item.icon, PhoneTokens.barIcon, tint: item.here ? .white : quietInk)
                         }
                         Text(item.word)
-                            .brand(capped(11), item.here ? 600 : 400)
+                            .brand(capped(PhoneTokens.barLabelSize), item.here ? 600 : 400)
                             .foregroundStyle(item.here ? .white : quietInk)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
                     .padding(.horizontal, 4)
-                    .frame(width: 76, height: 48)
-                    .background(item.here ? barChosen : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+                    .frame(width: PhoneTokens.barItemWidth, height: PhoneTokens.barItemHeight)
+                    .background(item.here ? barChosen : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, PhoneTokens.barItemHeight / 2)))
                     .animation(.easeOut(duration: 0.2), value: item.here)
                 }
                 .buttonStyle(Pressed())
@@ -94,8 +94,8 @@ struct BottomBar: View {
                 .saysItsWords(on: item.here)
             }
         }
-        .padding(.horizontal, 7.5)
-        .frame(height: 63)
+        .padding(.horizontal, PhoneTokens.barPadX)
+        .frame(height: PhoneTokens.barHeight)
         .background(barFill.opacity(0.97), in: shape)
         .overlay(shape.stroke(hairline, lineWidth: 1))
     }

@@ -170,22 +170,21 @@ class AgeTicketTest {
         assertNotEquals(AgeInk.YELLOW, AgeInk.ofLabel("12"))
     }
 
-    /** A tile has no mark, so the billboard waits for the title's facts, which Home already reads for My List. */
+    /** Home reads the lead title's facts for My List, and draws no age ticket in the hero tag line (matching Netflix capture 160829). */
     @Test
-    fun `the billboard gains its ticket from the facts home already reads`() {
+    fun `the billboard draws no age ticket in the hero line`() {
         val shell = Showing(homeSeen())
         compose.setContent { Brand { Home(shell, homeSeen()) } }
         settle()
         val path = "/v1/titles/movie/101"
-        assertEquals("one read, not one for the ticket too", 1, shell.asks.count { it == path })
+        assertEquals("one read for My List state", 1, shell.asks.count { it == path })
         assertEquals(0, compose.onAllNodesWithText("PG-13", useUnmergedTree = true).fetchSemanticsNodes().size)
         val kind = compose.onAllNodesWithText("Thriller", substring = true, useUnmergedTree = true)
         val before = kind.fetchSemanticsNodes().first().box().top
         shell.answerWhere(200, filmDetail.toBuilder().setAge(mark("PG-13", AgeTone.AGE_TONE_ORANGE)).build().toByteArray()) { it == path }
         settle()
-        val words = compose.onNodeWithText("PG-13", useUnmergedTree = true).fetchSemanticsNode().box()
-        assertEquals(AgeInk.ORANGE.fill, shot().getPixel(words.left - 4, words.centerY()))
-        assertEquals("the line does not move when it arrives", before, kind.fetchSemanticsNodes().first().box().top)
+        assertEquals("no age ticket on Home hero line", 0, compose.onAllNodesWithText("PG-13", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals("the line does not move when detail arrives", before, kind.fetchSemanticsNodes().first().box().top)
     }
 
     private fun mark(label: String, tone: AgeTone) = AgeMark.newBuilder().setLabel(label).setTone(tone).build()
@@ -232,7 +231,8 @@ class AgeTicketTest {
         settle()
         shell.answerWhere(200, filmDetail.toBuilder().setAge(mark(label, tone)).build().toByteArray()) { it == "/v1/titles/movie/101" }
         settle()
-        assertEquals(1, compose.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals("no age ticket on Home hero line", 0, compose.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodesWithText("Thriller", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         keep(name)
     }
 

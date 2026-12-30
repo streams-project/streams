@@ -84,29 +84,29 @@ fun useNavigationRail(): Boolean {
 fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(Corner.BUTTON.dp)
     val roomy = LocalConfiguration.current.screenWidthDp >= 400 && LocalDensity.current.fontScale <= 1.15f
-    val minItemWidth = if (items.size > 4) 58.dp else if (roomy) 78.dp else 66.dp
+    val minItemWidth = if (items.size > 4) 58.dp else if (roomy) PhoneTokens.BAR_ITEM_WIDTH else PhoneTokens.BAR_ITEM_WIDTH_NARROW
 
     Row(
         modifier
-            .defaultMinSize(minHeight = 63.dp)
+            .height(PhoneTokens.BAR_HEIGHT)
             // The page runs on behind the bar, so a tap between two places stops here instead of
             // opening the tile under it.
             .pointerInput(Unit) {}
             .background(BarFill.copy(alpha = 0.94f), shape)
             .border(1.dp, BarRim, shape)
-            .padding(horizontal = 7.dp, vertical = 5.dp),
+            .padding(horizontal = PhoneTokens.BAR_PAD_X),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(PhoneTokens.BAR_ITEM_GAP, Alignment.CenterHorizontally),
     ) {
         items.forEach { item ->
             NavBarItem(
                 item = item,
                 itemShape = shape,
-                horizontalPad = 6.dp,
-                verticalPad = 4.dp,
+                horizontalPad = 4.dp,
+                verticalPad = 0.dp,
                 modifier = Modifier
-                    .defaultMinSize(minWidth = minItemWidth, minHeight = 48.dp)
-                    .padding(horizontal = 2.dp),
+                    .defaultMinSize(minWidth = minItemWidth)
+                    .height(PhoneTokens.BAR_ITEM_HEIGHT),
             )
         }
     }
@@ -184,8 +184,8 @@ private fun NavBarItem(
             Text(
                 item.word,
                 color = if (item.here) Color.White else IdleInk,
-                fontSize = 11.sp,
-                fontWeight = if (item.here) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = PhoneTokens.BAR_LABEL_SIZE,
+                fontWeight = if (item.here) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

@@ -138,17 +138,14 @@ struct SearchSuggestions: View {
     let pick: (String) -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: min(items.count, 8), through: 1, by: -1)), id: \.self) { count in
-                HStack(spacing: 8) {
-                    ForEach(items.prefix(count), id: \.self) { item in SearchSuggestion(word: item) { pick(item) } }
-                }
-                .fixedSize(horizontal: count > 1, vertical: false)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PhoneTokens.searchChipGap) {
+                ForEach(items, id: \.self) { item in SearchSuggestion(word: item) { pick(item) } }
             }
+            .padding(.horizontal, PhoneTokens.rowEdge)
         }
-        .padding(.horizontal, 12)
+        .padding(.top, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: grown(52))
     }
 }
 
@@ -158,15 +155,16 @@ struct SearchSuggestion: View {
     let pick: () -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.chip)
         Button(action: pick) {
             Text(word)
-                .brand(15, 600)
+                .brand(PhoneTokens.searchChipTextSize, 500)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 36)
-                .overlay(RoundedRectangle(cornerRadius: min(Corner.button, 18)).strokeBorder(.white.opacity(0.4), lineWidth: 1))
-                .frame(minHeight: 44)
+                .padding(.horizontal, PhoneTokens.searchChipPadX)
+                .frame(height: grown(PhoneTokens.searchChipHeight))
+                .background(Color.white.opacity(0.08), in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
         }
         .buttonStyle(Pressed())
         .saysItsWords()
@@ -226,7 +224,7 @@ public struct SearchView: View {
         GeometryReader { geo in
             VStack(spacing: 0) {
                 field(words)
-                if !isBlank, state.suggestionsShown {
+                if state.suggestionsShown {
                     SearchSuggestions(items: state.suggestions, pick: activateAndSearch)
                 }
                 if isBlank {
@@ -265,47 +263,54 @@ public struct SearchView: View {
     /// One bar with the way back, the field and a cross once there are words to clear (reference:
     /// 51.9 high across the page, the field from 48.4).
     private func field(_ words: [String: String]) -> some View {
-        HStack(spacing: 0) {
-            Button { shell.back() } label: { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 48) }
-                .buttonStyle(Pressed())
-                .padding(.leading, 4)
-                .says(words["common.back"] ?? "")
-            ZStack(alignment: .leading) {
-                if state.text.isEmpty {
-                    Text(words["nav.search"] ?? "")
-                        .font(BrandFont.of(capped(18, to: 1.4)))
-                        .foregroundStyle(Muted)
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { shell.back() } label: { Icon("icon_back", PhoneTokens.topBarIcon, tint: .white).frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox) }
+                    .buttonStyle(Pressed())
+                    .padding(.leading, PhoneTokens.searchBarEdge)
+                    .says(words["common.back"] ?? "")
+                Icon("icon_search", PhoneTokens.searchIconSize, tint: Muted)
+                    .padding(.leading, 2)
+                    .padding(.trailing, PhoneTokens.searchIconGap)
+                    .decoration()
+                ZStack(alignment: .leading) {
+                    if state.text.isEmpty {
+                        Text(words["nav.search"] ?? "")
+                            .font(BrandFont.of(capped(PhoneTokens.searchFieldSize, to: 1.4)))
+                            .foregroundStyle(Muted)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    TextField("", text: fieldBinding)
+                        .font(BrandFont.of(capped(PhoneTokens.searchFieldSize, to: 1.4)))
+                        .multilineTextAlignment(.leading)
+                        .foregroundStyle(.white)
+                        .tint(.white)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .onSubmit { submitCurrent() }
+                        .accessibilityLabel(words["nav.search"] ?? "")
+                        .frame(maxHeight: .infinity)
                 }
-                TextField("", text: fieldBinding)
-                    .font(BrandFont.of(capped(18, to: 1.4)))
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(.white)
-                    .tint(.white)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .onSubmit { submitCurrent() }
-                    .accessibilityLabel(words["nav.search"] ?? "")
-                    .frame(maxHeight: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            if !state.text.isEmpty {
-                Button(action: clearQuery) {
-                    CrossShape()
-                        .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .frame(width: 16, height: 16)
-                        .frame(width: 48, height: 48)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                if !state.text.isEmpty {
+                    Button(action: clearQuery) {
+                        CrossShape()
+                            .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .frame(width: 14, height: 14)
+                            .frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox)
+                    }
+                    .buttonStyle(Pressed())
+                    .padding(.trailing, PhoneTokens.searchBarEdge)
+                    .says(words["say.delete"] ?? "")
                 }
-                .buttonStyle(Pressed())
-                .padding(.trailing, 4)
-                .says(words["say.delete"] ?? "")
             }
+            .frame(height: PhoneTokens.searchBarHeight)
+            .background(Plate.ignoresSafeArea(edges: .horizontal))
+            Color.white.opacity(0.08).frame(height: 1)
         }
-        .frame(height: topBarHeight)
-        .background(Raised.ignoresSafeArea(edges: .horizontal))
     }
 
     /// Before anything is typed: titles to open or play, one a line.
@@ -321,19 +326,22 @@ public struct SearchView: View {
             }
         } else {
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 8) {
+                VStack(spacing: 0) {
                     if !state.offeredTitle.isEmpty {
                         Text(state.offeredTitle)
-                            .brand(20, 700)
+                            .brand(PhoneTokens.searchHeadingSize, 700)
                             .foregroundStyle(.white)
                             .accessibilityAddTraits(.isHeader)
-                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: PhoneTokens.searchHeadingHeight, alignment: .leading)
+                            .padding(.horizontal, PhoneTokens.rowEdge)
+                            .padding(.top, PhoneTokens.searchHeadingTop)
+                            .padding(.bottom, PhoneTokens.searchHeadingBottom)
                     }
-                    ForEach(state.offered, id: \.title.rawValue) { TitleLine(shell: shell, tile: $0, words: words) }
-                    Color.clear.frame(height: barRoom)
+                    LazyVStack(spacing: PhoneTokens.searchRowGap) {
+                        ForEach(state.offered, id: \.title.rawValue) { TitleLine(shell: shell, tile: $0, words: words) }
+                        Color.clear.frame(height: barRoom)
+                    }
                 }
-                .padding(.top, 10)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
             }

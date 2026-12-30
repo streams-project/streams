@@ -1,5 +1,6 @@
 package streams.phone.mine
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -69,6 +71,7 @@ import streams.ports.text
 import streams.phone.BottomBar
 import streams.phone.HeaderAction
 import streams.phone.NavigationRailBar
+import streams.phone.PhoneTokens
 import streams.phone.RowKinds
 import streams.phone.SectionRow
 import streams.phone.TOP_BAR
@@ -143,6 +146,7 @@ fun MineScreen(
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     val isKids = person?.kids == true
     val edge = pageEdge().dp
+    val context = LocalContext.current
     val density = LocalDensity.current
 
     var profileSheetOpen by remember { mutableStateOf(false) }
@@ -211,7 +215,7 @@ fun MineScreen(
                 Modifier
                     .fillMaxWidth()
                     .height(TOP_BAR.dp)
-                    .padding(horizontal = edge)
+                    .padding(start = PhoneTokens.MINE_HEADER_EDGE, end = PhoneTokens.TOP_BAR_EDGE)
                     .semantics { isTraversalGroup = true; traversalIndex = -1f },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -221,46 +225,52 @@ fun MineScreen(
                         .clip(buttonShape)
                         .clickable { profileSheetOpen = true }
                         .says(person?.name ?: pageLabel)
-                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PhoneTokens.MINE_HEADER_GAP),
                 ) {
                     if (person != null) {
                         Face(
                             person = person,
                             server = seen.server,
-                            modifier = Modifier.size(34.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            fontSize = 16.sp,
+                            modifier = Modifier.size(PhoneTokens.MINE_AVATAR_SIZE),
+                            shape = RoundedCornerShape(PhoneTokens.MINE_AVATAR_CORNER),
+                            fontSize = 15.sp,
                         )
                     }
-                    Text(
-                        person?.name ?: pageLabel,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
                         modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (isKids) {
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PhoneTokens.MINE_CARET_GAP),
+                    ) {
                         Text(
-                            word("profile.badge.kids"),
-                            Modifier
-                                .clip(RoundedCornerShape((Corner.CHIP / 3).dp))
-                                .background(Join)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            person?.name ?: pageLabel,
                             color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = PhoneTokens.TOP_BAR_TITLE_SIZE,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isKids) {
+                            Text(
+                                word("profile.badge.kids"),
+                                Modifier
+                                    .clip(RoundedCornerShape((Corner.CHIP / 3).dp))
+                                    .background(Join)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Icon(
+                            painterResource(R.drawable.icon_caret_down),
+                            null,
+                            Modifier.size(PhoneTokens.MINE_CARET_SIZE),
+                            tint = Color.White,
                         )
                     }
-                    Icon(
-                        painterResource(R.drawable.icon_caret_down),
-                        null,
-                        Modifier.size(20.dp),
-                        tint = Color.White,
-                    )
                 }
 
                 if (openDownloads != null) HeaderAction(R.drawable.icon_download, word("downloads.title"), savedDownloadCount, openDownloads)
@@ -270,16 +280,23 @@ fun MineScreen(
                 }
             }
 
-            // Personal content body: Downloads card + Continue Watching + My List + Liked shelves.
+            // Personal content body: Downloads card + server shelves in exact server order.
             LazyColumn(
                 state = list,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = if (rail) 28.dp else footHigh + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = if (rail) 28.dp else footHigh + 24.dp),
             ) {
                 if (openDownloads != null) {
                     item(key = "downloads-card") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = edge)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = edge,
+                                    end = edge,
+                                    bottom = PhoneTokens.DOWNLOADS_CARD_GAP_BELOW,
+                                ),
+                        ) {
                             Column(
                                 Modifier
                                     .widthIn(max = 760.dp)
@@ -306,7 +323,7 @@ fun MineScreen(
                                     Text(
                                         word("downloads.title"),
                                         color = Color.White,
-                                        fontSize = 17.sp,
+                                        fontSize = PhoneTokens.DOWNLOADS_CARD_TITLE_SIZE,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -331,14 +348,14 @@ fun MineScreen(
                                     Icon(
                                         painterResource(R.drawable.icon_onward),
                                         null,
-                                        Modifier.size(24.dp),
+                                        Modifier.size(PhoneTokens.ROW_SEE_ALL_ICON),
                                         tint = Color.White,
                                     )
                                 }
                                 Text(
                                     word("downloads.help"),
                                     color = Muted,
-                                    fontSize = 14.sp,
+                                    fontSize = PhoneTokens.DOWNLOADS_CARD_HELP_SIZE,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(start = 34.dp),
@@ -373,6 +390,18 @@ fun MineScreen(
                             openInfo = { shell.go(titleAddress(it.title)) },
                             onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
                             openGrid = if (section.id == "my-list") ({ shell.go(Address.MY_LIST) }) else null,
+                            onShare = if (section.id == "liked") {
+                                { tile ->
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, tile.name)
+                                        putExtra(Intent.EXTRA_TEXT, seen.server + titleAddress(tile.title))
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(send, tile.name)) }
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -752,7 +781,7 @@ fun MineScreen(
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(word("menu.sign_out.ask"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(word("menu.sign_out.ask_here").ifBlank { word("menu.sign_out.ask") }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
                             Modifier

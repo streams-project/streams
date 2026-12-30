@@ -163,7 +163,8 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
     var footHigh by remember { mutableStateOf(0.dp) }
 
     val expanded = widthClass() == WidthClass.EXPANDED
-    val edge = pageEdge().dp
+    val compact = widthClass() == WidthClass.COMPACT
+    val edge = if (compact) PhoneTokens.TITLE_EDGE else pageEdge().dp
     val layoutDirection = LocalLayoutDirection.current
     val rail = useNavigationRail()
     val barItems = phoneBottomBar(shell, seen, activeScreen = "home")
@@ -245,7 +246,11 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = if (expanded) 0.dp else edge, vertical = 10.dp),
+                                    .padding(
+                                        start = if (expanded) 0.dp else edge,
+                                        end = if (expanded) 0.dp else edge,
+                                        top = PhoneTokens.TITLE_BODY_TOP,
+                                    ),
                             ) {
                                 // Title / logo
                                 val logoUrl = data.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
@@ -264,10 +269,10 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                 } else {
                                     Text(
                                         text = data.name,
-                                        fontSize = 26.sp,
+                                        fontSize = PhoneTokens.TITLE_NAME_SIZE,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        lineHeight = 30.sp,
+                                        lineHeight = PhoneTokens.TITLE_NAME_LINE,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )

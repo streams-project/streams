@@ -191,18 +191,18 @@ struct TitleLine: View {
                 opened()
                 shell.go(titleAddress(tile.title))
             } label: {
-                HStack(spacing: 9) {
-                    Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: CGSize(width: 140, height: 79))
-                        .frame(width: 140, height: 79)
+                HStack(spacing: PhoneTokens.searchThumbGap) {
+                    Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: CGSize(width: PhoneTokens.searchThumbWidth, height: PhoneTokens.searchRowHeight))
+                        .frame(width: PhoneTokens.searchThumbWidth, height: PhoneTokens.searchRowHeight)
                         .background(Plate)
                         .clipShape(RoundedRectangle(cornerRadius: Corner.card))
                         .overlay(alignment: .topLeading) {
                             if tile.badges.contains(where: { $0.hasRank }) { TopTen(words: words["badge.top_10"] ?? "") }
                         }
                     Text(tile.name)
-                        .brand(16, 600)
+                        .brand(PhoneTokens.searchTitleSize, 600)
                         .foregroundStyle(.white)
-                        .lineLimit(3)
+                        .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -212,17 +212,20 @@ struct TitleLine: View {
             .says(tile.name)
 
             if editing {
-                Button(action: remove) { Bin().frame(width: 56, height: 56) }
+                Button(action: remove) { Bin().frame(width: PhoneTokens.searchPlayBox, height: PhoneTokens.searchPlayBox) }
                     .buttonStyle(Pressed())
                     .says(sayBoth(words["say.delete"], tile.name))
             } else {
-                Button { playTile(shell, tile) } label: { PlayDisc(size: 32).frame(width: 56, height: 56) }
-                    .buttonStyle(Pressed())
-                    .says(sayBoth(words["common.play"], tile.name))
+                Button { playTile(shell, tile) } label: {
+                    PlayDisc(size: PhoneTokens.searchPlayRing, iconSize: PhoneTokens.searchPlayIcon)
+                        .frame(width: PhoneTokens.searchPlayBox, height: PhoneTokens.searchPlayBox)
+                }
+                .buttonStyle(Pressed())
+                .says(sayBoth(words["common.play"], tile.name))
             }
         }
-        .padding(.leading, 12)
-        .frame(minHeight: 79)
+        .padding(.horizontal, PhoneTokens.rowEdge)
+        .frame(height: PhoneTokens.searchRowHeight)
     }
 }
 

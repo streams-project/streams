@@ -702,7 +702,7 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(assetNames(blankHeard), [], "something on blank Search reads a picture's file name")
         XCTAssertTrue(words(blankHeard).contains(seen.words["common.back"]!), "missing back button")
         XCTAssertTrue(words(blankHeard).contains(seen.words["nav.search"]!), "missing search label")
-        XCTAssertFalse(words(blankHeard).contains("Nightbus"), "words to search for are offered before anything is typed")
+        XCTAssertTrue(words(blankHeard).contains("Nightbus"), "pre-query suggestions offered before typing speak their words")
         let line = heard(TitleLine(shell: shell, tile: state.offered[0], words: seen.words), size: phone)
         XCTAssertEqual(
             words(line), ["North Road", sayBoth(seen.words["common.play"], "North Road")],

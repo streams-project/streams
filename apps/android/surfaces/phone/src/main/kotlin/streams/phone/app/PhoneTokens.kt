@@ -94,7 +94,7 @@ object PhoneTokens {
     val DOWNLOADS_CARD_ICON_GAP: Dp = 12.dp
     val DOWNLOADS_CARD_TITLE_SIZE: TextUnit = 17.sp
     val DOWNLOADS_CARD_TITLE_WEIGHT: FontWeight = FontWeight(700)
-    val DOWNLOADS_CARD_HELP_SIZE: TextUnit = 14.sp
+    val DOWNLOADS_CARD_HELP_SIZE: TextUnit = 13.sp
     val DOWNLOADS_CARD_HELP_WEIGHT: FontWeight = FontWeight(400)
     val DOWNLOADS_CARD_GAP_BELOW: Dp = 14.dp
     val SEARCH_BAR_HEIGHT: Dp = 52.dp
@@ -127,7 +127,7 @@ object PhoneTokens {
     val TITLE_EDGE: Dp = 10.dp
     val TITLE_BODY_TOP: Dp = 10.dp
     val TITLE_NAME_SIZE: TextUnit = 26.sp
-    val TITLE_NAME_LINE: Dp = 30.dp
+    val TITLE_NAME_LINE: TextUnit = 31.sp
     val TITLE_NAME_WEIGHT: FontWeight = FontWeight(700)
     val TITLE_FACTS_TOP: Dp = 8.dp
     val TITLE_FACTS_GAP: Dp = 8.dp
@@ -143,11 +143,11 @@ object PhoneTokens {
     val TITLE_BUTTON_TEXT_WEIGHT: FontWeight = FontWeight(700)
     val TITLE_SYNOPSIS_TOP: Dp = 12.dp
     val TITLE_SYNOPSIS_SIZE: TextUnit = 16.sp
-    val TITLE_SYNOPSIS_LINE: Dp = 21.dp
+    val TITLE_SYNOPSIS_LINE: TextUnit = 21.sp
     val TITLE_SYNOPSIS_WEIGHT: FontWeight = FontWeight(400)
     val TITLE_CREDITS_TOP: Dp = 8.dp
-    val TITLE_CREDITS_SIZE: TextUnit = 14.sp
-    val TITLE_CREDITS_LINE: Dp = 19.dp
+    val TITLE_CREDITS_SIZE: TextUnit = 13.sp
+    val TITLE_CREDITS_LINE: TextUnit = 18.sp
     val TITLE_CREDITS_LABEL_WEIGHT: FontWeight = FontWeight(700)
     val TITLE_CREDITS_WEIGHT: FontWeight = FontWeight(400)
     val TITLE_CREDITS_MORE_WEIGHT: FontWeight = FontWeight(500)
@@ -184,7 +184,7 @@ object PhoneTokens {
     val EPISODE_LENGTH_WEIGHT: FontWeight = FontWeight(400)
     val EPISODE_OVERVIEW_TOP: Dp = 8.dp
     val EPISODE_OVERVIEW_SIZE: TextUnit = 14.sp
-    val EPISODE_OVERVIEW_LINE: Dp = 19.dp
+    val EPISODE_OVERVIEW_LINE: TextUnit = 19.sp
     val EPISODE_OVERVIEW_WEIGHT: FontWeight = FontWeight(400)
     val BAR_HEIGHT: Dp = 63.dp
     val BAR_PAD_X: Dp = 7.dp

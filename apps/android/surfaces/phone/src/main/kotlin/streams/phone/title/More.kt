@@ -38,6 +38,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.v1.TitleDetail
 import streams.ports.text
+import streams.phone.PhoneTokens
 import streams.shared.AgeInk
 import streams.shared.AgeTicket
 import streams.shared.Corner
@@ -147,17 +148,18 @@ internal fun Credits(data: TitleDetail, words: Map<String, String>, open: () -> 
         credit(words["title.starring"].orEmpty(), cast)
     }
     if (first.isNotEmpty()) {
+        val moreLabel = words["common.more"].orEmpty().replace(' ', '\u00A0')
         Text(
             text = buildAnnotatedString {
                 append(first)
                 append(" ")
-                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Medium)) { append(words["common.more"].orEmpty()) }
+                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Medium)) { append(moreLabel) }
             },
             color = Muted,
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
+            fontSize = PhoneTokens.TITLE_CREDITS_SIZE,
+            lineHeight = PhoneTokens.TITLE_CREDITS_LINE,
             modifier = Modifier
-                .padding(top = 8.dp)
+                .padding(top = PhoneTokens.TITLE_CREDITS_TOP)
                 .fillMaxWidth()
                 .clickable(onClick = open)
                 .says(first.text, words["say.show_more"].orEmpty()),
@@ -169,9 +171,9 @@ internal fun Credits(data: TitleDetail, words: Map<String, String>, open: () -> 
         Text(
             text = credit(words[if (series) "title.created_by" else "title.directed_by"].orEmpty(), makers),
             color = Muted,
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
-            modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
+            fontSize = PhoneTokens.TITLE_CREDITS_SIZE,
+            lineHeight = PhoneTokens.TITLE_CREDITS_LINE,
+            modifier = Modifier.padding(top = PhoneTokens.TITLE_MADE_BY_TOP).fillMaxWidth(),
         )
     }
 }

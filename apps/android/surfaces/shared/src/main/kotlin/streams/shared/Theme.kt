@@ -41,7 +41,7 @@ fun Brand(type: Typography, ground: Color = Back, content: @Composable () -> Uni
             onSurface = Color.White,
         ),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        CompositionLocalProvider(LocalContentColor provides Color.White, androidx.compose.material3.LocalTextStyle provides type.bodyLarge, content = content)
     }
 }
 
@@ -65,7 +65,7 @@ val BrandType: Typography = typeIn(BrandFont)
 val PlainType: Typography = typeIn(null)
 
 private fun typeIn(face: FontFamily?): Typography = Typography().run {
-    fun TextStyle.ours() = copy(fontFamily = face, letterSpacing = 0.sp)
+    fun TextStyle.ours() = copy(fontFamily = face, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
     Typography(
         displayLarge.ours(), displayMedium.ours(), displaySmall.ours(),
         headlineLarge.ours(), headlineMedium.ours(), headlineSmall.ours(),

@@ -119,7 +119,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, savable: Boolean = fal
                 Text(
                     text = words["title.season.number"].orEmpty().fill("n", seasonNumber),
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = PhoneTokens.SEASON_CHIP_TEXT_SIZE,
                     fontWeight = FontWeight.Bold,
                 )
                 Icon(
@@ -133,7 +133,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, savable: Boolean = fal
             Text(
                 text = words["title.season.number"].orEmpty().fill("n", seasonNumber),
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = PhoneTokens.SEASON_CHIP_TEXT_SIZE,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
@@ -253,8 +253,7 @@ private fun EpisodeRow(
             .clickable {
                 shell.go("${Address.WATCH}$dataPath/$seasonNumber/${episode.number}")
             }
-            .saysItsWords()
-            .padding(vertical = 4.dp),
+            .saysItsWords(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -309,9 +308,9 @@ private fun EpisodeRow(
                 Text(
                     text = "${number(episode.number)}. ${episode.name}",
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = PhoneTokens.EPISODE_TITLE_SIZE,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 18.sp,
+                    lineHeight = 20.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -322,7 +321,7 @@ private fun EpisodeRow(
                     Text(
                         text = runtimeText,
                         color = Muted,
-                        fontSize = 12.sp,
+                        fontSize = PhoneTokens.EPISODE_LENGTH_SIZE,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
@@ -335,11 +334,11 @@ private fun EpisodeRow(
             Text(
                 text = overview,
                 color = Muted,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = PhoneTokens.EPISODE_OVERVIEW_SIZE,
+                lineHeight = PhoneTokens.EPISODE_OVERVIEW_LINE,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = PhoneTokens.EPISODE_OVERVIEW_TOP),
             )
         }
     }

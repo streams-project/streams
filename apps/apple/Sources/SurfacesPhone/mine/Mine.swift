@@ -65,18 +65,26 @@ struct Mine: View {
         let person = seen.profiles.first(where: { $0.id == seen.active })
         return HStack(spacing: 0) {
             Button { place?.show { ProfileSheet(shell: shell, seen: seen) } } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: PhoneTokens.mineHeaderGap) {
                     if let person {
-                        ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 32, cornerRadius: Corner.card)
+                        ProfileAvatar(
+                            pictures: shell.pictures,
+                            profile: person,
+                            server: seen.server,
+                            size: PhoneTokens.mineAvatarSize,
+                            cornerRadius: PhoneTokens.mineAvatarCorner
+                        )
                     }
-                    Text(person?.name ?? seen.say("nav.mine")).brand(capped(24), 700).foregroundStyle(.white).lineLimit(1)
-                    Icon("icon_caret_down", 18, tint: .white).padding(.leading, -3)
+                    HStack(spacing: PhoneTokens.mineCaretGap) {
+                        Text(person?.name ?? seen.say("nav.mine")).brand(capped(PhoneTokens.topBarTitleSize), 700).foregroundStyle(.white).lineLimit(1)
+                        Icon("icon_caret_down", PhoneTokens.mineCaretSize, tint: .white)
+                    }
                 }
                 .frame(height: 44)
             }
             .buttonStyle(Pressed())
             .says(sayBoth(person?.name, seen.words["profile.settings"]))
-            .padding(.leading, 12)
+            .padding(.leading, PhoneTokens.mineHeaderEdge)
             Spacer(minLength: 8)
             if seen.active != nil {
                 if shell.downloads != nil {
@@ -140,15 +148,15 @@ struct SavedCard: View {
         Button(action: go) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    Icon("icon_download", 22, tint: .white)
-                    Text(words["downloads.title"] ?? "").brand(17, 700).foregroundStyle(.white).lineLimit(1)
+                    Icon("icon_download", PhoneTokens.downloadsCardIcon, tint: .white)
+                    Text(words["downloads.title"] ?? "").brand(PhoneTokens.downloadsCardTitleSize, 700).foregroundStyle(.white).lineLimit(1)
                     Spacer(minLength: 0)
                     if count > 0 {
                         Text(number(count)).brand(12, 700).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 2).background(Accent, in: Capsule())
                     }
-                    Onward()
+                    Onward(size: PhoneTokens.rowSeeAllIcon)
                 }
-                Text(words["downloads.help"] ?? "").brand(14, 400).foregroundStyle(Muted).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 34)
+                Text(words["downloads.help"] ?? "").brand(PhoneTokens.downloadsCardHelpSize, 400).foregroundStyle(Muted).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 34)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)

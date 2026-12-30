@@ -8,6 +8,7 @@
 // and no words of its own.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import { LengthMetrics } from '@kit.ArkUI';
 import { Tile } from '../../contract/contract';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
@@ -15,14 +16,18 @@ import { tall } from './Pick';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, brandFont, CORNER_BUTTON, CORNER_CARD, INK, RAISED, RANK_FILL, RANK_STROKE_INK, round,
+  ACCENT, argb, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, INK, PLATE, RAISED, RANK_FILL,
+  RANK_STROKE_INK, round,
 } from './Theme';
-import { ICON_INFO, ICON_MORE } from './Icons';
+import { ICON_INFO, ICON_MORE, ICON_PLAY, ICON_SHARE } from './Icons';
 import {
   BADGE_EDGE, BADGE_NEW_CORNER, BADGE_NEW_PAD_SIDE, BADGE_NEW_TYPE, BADGE_PAD_SIDE, BADGE_PAD_TOP,
-  BADGE_TYPE, CONTINUE_BUTTON, CONTINUE_HIGH, CONTINUE_ICON, CONTINUE_STRIP_HIGH,
-  CONTINUE_WORD_PAD, PROGRESS_HIGH, RANK_EXTRA, RANK_EXTRA_TWO, RANK_NUMERAL_HIGH,
-  RANK_NUMERAL_TYPE, RANK_NUMERAL_WIDE, RANK_NUMERAL_WIDE_TWO, RANK_STROKE, TILE_HIGH, TILE_WIDE,
+  BADGE_TYPE, CONTINUE_DIVIDER_HIGH, CONTINUE_DIVIDER_WIDE, CONTINUE_HIGH, CONTINUE_ICON_INFO,
+  CONTINUE_ICON_MORE, CONTINUE_PLAY_DISC, CONTINUE_PLAY_ICON, CONTINUE_PROGRESS_PAD_TOP,
+  CONTINUE_PROGRESS_PAD_X, CONTINUE_STRIP_HIGH, EPISODE_RING_EDGE, LIKED_SHARE_GAP,
+  LIKED_SHARE_HIGH, LIKED_SHARE_ICON, LIKED_SHARE_TYPE, PROGRESS_HIGH, RANK_EXTRA, RANK_EXTRA_TWO,
+  RANK_NUMERAL_HIGH, RANK_NUMERAL_TYPE, RANK_NUMERAL_WIDE, RANK_NUMERAL_WIDE_TWO, RANK_STROKE,
+  TILE_HIGH, TILE_WIDE,
 } from './Sizes';
 
 /** The rank a tile carries, or zero. `browse/Rows.kt:198,219`. */
@@ -73,9 +78,11 @@ struct Watched {
     }
     .width('100%')
     .height(PROGRESS_HIGH)
+    .borderRadius(round(CORNER_BUTTON, PROGRESS_HIGH))
+    .clip(true)
     // The alpha is baked into the colour and not applied with `.opacity()`: opacity would dim the
     // fill inside this node too, and the reference's fill is the accent at full strength.
-    .backgroundColor(argb(INK, 0.3))
+    .backgroundColor(argb(INK, 0.35))
     .accessibilityLevel(SKIP_ALL)
   }
 
@@ -102,6 +109,8 @@ export struct TileCard {
   @Param percent: number = -1;
   /** What a reader hears. The title's name unless the row has more to say about it. */
   @Param says: string = '';
+  /** Leave corners square when a wrapper card (e.g. LikedTileCard) clips the outer corners. */
+  @Param square: boolean = false;
   @Event open: () => void = () => {};
 
   build() {
@@ -115,7 +124,7 @@ export struct TileCard {
 
       if (this.rank > 0) {
         Text(fill(word(this.seen, 'badge.ranked'), 'rank', this.rank))
-          .fontFamily(brandFont(this.seen))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(BADGE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -127,7 +136,7 @@ export struct TileCard {
 
       if (isNew(this.tile)) {
         Text(word(this.seen, 'badge.new'))
-          .fontFamily(brandFont(this.seen))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(BADGE_NEW_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -145,7 +154,7 @@ export struct TileCard {
     .width(TILE_WIDE)
     .height(TILE_HIGH)
     .backgroundColor(RAISED)
-    .borderRadius(CORNER_CARD)
+    .borderRadius(this.square ? 0 : CORNER_CARD)
     .clip(true)
     .onClick(() => this.open())
     .accessibilityGroup(true)
@@ -231,14 +240,26 @@ export struct ContinueCard {
 
   build() {
     Column() {
-      Stack({ alignContent: Alignment.BottomStart }) {
+      Stack({ alignContent: Alignment.Center }) {
         Art({
           url: tall(this.tile.images),
           wide: TILE_WIDE,
           high: CONTINUE_HIGH,
           pictures: this.pictures,
         })
-        Watched({ percent: this.tile.percent ?? 0 })
+        Stack() {
+          Image(ICON_PLAY)
+            .width(CONTINUE_PLAY_ICON)
+            .height(CONTINUE_PLAY_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(CONTINUE_PLAY_DISC)
+        .height(CONTINUE_PLAY_DISC)
+        .backgroundColor(argb(BLACK, 0.55))
+        .border({ width: EPISODE_RING_EDGE, color: argb(INK, 0.9) })
+        .borderRadius(round(CORNER_BUTTON, CONTINUE_PLAY_DISC))
+        .accessibilityLevel(SKIP_ALL)
       }
       .width('100%')
       .height(CONTINUE_HIGH)
@@ -246,48 +267,57 @@ export struct ContinueCard {
       .accessibilityGroup(true)
       .accessibilityText(this.watched())
 
+      Stack() {
+        Watched({ percent: this.tile.percent ?? 0 })
+      }
+      .width('100%')
+      .padding({
+        top: LengthMetrics.vp(CONTINUE_PROGRESS_PAD_TOP),
+        start: LengthMetrics.vp(CONTINUE_PROGRESS_PAD_X),
+        end: LengthMetrics.vp(CONTINUE_PROGRESS_PAD_X),
+      })
+
       Row() {
         Stack() {
           Image(ICON_INFO)
-            .width(CONTINUE_ICON)
-            .height(CONTINUE_ICON)
+            .width(CONTINUE_ICON_INFO)
+            .height(CONTINUE_ICON_INFO)
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
         }
-        .width(CONTINUE_BUTTON)
-        .height(CONTINUE_BUTTON)
-        .borderRadius(round(CORNER_BUTTON, CONTINUE_BUTTON))
+        .layoutWeight(1)
+        .height('100%')
         .onClick(() => this.openInfo())
         .accessibilityGroup(true)
         .accessibilityText(word(this.seen, 'common.more_info'))
 
-        Blank()
+        Stack()
+          .width(CONTINUE_DIVIDER_WIDE)
+          .height(CONTINUE_DIVIDER_HIGH)
+          .backgroundColor(argb(INK, 0.2))
+          .accessibilityLevel(SKIP_ALL)
 
         Stack() {
           Image(ICON_MORE)
-            .width(CONTINUE_ICON)
-            .height(CONTINUE_ICON)
+            .width(CONTINUE_ICON_MORE)
+            .height(CONTINUE_ICON_MORE)
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
         }
-        .width(CONTINUE_BUTTON)
-        .height(CONTINUE_BUTTON)
-        .borderRadius(round(CORNER_BUTTON, CONTINUE_BUTTON))
+        .layoutWeight(1)
+        .height('100%')
         .accessibilityGroup(true)
         .accessibilityText(word(this.seen, 'say.more_options'))
-        // The one-argument form, which opens on a tap of the node it is bound to. ASSUMED: the
-        // attribute is `bindMenu(content: Array<MenuElement> | CustomBuilder)` and `MenuElement`
-        // carries `value` and `action`; neither was read off the reference here. The Kotlin's
-        // `DropdownMenu` is held open by state of its own, which this form does not need.
+        // The one-argument form, which opens on a tap of the node it is bound to.
         .bindMenu(this.away())
       }
       .width('100%')
       .height(CONTINUE_STRIP_HIGH)
-      .padding({ left: CONTINUE_WORD_PAD, right: CONTINUE_WORD_PAD })
-      .backgroundColor(RAISED)
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(PLATE)
     }
     .width(TILE_WIDE)
-    .backgroundColor(RAISED)
+    .backgroundColor(PLATE)
     .borderRadius(CORNER_CARD)
     .clip(true)
   }
@@ -309,5 +339,53 @@ export struct ContinueCard {
     }
     const held = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
     return fill(fill(word(this.seen, 'say.watched'), 'title', this.tile.name), 'percent', held);
+  }
+}
+
+/**
+ * Liked tile on the personal page (`nav.mine`): tall poster over a Share foot (`mine/Mine.kt`, capture 161208).
+ */
+@ComponentV2
+export struct LikedTileCard {
+  @Require @Param tile: Tile;
+  @Require @Param seen: Seen;
+  @Require @Param pictures: Pictures;
+  @Event open: () => void = () => {};
+  @Event share: () => void = () => {};
+
+  build() {
+    Column() {
+      TileCard({
+        tile: this.tile,
+        seen: this.seen,
+        pictures: this.pictures,
+        square: true,
+        open: () => this.open(),
+      })
+
+      Row({ space: LIKED_SHARE_GAP }) {
+        Image(ICON_SHARE)
+          .width(LIKED_SHARE_ICON)
+          .height(LIKED_SHARE_ICON)
+          .fillColor(INK)
+          .accessibilityLevel(SKIP_ALL)
+        Text(word(this.seen, 'title.share'))
+          .fontFamily(brandFont(this.seen, 500))
+          .fontSize(LIKED_SHARE_TYPE)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(INK)
+          .maxLines(1)
+      }
+      .width('100%')
+      .height(LIKED_SHARE_HIGH)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .onClick(() => this.share())
+      .accessibilityGroup(true)
+    }
+    .width(TILE_WIDE)
+    .backgroundColor(PLATE)
+    .borderRadius(CORNER_CARD)
+    .clip(true)
   }
 }

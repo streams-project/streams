@@ -39,7 +39,7 @@ import {
 import {
   AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
-  HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR, WIDE_BUTTON_GAP,
+  HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TITLE_BODY_EDGE, TOP_BAR, WIDE_BUTTON_GAP,
   WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
@@ -233,6 +233,11 @@ export struct Home {
             Stack().height(BILLBOARD_GAP)
           }
         }
+        if (this.onMine()) {
+          ListItem() {
+            Stack().height(TITLE_BODY_EDGE)
+          }
+        }
         if (this.onPopular()) {
           Repeat<Tile>(this.popularTiles)
             .each((held: RepeatItem<Tile>) => {
@@ -319,7 +324,7 @@ export struct Home {
           this.morePopular(end);
         } else if (page !== null) {
           // The billboard and the gap under it are two items of the list, so the rows start two in.
-          page.near(this.rowList.length + (this.lead === null ? 0 : 2), end);
+          page.near(this.rowList.length + (this.lead === null ? (this.onMine() ? 1 : 0) : 2), end);
         }
       })
 
@@ -412,9 +417,11 @@ export struct Home {
       seen: this.seen,
       pictures: this.pictures,
       depth: this.depth!,
+      hasShare: this.onMine() && section.id === 'liked',
       open: (tile: Tile) => this.open(tile),
       openInfo: (tile: Tile) => this.shell.go(titleAddress(tile.title)),
       remove: (tile: Tile) => this.hide(tile),
+      share: (tile: Tile) => this.shell.sharing.text(tile.name),
       openGrid: (held: Section, tiles: Tile[]) => {
         this.gridOf = held;
         this.gridTiles = tiles;

@@ -26,6 +26,8 @@ export struct Face {
   @Param says: string = '';
   /** The place on the bar the viewer is at wears a line round its face. */
   @Param chosen: boolean = false;
+  /** Optional explicit corner radius override (e.g. Mine header 32x32 avatar with corner 8). */
+  @Param cornerOverride: number = -1;
 
   build() {
     Stack() {
@@ -57,6 +59,9 @@ export struct Face {
 
   /** The brand's card corner, and on a small face the same share of it as of a 56 one. */
   private corner(): number {
+    if (this.cornerOverride >= 0) {
+      return this.cornerOverride;
+    }
     return this.box < FACE_WHOLE ? CORNER_CARD * this.box / FACE_WHOLE : CORNER_CARD;
   }
 

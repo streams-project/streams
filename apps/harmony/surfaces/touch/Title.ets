@@ -35,7 +35,7 @@ import {
 } from './Icons';
 import {
   BAR_BOX, BAR_ICON, BAR_ROOM, CHIP_CARET, EPISODE_ART_HIGH, EPISODE_ART_WIDE, EPISODE_GAP,
-  EPISODE_LENGTH_TOP, EPISODE_LENGTH_TYPE, EPISODE_NAME_LINE, EPISODE_NAME_TYPE, EPISODE_PAD_HIGH,
+  EPISODE_LENGTH_TOP, EPISODE_LENGTH_TYPE, EPISODE_NAME_LINE, EPISODE_NAME_TYPE,
   EPISODE_RING, EPISODE_RING_EDGE, EPISODE_RING_ICON, EPISODE_ROW_GAP, EPISODE_TEXT_LINE,
   EPISODE_TEXT_LINES, EPISODE_TEXT_TOP, EPISODE_TEXT_TYPE, EPISODES_EDGE, HAIRLINE, MORE_ACROSS,
   MORE_EDGE_HIGH, MORE_EDGE_SIDE, MORE_GAP, PROGRESS_HIGH, RATE_GAP, RATE_PAD_HIGH, RATE_PAD_SIDE,
@@ -237,7 +237,7 @@ export struct Title {
           .height(TITLE_LOGO_HIGH)
       } else {
         Text(data.name)
-          .fontFamily(brandFont(this.seen))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(TITLE_NAME_TYPE)
           .lineHeight(TITLE_NAME_LINE)
           .fontWeight(FontWeight.Bold)
@@ -263,7 +263,6 @@ export struct Title {
       start: LengthMetrics.vp(TITLE_BODY_EDGE),
       end: LengthMetrics.vp(TITLE_BODY_EDGE),
       top: LengthMetrics.vp(TITLE_BODY_EDGE),
-      bottom: LengthMetrics.vp(TITLE_BODY_EDGE),
     })
     .alignItems(HorizontalAlign.Start)
 
@@ -333,7 +332,7 @@ export struct Title {
   @Builder
   coming(data: TitleDetail) {
     Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, data.available_from!)))
-      .fontFamily(brandFont(this.seen))
+      .fontFamily(brandFont(this.seen, 500))
       .fontSize(TITLE_COMING_TYPE)
       .fontWeight(FontWeight.Medium)
       .fontColor(INK)
@@ -347,7 +346,7 @@ export struct Title {
         .accessibilityLevel(SKIP_ALL)
       Stack().width(TITLE_BUTTON_WORD_GAP)
       Text(word(this.seen, this.reminded ? 'remind.set' : 'remind.me'))
-        .fontFamily(brandFont(this.seen))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(TITLE_PLAY_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.reminded ? INK : BLACK)
@@ -382,7 +381,7 @@ export struct Title {
         .accessibilityLevel(SKIP_ALL)
       Stack().width(TITLE_BUTTON_WORD_GAP)
       Text(word(this.seen, data.resume !== undefined ? 'title.resume' : 'common.play'))
-        .fontFamily(brandFont(this.seen))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(TITLE_PLAY_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(BLACK)
@@ -399,7 +398,7 @@ export struct Title {
 
     if (data.resume?.episode !== undefined) {
       Text(fill(word(this.seen, 'title.continue_episode'), 'n', data.resume.episode.episode))
-        .fontFamily(brandFont(this.seen))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(TITLE_COMING_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
@@ -478,7 +477,10 @@ export struct Title {
         } else {
           Span(this.creditLine(data))
         }
-        Span(' ' + word(this.seen, 'common.more')).fontColor(INK).fontWeight(FontWeight.Medium)
+        Span(' ' + word(this.seen, 'common.more').replace(' ', '\u00A0'))
+          .fontFamily(brandFont(this.seen, 500))
+          .fontColor(INK)
+          .fontWeight(FontWeight.Medium)
       }
       .fontFamily(brandFont(this.seen))
       .fontSize(TITLE_CREDITS_TYPE)
@@ -508,9 +510,9 @@ export struct Title {
   /** A credit's line, "Starring: {names}", with everything but the names bold. */
   @Builder
   credit(line: string, names: string) {
-    Span(line.split('{names}')[0]).fontWeight(FontWeight.Bold)
-    Span('\u2068' + names + '\u2069')
-    Span(line.split('{names}')[1] ?? '').fontWeight(FontWeight.Bold)
+    Span(line.split('{names}')[0]).fontFamily(brandFont(this.seen, 700)).fontWeight(FontWeight.Bold)
+    Span('\u2068' + names + '\u2069').fontFamily(brandFont(this.seen, 400))
+    Span(line.split('{names}')[1] ?? '').fontFamily(brandFont(this.seen, 700)).fontWeight(FontWeight.Bold)
   }
 
   /** The cast's first names, or the title's kinds when no cast was sent. */
@@ -647,7 +649,7 @@ export struct Title {
   tab(says: string, chosen: boolean, go: () => void) {
     Row() {
       Text(says)
-        .fontFamily(brandFont(this.seen))
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(TITLE_TAB_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(chosen ? INK : MUTED)
@@ -728,9 +730,9 @@ export struct Title {
       if ((data.seasons ?? []).length > 1) {
         Row({ space: SEASON_CHIP_GAP }) {
           Text(fill(word(this.seen, 'title.season.number'), 'n', this.seasonNumber))
-            .fontFamily(brandFont(this.seen))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(SEASON_CHIP_TYPE)
-            .fontWeight(FontWeight.Medium)
+            .fontWeight(FontWeight.Bold)
             .fontColor(INK)
           Image(ICON_CARET_DOWN)
             .width(CHIP_CARET)
@@ -823,7 +825,7 @@ export struct Title {
 
         Column() {
           Text(number(episode.number) + '. ' + episode.name)
-            .fontFamily(brandFont(this.seen))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(EPISODE_NAME_TYPE)
             .lineHeight(EPISODE_NAME_LINE)
             .fontWeight(FontWeight.Bold)
@@ -834,7 +836,7 @@ export struct Title {
             // `title/Episodes.kt:296` writes "${number(rm)}m", with the "m" typed into the surface.
             // The key for it exists -- `title.length.minutes` is "{m}m" -- so this uses it.
             Text(fill(word(this.seen, 'title.length.minutes'), 'm', episode.runtime_min))
-              .fontFamily(brandFont(this.seen))
+              .fontFamily(brandFont(this.seen, 400))
               .fontSize(EPISODE_LENGTH_TYPE)
               .fontColor(MUTED)
               .margin({ top: EPISODE_LENGTH_TOP })
@@ -844,11 +846,11 @@ export struct Title {
         .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .alignItems(VerticalAlign.Top)
+      .alignItems(VerticalAlign.Center)
 
       if (episode.overview !== undefined && episode.overview.length > 0) {
         Text(episode.overview)
-          .fontFamily(brandFont(this.seen))
+          .fontFamily(brandFont(this.seen, 400))
           .fontSize(EPISODE_TEXT_TYPE)
           .lineHeight(EPISODE_TEXT_LINE)
           .fontColor(MUTED)
@@ -858,7 +860,6 @@ export struct Title {
       }
     }
     .width('100%')
-    .padding({ top: EPISODE_PAD_HIGH, bottom: EPISODE_PAD_HIGH })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
       this.shell.go(

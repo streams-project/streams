@@ -156,23 +156,30 @@ public struct Title: View {
                     .background(Plate)
                     .clipped()
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(data.name)
-                        .brand(26, 700)
+                        .brand(PhoneTokens.titleNameSize, 700)
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     TitleFacts(data: data, words: words)
+                        .padding(.top, PhoneTokens.titleFactsTop)
                     lead(data, words)
-                    if !data.overview.isEmpty { Synopsis(text: data.overview, words: words) }
-                    VStack(alignment: .leading, spacing: 2) { credits(data, words) }
-                    actions(data, words).padding(.top, 6)
+                    if !data.overview.isEmpty {
+                        Synopsis(text: data.overview, words: words)
+                            .padding(.top, PhoneTokens.titleSynopsisTop)
+                    }
+                    VStack(alignment: .leading, spacing: PhoneTokens.titleMadeByTop) { credits(data, words) }
+                        .padding(.top, PhoneTokens.titleCreditsTop)
+                    actions(data, words)
+                        .padding(.top, PhoneTokens.titleActionsTop)
+                        .padding(.leading, PhoneTokens.titleActionsStart)
                 }
                 .padding(.horizontal, titleEdge)
-                .padding(.top, 8)
+                .padding(.top, PhoneTokens.titleBodyTop)
                 .frame(maxWidth: 840, alignment: .leading)
 
-                Color.white.opacity(0.15).frame(height: 1).padding(.top, 22)
+                Color.white.opacity(0.15).frame(height: 1).padding(.top, PhoneTokens.titleDividerTop)
                 tabs(data, words)
 
                 if data.isSeries && selectedTab == .episodes {
@@ -191,8 +198,9 @@ public struct Title: View {
         if data.hasAvailableFrom {
             let day = dayWords(data.availableFrom, seen.language, "dMMMM")
             Text((words["gate.coming"] ?? "").fill("date", day))
-                .brand(17, 700)
+                .brand(15, 600)
                 .foregroundStyle(.white)
+                .padding(.top, PhoneTokens.titleButtonTop)
             WideButton(
                 word: words[reminded ? "remind.set" : "remind.me"] ?? "", icon: reminded ? "icon_check" : "icon_bell",
                 fill: reminded ? .white.opacity(0.16) : .white, ink: reminded ? .white : Back
@@ -200,13 +208,15 @@ public struct Title: View {
                 reminded.toggle()
                 remind(shell, data.title, data.name, data.availableFrom, reminded)
             }
+            .padding(.top, PhoneTokens.titleButtonGap)
         } else {
             let episode = data.hasResume && data.resume.hasEpisode ? data.resume.episode : nil
             let word = episode.map { (words["title.continue_episode"] ?? "").fill("n", $0.episode) }
                 ?? words[watched != nil ? "title.resume" : "common.play"] ?? ""
-            if let watched { WatchedLine(percent: watched).padding(.vertical, 3).decoration() }
+            if let watched { WatchedLine(percent: watched).padding(.top, 8).decoration() }
             WideButton(word: word, icon: "icon_play", fill: .white, ink: Back) { playTitle(shell, data) }
-            if keeps { SaveButton(shell: shell, seen: seen, data: data) }
+                .padding(.top, PhoneTokens.titleButtonTop)
+            if keeps { SaveButton(shell: shell, seen: seen, data: data).padding(.top, PhoneTokens.titleButtonGap) }
         }
     }
 
@@ -219,11 +229,13 @@ public struct Title: View {
         let starring = words["title.starring"] ?? ""
         let first = cast.isEmpty ? kinds : starring.fill("names", cast)
         if !first.isEmpty {
+            let moreLabel = (words["common.more"] ?? "").replacingOccurrences(of: " ", with: "\u{00A0}")
             Button { place?.show { TitleMore(data: data, words: words) } } label: {
-                ((cast.isEmpty ? Text(kinds).font(BrandFont.of(14, 400)) : credit(starring, cast)).foregroundColor(Muted)
-                    + Text(" " + (words["common.more"] ?? "")).font(BrandFont.of(14, 600)).foregroundColor(.white))
+                ((cast.isEmpty ? Text(kinds).font(BrandFont.of(PhoneTokens.titleCreditsSize, 400)) : credit(starring, cast)).foregroundColor(Muted)
+                    + Text(" " + moreLabel).font(BrandFont.of(PhoneTokens.titleCreditsSize, 500)).foregroundColor(.white))
+                    .lineSpacing(2)
                     .multilineTextAlignment(.leading)
-                    .frame(minHeight: 28)
+                    .frame(maxWidth: .infinity, minHeight: PhoneTokens.titleCreditsLine, alignment: .leading)
             }
             .buttonStyle(Pressed())
             .says(first, state: words["say.show_more"] ?? "")
@@ -231,6 +243,7 @@ public struct Title: View {
         if !data.madeBy.isEmpty {
             credit(words[data.isSeries ? "title.created_by" : "title.directed_by"] ?? "", data.madeBy.joined(separator: ", "))
                 .foregroundStyle(Muted)
+                .frame(maxWidth: .infinity, minHeight: PhoneTokens.titleCreditsLine, alignment: .leading)
         }
     }
 
@@ -324,9 +337,9 @@ struct TitleFacts: View {
     let words: [String: String]
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: PhoneTokens.titleFactsGap) {
             if data.hasYear { fact(number(data.year)) }
-            if data.hasAge { AgeTicket(data.age, size: 12) }
+            if data.hasAge { AgeTicket(data.age, size: PhoneTokens.titleAgeSize) }
             if !data.seasons.isEmpty {
                 fact(words.counted("title.season", data.seasons.count))
             } else if data.runtimeMin > 0 {
@@ -336,7 +349,7 @@ struct TitleFacts: View {
     }
 
     private func fact(_ word: String) -> some View {
-        Text(word).brand(15, 400).foregroundStyle(Muted).lineLimit(1)
+        Text(word).brand(PhoneTokens.titleFactsSize, 400).foregroundStyle(Muted).lineLimit(1)
     }
 }
 
@@ -374,12 +387,12 @@ private struct TitleAct: View {
     let word: String
 
     var body: some View {
-        VStack(spacing: 7) {
-            Icon(icon, 24, tint: .white)
-            Text(word).brand(12, 400).foregroundStyle(Muted).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+        VStack(spacing: PhoneTokens.titleActionIconGap) {
+            Icon(icon, PhoneTokens.titleActionIcon, tint: .white)
+            Text(word).brand(PhoneTokens.titleActionTextSize, 400).foregroundStyle(Muted).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
         }
-        .frame(width: 96)
-        .frame(minHeight: 52)
+        .frame(width: PhoneTokens.titleActionWidth)
+        .padding(.vertical, 4)
     }
 }
 
@@ -522,30 +535,31 @@ struct PhoneEpisodes: View {
         let words = seen.words
         let name = (words["title.season.number"] ?? "").fill("n", season)
 
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             if data.seasons.count > 1 {
                 Button {
                     place?.show { SeasonPicker(seasons: data.seasons, chosen: season, words: words) { chosen = $0 } }
                 } label: {
-                    HStack(spacing: 6) {
-                        Text(name).brand(16, 700).foregroundStyle(.white)
-                        Icon("icon_caret_down", 18, tint: .white)
+                    HStack(spacing: PhoneTokens.seasonChipGap) {
+                        Text(name).brand(PhoneTokens.seasonChipTextSize, 700).foregroundStyle(.white)
+                        Icon("icon_caret_down", 16, tint: .white)
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minWidth: 132, minHeight: 36)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.card))
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, PhoneTokens.seasonChipPadX)
+                    .frame(height: grown(PhoneTokens.seasonChipHeight))
+                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.chip))
                 }
                 .buttonStyle(Pressed())
+                .padding(.vertical, PhoneTokens.seasonChipMarginY)
                 // The caret is the only thing saying there are other seasons to pick from, so the
                 // chip says what it opens.
                 .says(words["say.season_pick"] ?? name, state: name)
             } else {
-                Text(name).brand(16, 700).foregroundStyle(.white).frame(minHeight: 44)
+                Text(name).brand(PhoneTokens.seasonChipTextSize, 700).foregroundStyle(.white)
+                    .padding(.vertical, PhoneTokens.seasonChipMarginY)
             }
 
             if let episodes {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: PhoneTokens.episodeGap) {
                     ForEach(episodes, id: \.number) { episode in
                         PhoneEpisodeRow(episode: episode, seasonNumber: Int(season), dataPath: data.path, shell: shell, room: keeps ? 48 : 0)
                             .overlay(alignment: .topTrailing) {
@@ -573,7 +587,6 @@ struct PhoneEpisodes: View {
             }
         }
         .padding(.horizontal, titleEdge)
-        .padding(.top, 10)
         .task(id: "\(data.path)-\(season)") { await read() }
     }
 
@@ -602,25 +615,25 @@ private struct PhoneEpisodeRow: View {
         Button {
             shell.go("\(Address.watch)\(dataPath)/\(seasonNumber)/\(episode.number)")
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 12) {
-                    Art(shell.pictures, wide(episode.images), box: CGSize(width: 130, height: 80))
-                        .frame(width: 130, height: 80)
+            VStack(alignment: .leading, spacing: PhoneTokens.episodeOverviewTop) {
+                HStack(alignment: .center, spacing: PhoneTokens.episodeRowGap) {
+                    Art(shell.pictures, wide(episode.images), box: CGSize(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight))
+                        .frame(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight)
                         .background(Plate)
-                        .overlay { PlayDisc(size: 36) }
+                        .overlay { PlayDisc(size: PhoneTokens.episodePlayRing, iconSize: PhoneTokens.episodePlayIcon) }
                         .overlay(alignment: .bottom) {
                             if episode.percent > 0 { WatchedLine(percent: Int(episode.percent)).padding(.horizontal, 4).padding(.bottom, 4) }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Corner.card))
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("\(number(episode.number)). \(episode.name)")
-                            .brand(16, 700)
+                            .brand(PhoneTokens.episodeTitleSize, 700)
                             .foregroundStyle(.white)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         if episode.runtimeMin > 0 {
-                            Text(shortLength(shell.seen.words, Int(episode.runtimeMin))).brand(14, 400).foregroundStyle(Muted)
+                            Text(shortLength(shell.seen.words, Int(episode.runtimeMin))).brand(PhoneTokens.episodeLengthSize, 400).foregroundStyle(Muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -628,7 +641,8 @@ private struct PhoneEpisodeRow: View {
                 }
                 if !episode.overview.isEmpty {
                     Text(episode.overview)
-                        .brand(15, 400)
+                        .brand(PhoneTokens.episodeOverviewSize, 400)
+                        .lineSpacing(1.5)
                         .foregroundStyle(Muted)
                         .lineLimit(4)
                         .multilineTextAlignment(.leading)

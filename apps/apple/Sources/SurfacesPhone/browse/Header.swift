@@ -33,11 +33,11 @@ struct TopBar: View {
             // button that cannot be pressed (measured 2026-11-12).
             Group {
                 if let back {
-                    Button(action: back) { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 44) }
+                    Button(action: back) { Icon("icon_back", PhoneTokens.topBarIcon, tint: .white).frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox) }
                         .buttonStyle(Pressed())
                         .says(words["common.back"] ?? "")
                 } else {
-                    Mark(30).frame(width: 48, height: 44)
+                    Mark(PhoneTokens.topBarMark).frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox)
                 }
             }
             .padding(.leading, 4)
@@ -89,16 +89,17 @@ struct HeaderAction: View {
     var body: some View {
         Button(action: go) {
             ZStack(alignment: .topTrailing) {
-                Icon(icon, 24, tint: .white)
-                    .frame(width: 44, height: 44)
+                Icon(icon, PhoneTokens.topBarIcon, tint: .white)
+                    .frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox)
                 if count > 0 {
                     Text(count > 99 ? number(99) + "+" : number(count))
-                        .brand(capped(11), 600)
+                        .brand(capped(PhoneTokens.topBarBadgeSize), 700)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
-                        .frame(minWidth: 20, minHeight: 20)
+                        .frame(minWidth: PhoneTokens.topBarBadgeMin, minHeight: PhoneTokens.topBarBadgeMin)
                         .background(Accent, in: Capsule())
-                        .offset(x: 2, y: -1)
+                        .padding(.top, 6)
+                        .padding(.trailing, 8)
                 }
             }
         }

@@ -18,8 +18,9 @@ import { SKIP_ALL } from './Heard';
 import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import { argb, BACK, BAR_CHOSEN, BAR_FILL, BAR_IDLE_INK, brandFont, CORNER_BUTTON, INK, round } from './Theme';
 import {
-  BAR_FACE, BAR_FADE_TOP, BAR_HIGH, BAR_ITEM_HIGH, BAR_ITEM_PAD, BAR_ITEM_WIDE,
-  BAR_ITEM_WIDE_FULL, BAR_LIFT, BAR_PAD, BAR_WORD_GAP, BAR_WORD_TYPE, HAIRLINE,
+  BAR_FACE, BAR_FADE_TOP, BAR_HIGH, BAR_ITEM_GAP, BAR_ITEM_HIGH, BAR_ITEM_PAD, BAR_ITEM_WIDE,
+  BAR_ITEM_WIDE_FULL, BAR_ITEM_WIDE_NARROW, BAR_LIFT, BAR_PAD, BAR_WORD_GAP, BAR_WORD_TYPE,
+  HAIRLINE,
 } from './Sizes';
 import { word } from './Words';
 
@@ -88,23 +89,32 @@ export struct BottomBar {
   @Require @Param items: BarItem[];
   @Require @Param server: string;
   @Require @Param pictures: Pictures;
-  @Param font: string = '';
+  @Param fontIdle: string = '';
+  @Param fontChosen: string = '';
 
   build() {
-    Row() {
-      Repeat<BarItem>(this.items)
-        .each((held: RepeatItem<BarItem>) => {
-          this.one(held.item);
-        })
-        .key((item: BarItem, index: number) => item.word + '|' + index.toString())
+    Stack() {
+      Row({ space: BAR_ITEM_GAP }) {
+        Repeat<BarItem>(this.items)
+          .each((held: RepeatItem<BarItem>) => {
+            this.one(held.item);
+          })
+          .key((item: BarItem, index: number) => item.word + '|' + index.toString())
+      }
+      .height(BAR_HIGH)
+      .padding({ start: LengthMetrics.vp(BAR_PAD), end: LengthMetrics.vp(BAR_PAD) })
+      .backgroundColor(BAR_FILL)
+      .borderRadius(round(CORNER_BUTTON, BAR_HIGH))
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+
+      Stack()
+        .position({ top: 0, bottom: 0, left: 0, right: 0 })
+        .borderRadius(round(CORNER_BUTTON, BAR_HIGH))
+        .border({ width: HAIRLINE, color: argb(INK, 0.1) })
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel(SKIP_ALL)
     }
-    .height(BAR_HIGH)
-    .padding({ start: LengthMetrics.vp(BAR_PAD), end: LengthMetrics.vp(BAR_PAD) })
-    .backgroundColor(BAR_FILL)
-    .borderRadius(round(CORNER_BUTTON, BAR_HIGH))
-    .border({ width: HAIRLINE, color: argb(INK, 0.1) })
-    .justifyContent(FlexAlign.Center)
-    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -130,7 +140,7 @@ export struct BottomBar {
       Stack().height(BAR_WORD_GAP)
 
       Text(item.word)
-        .fontFamily(this.font)
+        .fontFamily(item.here ? this.fontChosen : this.fontIdle)
         .fontSize(BAR_WORD_TYPE)
         .fontWeight(item.here ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(item.here ? INK : BAR_IDLE_INK)
@@ -140,7 +150,6 @@ export struct BottomBar {
     .constraintSize({ minWidth: this.itemWide() })
     .height(BAR_ITEM_HIGH)
     .padding({ start: LengthMetrics.vp(BAR_ITEM_PAD), end: LengthMetrics.vp(BAR_ITEM_PAD) })
-    .margin({ start: LengthMetrics.vp(2), end: LengthMetrics.vp(2) })
     .backgroundColor(item.here ? BAR_CHOSEN : argb(BAR_FILL, 0))
     .borderRadius(round(CORNER_BUTTON, BAR_ITEM_HIGH))
     .justifyContent(FlexAlign.Center)
@@ -151,9 +160,12 @@ export struct BottomBar {
     .accessibilityGroup(true)
   }
 
-  /** Narrower once the server offers a fifth place. `parts/BottomBar.kt:57`. */
+  /** Narrower once the server offers four or five places. `parts/BottomBar.kt`. */
   private itemWide(): number {
-    return this.items.length > 4 ? BAR_ITEM_WIDE_FULL : BAR_ITEM_WIDE;
+    if (this.items.length > 4) {
+      return BAR_ITEM_WIDE_FULL;
+    }
+    return this.items.length > 3 ? BAR_ITEM_WIDE_NARROW : BAR_ITEM_WIDE;
   }
 }
 
@@ -174,7 +186,8 @@ export struct BarAtFoot {
         items: this.items,
         server: this.seen.server,
         pictures: this.pictures,
-        font: brandFont(this.seen),
+        fontIdle: brandFont(this.seen, 400),
+        fontChosen: brandFont(this.seen, 600),
       })
         .hitTestBehavior(HitTestMode.Default)
     }

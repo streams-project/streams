@@ -88,7 +88,7 @@ public enum PhoneTokens {
     public static let downloadsCardIconGap: CGFloat = 12
     public static let downloadsCardTitleSize: CGFloat = 17
     public static let downloadsCardTitleWeight: Int = 700
-    public static let downloadsCardHelpSize: CGFloat = 14
+    public static let downloadsCardHelpSize: CGFloat = 13
     public static let downloadsCardHelpWeight: Int = 400
     public static let downloadsCardGapBelow: CGFloat = 14
     public static let searchBarHeight: CGFloat = 52
@@ -121,7 +121,7 @@ public enum PhoneTokens {
     public static let titleEdge: CGFloat = 10
     public static let titleBodyTop: CGFloat = 10
     public static let titleNameSize: CGFloat = 26
-    public static let titleNameLine: CGFloat = 30
+    public static let titleNameLine: CGFloat = 31
     public static let titleNameWeight: Int = 700
     public static let titleFactsTop: CGFloat = 8
     public static let titleFactsGap: CGFloat = 8
@@ -140,8 +140,8 @@ public enum PhoneTokens {
     public static let titleSynopsisLine: CGFloat = 21
     public static let titleSynopsisWeight: Int = 400
     public static let titleCreditsTop: CGFloat = 8
-    public static let titleCreditsSize: CGFloat = 14
-    public static let titleCreditsLine: CGFloat = 19
+    public static let titleCreditsSize: CGFloat = 13
+    public static let titleCreditsLine: CGFloat = 18
     public static let titleCreditsLabelWeight: Int = 700
     public static let titleCreditsWeight: Int = 400
     public static let titleCreditsMoreWeight: Int = 500
