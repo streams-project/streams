@@ -1,6 +1,7 @@
 """Name stage on small generated data. A fake text model answers; nothing reaches a network."""
 
 import json
+import re
 import sqlite3
 import struct
 from dataclasses import replace
@@ -14,6 +15,8 @@ from databuild.errors import FeatureOff, StageFailed
 from databuild.group.run import group
 from databuild.name.events import build_events
 from databuild.name.groups import (
+    RULES,
+    SEASON_RULES,
     clean_name,
     decade_label,
     fallback_name,
@@ -243,6 +246,28 @@ def test_row_file_is_the_shape_the_row_reader_takes():
     assert len(names) == len(set(names))
 
 
+def test_a_row_says_what_its_name_is_made_of_and_whether_a_child_s_page_may_carry_it():
+    titles, keys, vectors = _pool(240)
+    document = build_rows(titles, keys, vectors, {}, min_support=10, top=10)
+    assert {r["profile"] for r in document["requests"]} <= {"both", "adult"}
+    for row in document["requests"]:
+        buckets = [b["bucket"] for b in row["blocks"]]
+        assert buckets
+        assert row["template"] == " ".join(f"{{{b}}}" for b in buckets)
+        if row["kind"] in ("era", "origin") or "Horror" in str(row["blocks"]):
+            assert row["profile"] == "adult"
+
+
+def test_every_name_kept_for_children_is_one_the_vocabulary_holds():
+    vocab = load("rows")
+    kids = vocab["kids"]
+    assert set(kids["genres"]) <= set(vocab["genres"])
+    assert set(kids["phrases"]) <= set(vocab["themes"])
+    assert set(kids["extra"]) <= {e["name"] for e in vocab["extra"]}
+    assert set(kids["events"]) <= set(vocab["event_labels"])
+    assert not {"Horror", "Thriller", "Crime", "War", "Romance"} & set(kids["genres"])
+
+
 def test_h133_no_row_holds_a_capture_field_or_a_refused_word(context):
     ctx = built(context())
     name(ctx)
@@ -392,3 +417,36 @@ def test_a_missing_setting_for_the_http_embedder_stops_the_name_stage_with_its_n
 
     with pytest.raises(FeatureOff, match=r"embed\.endpoint"):
         make_embedder(ctx)
+
+
+AMERICAN = re.compile(
+    r"\b(movies?|flicks?|favorites?|soccer|fall|mom|moms|cozy|color|"
+    r"humor|theater|neighbor\w*|center|freshman|vacations?|math)\b",
+    re.IGNORECASE,
+)
+
+
+def names_in(vocabulary):
+    """Every word of a vocabulary a viewer can read: titles, names and labels, never a query."""
+    if isinstance(vocabulary, dict):
+        for key, value in vocabulary.items():
+            if key in ("title", "name", "adjective") and isinstance(value, str):
+                yield value
+            elif key in ("labels", "event_labels") and isinstance(value, dict):
+                yield from (v for v in value.values() if isinstance(v, str))
+            else:
+                yield from names_in(value)
+    elif isinstance(vocabulary, list):
+        for value in vocabulary:
+            yield from names_in(value)
+
+
+def test_names_a_viewer_reads_are_british_and_say_film():
+    held = [
+        n for v in ("calendar", "kids", "moods", "categories", "events") for n in names_in(load(v))
+    ]
+    rows = load("rows")
+    held += [*rows["themes"], *names_in(rows), *rows["kids"]["phrases"], *rows["nouns"]]
+    assert len(held) > 600
+    assert [n for n in held if AMERICAN.search(n)] == []
+    assert "British" in RULES and "British" in SEASON_RULES

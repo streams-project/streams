@@ -10,7 +10,7 @@ RECIPE_OPEN = "open-text-v1"
 MIN_OVERVIEW = 20
 FULL_QUERY = (
     "SELECT id, media_type, genres, tagline, overview, director, cast_members FROM titles"
-    " WHERE adult = 0 AND length(overview) >= 20 ORDER BY media_type, tmdb_id"
+    " WHERE shelf = 'browse' AND length(overview) >= 20 ORDER BY media_type, tmdb_id"
 )
 
 

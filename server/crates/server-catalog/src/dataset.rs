@@ -132,7 +132,7 @@ impl DataSet {
         let dims = manifest.dimensions as usize;
         let vectors = VectorStore::load(&need(role::VECTORS)?, &need(role::VECTOR_KEYS)?, dims)
             .map_err(|e| SwapError::Load(e.to_string()))?;
-        let catalog = load_catalog(&files).map_err(|e| SwapError::Load(e.to_string()))?;
+        let mut catalog = load_catalog(&files).map_err(|e| SwapError::Load(e.to_string()))?;
         let profiles = files
             .get(role::PROFILES)
             .map_or_else(ProfileStore::empty, ProfileStore::load);
@@ -165,6 +165,7 @@ impl DataSet {
             &mut dropped,
         );
         let kids_channels = load_kids_channels(&files, &mut dropped);
+        catalog.mark_childrens_channels(&kids_channels);
         Ok(Self {
             manifest,
             data_hash,

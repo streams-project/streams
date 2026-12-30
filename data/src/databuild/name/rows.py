@@ -11,16 +11,19 @@ import collections
 import json
 import re
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from ..clean.proof import Facts, settled_rating
 from ..clean.rule import rule_sql
 from ..context import Context
 from ..embed.quant import restore, unit
 from ..embed.run import read_master
 from ..errors import StageFailed
+from ..settings import Bar
 from ..vocab import load
 
 ROWS_FILE = "rows.json"
@@ -82,16 +85,17 @@ def passes(t: dict[str, Any], r: dict[str, Any]) -> bool:
     return not ("anime" in r and t["anime"] != r["anime"])
 
 
-def load_titles(titles_db: Path, where: str) -> dict[int, dict[str, Any]]:
+def load_titles(titles_db: Path, where: str, bar: Bar) -> dict[int, dict[str, Any]]:
     db = sqlite3.connect(f"file:{titles_db}?mode=ro", uri=True)
     held: dict[int, dict[str, Any]] = {}
     for row in db.execute(
         "SELECT id, media_type, genres, keywords, release_year, original_language, origin_country,"
-        " vote_average, vote_count, popularity, poster_path, backdrop_path, length(overview),"
+        " vote_average, vote_count, poster_path,"
         f" is_anime FROM titles WHERE {where}"
     ):
-        key, kind, genres, kw, year, language, country, rating, votes, pop = row[:10]
-        poster, backdrop, text, anime = row[10:]
+        key, kind, genres, kw, year, language, country, rating, votes = row[:9]
+        poster, anime = row[9:]
+        settled = Facts(kind, key, votes=votes or 0, rating=rating or 0.0)
         held[key] = {
             "kind": kind,
             "genres": {g.strip() for g in (genres or "").split(",") if g.strip()},
@@ -100,15 +104,24 @@ def load_titles(titles_db: Path, where: str) -> dict[int, dict[str, Any]]:
             "language": language or "",
             "countries": _json_set(country),
             "anime": bool(anime),
-            "quality": (rating or 0) >= 6.0
-            and (pop or 0) >= 2.0
-            and (text or 0) >= 60
-            and bool(poster)
-            and bool(backdrop)
-            and ((votes or 0) == 0 or (votes or 0) >= 10),
+            # the same test the server puts a title through before it stands in a row
+            "quality": settled_rating(settled, bar) >= bar.row_rating and bool(poster),
         }
     db.close()
     return held
+
+
+@dataclass(frozen=True)
+class Shape:
+    """What a row's name is made of, in order, and whether a child's page may carry the name.
+
+    The server spreads places, decades and subjects over a page by the template, finds an event's
+    own rows by its block, and refuses a child's page any row marked for adults. Which titles a
+    child sees is decided by the title's own facts, never here.
+    """
+
+    blocks: tuple[tuple[str, str], ...]
+    kids: bool = False
 
 
 class Builder:
@@ -157,11 +170,22 @@ class Builder:
         kind: str,
         rules: dict[str, Any],
         season: dict[str, str] | None = None,
+        *,
+        shape: Shape,
     ) -> None:
         facts = self.measure(rules)
         if facts is None:
             return
-        row: dict[str, Any] = {"id": row_id, "name": name, "kind": kind, "rules": rules, **facts}
+        row: dict[str, Any] = {
+            "id": row_id,
+            "name": name,
+            "kind": kind,
+            "rules": rules,
+            "profile": "both" if shape.kids else "adult",
+            "template": " ".join(f"{{{bucket}}}" for bucket, _ in shape.blocks),
+            "blocks": [{"bucket": bucket, "token": token} for bucket, token in shape.blocks],
+            **facts,
+        }
         if season:
             row["season"] = season
         self.found.append(row)
@@ -177,10 +201,12 @@ def candidates(b: Builder, vocab: dict[str, Any], events: dict[str, Any]) -> Non
     tv_names = vocab["tv_genre_names"]
     noun_genres = set(vocab["theme_noun_genres"])
     plain_phrases = set(vocab["genre_word_phrases"])
+    kids = {name: set(held) for name, held in vocab["kids"].items()}
     for phrase, theme in vocab["themes"].items():
         keywords = sorted(theme["keywords"])
         if theme["standalone"]:
-            b.add(f"theme_{slug(phrase)}", phrase, "theme", {"keywords_any": keywords})
+            shape = Shape((("subject", phrase.lower()),), phrase in kids["phrases"])
+            b.add(f"theme_{slug(phrase)}", phrase, "theme", {"keywords_any": keywords}, shape=shape)
             continue
         if phrase.lower() in plain_phrases:
             continue
@@ -188,12 +214,20 @@ def candidates(b: Builder, vocab: dict[str, Any], events: dict[str, Any]) -> Non
             if g not in nouns or g not in noun_genres or repeats(phrase, nouns[g]):
                 continue
             rules = {"keywords_any": keywords, "genres_any": genre_names(g, tv_names)}
-            b.add(f"theme_{slug(phrase)}_{slug(g)}", f"{phrase} {nouns[g]}", "theme", rules)
+            shape = Shape(
+                (("subject", phrase.lower()), ("genre", g)),
+                phrase in kids["phrases"] and g in kids["genres"],
+            )
+            name = f"{phrase} {nouns[g]}"
+            b.add(f"theme_{slug(phrase)}_{slug(g)}", name, "theme", rules, shape=shape)
     for extra in vocab["extra"]:
         rules = {"keywords_any": sorted(extra["keywords"])}
         if extra["genre"]:
             rules["genres_any"] = genre_names(extra["genre"], tv_names)
-        b.add(f"{extra['kind']}_{slug(extra['name'])}", extra["name"], extra["kind"], rules)
+        bucket = "mood" if extra["kind"] == "mood" else "subject"
+        shape = Shape(((bucket, extra["name"].lower()),), extra["name"] in kids["extra"])
+        row_id = f"{extra['kind']}_{slug(extra['name'])}"
+        b.add(row_id, extra["name"], extra["kind"], rules, shape=shape)
     for decade in vocab["decades"]:
         for g in genres:
             if g in nouns:
@@ -203,7 +237,8 @@ def candidates(b: Builder, vocab: dict[str, Any], events: dict[str, Any]) -> Non
                     "genres_any": genre_names(g, tv_names),
                 }
                 name = f"{decade_label(decade)} {nouns[g]}"
-                b.add(f"era_{decade}_{slug(g)}", name, "era", rules)
+                shape = Shape((("era", str(decade)), ("genre", g)))
+                b.add(f"era_{decade}_{slug(g)}", name, "era", rules, shape=shape)
     for origin in vocab["origins"]:
         adjective = origin["adjective"]
         for g in genres:
@@ -214,22 +249,31 @@ def candidates(b: Builder, vocab: dict[str, Any], events: dict[str, Any]) -> Non
                 rules["languages_any"] = origin["languages"]
             if origin["countries"]:
                 rules["countries_any"] = origin["countries"]
-            b.add(f"origin_{slug(adjective)}_{slug(g)}", f"{adjective} {nouns[g]}", "origin", rules)
-    b.add("origin_anime", "Anime", "origin", {"anime": True})
+            shape = Shape((("origin", adjective.lower()), ("genre", g)))
+            name = f"{adjective} {nouns[g]}"
+            b.add(f"origin_{slug(adjective)}_{slug(g)}", name, "origin", rules, shape=shape)
+    b.add("origin_anime", "Anime", "origin", {"anime": True}, shape=Shape((("subject", "anime"),)))
     for event, info in events.items():
         words = sorted(info["keywords"])
         if not words:
             continue
         season = info["season"]
         label = info["label"]
+        child = event in kids["events"]
         b.add(
-            f"calendar_{event}", f"{label} Favourites", "calendar", {"keywords_any": words}, season
+            f"calendar_{event}",
+            f"{label} Favourites",
+            "calendar",
+            {"keywords_any": words},
+            season,
+            shape=Shape((("event", event),), child),
         )
         for g in genres:
             if g in nouns and g in info["genres"]:
                 rules = {"keywords_any": words, "genres_any": genre_names(g, tv_names)}
                 name = f"{label} {nouns[g]}"
-                b.add(f"calendar_{event}_{slug(g)}", name, "calendar", rules, season)
+                shape = Shape((("event", event), ("genre", g)), child and g in kids["genres"])
+                b.add(f"calendar_{event}_{slug(g)}", name, "calendar", rules, season, shape=shape)
 
 
 def coherence_floor(b: Builder) -> float:
@@ -284,8 +328,7 @@ def build_rows(
 def write_rows(ctx: Context, events: dict[str, Any]) -> None:
     rows, keys, _ = read_master(ctx.work / "vectors")
     vectors = restore(rows)
-    where = rule_sql(ctx.as_of, ctx.votes)
-    titles = load_titles(ctx.work / "titles.db", where)
+    titles = load_titles(ctx.work / "titles.db", rule_sql(), ctx.settings.bar)
     small = len(keys) < FULL_SIZE
     support = max(4, len(keys) // 100) if small else MIN_SUPPORT
     top = min(TOP, support)

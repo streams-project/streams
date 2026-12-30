@@ -108,7 +108,7 @@ impl<'a> PageContext<'a> {
         self.build_chart_row(None)
     }
 
-    /// The Top 10 rows of this page: Movies and Series separately on the home page, one row on Films and Series; none on a genre page of composed rows.
+    /// The Top 10 rows of this page: Films and Series separately on the home page, one row on Films and Series; none on a genre page of composed rows.
     pub(super) fn build_chart_rows(&self) -> Vec<Row> {
         if self.genre.is_some() && self.composed_rows() {
             return Vec::new();
@@ -157,7 +157,7 @@ impl<'a> PageContext<'a> {
             (Some("movie"), _, true) | (None, "movie", true) => "Top 10 Kids' Films Today",
             (_, _, true) => "Top 10 for Kids Today",
             (Some("tv"), _, _) | (None, "tv", _) => "Top 10 Series Today",
-            (Some("movie"), _, _) | (None, "movie", _) => "Top 10 Movies Today",
+            (Some("movie"), _, _) | (None, "movie", _) => "Top 10 Films Today",
             _ => "Top 10 Today",
         };
 

@@ -10,6 +10,21 @@ pub struct TasteSuggestionGroup {
     pub candidates: Vec<(u32, f32)>,
 }
 
+/// Keyword of a title that ran on a channel the set names as a children's channel. The age rule
+/// reads the same word; a test of the pages holds the two together.
+pub const CHILDRENS_CHANNEL: &str = "channel:children";
+
+/// What the data builder decided about titles, beside the titles themselves.
+#[derive(Default)]
+pub struct Shelves {
+    /// Titles found by name and shown in no row: nobody vouches for them yet, or they are not out.
+    pub aside: HashMap<u32, CatalogItem>,
+    /// Those of `aside` that somebody vouches for and that were not out when the set was built.
+    pub soon: crate::det::HashSet<u32>,
+    /// How strongly each title is vouched for, 0 to 1. Empty for a set that was not judged.
+    pub proof: HashMap<u32, f32>,
+}
+
 /// The titles of the catalog by key, plus the keys of the titles that can be on a Top 10 chart (`quality::chart_ok`), most popular first (made once at load,
 /// after the popularity overlay, so a chart reads its first ten matching titles instead of scanning the catalog).
 pub struct Catalog {
@@ -28,10 +43,25 @@ pub struct Catalog {
     pub topic_keys: HashMap<String, Vec<u32>>,
     /// True when judged page memberships were loaded
     pub judged: bool,
+    shelves: Shelves,
 }
 
 impl Catalog {
     pub fn new(items: HashMap<u32, CatalogItem>) -> Self {
+        Self::with_shelves(items, Shelves::default())
+    }
+
+    /// `items` are the titles a row may show. A set that was not judged has empty shelves.
+    pub fn with_shelves(items: HashMap<u32, CatalogItem>, shelves: Shelves) -> Self {
+        let vouched = !shelves.proof.is_empty();
+        let member = |i: &CatalogItem| {
+            if vouched {
+                crate::quality::vouched_member(i, false)
+            } else {
+                crate::quality::passes_member_quality(i)
+            }
+        };
+        let quality = |i: &CatalogItem| quality_of(&shelves, i);
         let mut chart: Vec<&CatalogItem> = items
             .values()
             .filter(|i| crate::quality::chart_ok(i))
@@ -74,16 +104,16 @@ impl Catalog {
         for spec in crate::attributes::SPECS {
             let mut v: Vec<&CatalogItem> = items
                 .values()
-                .filter(|i| crate::quality::passes_member_quality(i) && (spec.test)(i))
+                .filter(|i| member(i) && (spec.test)(i))
                 .collect();
-            crate::quality::sort_by_quality(&mut v);
+            crate::quality::sort_by(&mut v, quality);
             attr_keys.insert(spec.id, v.into_iter().map(|i| i.id).collect());
         }
         let mut gems: Vec<&CatalogItem> = items
             .values()
-            .filter(|i| crate::quality::passes_member_quality(i) && crate::quality::is_gem(i))
+            .filter(|i| member(i) && crate::quality::is_gem(i))
             .collect();
-        crate::quality::sort_by_quality(&mut gems);
+        crate::quality::sort_by(&mut gems, quality);
         let gem_keys = gems.into_iter().map(|i| i.id).collect();
         let mut by_topic: HashMap<String, Vec<&CatalogItem>> = HashMap::default();
         for i in items.values() {
@@ -96,7 +126,7 @@ impl Catalog {
         let topic_keys = by_topic
             .into_iter()
             .map(|(slug, mut v)| {
-                crate::quality::sort_by_quality(&mut v);
+                crate::quality::sort_by(&mut v, quality);
                 (slug, v.into_iter().map(|i| i.id).collect())
             })
             .collect();
@@ -110,8 +140,94 @@ impl Catalog {
             gem_keys,
             topic_keys,
             judged: false,
+            shelves,
         }
     }
+
+    /// Marks every title of a children's channel, so the age rule can read it from the title.
+    pub fn mark_childrens_channels(&mut self, channels: &server_domain::catalog::KidsChannels) {
+        for item in self
+            .items
+            .values_mut()
+            .chain(self.shelves.aside.values_mut())
+        {
+            if item.networks.iter().any(|name| channels.holds(name)) {
+                item.keywords.push(CHILDRENS_CHANNEL.to_owned());
+            }
+        }
+    }
+
+    /// A title by key, whether a row may show it or only a search finds it. Everything that walks
+    /// the catalogue (`values`, `len`) sees the titles of rows alone.
+    #[must_use]
+    pub fn get(&self, key: &u32) -> Option<&CatalogItem> {
+        self.items.get(key).or_else(|| self.shelves.aside.get(key))
+    }
+
+    /// Whether the set holds this title at all.
+    #[must_use]
+    pub fn contains_key(&self, key: &u32) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Every title a search may find.
+    pub fn findable(&self) -> impl Iterator<Item = &CatalogItem> {
+        self.items.values().chain(self.shelves.aside.values())
+    }
+
+    /// Whether a row may show this title.
+    #[must_use]
+    pub fn on_shelf(&self, key: u32) -> bool {
+        self.items.contains_key(&key)
+    }
+
+    /// Whether a list of new and coming titles may show this one: a title of the rows, or one that
+    /// was not out when the set was built and somebody vouches for.
+    #[must_use]
+    pub fn new_or_coming(&self, key: u32) -> bool {
+        self.on_shelf(key) || self.shelves.soon.contains(&key)
+    }
+
+    /// Whether the set says who vouches for its titles. An older set does not.
+    #[must_use]
+    pub fn is_vouched(&self) -> bool {
+        !self.shelves.proof.is_empty()
+    }
+
+    /// How strongly a title is vouched for, 0 to 1. 0 when the set does not say.
+    #[must_use]
+    pub fn proof(&self, key: u32) -> f32 {
+        self.shelves.proof.get(&key).copied().unwrap_or(0.0)
+    }
+
+    /// The gate of a row. `niche` is for pages whose members were chosen one by one.
+    #[must_use]
+    pub fn row_member(&self, item: &CatalogItem, niche: bool) -> bool {
+        if self.is_vouched() {
+            crate::quality::vouched_member(item, niche)
+        } else {
+            crate::quality::passes_member_quality(item)
+        }
+    }
+
+    /// What rows are ordered by, higher first.
+    #[must_use]
+    pub fn quality(&self, item: &CatalogItem) -> f32 {
+        quality_of(&self.shelves, item)
+    }
+
+    /// Sort titles best first, ties by id.
+    pub fn sort_by_quality(&self, items: &mut Vec<&CatalogItem>) {
+        crate::quality::sort_by(items, |item| self.quality(item));
+    }
+}
+
+fn quality_of(shelves: &Shelves, item: &CatalogItem) -> f32 {
+    if shelves.proof.is_empty() {
+        return crate::quality::item_quality(item);
+    }
+    let proof = shelves.proof.get(&item.id).copied().unwrap_or(0.0);
+    crate::quality::vouched_quality(item, proof)
 }
 
 impl std::ops::Deref for Catalog {

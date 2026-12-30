@@ -286,3 +286,109 @@ fn read_only_sqlite_applies_query_only_and_mmap_size_and_benchmarks_reads() {
     let mmap_us = t_mmap.elapsed().as_micros() / iters as u128;
     eprintln!("BENCH sqlite_episodes_read iters={iters} mmap_us={mmap_us} nommap_us={nommap_us}");
 }
+
+/// A set as the data builder writes it: one table with a shelf and a proof, and two views.
+fn shelved(name: &str) -> CatalogMap {
+    let path = temp_db(name);
+    let c = Connection::open(&path).unwrap();
+    let story = "a".repeat(70);
+    c.execute_batch(
+        "CREATE TABLE titles (id INTEGER PRIMARY KEY, tmdb_id INTEGER, media_type TEXT, title TEXT, release_year TEXT,
+         genres TEXT, overview TEXT, poster_path TEXT, backdrop_path TEXT, vote_average REAL, popularity REAL,
+         is_anime INTEGER, tagline TEXT, director TEXT, vote_count INTEGER, adult INTEGER, shelf TEXT, proof REAL);
+         CREATE VIEW catalog AS SELECT *, tmdb_id AS title_id FROM titles WHERE shelf = 'browse';
+         CREATE VIEW catalog_search AS SELECT *, tmdb_id AS title_id FROM titles WHERE shelf IN ('soon', 'search');",
+    )
+    .unwrap();
+    // id, rating, popularity, votes, adult, shelf, proof
+    for (id, rating, popularity, votes, adult, shelf, proof) in [
+        (1, 6.4, 0.1, 40, 0, "browse", 0.9),
+        (2, 6.4, 90.0, 40, 0, "browse", 0.2),
+        (3, 3.0, 50.0, 900, 0, "browse", 0.9),
+        (4, 0.0, 0.0, 0, 0, "browse", 0.5),
+        (5, 7.0, 9.0, 40, 0, "search", 0.1),
+        (6, 0.0, 9.0, 0, 0, "soon", 0.3),
+        (7, 7.0, 9.0, 40, 1, "search", 0.1),
+    ] {
+        c.execute(
+            "INSERT INTO titles VALUES (?1,?1,'movie','t','2000','Drama',?2,'/p','/b',?3,?4,0,'','',?5,?6,?7,?8)",
+            rusqlite::params![id, story, rating, popularity, votes, adult, shelf, proof],
+        )
+        .unwrap();
+    }
+    drop(c);
+    load_catalog(&only_catalog(&path)).unwrap()
+}
+
+#[test]
+fn a_row_sees_the_shelves_and_a_name_finds_the_rest() {
+    let map = shelved("shelves");
+    let mut shown: Vec<u32> = map.values().map(|i| i.id).collect();
+    shown.sort_unstable();
+    assert_eq!((shown, map.len()), (vec![1, 2, 3, 4], 4));
+    assert!(map.get(&5).is_some() && map.contains_key(&6));
+    assert!(map.get(&7).is_none(), "an adult title is not found by name");
+    assert_eq!(map.findable().count(), 6);
+    assert!(map.on_shelf(1) && !map.on_shelf(5) && !map.on_shelf(6));
+    assert!(map.new_or_coming(6) && !map.new_or_coming(5));
+    assert_eq!(resolve_key(&map, 5, None), Some(5));
+}
+
+#[test]
+fn a_row_takes_vouched_titles_whatever_their_popularity_and_no_poor_ones() {
+    let map = shelved("row_gate");
+    assert!(map.is_vouched());
+    let fits = |id| map.row_member(&map[&id], false);
+    assert!(fits(1), "popularity 0.1 keeps nothing out");
+    assert!(fits(4), "nobody voted yet, so nobody said it is poor");
+    assert!(!fits(3), "900 people say it is poor");
+    let mut plain = map[&1].clone();
+    plain.flags &= !server_domain::catalog::FLAG_BACKDROP;
+    assert!(map.row_member(&plain, false), "a poster is enough");
+    assert!(
+        map.quality(&plain) < map.quality(&map[&1]),
+        "and stands after a wide picture"
+    );
+}
+
+#[test]
+fn a_well_known_title_leads_a_title_that_is_only_popular_today() {
+    let map = shelved("order");
+    let mut items: Vec<&CatalogItem> = map.values().collect();
+    map.sort_by_quality(&mut items);
+    let order: Vec<u32> = items.iter().map(|i| i.id).collect();
+    assert_eq!(order[0], 1);
+    assert!(order.iter().position(|id| *id == 2) > order.iter().position(|id| *id == 1));
+}
+
+#[test]
+fn a_set_that_was_not_judged_keeps_its_old_gate() {
+    let path = temp_db("unjudged");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(
+        "CREATE TABLE catalog (id INTEGER PRIMARY KEY, title_id INTEGER, media_type TEXT, title TEXT, release_year TEXT,
+           genres TEXT, overview TEXT, poster_path TEXT, backdrop_path TEXT, vote_average REAL, popularity REAL,
+           is_anime INTEGER, tagline TEXT, director TEXT);
+         INSERT INTO catalog VALUES (1, 1, 'movie', 'A', '1999', 'Drama', 'o', '/p', '/b', 8.4, 0.1, 0, '', '');",
+    )
+    .unwrap();
+    drop(c);
+    let map = load_catalog(&only_catalog(&path)).unwrap();
+    assert!(!map.is_vouched());
+    assert_eq!(map.findable().count(), 1);
+    assert!(!map.row_member(&map[&1], false));
+}
+
+#[test]
+fn a_settled_rating_needs_people_behind_it() {
+    use crate::quality::settled_rating;
+    let map = shelved("settled");
+    let mut item = map[&1].clone();
+    let mut rated = |votes, average| {
+        (item.vote_count, item.vote_average) = (votes, average);
+        settled_rating(&item)
+    };
+    assert!((rated(0, 0.0) - 6.0).abs() < 0.01);
+    assert!(rated(1, 10.0) < 6.5);
+    assert!(rated(2000, 8.0) > 7.9);
+}

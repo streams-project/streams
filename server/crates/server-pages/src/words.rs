@@ -222,8 +222,7 @@ impl Words {
             .books
             .rows
             .get(&self.lang)
-            .and_then(|book| book.get(english))
-            .filter(|text| !text.trim().is_empty())
+            .and_then(|book| lookup_row(book, english))
             .cloned();
         let shaped = || {
             let one = |key: &str, name: &str, value: String| {
@@ -269,6 +268,85 @@ impl Words {
         key.and_then(|key| self.fill(key, args.or(own).unwrap_or(&empty)))
             .unwrap_or_else(|| self.name(title))
     }
+}
+
+/// Whole-word replacement where word boundaries are non-alphabetic characters (or string ends),
+/// so hyphenated phrases like `"Autumn-Inspired"` and `"Mum-Centric"` match while `"Favourite"`
+/// does not touch `"Favourites"`.
+fn replace_word(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for (start, _) in text.match_indices(from) {
+        let end = start + from.len();
+        let left_ok = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphabetic());
+        let right_ok = text[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphabetic());
+        if left_ok && right_ok {
+            out.push_str(&text[last..start]);
+            out.push_str(to);
+            last = end;
+        }
+    }
+    if last == 0 {
+        return text.to_owned();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// Row names were first translated under their earlier spelling (`Favorites`, `Movies`, `Fall`,
+/// `Cozy`, `Mom`, `Freshman`, `Flicks`, `Soccer`). Look up the British name directly first; if
+/// the table does not have it yet, try the earlier spelling so no language loses a translation.
+fn lookup_row<'a>(book: &'a BTreeMap<String, String>, english: &str) -> Option<&'a String> {
+    let present = |key: &str| book.get(key).filter(|text| !text.trim().is_empty());
+    if let Some(hit) = present(english) {
+        return Some(hit);
+    }
+    const SPELLINGS: &[(&str, &str)] = &[
+        ("Favourites", "Favorites"),
+        ("Favourite", "Favorite"),
+        ("Cosy", "Cozy"),
+        ("Autumn", "Fall"),
+        ("Mums", "Moms"),
+        ("Mum", "Mom"),
+        ("First-Year", "Freshman"),
+        ("Football", "Soccer"),
+    ];
+    let mut spelled = english.to_owned();
+    for &(british, first) in SPELLINGS {
+        if spelled.contains(british) {
+            spelled = replace_word(&spelled, british, first);
+        }
+    }
+    if spelled != english
+        && let Some(hit) = present(&spelled)
+    {
+        return Some(hit);
+    }
+    const FILM_WORDS: &[(&str, &str)] =
+        &[("Films", "Movies"), ("Films", "Flicks"), ("Film", "Movie")];
+    for base in [&spelled, english] {
+        for &(british, first) in FILM_WORDS {
+            if !base.contains(british) {
+                continue;
+            }
+            let alt = replace_word(base, british, first);
+            if alt != *base
+                && let Some(hit) = present(&alt)
+            {
+                return Some(hit);
+            }
+        }
+        if spelled == english {
+            break;
+        }
+    }
+    None
 }
 
 /// The strings key of a genre: `genre.` and its name in lower case, words joined by `_`.
@@ -387,6 +465,100 @@ mod tests {
         assert!(words.rtl());
         assert_eq!(words.say("nav.mine"), "\u{200F}Sample الخاص بي");
         assert_eq!(words.name("Kept"), "\u{200F}Kept");
+    }
+
+    /// The tables of row names were written from the first spelling of some names.
+    #[test]
+    fn a_name_in_british_spelling_finds_the_row_translated_under_its_first_spelling() {
+        let rows = BTreeMap::from([(
+            String::from("ar"),
+            BTreeMap::from([
+                (
+                    String::from("Hanukkah Family Favorites"),
+                    String::from("حانوكا"),
+                ),
+                (String::from("Fall Road Trips"), String::from("رحلات الخريف")),
+                (
+                    String::from("Ramadan Night Movies"),
+                    String::from("ليالي رمضان"),
+                ),
+                (String::from("Eid Films"), String::from("العيد")),
+                (String::from("Eid Movies"), String::from("قديم")),
+            ]),
+        )]);
+        let words = Words::new("Sample")
+            .with_books(Arc::new(Books::from_maps(
+                BTreeMap::from([(String::from("ar"), BTreeMap::new())]),
+                rows,
+            )))
+            .speaking("ar");
+        assert_eq!(words.name("Hanukkah Family Favourites"), "حانوكا");
+        assert_eq!(words.name("Autumn Road Trips"), "رحلات الخريف");
+        assert_eq!(words.name("Ramadan Night Films"), "ليالي رمضان");
+        assert_eq!(
+            words.name("Eid Films"),
+            "العيد",
+            "its own spelling comes first"
+        );
+        assert_eq!(
+            words.name("Autumn Films"),
+            "Autumn Films",
+            "no translation at all"
+        );
+        assert_eq!(words.speaking("en").name("Autumn Films"), "Autumn Films");
+    }
+
+    #[test]
+    fn every_renamed_row_keeps_its_translation_in_every_language() {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../strings"));
+        let books = Arc::new(Books::read(dir));
+        let renamed = [
+            "Top 10 Films Today",
+            "Holiday Family Favourites",
+            "Snowy Adventure Films",
+            "Winter Holiday Films",
+            "Haunted House Films",
+            "First-Year Fumbles",
+            "Autumn Road Trips",
+            "Autumn-Inspired Escapades",
+            "Cosy Winter Nights",
+            "Snowy Getaway Films",
+            "Festival of Lights Films",
+            "Diwali Fireworks Films",
+            "Diwali Mythology Films",
+            "Hanukkah Family Favourites",
+            "Critics' Favourite Films",
+            "Critics' Favourite Contenders",
+            "Mum-Centric Stories",
+            "Mum Moments",
+            "Back to School Films",
+            "Ramadan Night Films",
+            "Eid Celebration Films",
+            "Family Film Night",
+            "Animated Film Night",
+            "Mini Films",
+            "Feel-Good Favourites",
+        ];
+        assert!(
+            books.rows.len() >= 17,
+            "expected 17 languages in strings/rows"
+        );
+        for lang in books.rows.keys() {
+            if lang == "names" {
+                continue;
+            }
+            let words = Words::new("Sample")
+                .with_books(books.clone())
+                .speaking(lang);
+            for title in renamed {
+                let translated = words.name(title);
+                assert_ne!(
+                    translated.trim_start_matches(RIGHT_TO_LEFT_MARK),
+                    title,
+                    "{lang} lost translation for {title}"
+                );
+            }
+        }
     }
 
     #[test]

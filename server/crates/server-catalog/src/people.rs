@@ -3,8 +3,6 @@
 //! otherwise find nothing.
 use crate::det::HashMap;
 
-/// Titles below this popularity are left out of the index (kept small; a person is found through the titles people watch).
-const MIN_POPULARITY: f64 = 1.5;
 const CAST_PER_TITLE: usize = 6;
 
 /// The most names of a cast a title page is sent.
@@ -139,11 +137,11 @@ impl PeopleIndex {
         let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
             return Self::default();
         };
-        let Ok(mut stmt) = conn.prepare("SELECT id, popularity, director, cast_members FROM catalog WHERE popularity >= ?1 AND (cast_members IS NOT NULL OR director IS NOT NULL)") else {
+        let Ok(mut stmt) = conn.prepare("SELECT id, popularity, director, cast_members FROM catalog WHERE cast_members IS NOT NULL OR director IS NOT NULL") else {
             return Self::default();
         };
         let mut names: HashMap<String, Vec<(u32, f32)>> = HashMap::default();
-        let rows = stmt.query_map([MIN_POPULARITY], |r| {
+        let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, f64>(1)?,

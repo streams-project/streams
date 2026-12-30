@@ -873,8 +873,8 @@ impl<'a> PageContext<'a> {
                     return None;
                 }
                 let c = self.centred_vector(ix);
-                let score = cosine_sim(&c, &req.anchor)
-                    + 0.1 * (server_catalog::quality::item_quality(it) / 35.0).min(1.5);
+                let score =
+                    cosine_sim(&c, &req.anchor) + 0.1 * (self.catalog.quality(it) / 35.0).min(1.5);
                 Some((score, it.id, c))
             })
             .collect();

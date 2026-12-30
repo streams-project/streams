@@ -147,7 +147,12 @@ class Wikidata:
                 self.sleep(attempt * 2.0)
                 continue
             if reply.status == 200:
-                rows = reply.json()["results"]["bindings"]
+                try:
+                    rows = reply.json()["results"]["bindings"]
+                except ValueError:
+                    # a query that runs out of time ends its answer with an error text
+                    self.sleep(attempt * 2.0)
+                    continue
                 return [{k: v["value"] for k, v in row.items()} for row in rows]
             if reply.status == 429:
                 self.sleep(float(reply.headers.get("retry-after", attempt * 5.0)))

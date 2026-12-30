@@ -188,13 +188,10 @@ impl RequestStore {
                         (format == "both" || i.media_type == format) && def.rules.passes(i, facts)
                     })
                     .collect();
-                server_catalog::quality::sort_by_quality(&mut members);
+                catalog.sort_by_quality(&mut members);
                 let mut anchor = vec![0.0f32; vectors.dims];
                 let mut n = 0usize;
-                for it in members
-                    .iter()
-                    .filter(|i| server_catalog::quality::passes_member_quality(i))
-                {
+                for it in members.iter().filter(|i| catalog.row_member(i, false)) {
                     if let Some(ix) = vectors.index_of(it.id) {
                         let mut c: Vec<f32> = vectors
                             .get_f32(ix)
@@ -240,7 +237,7 @@ impl RequestStore {
                 });
                 let best: Vec<f32> = members
                     .iter()
-                    .filter(|i| server_catalog::quality::passes_member_quality(i))
+                    .filter(|i| catalog.row_member(i, false))
                     .take(30)
                     .map(|i| (1.0 + i.vote_count as f32).ln())
                     .collect();

@@ -133,7 +133,8 @@ pub fn new_popular_rows(data: &DataSet, tier: Tier, today_days: i64) -> Vec<Row>
         .filter_map(|fresh| {
             let key = server_catalog::catalog::item_key(&fresh.media_type, fresh.id);
             let item = data.catalog.get(&key)?;
-            (eligible(tier, item, &data.profiles)
+            (data.catalog.new_or_coming(key)
+                && eligible(tier, item, &data.profiles)
                 && item.has_poster()
                 && (kids || !is_childrens_title(&data.kids_channels, item)))
             .then(|| Candidate::read(item, fresh, today_days))
@@ -270,5 +271,57 @@ mod tests {
         let rows = new_popular_rows(&data, Tier::Adult, parse_days(TODAY).unwrap());
         // In date order, and a season that starts today is no longer coming.
         assert_eq!(ids(&rows, "Coming This Week"), [103, 102, 100]);
+    }
+
+    /// The loader writes the word, the age rule reads it, and a reality show on a PG opens by it.
+    #[test]
+    fn a_reality_show_of_a_childrens_channel_opens_to_a_child() {
+        use server_catalog::catalog::{CHILDRENS_CHANNEL, Catalog, item_key};
+        use server_domain::catalog::KidsChannels;
+        assert_eq!(CHILDRENS_CHANNEL, server_rules::CHILDRENS_CHANNEL);
+        let data = set("channel", &serde_json::json!({ "items": [] }));
+        let key = item_key("tv", server_catalog::sample::special::KIDS_REALITY);
+        let mut items = (*data.catalog).clone();
+        let show = items.get_mut(&key).expect("the reality show");
+        (show.cert, show.cert_gb, show.cert_us) = (2, 2, 9);
+        show.networks = vec!["A Channel".into()];
+        let mut catalog = Catalog::new(items);
+        let opens = |c: &Catalog| eligible(Tier::OlderKids, &c[&key], &data.profiles);
+        assert!(!opens(&catalog));
+        catalog.mark_childrens_channels(&KidsChannels::from_names(["A Channel"]));
+        assert!(opens(&catalog));
+    }
+
+    /// A title nobody vouches for is found by name alone, even on the day it comes out. One that
+    /// was judged to be coming keeps its place in the lists of what is new.
+    #[test]
+    fn a_new_title_nobody_vouches_for_stays_off_this_screen() {
+        use server_catalog::catalog::{Catalog, Shelves, item_key};
+        let film = |id: u32| serde_json::json!({ "media_type": "movie", "id": id, "release_date": "2023-11-16" });
+        let mut data = set(
+            "shelves",
+            &serde_json::json!({ "items": [film(100), film(103), film(106), film(109)] }),
+        );
+        let mut items = (*data.catalog).clone();
+        let mut shelves = Shelves::default();
+        for id in [103, 106] {
+            let key = item_key("movie", id);
+            let item = items.remove(&key).expect("a title of the sample");
+            shelves.aside.insert(key, item);
+        }
+        shelves.soon.insert(item_key("movie", 106));
+        shelves.proof.insert(item_key("movie", 100), 0.8);
+        data.catalog = Catalog::with_shelves(items, shelves);
+        let rows = new_popular_rows(&data, Tier::Adult, parse_days(TODAY).unwrap());
+        assert_eq!(ids(&rows, "Coming This Week"), [100, 106, 109]);
+        let index = crate::search::TitleIndex::build(&data);
+        let name = data
+            .catalog
+            .get(&item_key("movie", 103))
+            .unwrap()
+            .title
+            .clone();
+        let found = crate::search::search_keys(&data, &index, &[], Tier::Adult, &name, 10);
+        assert!(found.contains(&item_key("movie", 103)), "a search finds it");
     }
 }

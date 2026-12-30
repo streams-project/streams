@@ -1443,7 +1443,15 @@ impl Pages {
         system: RatingSystem,
     ) -> Option<SafeTitleDetail> {
         let anchor = title.item().id;
-        let age = age_mark(system, title.item().cert_gb, title.item().cert_us);
+        let item = title.item();
+        let age = age_mark(system, item.cert_gb, item.cert_us).or_else(|| {
+            let sure = !item
+                .keywords
+                .iter()
+                .any(|k| k == server_catalog::catalog::UNSURE_AGE);
+            sure.then(|| server_rules::age::age_mark_elsewhere(system, item.cert))
+                .flatten()
+        });
         let keys = crate::more_like::more_like_keys(
             data,
             viewer.tier(),

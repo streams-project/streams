@@ -28,7 +28,7 @@ impl<'a> PageContext<'a> {
                     && self.reliable(i)
             })
             .collect();
-        server_catalog::quality::sort_by_quality(&mut v);
+        self.catalog.sort_by_quality(&mut v);
         v
     }
 

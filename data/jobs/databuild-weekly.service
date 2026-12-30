@@ -1,0 +1,8 @@
+[Unit]
+Description=Ask every source again, then build and prove a new set
+OnFailure=databuild-alarm.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/databuild/env
+ExecStart=/bin/sh -c 'exec "$DATABUILD_HOME/jobs/run" weekly'

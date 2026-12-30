@@ -6,7 +6,6 @@ catalogue or a missing export ends the job with a failure, and the old file stay
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 
@@ -15,7 +14,6 @@ from ..errors import StageFailed
 from .exports import read_export
 
 POPULARITY_FILE = "popularity.db"
-NEW_TITLE_FLOOR = 2.0
 
 
 def pull_popularity(ctx: Context) -> None:
@@ -27,14 +25,11 @@ def pull_popularity(ctx: Context) -> None:
     con.close()
     exports = [read_export(ctx, kind) for kind in ("movie", "tv")]
     rows: list[tuple[str, int, float]] = []
-    new: list[list] = []
     for export in exports:
         for r in export.rows:
             key = (export.kind, r["id"])
             if key in have:
                 rows.append((*key, float(r["popularity"])))
-            elif r["popularity"] >= NEW_TITLE_FLOOR and not r.get("adult"):
-                new.append([*key, r["popularity"]])
     if not rows:
         raise StageFailed("popularity: the exports match no catalogue title, old file kept")
     asof = min(e.day for e in exports).isoformat()
@@ -53,5 +48,4 @@ def pull_popularity(ctx: Context) -> None:
     out.commit()
     out.close()
     os.replace(tmp, target)
-    (ctx.work / f"new_titles_{asof}.json").write_text(json.dumps(new))
-    ctx.say(f"popularity: {len(rows)} titles as of {asof}, {len(new)} above the floor not held")
+    ctx.say(f"popularity: {len(rows)} titles as of {asof}")

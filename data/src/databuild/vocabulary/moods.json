@@ -8,7 +8,7 @@
 },
 {
 "id": "midnight_cult",
-"title": "Midnight Cult Favorites",
+"title": "Midnight Cult Favourites",
 "phrase": "cult midnight movie: weird, transgressive, over the top, so strange it becomes a favorite",
 "late": 1
 },
@@ -56,13 +56,13 @@
 },
 {
 "id": "cozy_comfort",
-"title": "Cozy Comfort Watches",
+"title": "Cosy Comfort Watches",
 "phrase": "cozy comforting feel-good watching: warm, gentle, low stakes, charming small town",
 "late": 0
 },
 {
 "id": "feel_good",
-"title": "Feel-Good Favorites",
+"title": "Feel-Good Favourites",
 "phrase": "uplifting feel-good heartwarming stories that leave you smiling and hopeful",
 "late": 0
 },
@@ -104,7 +104,7 @@
 },
 {
 "id": "family_night",
-"title": "Family Movie Night",
+"title": "Family Film Night",
 "phrase": "family movie night: fun for all ages, adventure, laughs and heart",
 "late": 0
 },

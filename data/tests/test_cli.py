@@ -99,6 +99,23 @@ def test_h62_each_job_ends_by_proving_the_set_and_a_failure_reaches_the_alarm(tm
         assert "OnFailure=databuild-alarm.service" in (JOBS / unit).read_text()
 
 
+def test_the_weekly_job_asks_every_source_before_it_builds(tmp_path):
+    log = _fake_uv(tmp_path)
+    assert _run_job(tmp_path, "weekly").returncode == 0
+    steps = [line.split()[-1] for line in log.read_text().splitlines()]
+    assert steps == [
+        *("evidence", "lists", "pull", "refresh", "all", "popularity", "fresh"),
+        *("manifest", "verify", "age"),
+    ]
+    assert "OnFailure=databuild-alarm.service" in (JOBS / "databuild-weekly.service").read_text()
+
+
+def test_a_source_that_fails_stops_the_weekly_build_before_a_new_set(tmp_path):
+    log = _fake_uv(tmp_path, fail_on="evidence")
+    assert _run_job(tmp_path, "weekly").returncode != 0
+    assert "all" not in log.read_text()
+
+
 def test_h62_a_stale_set_fails_the_job_so_no_green_check_hides_it(tmp_path):
     _fake_uv(tmp_path, fail_on="age")
     assert _run_job(tmp_path, "fresh").returncode != 0

@@ -78,7 +78,7 @@ pub fn tone_title(tone: &str, items: &[&CatalogItem]) -> Option<String> {
                 | ("Action-Packed", "Action")
                 | ("Satirical", "Comedies")
                 | ("Absurd", "Comedies")
-                | ("Feel-Good", "Family Favorites")
+                | ("Feel-Good", "Family Favourites")
         );
     if same {
         return None;
@@ -256,7 +256,7 @@ pub fn candidates(items: &[&CatalogItem]) -> Vec<String> {
                 push(s);
             }
         }
-        push("Anime Favorites".to_string());
+        push("Anime Favourites".to_string());
     }
     if reality {
         for t in themes.iter().filter(|t| t.1) {

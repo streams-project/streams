@@ -49,10 +49,10 @@
 "vibe_query": "Films and series the whole family enjoys together, funny and warm, with something for adults as well as children."
 },
 {
-"title": "Family Movie Night",
+"title": "Family Film Night",
 "media_type": "movie",
 "kind": "audience",
-"vibe_query": "Feel good family films with laughs, heart and a happy ending, ideal for a cosy movie night with children of all ages."
+"vibe_query": "Feel good family films with laughs, heart and a happy ending, ideal for a cosy film night with children of all ages."
 },
 {
 "title": "First Time Watchers",
@@ -979,7 +979,7 @@
 "vibe_query": "Popular shows and films that children everywhere are watching right now."
 },
 {
-"title": "Animated Movie Night",
+"title": "Animated Film Night",
 "media_type": "movie",
 "kind": "animation",
 "vibe_query": "Animated feature films for the whole family, big adventures, songs and laughs."
@@ -2203,10 +2203,10 @@
 "vibe_query": "Blocky, pixel and game styled worlds that kids recognise from playing games."
 },
 {
-"title": "Mini Movies",
+"title": "Mini Films",
 "media_type": "both",
 "kind": "style",
-"vibe_query": "Self contained movie length stories under eighty minutes, made for small children."
+"vibe_query": "Self contained film length stories under eighty minutes, made for small children."
 },
 {
 "title": "Documentary for Kids",

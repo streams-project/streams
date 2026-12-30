@@ -112,7 +112,7 @@ pub(crate) const THEMES: &[(&str, &str, bool)] = &[
     ("conspiracy", "Conspiracy", false),
     ("corruption", "Corruption", false),
     ("sports", "Sports", false),
-    ("football (soccer)", "Soccer", false),
+    ("football (soccer)", "Football", false),
     ("wrestling", "Wrestling", false),
     ("cooking", "Food", false),
     ("food", "Food", false),

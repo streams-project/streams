@@ -57,6 +57,11 @@ def make_row(i: int, rng: random.Random, as_of_year: int = 2026) -> dict:
         "certs": "{}",
         "keywords": json.dumps(KEYWORDS[genre]),
         "adult": 0,
+        "shelf": "browse",
+        "stage": "proof",
+        "proof": 0.5,
+        "reasons": json.dumps(["articles:5"]),
+        "item": f"Q{i}",
         "source": "fixture",
         "fetched_at": 1_790_000_000,
     }

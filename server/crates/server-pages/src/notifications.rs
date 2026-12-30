@@ -208,7 +208,9 @@ pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> NotificationFeed {
     for fresh in &ask.data.fresh.items {
         if fresh.release_date >= last_14 && fresh.release_date <= today {
             let key = item_key(&fresh.media_type, fresh.id);
-            if let Some(visible) = ask.viewer.see(ask.data, key) {
+            if ask.data.catalog.new_or_coming(key)
+                && let Some(visible) = ask.viewer.see(ask.data, key)
+            {
                 let kind = if fresh.media_type == "tv" {
                     contract::TitleKind::Tv
                 } else {
@@ -241,7 +243,9 @@ pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> NotificationFeed {
     for fresh in &ask.data.fresh.items {
         if fresh.release_date > today && fresh.release_date <= next_30 {
             let key = item_key(&fresh.media_type, fresh.id);
-            if let Some(visible) = ask.viewer.see(ask.data, key) {
+            if ask.data.catalog.new_or_coming(key)
+                && let Some(visible) = ask.viewer.see(ask.data, key)
+            {
                 let kind = if fresh.media_type == "tv" {
                     contract::TitleKind::Tv
                 } else {

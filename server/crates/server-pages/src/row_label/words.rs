@@ -79,7 +79,7 @@ pub(crate) fn noun(g: &str) -> Option<&'static str> {
         "Crime" => "Crime Stories",
         "Documentary" => "Documentaries",
         "Drama" => "Dramas",
-        "Family" => "Family Favorites",
+        "Family" => "Family Favourites",
         "Fantasy" => "Fantasy",
         "History" => "Historical Dramas",
         "Horror" => "Horror",
@@ -207,7 +207,7 @@ pub fn primary_country(it: &CatalogItem) -> Option<&str> {
 
 /// "found family" with a row of mostly dramas becomes "Found Family Dramas"; with no genre noun, "Found Family Stories". None for a theme that is
 /// empty, longer than three words, or too generic to name a row alone.
-/// A theme in front of a genre noun, unless the two repeat a word ("Found Family Family Favorites").
+/// A theme in front of a genre noun, unless the two repeat a word ("Found Family Family Favourites").
 /// Singular of a plural English word, enough to tell "mystery" from "mysteries" and "drama" from "dramas".
 pub(crate) fn stem(w: &str) -> String {
     let w = w.to_lowercase();

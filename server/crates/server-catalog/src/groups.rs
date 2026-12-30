@@ -1,8 +1,9 @@
-//! Group ids of every title from the single database (`titles` columns w1, w2, atom, th2, th3): world level 1 and 2, atom (about 48 titles)
-//! and bottom up theme groups. Used to boost recommendations inside the same group; empty when the columns are missing.
+//! Group ids of every title the server may show (view `catalog`, columns w1, w2, atom, th2, th3): world level 1 and 2, atom (about 48 titles)
+//! and bottom up theme groups. Used to boost recommendations inside the same group; empty, with a warning, when the columns are missing.
+//! The vibe columns exist only in a set built with review vectors, so a set without them keeps its other groups.
 use crate::catalog::item_key;
 use crate::det::HashMap;
-use tracing::info;
+use tracing::{info, warn};
 
 #[derive(Debug, Clone, Copy)]
 pub struct GroupIds {
@@ -23,7 +24,29 @@ pub fn load(db_path: &std::path::Path) -> GroupMap {
     let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
         return map;
     };
-    let Ok(mut stmt) = conn.prepare("SELECT media_type, title_id, w1, w2, atom, th2, th1, th3, CASE WHEN vcore = 1 THEN vf END FROM titles WHERE w1 IS NOT NULL") else { return map };
+    let has = |column: &str| {
+        conn.query_row(
+            "SELECT 1 FROM pragma_table_info('catalog') WHERE name = ?1",
+            [column],
+            |_| Ok(()),
+        )
+        .is_ok()
+    };
+    let vibe = if has("vcore") && has("vf") {
+        "CASE WHEN vcore = 1 THEN vf END"
+    } else {
+        "NULL"
+    };
+    let query = format!(
+        "SELECT media_type, title_id, w1, w2, atom, th2, th1, th3, {vibe} FROM catalog WHERE w1 IS NOT NULL"
+    );
+    let mut stmt = match conn.prepare(&query) {
+        Ok(stmt) => stmt,
+        Err(e) => {
+            warn!("No title groups in this set: {e}");
+            return map;
+        }
+    };
     let Ok(rows) = stmt.query_map([], |r| {
         let mt: String = r.get(0)?;
         let id: i64 = r.get(1)?;
@@ -112,4 +135,54 @@ pub fn vibe_members(groups: &GroupMap) -> HashMap<i32, Vec<u32>> {
         v.sort_unstable();
     }
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A set as `databuild` writes it: `titles` holds `tmdb_id`, and only the view adds `title_id`.
+    fn built(name: &str, columns: &str, values: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("groups_{name}_{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE titles (media_type TEXT, tmdb_id INTEGER, shown INTEGER{columns});
+             INSERT INTO titles VALUES ('movie', 7, 1{values}), ('tv', 7, 1{values}), ('movie', 8, 0{values});
+             CREATE VIEW catalog AS SELECT *, tmdb_id AS title_id FROM titles WHERE shown = 1;"
+        ))
+        .unwrap();
+        path
+    }
+
+    const WORLD: &str =
+        ", w1 INTEGER, w2 INTEGER, atom INTEGER, th1 INTEGER, th2 INTEGER, th3 INTEGER";
+
+    #[test]
+    fn a_built_set_without_review_vectors_keeps_its_groups() {
+        let map = load(&built("plain", WORLD, ", 1, 2, 3, 4, 5, 6"));
+        assert_eq!(map.len(), 2, "only titles the view shows");
+        let film = map[&item_key("movie", 7)];
+        assert_eq!(
+            (
+                film.w1, film.w2, film.atom, film.th1, film.theme, film.th3, film.vf
+            ),
+            (1, 2, 3, 4, 5, 6, -1)
+        );
+        assert!(map.contains_key(&item_key("tv", 7)));
+    }
+
+    #[test]
+    fn a_title_joins_its_vibe_group_only_as_a_core_member() {
+        let columns = format!("{WORLD}, vf INTEGER, vcore INTEGER");
+        let core = load(&built("core", &columns, ", 1, 2, 3, 4, 5, 6, 9, 1"));
+        assert_eq!(core[&item_key("movie", 7)].vf, 9);
+        let loose = load(&built("loose", &columns, ", 1, 2, 3, 4, 5, 6, 9, 0"));
+        assert_eq!(loose[&item_key("movie", 7)].vf, -1);
+    }
+
+    #[test]
+    fn a_set_without_groups_loads_none() {
+        assert!(load(&built("none", "", "")).is_empty());
+    }
 }

@@ -46,12 +46,13 @@ impl TitleIndex {
     pub fn build(data: &DataSet) -> Self {
         // A title is found by its name and by its other names: the original title and its names
         // in other languages, so a viewer can search in their own language.
-        let mut items: Vec<_> = data.catalog.values().collect();
+        let mut items: Vec<_> = data.catalog.findable().collect();
         items.sort_unstable_by_key(|item| item.id);
         let mut rows = Vec::new();
         let mut primary = Vec::new();
         for item in items {
-            let weight = search_weight(item);
+            let vouched = data.catalog.is_vouched();
+            let weight = search_weight(item) + 2.0 * data.catalog.proof(item.id);
             let mut names = vec![normalise(&item.title)];
             for other in &item.other_names {
                 let other = normalise(other);
@@ -59,7 +60,11 @@ impl TitleIndex {
                     names.push(other);
                 }
             }
-            if item.popularity >= 1.0 {
+            if if vouched {
+                data.catalog.on_shelf(item.id)
+            } else {
+                item.popularity >= 1.0
+            } {
                 primary.push((rows.len(), item.popularity));
             }
             rows.extend(
@@ -303,7 +308,7 @@ fn near_misses(data: &DataSet, query: &str) -> Vec<u32> {
     let mut hits: Vec<&CatalogItem> = data
         .catalog
         .values()
-        .filter(|item| item.popularity >= 1.0)
+        .filter(|item| data.catalog.is_vouched() || item.popularity >= 1.0)
         .filter(|item| {
             let name = normalise(&item.title);
             name.chars().count().abs_diff(length) <= max && within_edits(query, &name, max)
@@ -371,7 +376,7 @@ pub fn search_keys(
         .and_then(|(slug, _)| catalog.topic_keys.get(slug))
         .map(|keys| {
             keys.iter()
-                .filter(|key| popularity(key) >= 1.0)
+                .filter(|key| catalog.is_vouched() || popularity(key) >= 1.0)
                 .take(30)
                 .copied()
                 .collect()

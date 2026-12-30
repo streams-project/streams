@@ -2,7 +2,6 @@
 
 use crate::catalog::CatalogMap;
 use crate::index::HnswIndex;
-use crate::quality::passes_member_quality;
 use crate::taxonomy::TaxonomyStore;
 use rayon::prelude::*;
 use tracing::info;
@@ -48,7 +47,7 @@ pub fn compute(store: &TaxonomyStore, catalog: &CatalogMap, index: &HnswIndex, t
         if let Ok(hits) = index.search(&e.embedding, SUPPORT_K) {
             for (id, _) in hits {
                 if let Some(item) = catalog.get(&id)
-                    && passes_member_quality(item)
+                    && catalog.row_member(item, false)
                 {
                     if item.media_type == "tv" {
                         tv += 1

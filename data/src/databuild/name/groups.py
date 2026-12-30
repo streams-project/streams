@@ -40,18 +40,20 @@ SYSTEM = (
 )
 RULES = (
     "Write one row title for this group of titles. Rules: 2 to 4 words, Title Case, plain words a "
-    "viewer would use. Name the kind of story, subject, setting, tone or tradition the titles "
-    "share, using the genres, countries, decades and example titles as evidence. Be specific. Do "
-    "not use a single title's name unless the group is clearly one franchise. Do not use the words "
-    "Group, Collection or Titles. If the group is mostly one country or language, say so. If it is "
-    "a mix of formats such as concerts, shorts or news, name that format. Output only the title."
+    "viewer would use, British English (say Film, not Movie). Name the kind of story, subject, "
+    "setting, tone or tradition the titles share, using the genres, countries, decades and example "
+    "titles as evidence. Be specific. Do not use a single title's name unless the group is clearly "
+    "one franchise. Do not use the words Group, Collection or Titles. If the group is mostly one "
+    "country or language, say so. If it is a mix of formats such as concerts, shorts or news, name "
+    "that format. Output only the title."
 )
 SEASON_RULES = (
     "Write one row title for this sub group of a seasonal collection, to appear on the home page "
     "during that season. It must tell a viewer what kind of titles these are inside the season. "
-    "Rules: 2 to 4 words, Title Case, plain words, honest to the genres and example titles, "
-    "distinguishing this sub group from the others of the season. Do not use a person's name or "
-    "the words Group, Collection, Titles. Output only the title."
+    "Rules: 2 to 4 words, Title Case, plain words, British English (say Film, not Movie), honest "
+    "to the genres and example titles, distinguishing this sub group from the others of the "
+    "season. Do not use a person's name or the words Group, Collection, Titles. Output only the "
+    "title."
 )
 COUNTRY_ADJECTIVE = {
     "US": "American",

@@ -47,6 +47,7 @@ impl<'a> PageContext<'a> {
             if chosen_centred
                 .iter()
                 .any(|c| cosine_sim(c, &e.centered) > 0.85)
+                || rows.iter().any(|r| r.title.eq_ignore_ascii_case(&e.title))
             {
                 continue;
             }
@@ -78,7 +79,7 @@ impl<'a> PageContext<'a> {
                     .map(|v| cosine_sim(&v, &e.embedding))
                     .unwrap_or(0.0);
                 pool.push((
-                    sim + 0.15 * (server_catalog::quality::item_quality(item) / 35.0).min(1.5),
+                    sim + 0.15 * (self.catalog.quality(item) / 35.0).min(1.5),
                     item.id,
                 ));
             }

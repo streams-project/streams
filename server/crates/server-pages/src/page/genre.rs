@@ -247,7 +247,7 @@ impl<'a> PageContext<'a> {
             })
             .collect();
         // ties are broken by id so a page does not depend on the hash map order of the catalog (which changes at every reload)
-        server_catalog::quality::sort_by_quality(&mut pool);
+        self.catalog.sort_by_quality(&mut pool);
         // Variety: on a page that is not about anime, Japanese language titles fill at most a third of the pool (they are many among the best
         // rated series and would otherwise fill most rows).
         if !matches!(self.genre_spec, Some(crate::genre_spec::GenreSpec::Anime))

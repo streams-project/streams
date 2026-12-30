@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from ..clean.proof import OUT
 from ..clean.rule import make_catalog_view
 from ..context import Context
 from ..group.run import SCHEMA as GROUP_SCHEMA
@@ -190,7 +191,9 @@ def write_catalog(
     db = sqlite3.connect(tmp)
     add_placement(db, arrays)
     gone = copy_groups(db, ctx.work / "groups.db", removed)
-    make_catalog_view(db, ctx.as_of, ctx.votes)
+    # adult titles, second entries and what is known to be bad never leave this machine
+    db.execute("DELETE FROM titles WHERE shelf = ?", (OUT,))
+    make_catalog_view(db)
     db.executescript(SEARCH)
     write_texts(db)
     db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
