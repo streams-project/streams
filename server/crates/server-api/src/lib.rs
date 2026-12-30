@@ -11,6 +11,7 @@ pub mod jobs;
 pub mod learned;
 pub mod live;
 pub mod metrics;
+mod page_wire;
 pub mod pressed;
 pub mod reuse;
 pub mod router;

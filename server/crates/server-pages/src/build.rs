@@ -578,13 +578,10 @@ impl Pages {
             let mut pool = context.prebake_shared_pool(shape.collection.as_deref());
             // Pre-build English base tiles for all keys reachable from this shared pool.
             let today = server_catalog::fresh::days_of_ms(ask.now_ms);
-            let tier_viewer = Viewer::visitor(shape.tier);
             let mut en_tiles = rustc_hash::FxHashMap::default();
             for key in pool.collect_item_ids() {
-                if let Some((proof, tile)) =
-                    self.build_base_tile(data, &tier_viewer, key, today, "")
-                {
-                    en_tiles.insert(key, (proof, tile));
+                if let Some(held) = self.held_tile(data, shape.tier, key, today, "") {
+                    en_tiles.insert(key, (held.proof, held.tile));
                 }
             }
             pool.en_tiles = en_tiles;
@@ -711,6 +708,29 @@ impl Pages {
         self.tile_with_pool(data, viewer, row, key, rank, ask, None)
     }
 
+    /// The one copy of a tile that every page showing it at this tier and in this language holds.
+    fn held_tile(
+        &self,
+        data: &DataSet,
+        tier: Tier,
+        key: u32,
+        today: i64,
+        language: &str,
+    ) -> Option<CachedTile> {
+        let cache_key = TileCacheKey {
+            data_hash: data.data_hash.clone(),
+            tier: tier.as_str(),
+            lang: self.words.speaking(language).lang().to_owned(),
+            today,
+            key,
+        };
+        self.tiles.get_with(cache_key, || {
+            let visitor = Viewer::visitor(tier);
+            let (proof, tile) = self.build_base_tile(data, &visitor, key, today, language)?;
+            Some(CachedTile { proof, tile })
+        })
+    }
+
     /// A tile that says nothing of who asked, kept for everyone at the tier.
     fn plain_tile(
         &self,
@@ -720,21 +740,10 @@ impl Pages {
         today: i64,
         language: &str,
     ) -> Option<SafeTile> {
-        let cache_key = TileCacheKey {
-            data_hash: data.data_hash.clone(),
-            tier: viewer.tier().as_str(),
-            lang: self.words.speaking(language).lang().to_owned(),
-            today,
-            key,
-        };
-        let cached = self.tiles.get_with(cache_key, || {
-            let tier_viewer = Viewer::visitor(viewer.tier());
-            let (proof, tile) = self.build_base_tile(data, &tier_viewer, key, today, language)?;
-            Some(CachedTile { proof, tile })
-        })?;
+        let held = self.held_tile(data, viewer.tier(), key, today, language)?;
         // Always verify caller's per-profile blocked_titles + tier against the cached proof.
-        viewer.visible(data, cached.proof)?;
-        Some(cached.tile)
+        viewer.visible(data, held.proof)?;
+        Some(held.tile)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1807,7 +1816,7 @@ mod tests {
         let one = pages
             .screen(&data, &viewer, &ask)
             .expect("films")
-            .wire()
+            .whole()
             .sections
             .iter()
             .flat_map(|section| section.tiles.iter())
@@ -1819,12 +1828,13 @@ mod tests {
         ask.personal.signals.recent = vec![one];
         ask.personal.signals.liked = vec![one];
         let mine = pages.screen(&data, &viewer, &ask).expect("mine");
-        let ids: Vec<&str> = mine.wire().sections.iter().map(|s| s.id.as_str()).collect();
+        let mine = mine.whole();
+        let ids: Vec<&str> = mine.sections.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["continue", "my-list", "liked"]);
     }
 
     fn row_keys(screen: &SafeScreen, id: &str) -> Vec<contract::TitleKey> {
-        let wire = screen.wire();
+        let wire = screen.whole();
         let row = wire.sections.iter().find(|row| row.id.starts_with(id));
         row.map(|row| row.tiles.iter().map(|tile| tile.title).collect())
             .unwrap_or_default()
@@ -1875,7 +1885,7 @@ mod tests {
         ask.personal.progress.insert(films[0], (55, None));
         let after = pages.screen(&data, &viewer, &ask).expect("home");
         let bar = after
-            .wire()
+            .whole()
             .sections
             .iter()
             .find(|row| row.kind == SectionKind::Continue)
@@ -1901,7 +1911,7 @@ mod tests {
         let screen = opted_in
             .screen(&data, &viewer, &ask)
             .expect("games screen when opted in");
-        let wire = screen.wire();
+        let wire = screen.whole();
         assert_eq!(wire.name, ScreenName::Games);
         assert_eq!(wire.sections.len(), 3);
 
@@ -1980,7 +1990,7 @@ mod tests {
             .screen(&data, &kids_viewer, &adult_a)
             .expect("kids screen");
         // Verify zero adult-only titles leaked into the kids screen from any shared pool.
-        for section in &kids_screen.wire().sections {
+        for section in &kids_screen.whole().sections {
             for tile in &section.tiles {
                 let kind_word = if tile.title.kind() == TitleKind::Tv {
                     "tv"
@@ -1998,7 +2008,7 @@ mod tests {
 
         // Verify blocked_rows only suppresses rows for the caller requesting it, not shared pool peers.
         if let Some(first_row_title) = screen_a
-            .wire()
+            .whole()
             .sections
             .iter()
             .find_map(|s| s.title.clone())
@@ -2011,7 +2021,7 @@ mod tests {
                 .expect("blocked ask");
             assert!(
                 !blocked_screen
-                    .wire()
+                    .whole()
                     .sections
                     .iter()
                     .any(|s| s.title.as_deref() == Some(first_row_title.as_str()))
@@ -2019,7 +2029,7 @@ mod tests {
             let unblocked_screen = pages
                 .screen(&data, &adult_viewer, &adult_b)
                 .expect("unblocked peer");
-            assert!(!unblocked_screen.wire().sections.is_empty());
+            assert!(!unblocked_screen.whole().sections.is_empty());
             let _ = screen_b;
         }
     }
@@ -2083,7 +2093,7 @@ mod tests {
             let t0 = Instant::now();
             let out = pages.screen(&data, &viewer, &ask).expect("screen ok");
             lat_us.push(t0.elapsed().as_micros());
-            total_sections += out.wire().sections.len();
+            total_sections += out.whole().sections.len();
         }
 
         // Measure repeated same-user hot cache hit latency too for reference.

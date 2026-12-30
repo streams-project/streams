@@ -818,7 +818,7 @@ fn s79_the_hero_leads_and_every_row_names_its_archetype_and_place() {
             &ask(ScreenName::Home, None, "session-a"),
         )
         .unwrap();
-    let all = page.wire().sections.clone();
+    let all = page.whole().sections;
     assert_eq!(
         all.first().map(|section| section.kind),
         Some(SectionKind::Hero)

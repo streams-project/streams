@@ -11,7 +11,7 @@ use serde::Deserialize;
 use server_pages::{Personal, ScreenAsk, personal_of};
 
 use crate::answer::{
-    Keep, encode_cleared_precompressed, send, send_cached_slice, send_cleared, varying,
+    Keep, encode_page_precompressed, send, send_cached_slice, send_cleared, send_page, varying,
 };
 use crate::caller::{Reader, client_class};
 use crate::error::{ApiError, ApiResult};
@@ -189,7 +189,7 @@ async fn screen_page(
                 let ask = ask_of(&state, &reader, name, query.genre, headers).await?;
                 let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
                 let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
-                send_cleared(headers, &page, Keep::Private)
+                send_page(headers, &page, Keep::Private)
             },
         )
         .await;
@@ -219,7 +219,7 @@ async fn screen_page(
     }
     let job = state.clone();
     let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
-    let slice = encode_cleared_precompressed(&page)?;
+    let slice = encode_page_precompressed(&page)?;
     state.browse_cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -244,7 +244,7 @@ pub async fn more(
         let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
         let at = cursor.clone();
         let part = work(&state, move || job.pages.more(&set, &viewer, &at, &ask)).await??;
-        send_cleared(headers, &part, Keep::Never)
+        send_page(headers, &part, Keep::Never)
     };
     let Some(watching) = &reader.watching else {
         return make(&headers).await;
@@ -276,7 +276,7 @@ pub async fn search(
             job.pages.search(&set, &viewer, &words, &language, now_ms)
         })
         .await?;
-        send_cleared(headers, &page, Keep::Never)
+        send_page(headers, &page, Keep::Never)
     };
     if query.q.len() > KEPT_WORDS {
         return make(&headers).await;

@@ -7,12 +7,13 @@ use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATC
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use contract::error::ErrorCode;
-use contract_proto::convert::{PROTOBUF_MEDIA_TYPE, ProtoWire};
+use contract_proto::convert::{ConvertError, PROTOBUF_MEDIA_TYPE, ProtoWire};
 use serde::Serialize;
 use server_rules::answer::Cleared;
 use sha2::{Digest, Sha256};
 
 use crate::error::{ApiError, ApiResult};
+use crate::page_wire::Paged;
 use crate::pressed::{Way, brotli, gzip};
 use crate::state::Shared;
 
@@ -253,6 +254,16 @@ where
     Ok(preencoded(proto, json, Effort::Once))
 }
 
+/// The same for a page, from tiles written before.
+///
+/// # Errors
+/// Returns `ApiError` if serialization fails.
+pub(crate) fn encode_page_precompressed<T: Paged>(page: &T) -> ApiResult<PreEncodedResponse> {
+    let proto = page.written().map_err(|_| ApiError::bad("unwritable"))?;
+    let json = serde_json::to_vec(page).map_err(|_| ApiError::bad("unwritable"))?;
+    Ok(preencoded(proto, json, Effort::Once))
+}
+
 /// Send a pre-encoded, pre-compressed [`PreEncodedResponse`] with `O(1)` `Bytes` refcount clone,
 /// `Vary: Accept, Accept-Encoding`, `ETag`, `Cache-Control`, and `304 Not Modified` handling.
 #[must_use]
@@ -295,27 +306,7 @@ pub fn send<T: Serialize + ProtoWire>(
     value: &T,
     keep: Keep,
 ) -> ApiResult<Response> {
-    if wants_dev_json(request) {
-        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-        Ok(finish_response(
-            request,
-            body,
-            "application/json",
-            keep,
-            true,
-        ))
-    } else {
-        let body = value
-            .encode_proto()
-            .map_err(|_| ApiError::bad("unwritable"))?;
-        Ok(finish_response(
-            request,
-            body,
-            PROTOBUF_MEDIA_TYPE,
-            keep,
-            true,
-        ))
-    }
+    send_as(request, value, || value.encode_proto(), keep)
 }
 
 /// Send a value that passed the rules. Every answer holding a title or an image comes through
@@ -327,28 +318,34 @@ pub fn send_cleared<T: Cleared>(request: &HeaderMap, value: &T, keep: Keep) -> A
 where
     T::Wire: ProtoWire,
 {
-    if wants_dev_json(request) {
-        let body = serde_json::to_vec(value).map_err(|_| ApiError::bad("unwritable"))?;
-        Ok(finish_response(
-            request,
-            body,
-            "application/json",
-            keep,
-            true,
-        ))
+    send_as(request, value, || value.cleared_wire().encode_proto(), keep)
+}
+
+/// The same for a page, from tiles written before.
+///
+/// # Errors
+/// The page could not be written.
+pub(crate) fn send_page<T: Paged>(
+    request: &HeaderMap,
+    page: &T,
+    keep: Keep,
+) -> ApiResult<Response> {
+    send_as(request, page, || page.written(), keep)
+}
+
+fn send_as<T: Serialize>(
+    request: &HeaderMap,
+    value: &T,
+    proto: impl FnOnce() -> Result<Vec<u8>, ConvertError>,
+    keep: Keep,
+) -> ApiResult<Response> {
+    let (body, kind) = if wants_dev_json(request) {
+        (serde_json::to_vec(value).ok(), "application/json")
     } else {
-        let body = value
-            .cleared_wire()
-            .encode_proto()
-            .map_err(|_| ApiError::bad("unwritable"))?;
-        Ok(finish_response(
-            request,
-            body,
-            PROTOBUF_MEDIA_TYPE,
-            keep,
-            true,
-        ))
-    }
+        (proto().ok(), PROTOBUF_MEDIA_TYPE)
+    };
+    let body = body.ok_or_else(|| ApiError::bad("unwritable"))?;
+    Ok(finish_response(request, body, kind, keep, true))
 }
 
 /// Send a JSON-only payload (internal operator snapshots or extended GDPR JSON export).

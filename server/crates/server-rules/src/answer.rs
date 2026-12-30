@@ -2,6 +2,9 @@
 //! so any crate could fill one in. These wrappers can only be made here, from `Visible`, and the
 //! server sends only [`Cleared`] values, so an unchecked title has no way out.
 
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
+
 use contract::command::Changes;
 use contract::error::Notice;
 use contract::play::{AgeCard, Attempt, DownloadGrant, PlayAnswer};
@@ -23,10 +26,10 @@ mod sealed {
 /// A value that passed the rules and may leave the server.
 pub trait Cleared: Serialize + sealed::Sealed {
     /// Underlying contract wire type that may be encoded as JSON or protobuf.
-    type Wire;
+    type Wire: Clone;
 
-    /// Read-only access to the cleared wire value.
-    fn cleared_wire(&self) -> &Self::Wire;
+    /// The cleared wire value, read only. A page puts it together for the asking.
+    fn cleared_wire(&self) -> Cow<'_, Self::Wire>;
 }
 
 macro_rules! cleared {
@@ -41,8 +44,8 @@ macro_rules! cleared {
             impl Cleared for $name {
                 type Wire = $inner;
 
-                fn cleared_wire(&self) -> &Self::Wire {
-                    &self.0
+                fn cleared_wire(&self) -> Cow<'_, Self::Wire> {
+                    Cow::Borrowed(&self.0)
                 }
             }
 
@@ -64,14 +67,6 @@ macro_rules! cleared {
 }
 
 cleared! {
-    /// A `Tile` built from a visible title.
-    SafeTile(Tile);
-    /// A `Section` of safe tiles.
-    SafeSection(Section);
-    /// A `Screen` of safe sections.
-    SafeScreen(Screen);
-    /// A `More` of safe sections or tiles.
-    SafeMore(More);
     /// A `TitleDetail` of a visible title.
     SafeTitleDetail(TitleDetail);
     /// A `Season` of a visible series.
@@ -88,6 +83,204 @@ cleared! {
     SafeProfileGate(ProfileGate);
     /// `Changes` naming only visible titles.
     SafeChanges(Changes);
+}
+
+/// A `Tile` built from a visible title. The same tile stands on the pages of many people, so it is
+/// held once however many hold it, together with what was written of it.
+#[derive(Clone, Debug)]
+pub struct SafeTile(Arc<HeldTile>);
+
+#[derive(Debug)]
+struct HeldTile {
+    tile: Tile,
+    written: OnceLock<Box<[u8]>>,
+}
+
+impl From<Tile> for HeldTile {
+    fn from(tile: Tile) -> Self {
+        Self {
+            tile,
+            written: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for SafeTile {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.tile == other.0.tile
+    }
+}
+
+impl Eq for SafeTile {}
+
+impl SafeTile {
+    fn of(tile: Tile) -> Self {
+        Self(Arc::new(tile.into()))
+    }
+
+    /// The wire value, read only.
+    #[must_use]
+    pub fn wire(&self) -> &Tile {
+        &self.0.tile
+    }
+
+    /// Take the wire value.
+    #[must_use]
+    pub fn into_inner(self) -> Tile {
+        match Arc::try_unwrap(self.0) {
+            Ok(held) => held.tile,
+            Err(shared) => shared.tile.clone(),
+        }
+    }
+
+    /// What `write` makes of the tile, kept for whoever sends it next. One server writes tiles in
+    /// one way only.
+    ///
+    /// # Errors
+    /// `write` could not write it.
+    pub fn written<E>(&self, write: impl FnOnce(&Tile) -> Result<Vec<u8>, E>) -> Result<&[u8], E> {
+        if let Some(written) = self.0.written.get() {
+            return Ok(written);
+        }
+        let written = write(&self.0.tile)?.into_boxed_slice();
+        Ok(self.0.written.get_or_init(|| written))
+    }
+}
+
+impl Serialize for SafeTile {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.wire().serialize(to)
+    }
+}
+
+impl sealed::Sealed for SafeTile {}
+impl Cleared for SafeTile {
+    type Wire = Tile;
+
+    fn cleared_wire(&self) -> Cow<'_, Self::Wire> {
+        Cow::Borrowed(self.wire())
+    }
+}
+
+/// A `Section` of safe tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafeSection {
+    /// All of it but its tiles.
+    head: Section,
+    tiles: Vec<SafeTile>,
+}
+
+impl SafeSection {
+    /// All of it but its tiles.
+    #[must_use]
+    pub const fn head(&self) -> &Section {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn tiles(&self) -> &[SafeTile] {
+        &self.tiles
+    }
+
+    fn whole(&self) -> Section {
+        Section {
+            tiles: self.tiles.iter().map(|tile| tile.wire().clone()).collect(),
+            ..self.head.clone()
+        }
+    }
+}
+
+/// A `Screen` of safe sections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafeScreen {
+    /// All of it but its sections.
+    head: Screen,
+    sections: Vec<SafeSection>,
+}
+
+/// A `More` of safe sections or tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafeMore {
+    /// All of it but its sections and tiles.
+    head: More,
+    sections: Vec<SafeSection>,
+    tiles: Vec<SafeTile>,
+}
+
+impl SafeScreen {
+    /// All of it but its sections.
+    #[must_use]
+    pub const fn head(&self) -> &Screen {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn sections(&self) -> &[SafeSection] {
+        &self.sections
+    }
+
+    /// The wire value.
+    #[must_use]
+    pub fn whole(&self) -> Screen {
+        Screen {
+            sections: self.sections.iter().map(SafeSection::whole).collect(),
+            ..self.head.clone()
+        }
+    }
+}
+
+impl SafeMore {
+    /// All of it but its sections and tiles.
+    #[must_use]
+    pub const fn head(&self) -> &More {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn sections(&self) -> &[SafeSection] {
+        &self.sections
+    }
+
+    #[must_use]
+    pub fn tiles(&self) -> &[SafeTile] {
+        &self.tiles
+    }
+
+    /// The wire value.
+    #[must_use]
+    pub fn whole(&self) -> More {
+        More {
+            sections: self.sections.iter().map(SafeSection::whole).collect(),
+            tiles: self.tiles.iter().map(|tile| tile.wire().clone()).collect(),
+            ..self.head.clone()
+        }
+    }
+}
+
+macro_rules! cleared_in_parts {
+    ($($name:ident($inner:ty);)*) => {
+        $(
+            impl Serialize for $name {
+                fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                    self.whole().serialize(to)
+                }
+            }
+
+            impl sealed::Sealed for $name {}
+            impl Cleared for $name {
+                type Wire = $inner;
+
+                fn cleared_wire(&self) -> Cow<'_, Self::Wire> {
+                    Cow::Owned(self.whole())
+                }
+            }
+        )*
+    };
+}
+
+cleared_in_parts! {
+    SafeScreen(Screen);
+    SafeMore(More);
 }
 
 /// Sized image configuration per role (N198 R3.4).
@@ -302,7 +495,7 @@ impl SafeTile {
     #[must_use]
     pub fn new(title: Visible<'_>, images: &Images, extras: TileExtras) -> Option<Self> {
         let item = title.item();
-        Some(Self(Tile {
+        Some(Self::of(Tile {
             title: title_key(item)?,
             name: item.title.to_string(),
             images: images.of_tile(item),
@@ -316,23 +509,26 @@ impl SafeTile {
     /// The tile with the title's poster with no words on it, for a screen that fills a tall
     /// display. A title with none keeps the pictures it has.
     #[must_use]
-    pub fn with_art(mut self, title: Visible<'_>, images: &Images) -> Self {
-        self.0.images.extend(images.art(title.item()));
-        self
+    pub fn with_art(self, title: Visible<'_>, images: &Images) -> Self {
+        let mut tile = self.into_inner();
+        tile.images.extend(images.art(title.item()));
+        Self::of(tile)
     }
 
     /// The tile named as the viewer's language names the title. An empty name keeps the catalog's.
     #[must_use]
-    pub fn named(mut self, name: &str) -> Self {
-        if !name.trim().is_empty() {
-            self.0.name = name.trim().to_owned();
+    pub fn named(self, name: &str) -> Self {
+        if name.trim().is_empty() {
+            return self;
         }
-        self
+        let mut tile = self.into_inner();
+        tile.name = name.trim().to_owned();
+        Self::of(tile)
     }
 }
 
 fn wires(tiles: Vec<SafeTile>) -> Vec<Tile> {
-    tiles.into_iter().map(|tile| tile.0).collect()
+    tiles.into_iter().map(SafeTile::into_inner).collect()
 }
 
 impl SafeSection {
@@ -345,27 +541,32 @@ impl SafeSection {
         tiles: Vec<SafeTile>,
         cursor: Option<Cursor>,
     ) -> Self {
-        Self(Section {
+        let head = Section {
             id,
             kind,
             title,
-            tiles: wires(tiles),
+            tiles: Vec::new(),
             cursor,
             notice: None,
-        })
+        };
+        Self { head, tiles }
     }
 
     /// A notice section, which holds no title.
     #[must_use]
     pub fn notice(id: String, notice: Notice) -> Self {
-        Self(Section {
+        let head = Section {
             id,
             kind: SectionKind::Notice,
             title: None,
             tiles: Vec::new(),
             cursor: None,
             notice: Some(notice),
-        })
+        };
+        Self {
+            head,
+            tiles: Vec::new(),
+        }
     }
 }
 
@@ -379,13 +580,14 @@ impl SafeScreen {
         refresh_on: Vec<RefreshTrigger>,
         cursor: Option<Cursor>,
     ) -> Self {
-        Self(Screen {
+        let head = Screen {
             name,
-            sections: sections.into_iter().map(|section| section.0).collect(),
+            sections: Vec::new(),
             ttl_s,
             refresh_on,
             cursor,
-        })
+        };
+        Self { head, sections }
     }
 }
 
@@ -393,11 +595,16 @@ impl SafeMore {
     /// The next part of a screen or section.
     #[must_use]
     pub fn new(sections: Vec<SafeSection>, tiles: Vec<SafeTile>, cursor: Option<Cursor>) -> Self {
-        Self(More {
-            sections: sections.into_iter().map(|section| section.0).collect(),
-            tiles: wires(tiles),
+        let head = More {
+            sections: Vec::new(),
+            tiles: Vec::new(),
             cursor,
-        })
+        };
+        Self {
+            head,
+            sections,
+            tiles,
+        }
     }
 }
 
@@ -538,7 +745,10 @@ impl SafeProfileGate {
         Self(ProfileGate {
             titles: titles
                 .into_iter()
-                .map(|(tile, line)| GateTitle { tile: tile.0, line })
+                .map(|(tile, line)| GateTitle {
+                    tile: tile.into_inner(),
+                    line,
+                })
                 .collect(),
             ttl_s,
         })
