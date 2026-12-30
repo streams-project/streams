@@ -2,12 +2,14 @@
 // device goes through one of these. They name the same ports as every other family.
 package streams.ports
 
+import contract.v1.AccountStepView
 import contract.v1.Action
 import contract.v1.DeviceSignInView
 import contract.v1.DownloadsView
 import contract.v1.DriverCommand
 import contract.v1.DriverEvent
 import contract.v1.Hello
+import contract.v1.Limits
 import contract.v1.NavItem
 import contract.v1.PlayView
 import contract.v1.Profile
@@ -216,6 +218,10 @@ object NoPictures : Pictures {
 data class Seen(
     val route: RouteTarget? = null,
     val device: DeviceSignInView? = null,
+    /** Where the last account action stands: working, done or refused. */
+    val account: AccountStepView? = null,
+    /** What the server allows: how short a password may be, how long a code is and how long it lives. */
+    val limits: Limits = Limits.getDefaultInstance(),
     val profiles: List<Profile> = emptyList(),
     val play: PlayView? = null,
     val screen: Screen? = null,

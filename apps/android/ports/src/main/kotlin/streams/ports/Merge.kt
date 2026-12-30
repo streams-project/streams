@@ -34,6 +34,8 @@ fun Seen.after(view: View): Seen {
     return copy(
         route = nextRoute,
         device = if (view.hasDeviceSignIn()) view.deviceSignIn else device,
+        account = if (view.hasAccount()) view.account else account,
+        limits = if (view.hasHello() && view.hello.hasLimits()) view.hello.limits else limits,
         profiles = if (view.hasProfiles()) view.profiles.profilesList else profiles,
         play = nextPlay,
         brand = if (view.hasHello() && view.hello.hasBrand()) view.hello.brand.name else brand,
