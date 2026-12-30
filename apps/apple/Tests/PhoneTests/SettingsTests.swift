@@ -31,6 +31,18 @@ final class SettingsTests: XCTestCase {
 
     private func body(_ message: any Message) -> Data { (try? message.serializedBytes()) ?? Data() }
 
+    // MARK: - A profile with a PIN
+
+    /// The host puts the notice into words, so looking it up as a key said "wrong PIN" to a profile
+    /// that was locked and to a phone with no connection.
+    func testARefusedPinSaysTheNoticesOwnWords() {
+        let seen = stand().seen
+        seen.notice = "Too many tries. Wait a little."
+        XCTAssertEqual(pinRefusal(seen), "Too many tries. Wait a little.")
+        seen.notice = nil
+        XCTAssertEqual(pinRefusal(seen), seen.words["error.pin_wrong"])
+    }
+
     // MARK: - Pages over pages
 
     func testAPageOpenedFromElsewhereGoesStraightBackOut() {
