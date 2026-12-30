@@ -293,9 +293,9 @@ struct MacBrowseView: SwiftUI.View {
                     title: tile.name,
                     box: CGSize(width: inner * 0.33, height: min(143, layout.heroMost * 0.22)),
                     fontSize: 56,
-                    line: 66
+                    line: 66,
+                    stand: .bottomLeading
                 )
-                .offset(y: 0.5)
                 .accessibilityAddTraits(.isHeader)
 
                 factsLine(macHeroFacts(tile, detail, seen), age)

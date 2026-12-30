@@ -1289,6 +1289,78 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testWordmarksStandAtLeadingFootOfTheirBox() async throws {
+        for file in ["MacBrowse.swift", "MacTitle.swift", "MacPeek.swift"] {
+            let src = try String(
+                contentsOf: Self.repoRoot().appendingPathComponent("apps/apple/Sources/SurfacesMac/\(file)"),
+                encoding: .utf8
+            )
+            XCTAssertTrue(src.contains("stand: .bottomLeading"), "\(file) must bottom-align TitleWordmark to match Web and Desktop")
+        }
+
+        // Verify a 420x132 wordmark inside the 1440x900 hero box (419.76 x 143) sits at the exact
+        // foot of the box (16 pt above factsLine), not vertically centered 5.5 pt higher.
+        final class LogoPictures: Pictures, @unchecked Sendable {
+            let img: NSImage
+            init() {
+                let size = CGSize(width: 420, height: 132)
+                let i = NSImage(size: size)
+                i.lockFocus()
+                NSColor.clear.setFill()
+                NSRect(origin: .zero, size: size).fill()
+                NSColor.white.setFill()
+                // Solid white bar at y=40..70 from top (AppKit bottom-up y=62..92)
+                NSRect(x: 28, y: 132 - 70, width: 200, height: 30).fill()
+                i.unlockFocus()
+                img = i
+            }
+            func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
+                DispatchQueue.main.async { done(.painted(self.img)) }
+                return Stop {}
+            }
+            func warm(_ want: Want, done: @escaping () -> Void) { done() }
+            func kept(_ want: Want) -> Ports.Picture? { .painted(img) }
+        }
+        let pics = LogoPictures()
+        let view = ZStack(alignment: .bottomLeading) {
+            Back
+            VStack(alignment: .leading, spacing: 0) {
+                TitleWordmark(
+                    pics,
+                    logoURL: "fixture://logo",
+                    title: "Test",
+                    box: CGSize(width: 419.76, height: 143),
+                    fontSize: 56,
+                    line: 66,
+                    stand: .bottomLeading
+                )
+                Color.red.frame(width: 100, height: 24).padding(.top, 16)
+            }
+            .padding(36)
+        }
+        .frame(width: 500, height: 400)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+        // Bottom of VStack is at 400 - 36 = 364; red bar is 340..364; gap 16 -> wordmark foot = 324.
+        // 420x132 scaled to width 419.76 is 131.92 tall -> top = 324 - 131.92 = 192.08.
+        // White bar (y=40..70 inside 132) -> 232.08..262.08 pt -> 464..524 px!
+        var topWhitePx: Int?
+        var botWhitePx: Int?
+        for py in 0..<rep.pixelsHigh {
+            if let c = rep.colorAt(x: 200, y: py)?.usingColorSpace(.deviceRGB),
+               c.redComponent > 0.9 && c.greenComponent > 0.9 && c.blueComponent > 0.9 {
+                if topWhitePx == nil { topWhitePx = py }
+                botWhitePx = py
+            }
+        }
+        let topPt = Double(try XCTUnwrap(topWhitePx)) / 2.0
+        let botPt = Double(try XCTUnwrap(botWhitePx)) / 2.0
+        XCTAssertEqual(topPt, 232.0, accuracy: 1.5, "wordmark must sit at foot of 143pt box, got \(topPt)..\(botPt)")
+        XCTAssertEqual(botPt, 262.0, accuracy: 1.5, "wordmark must sit at foot of 143pt box, got \(topPt)..\(botPt)")
+    }
+
+    @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }
         struct Row: SwiftUI.View {

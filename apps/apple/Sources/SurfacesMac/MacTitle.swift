@@ -127,7 +127,8 @@ struct MacTitleView: SwiftUI.View {
                                 title: detail.name,
                                 box: CGSize(width: 420, height: 132),
                                 fontSize: 56,
-                                line: 66
+                                line: 66,
+                                stand: .bottomLeading
                             )
                             .frame(maxWidth: 820, alignment: .leading)
                             .accessibilityAddTraits(.isHeader)
