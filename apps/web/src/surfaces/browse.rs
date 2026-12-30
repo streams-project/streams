@@ -1484,14 +1484,17 @@ pub fn Browse() -> impl IntoView {
         }
         games.set(None);
         host::ask(HttpMethod::Get, "/v1/screens/games", None, move |status, bytes| {
-            if !on_games() || games_nonce.get_untracked() != nonce {
+            let still_games = shared
+                .route
+                .with_untracked(|r| games_screen_open(r.as_ref()));
+            if !still_games || games_nonce.try_get_untracked() != Some(nonce) {
                 return;
             }
             let loaded = (200..300)
                 .contains(&status)
                 .then(|| host::read::<Screen>(&bytes))
                 .flatten();
-            games.set(Some(loaded.ok_or(())));
+            let _ = games.try_set(Some(loaded.ok_or(())));
         });
     });
     view! {

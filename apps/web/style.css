@@ -786,9 +786,9 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .watch-pause-meta { display: grid; gap: 10px; max-width: 560px; }
 .watch-pause-eyebrow { margin: 0; font-size: 14px; font-weight: 500; color: rgb(255 255 255 / 70%); }
-.watch-pause-title { margin: 0; font-size: 44px; font-weight: 800; line-height: 1.1; color: var(--text); }
+.watch-pause-title { margin: 0; font-size: 44px; font-weight: 800; line-height: 1.1; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .watch-pause-episode { margin: 0; font-size: 18px; font-weight: 600; color: rgb(255 255 255 / 88%); }
-.watch-pause-synopsis { margin: 4px 0 0; font-size: 15px; font-weight: 400; line-height: 22px; color: rgb(255 255 255 / 75%); }
+.watch-pause-synopsis { margin: 4px 0 0; font-size: 15px; font-weight: 400; line-height: 22px; color: rgb(255 255 255 / 75%); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .watch-pause-badge { position: absolute; right: 44px; bottom: 36px; font-size: 15px; font-weight: 500; color: rgb(255 255 255 / 75%); }
 .watch-speed-panel {
   position: absolute;
@@ -1538,7 +1538,10 @@ body:has(.watch) .notice { bottom: 136px; }
   :root { --hero-top: 12px; }
   .hero-about { font-size: 24px; line-height: 30px; }
 }
-@media (max-width: 1140px) { .link { padding-inline: calc(var(--unit) * 2.5); } }
+@media (max-width: 1140px) {
+  .top { gap: calc(var(--unit) * 4); }
+  .link { padding-inline: calc(var(--unit) * 2.5); font-size: 15px; }
+}
 
 /* The tabs scroll sideways on a tablet, and fade out where they go under the marks. */
 @media (max-width: 959px) {

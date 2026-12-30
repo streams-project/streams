@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use contract::driver::{DriverCommand, DriverEvent, ErrorClass, Track};
@@ -68,9 +68,11 @@ struct ActiveSource {
 pub struct SubprocessPlayer {
     backend: Option<(PlayerBackend, PathBuf)>,
     active: Option<ActiveSource>,
-    child: Option<Child>,
+    child: Option<Arc<Mutex<Option<Child>>>>,
     ipc_socket: Option<PathBuf>,
     ipc_stop: Option<Arc<AtomicBool>>,
+    first_frame_seen: Arc<AtomicBool>,
+    pause_on_first_frame: Arc<AtomicBool>,
     report: Option<Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>>,
     last_launch_args: Option<Vec<String>>,
     last_error: Option<String>,
@@ -109,6 +111,8 @@ impl SubprocessPlayer {
             child: None,
             ipc_socket: None,
             ipc_stop: None,
+            first_frame_seen: Arc::new(AtomicBool::new(false)),
+            pause_on_first_frame: Arc::new(AtomicBool::new(false)),
             report: None,
             last_launch_args: None,
             last_error: None,
@@ -151,6 +155,8 @@ impl SubprocessPlayer {
             child: None,
             ipc_socket: None,
             ipc_stop: None,
+            first_frame_seen: Arc::new(AtomicBool::new(false)),
+            pause_on_first_frame: Arc::new(AtomicBool::new(false)),
             report: None,
             last_launch_args: None,
             last_error: Some(reason),
@@ -190,12 +196,22 @@ impl SubprocessPlayer {
 
     /// True if a child player process is currently alive.
     pub fn is_running(&mut self) -> bool {
-        let Some(child) = self.child.as_mut() else {
+        let Some(slot) = self.child.as_ref() else {
+            return false;
+        };
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(child) = guard.as_mut() else {
+            drop(guard);
+            self.child = None;
             return false;
         };
         match child.try_wait() {
             Ok(None) => true,
             Ok(Some(_)) | Err(_) => {
+                *guard = None;
+                drop(guard);
                 self.child = None;
                 false
             }
@@ -259,10 +275,17 @@ impl SubprocessPlayer {
     }
 
     fn stop_child(&mut self) {
+        self.pause_on_first_frame.store(false, Ordering::Relaxed);
+        self.first_frame_seen.store(false, Ordering::Relaxed);
         if let Some(stop) = self.ipc_stop.take() {
             stop.store(true, Ordering::Relaxed);
         }
-        if let Some(mut child) = self.child.take() {
+        if let Some(slot) = self.child.take()
+            && let Some(mut child) = slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -342,7 +365,12 @@ impl SubprocessPlayer {
                 } else {
                     None
                 };
-                self.child = Some(child);
+                let child_slot = Arc::new(Mutex::new(Some(child)));
+                self.child = Some(Arc::clone(&child_slot));
+                let first_frame_seen = Arc::new(AtomicBool::new(false));
+                let pause_on_first_frame = Arc::new(AtomicBool::new(false));
+                self.first_frame_seen = Arc::clone(&first_frame_seen);
+                self.pause_on_first_frame = Arc::clone(&pause_on_first_frame);
                 if let Some(active) = self.active.as_mut() {
                     active.started_at = Some(Instant::now());
                     active.paused = false;
@@ -357,7 +385,15 @@ impl SubprocessPlayer {
                     && let Some(report) = self.report.clone()
                 {
                     let stop = Arc::new(AtomicBool::new(false));
-                    spawn_ffplay_stderr_listener(stderr, generation, report, Arc::clone(&stop));
+                    spawn_ffplay_stderr_listener(
+                        stderr,
+                        generation,
+                        report,
+                        Arc::clone(&stop),
+                        first_frame_seen,
+                        pause_on_first_frame,
+                        child_slot,
+                    );
                     self.ipc_stop = Some(stop);
                 }
                 self.ipc_socket = ipc_socket;
@@ -453,14 +489,16 @@ impl Player for SubprocessPlayer {
                 }
             }
             DriverCommand::Play => {
+                self.pause_on_first_frame.store(false, Ordering::Relaxed);
                 let is_paused = self.active.as_ref().is_some_and(|a| a.paused);
                 let running = self.is_running();
                 if is_paused
                     && running
-                    && Self::try_mpv_ipc(
-                        self.ipc_socket.as_deref(),
-                        "{\"command\":[\"set_property\",\"pause\",false]}\n",
-                    )
+                    && (!self.first_frame_seen.load(Ordering::Relaxed)
+                        || Self::try_mpv_ipc(
+                            self.ipc_socket.as_deref(),
+                            "{\"command\":[\"set_property\",\"pause\",false]}\n",
+                        ))
                 {
                     if let Some(active) = self.active.as_mut() {
                         active.paused = false;
@@ -488,6 +526,20 @@ impl Player for SubprocessPlayer {
                         if let Some(active) = self.active.as_mut() {
                             active.paused = true;
                         }
+                        return;
+                    }
+                    // If `ffplay` has not reached FirstFrame yet, let it emit FirstFrame before
+                    // stopping it so Core transitions `Starting -> Paused` and clears its start
+                    // deadline instead of timing out with `error.no_source`.
+                    if running
+                        && self.report.is_some()
+                        && self.backend.as_ref().is_some_and(|(k, _)| *k == PlayerBackend::Ffplay)
+                        && !self.first_frame_seen.load(Ordering::Relaxed)
+                    {
+                        if let Some(active) = self.active.as_mut() {
+                            active.paused = true;
+                        }
+                        self.pause_on_first_frame.store(true, Ordering::Relaxed);
                         return;
                     }
                     if let Some(active) = self.active.as_mut() {
@@ -691,6 +743,20 @@ fn build_ffplay_args(
         String::from("-loglevel"),
         String::from("info"),
     ];
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        args.extend([
+            String::from("-reconnect"),
+            String::from("1"),
+            String::from("-reconnect_streamed"),
+            String::from("1"),
+            String::from("-reconnect_delay_max"),
+            String::from("2"),
+        ]);
+        if lower.contains(".m3u8") {
+            args.extend([String::from("-seg_max_retry"), String::from("3")]);
+        }
+    }
     if start_at_ms > 0 {
         args.push(String::from("-ss"));
         args.push(format_seconds(start_at_ms));
@@ -957,6 +1023,9 @@ fn spawn_ffplay_stderr_listener(
     generation: u32,
     report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
     stop: Arc<AtomicBool>,
+    first_frame_seen: Arc<AtomicBool>,
+    pause_on_first_frame: Arc<AtomicBool>,
+    child_slot: Arc<Mutex<Option<Child>>>,
 ) {
     use std::io::Read as _;
 
@@ -989,6 +1058,7 @@ fn spawn_ffplay_stderr_listener(
                 let time_ms = raw_time_ms.saturating_sub(start_offset_ms);
                 if !first_frame_sent {
                     first_frame_sent = true;
+                    first_frame_seen.store(true, Ordering::Relaxed);
                     report(generation, DriverEvent::FirstFrame);
                 }
                 let bucket = time_ms / 250;
@@ -1003,6 +1073,17 @@ fn spawn_ffplay_stderr_listener(
                             has_picture: video_width.map(|_| true),
                         },
                     );
+                }
+                if pause_on_first_frame.swap(false, Ordering::Relaxed) {
+                    stop.store(true, Ordering::Relaxed);
+                    if let Some(mut child) = child_slot
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take()
+                    {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
                 }
             }
         };

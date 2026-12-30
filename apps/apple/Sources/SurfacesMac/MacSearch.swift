@@ -210,15 +210,26 @@ struct MacSearchView: SwiftUI.View {
         let shape = MacRounded(Corner.button)
         return HStack(spacing: 8) {
             Icon("icon_search", 24, tint: typing ? .white : Muted)
-            TextField("", text: $search.query, prompt: Text(macFallbackWord(seen, "nav.search", "Search")).foregroundColor(Muted))
-                .textFieldStyle(.plain)
-                .font(BrandFont.of(16, 400))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .focused($typing)
-                .onChange(of: search.query) { _, _ in search.typed(shell) }
-                .onSubmit { search.findNow(shell) }
-                .accessibilityLabel(macFallbackWord(seen, "nav.search", "Search"))
+            ZStack(alignment: .leading) {
+                if search.query.isEmpty {
+                    Text(macFallbackWord(seen, "nav.search", "Search"))
+                        .font(BrandFont.of(16, 400))
+                        .foregroundStyle(Muted)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                TextField("", text: $search.query)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.leading)
+                    .font(BrandFont.of(16, 400))
+                    .foregroundStyle(.white)
+                    .tint(.white)
+                    .focused($typing)
+                    .onChange(of: search.query) { _, _ in search.typed(shell) }
+                    .onSubmit { search.findNow(shell) }
+                    .accessibilityLabel(macFallbackWord(seen, "nav.search", "Search"))
+            }
             if !search.query.isEmpty {
                 Button {
                     search.clear()
