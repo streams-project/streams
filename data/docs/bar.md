@@ -13,8 +13,9 @@ number while nothing about it changed, and the number favours one language.
 |---|---|---|
 | Encyclopaedia writers | 1 article | 3 articles for a film, 5 for a series |
 | Film archives and databases | 15 of them list it | never |
+| People who retell the story in their language | 4 languages | 9 languages |
 | Viewers | a quarter of the votes usual for its kind, language and decade, and at least 3 | as many as usual, and at least 10 |
-| Age boards | 1 country's certificate, and it can be watched somewhere | 2 countries for a film, 4 for a series |
+| Age boards | 2 countries, or 1 and it can be watched somewhere | 2 countries for a film, 4 for a series |
 | Channels | 60 percent of the channel's other series are vouched for | never |
 | Prize givers | | 1 award |
 | Paid services | | off, until the operator names some in `services` |
@@ -43,6 +44,10 @@ evidence at all that is 22 to 29 percent. Three in four counts as a proof, one i
 | listed by 10 to 14 | 0.54 | 0.69 |
 | listed by 15 or more | 0.88 | 0.92 |
 | listed by 15 or more, and no article | 0.77 | 0.96 |
+| story told in 1 language, backed by articles or archives | 0.28 | 0.19 |
+| in 4 or 5 of the 17 kept languages | 0.71 | 0.51 |
+| in 6 to 8 | 0.82 | 0.71 |
+| in 9 or more | 0.98 | 0.91 |
 | no votes | 0.22 | 0.24 |
 | under a quarter of the usual votes | 0.35 to 0.41 | 0.36 to 0.49 |
 | a quarter to a half | 0.72 | 0.52 |
@@ -52,6 +57,7 @@ evidence at all that is 22 to 29 percent. Three in four counts as a proof, one i
 | 1 board, nowhere to watch | 0.49 | 0.45 |
 | 1 board, and somewhere to watch | 0.72 | 0.57 |
 | 2 boards | 0.99 | 0.67 |
+| 2 boards, nowhere to watch | 0.96 | 0.96 |
 | 4 boards | 1.00 | 0.97 |
 | in a shop with a trailer, no board | 0.55 | 0.59 |
 | channel under half vouched for | | 0.52 |
@@ -60,16 +66,29 @@ evidence at all that is 22 to 29 percent. Three in four counts as a proof, one i
 ## What it scores
 
 Scored on 2026-12-29 on evidence no rule reads: titles seen on a large service's own pages, titles
-with an award, and a fair draw from all of TMDB. The usual values were learned from the sample above
-and not from these titles. The honest score has that service and all awards switched off.
+with an award, and a fair draw from all of TMDB. The honest score has that service and all awards switched off.
 
-| | Old rule | This bar, signals off | This bar, signals on |
+Through the server, which is what a viewer gets. A row also asks for a poster and a rating that is not poor:
+
+| | Old rule | Signals off | Signals on |
 |---|---|---|---|
-| titles of the large service kept | 62.9% | 94.6% | 95.2% |
-| titles with an award kept | 34.6% | 90.7% | 97.3% |
-| wanted titles ranked above others of their kind, side and era (0.5 is chance) | 0.851 | 0.938 | 0.955 |
-| films, scaled to all of TMDB | 20,700 | 202,400 (186,700 to 219,100) | 202,400 |
-| series | 25,100 | 54,800 (49,800 to 60,200) | 55,000 |
+| titles of the large service that a row may hold | 62.9% | **93.9%** | 94.1% |
+| titles with an award | 34.6% | **89.7%** | 96.0% |
+| titles of the fair draw | 4.5% | 17.8% | 17.9% |
+| wanted titles ranked above others of their kind, side and era (0.5 is chance) | 0.851 | **0.938** | 0.955 |
+| films, scaled to all of TMDB | 20,700 | 188,200 (173,000 to 204,500) | 188,600 |
+| series | 25,100 | 55,200 (50,200 to 60,500) | 55,300 |
+| Kids: titles let in, and those some board keeps from children | | 195, none | 195, none |
+
+The usual values of these builds came from 14,626 titles, 45 percent of them the scored ones. The fair draw rose
+from 13.6% by 0.7 points for retellings and two boards, and 3.5 points for titles that have
+a poster and no wide picture. Those stand after others in a row.
+
+The judge alone, before the row's own test and before retellings and two boards were counted, with the usual
+values learned from the separate sample only: 94.6% and 90.7% with signals off, 95.2% and 97.3% with them on.
+
+**The service's number has a limit.** The row rating of 5 was set after seeing that this service shows 7.4% of
+its titles under 5.5 and 1.7% under 5. The other thresholds were set without it.
 
 **The award column is not fully independent.** Awards, articles and the count of databases all come from
 Wikidata, and a title can only have an award there if it has an entry there. An entry alone earns
@@ -123,3 +142,17 @@ fetches what either names and the daily export says still exists, the best spoke
 that is stopped has the titles that matter. Nothing is left out for being unpopular. Seasons are fetched
 for kept series only. `refresh` renews answers from 150 days, those of new titles from 30, and a week's
 share of the oldest every time, so a first pull does not fall due all at once.
+
+## In a row, and for children
+
+- A row takes a title from the shelf when it has a poster and its settled rating is 5 or more, 4.5 on pages of
+  chosen members, reality and children's titles. A settled rating is pulled to 6 while few have voted. A title rated
+  worse is found by name.
+- No wide picture is asked for. None of 80 such titles had one in any language on TMDB, and every app draws the
+  poster in a wide place. A banner still needs one.
+- A child's profile needs a certificate, a children's genre and no blocked word. A 15 from any board, a 12 from one
+  of the ten busiest, or 12s from a fifth of them keep a title out. A board that calls many grown-up titles fit
+  for everyone (India, France, Japan, Italy, the Philippines) does not open a title alone.
+- Of 361 titles some board calls fit for all, 38 percent reach an older child. Of the 159 among them in a children's genre
+  it is 81 percent. Most of the rest are dramas,
+  comedies and documentaries that are harmless and not made for children.

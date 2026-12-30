@@ -38,7 +38,7 @@ pub fn row_to_item(row: &rusqlite::Row) -> rusqlite::Result<CatalogItem> {
     let title_id = row.get::<_, i64>(0)? as u32;
 
     let title: String = row.get(2).unwrap_or_default();
-    let keywords = json_list(row.get::<_, Option<String>>(18).unwrap_or(None), true);
+    let mut keywords = json_list(row.get::<_, Option<String>>(18).unwrap_or(None), true);
     let tv_type = row
         .get::<_, Option<String>>(16)
         .unwrap_or(None)
@@ -56,6 +56,9 @@ pub fn row_to_item(row: &rusqlite::Row) -> rusqlite::Result<CatalogItem> {
         poster_path.as_deref(),
         backdrop_path.as_deref(),
     );
+    if age_is_unsure(certs.as_deref()) {
+        keywords.push(UNSURE_AGE.to_owned());
+    }
     Ok(CatalogItem {
         id: item_key(&media_type, title_id),
         title_id,

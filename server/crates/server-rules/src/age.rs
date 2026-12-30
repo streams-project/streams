@@ -157,6 +157,17 @@ pub fn age_mark(system: RatingSystem, gb: u8, us: u8) -> Option<AgeMark> {
     }
 }
 
+/// The mark of a title neither Britain nor America rated: the age other boards agree on, `limit` on
+/// the British scale, in the reader's own way of writing an age. No certificate is made up.
+#[must_use]
+pub fn age_mark_elsewhere(system: RatingSystem, limit: u8) -> Option<AgeMark> {
+    match system {
+        _ if limit == 0 => None,
+        RatingSystem::British | RatingSystem::American => Some(neutral(limit)),
+        _ => age_mark(system, limit, 0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +185,15 @@ mod tests {
         assert_eq!(age_mark(RatingSystem::American, 3, 0).unwrap().label, "12+");
         assert_eq!(age_mark(RatingSystem::American, 1, 0).unwrap().label, "All");
         assert_eq!(age_mark(RatingSystem::British, 0, 11).unwrap().label, "18+");
+    }
+
+    #[test]
+    fn a_title_neither_country_rated_shows_the_age_of_the_others() {
+        let label = |system, limit| age_mark_elsewhere(system, limit).map(|mark| mark.label);
+        assert_eq!(label(RatingSystem::British, 3).as_deref(), Some("12+"));
+        assert_eq!(label(RatingSystem::American, 1).as_deref(), Some("All"));
+        assert_eq!(label(RatingSystem::Germany, 2).as_deref(), Some("FSK 6"));
+        assert_eq!(label(RatingSystem::British, 0), None);
     }
 
     #[test]

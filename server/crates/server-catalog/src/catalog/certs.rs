@@ -200,6 +200,19 @@ pub fn cert_rank(certs: Option<&str>) -> u8 {
         .unwrap_or(0)
 }
 
+/// Keyword of a title only lenient boards spoke for. Its rank is a precaution, so no age is shown.
+pub const UNSURE_AGE: &str = "age:unsure";
+
+/// Whether only lenient boards spoke, and none of them kept anybody out.
+pub fn age_is_unsure(certs: Option<&str>) -> bool {
+    let held = held(certs);
+    !held.is_empty()
+        && held.iter().all(|(country, says)| {
+            LENIENT.contains(&country.as_str())
+                && matches!(says, Says::From(age) if rank_of_age(*age) < 3)
+        })
+}
+
 /// Whether the boards together keep a title from children: any of them says 15 or older, a large
 /// one says 12 or older, or small ones do and are not alone in it. One small board against three or
 /// more others is taken for a slip.
@@ -313,6 +326,9 @@ mod tests {
     fn a_lenient_board_alone_does_not_open_a_title_to_children() {
         assert_eq!(rank(r#"{"IT":"T"}"#), 3);
         assert_eq!(rank(r#"{"JP":"G","FR":"U"}"#), 3);
+        assert!(age_is_unsure(Some(r#"{"JP":"G","FR":"U"}"#)));
+        assert!(!age_is_unsure(Some(r#"{"FR":"U","DE":"0"}"#)));
+        assert!(!age_is_unsure(Some(r#"{"FR":"16"}"#)) && !age_is_unsure(None));
         assert_eq!(rank(r#"{"FR":"16"}"#), 5);
         assert_eq!(rank(r#"{"FR":"U","DE":"0"}"#), 1);
         assert_eq!(rank(r#"{"FR":"U","US":"G"}"#), 1);
