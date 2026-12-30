@@ -193,8 +193,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let day = surface.readable_day(item.date.as_str());
         if !day.is_empty() {
             scene.add(
-                Part::words(Rect::new(text_x, at, text_w, 20.0), Ink::Muted, day, 13.0, 400)
-                    .on_day(item.date.as_str()),
+                Part::words(
+                    Rect::new(text_x, at, text_w, 20.0),
+                    Ink::Muted,
+                    day,
+                    13.0,
+                    400,
+                )
+                .on_day(item.date.as_str()),
             );
         }
         y += high;

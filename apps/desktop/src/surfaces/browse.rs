@@ -2233,20 +2233,21 @@ mod tests {
                 _ => None,
             })
             .expect("games read id");
+        let paddle = format!("{}/paddle", contract::address::GAMES);
         let mut reply_turn = Turn::default();
         reply_turn.replies.push(crate::host::Reply {
             request: req_id,
             status: 200,
             elapsed_ms: 0,
-            body: on_the_wire::<Screen>(
-                r#"{
+            body: on_the_wire::<Screen>(&format!(
+                r#"{{
                     "name":"games",
                     "ttl_s":30,
                     "sections":[
-                        {"id":"game.paddle","kind":"notice","notice":{"label":"games.paddle","text":"Paddle","action_label":"Play","action_address":"/games/paddle"}}
+                        {{"id":"game.paddle","kind":"notice","notice":{{"label":"games.paddle","text":"Paddle","action_label":"Play","action_address":"{paddle}"}}}}
                     ]
-                }"#,
-            ),
+                }}"#,
+            )),
         });
         surface.apply(&reply_turn);
         let loaded = surface.draw(Window::new(1440.0, 900.0));

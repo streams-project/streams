@@ -534,7 +534,10 @@ fn ffplay_retries_http_hls_and_delivers_first_frame_when_paused_while_starting()
             .any(|(_, ev)| matches!(ev, DriverEvent::Error { .. })),
         "early Pause must not report a network error; got {seen:?}"
     );
-    assert!(!player.is_running(), "ffplay must stop once paused after FirstFrame");
+    assert!(
+        !player.is_running(),
+        "ffplay must stop once paused after FirstFrame"
+    );
 }
 
 #[test]

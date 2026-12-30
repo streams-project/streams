@@ -7,10 +7,10 @@
 //! (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/title/Title.kt`), and what is taken
 //! from it here is the facts and their words, not its layout.
 
-use contract::{TitleKey, TitleKind};
 use contract::command::Command;
 use contract::core_msg::{Action, HttpMethod, SessionState};
 use contract::screen::{ImageRole, Season, Tile, TitleDetail};
+use contract::{TitleKey, TitleKind};
 use leptos::html::Article;
 use leptos::prelude::*;
 

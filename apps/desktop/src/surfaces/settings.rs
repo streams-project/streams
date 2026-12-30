@@ -1063,13 +1063,7 @@ fn confirm_at(
 ) -> f64 {
     let side = inset(scene);
     let line = Rect::new(at.x + side, at.y + 24.0, at.wide - 2.0 * side, 0.0);
-    let words = wrapped(
-        scene,
-        line,
-        asked(surface, prompt),
-        (16.0, 24.0, 500),
-        1.0,
-    );
+    let words = wrapped(scene, line, asked(surface, prompt), (16.0, 24.0, 500), 1.0);
     let (ink, on) = if grave {
         (Ink::Join, Ink::JoinText)
     } else {
@@ -2321,7 +2315,9 @@ mod tests {
         let scene = surface.draw(window);
         let current_name = system_name(std::env::consts::OS).unwrap_or(&book["help.device"]);
         assert!(
-            scene.says(current_name) && scene.says(&book["help.device"]) && scene.says("Living room")
+            scene.says(current_name)
+                && scene.says(&book["help.device"])
+                && scene.says("Living room")
         );
         assert!(!scene.says("desktop") && !scene.says("web"));
         assert!(scene.says("29 December 2026"), "the day it was last seen");

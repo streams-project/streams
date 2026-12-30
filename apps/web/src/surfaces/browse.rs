@@ -1483,19 +1483,24 @@ pub fn Browse() -> impl IntoView {
             return;
         }
         games.set(None);
-        host::ask(HttpMethod::Get, "/v1/screens/games", None, move |status, bytes| {
-            let still_games = shared
-                .route
-                .with_untracked(|r| games_screen_open(r.as_ref()));
-            if !still_games || games_nonce.try_get_untracked() != Some(nonce) {
-                return;
-            }
-            let loaded = (200..300)
-                .contains(&status)
-                .then(|| host::read::<Screen>(&bytes))
-                .flatten();
-            let _ = games.try_set(Some(loaded.ok_or(())));
-        });
+        host::ask(
+            HttpMethod::Get,
+            "/v1/screens/games",
+            None,
+            move |status, bytes| {
+                let still_games = shared
+                    .route
+                    .with_untracked(|r| games_screen_open(r.as_ref()));
+                if !still_games || games_nonce.try_get_untracked() != Some(nonce) {
+                    return;
+                }
+                let loaded = (200..300)
+                    .contains(&status)
+                    .then(|| host::read::<Screen>(&bytes))
+                    .flatten();
+                let _ = games.try_set(Some(loaded.ok_or(())));
+            },
+        );
     });
     view! {
         <a class="skip-link" href="#main-content">{move || label_text(shared, "nav.home")}</a>
@@ -1917,7 +1922,7 @@ mod tests {
             label: "games.paddle".into(),
             text: "Paddle".into(),
             action_label: Some("Play".into()),
-            action_address: Some("/games/paddle".into()),
+            action_address: Some(format!("{}/paddle", contract::address::GAMES)),
         };
         assert!(draw_notice_card(&game_notice));
 

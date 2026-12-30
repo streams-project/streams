@@ -431,23 +431,25 @@ fn facts(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, inside: Rec
         }
         let tall = lines_of(&full, 14.0, 400, col_wide, 20) as f64 * credit_leading;
         scene.add(
-            Part::words(Rect::new(x, at, col_wide, tall), Ink::Muted, full, 14.0, 400)
-                .leading(credit_leading)
-                .marked(vec![Stretch {
-                    from,
-                    long,
-                    link: false,
-                    plain: true,
-                }]),
+            Part::words(
+                Rect::new(x, at, col_wide, tall),
+                Ink::Muted,
+                full,
+                14.0,
+                400,
+            )
+            .leading(credit_leading)
+            .marked(vec![Stretch {
+                from,
+                long,
+                link: false,
+                plain: true,
+            }]),
         );
         at += tall;
         had_meta_item = true;
     }
-    if !has_meta {
-        high
-    } else {
-        high.max(at - y)
-    }
+    if !has_meta { high } else { high.max(at - y) }
 }
 
 fn heading(scene: &mut Scene, words: &str, inside: Rect, y: f64, high: f64) {
@@ -912,6 +914,9 @@ mod tests {
             tv_surface.readable_coming_day_from("2028-01-14", today),
             Some((String::from("14 January 2028"), true))
         );
-        assert_eq!(tv_surface.readable_coming_day_from("2027-13-01", today), None);
+        assert_eq!(
+            tv_surface.readable_coming_day_from("2027-13-01", today),
+            None
+        );
     }
 }

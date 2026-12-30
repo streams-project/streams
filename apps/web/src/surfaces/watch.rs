@@ -54,7 +54,9 @@ fn watch_age_mark(
     detail: Option<&TitleDetail>,
     window_label: Option<&str>,
 ) -> Option<AgeMark> {
-    let label = window_label.map(str::trim).filter(|text| !text.is_empty())?;
+    let label = window_label
+        .map(str::trim)
+        .filter(|text| !text.is_empty())?;
     if let Some(mark) = detail
         .filter(|d| d.title == playing)
         .and_then(|d| d.age.as_ref())
@@ -2453,7 +2455,9 @@ mod tests {
             "watch age card must draw the cinema ticket, not a red bar"
         );
         assert!(
-            css.contains(".watch-age-card { position: absolute; top: 96px; inset-inline-start: 28px;"),
+            css.contains(
+                ".watch-age-card { position: absolute; top: 96px; inset-inline-start: 28px;"
+            ),
             "watch age ticket position must align with Desktop and Mac (top 96px, leading 28px)"
         );
     }

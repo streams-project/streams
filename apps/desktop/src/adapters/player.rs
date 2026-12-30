@@ -561,7 +561,10 @@ impl Player for SubprocessPlayer {
                     // deadline instead of timing out with `error.no_source`.
                     if running
                         && self.report.is_some()
-                        && self.backend.as_ref().is_some_and(|(k, _)| *k == PlayerBackend::Ffplay)
+                        && self
+                            .backend
+                            .as_ref()
+                            .is_some_and(|(k, _)| *k == PlayerBackend::Ffplay)
                         && !self.first_frame_seen.load(Ordering::Relaxed)
                     {
                         if let Some(active) = self.active.as_mut() {

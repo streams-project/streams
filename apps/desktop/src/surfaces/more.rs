@@ -76,7 +76,8 @@ impl Surface {
             return true;
         };
         if is_it(&page.cursor) {
-            let (rows, cursor) = more.map_or((Vec::new(), None), |more| (more.sections, more.cursor));
+            let (rows, cursor) =
+                more.map_or((Vec::new(), None), |more| (more.sections, more.cursor));
             let here: BTreeSet<String> = page.sections.iter().map(|row| row.id.clone()).collect();
             page.sections
                 .extend(rows.into_iter().filter(|row| !here.contains(&row.id)));
@@ -201,7 +202,11 @@ mod tests {
             "{asks:?}"
         );
         assert!(surface.more_rows().is_empty(), "asked twice");
-        let rest = part(vec![row("r3", 1..9, None), row("r16", 1..9, None)], vec![], None);
+        let rest = part(
+            vec![row("r3", 1..9, None), row("r16", 1..9, None)],
+            vec![],
+            None,
+        );
         answer(&mut surface, &asks, 200, &rest);
         let page = surface.screen.as_ref().expect("the page");
         assert_eq!(page.sections.len(), 17, "a row came twice");

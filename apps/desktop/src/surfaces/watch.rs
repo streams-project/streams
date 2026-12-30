@@ -461,7 +461,9 @@ fn watch_age_mark(
     detail: Option<&TitleDetail>,
     window_label: Option<&str>,
 ) -> Option<AgeMark> {
-    let label = window_label.map(str::trim).filter(|text| !text.is_empty())?;
+    let label = window_label
+        .map(str::trim)
+        .filter(|text| !text.is_empty())?;
     if let Some(mark) = detail
         .filter(|d| d.title == playing)
         .and_then(|d| d.age.as_ref())
@@ -824,14 +826,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             )
         });
         let report_label = surface.text("report.problem");
-        let report_below = surface.may_report().then(|| {
-            (
-                report_label.as_str(),
-                Ask::Local(LocalMove::Report(report::ReportMove::Open(
-                    report::About::Play,
-                ))),
-            )
-        });
+        let report_below = surface.may_report().then_some((
+            report_label.as_str(),
+            Ask::Local(LocalMove::Report(report::ReportMove::Open(
+                report::About::Play,
+            ))),
+        ));
         watch_overlay_card(
             scene,
             &said,
@@ -1631,7 +1631,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(tickets.len(), 1, "start of play must draw a maturity ticket");
+        assert_eq!(
+            tickets.len(),
+            1,
+            "start of play must draw a maturity ticket"
+        );
         let (rect, ticket) = tickets[0];
         assert_eq!(ticket.label, "16+");
         assert_eq!(ticket.tone, AgeTone::Red);
@@ -1642,7 +1646,9 @@ mod tests {
             !scene
                 .parts
                 .iter()
-                .any(|part| matches!(part.mark, Mark::Plate) && part.ink == Ink::Accent && (part.rect.wide - 6.0).abs() < 0.1),
+                .any(|part| matches!(part.mark, Mark::Plate)
+                    && part.ink == Ink::Accent
+                    && (part.rect.wide - 6.0).abs() < 0.1),
             "old 6 px accent bar must not be drawn"
         );
 
@@ -1701,13 +1707,10 @@ mod tests {
             more_like_this: Vec::new(),
         });
         let scene = surface.draw(window);
-        let tone = scene
-            .parts
-            .iter()
-            .find_map(|part| match &part.mark {
-                Mark::Ticket(ticket) => Some(ticket.tone),
-                _ => None,
-            });
+        let tone = scene.parts.iter().find_map(|part| match &part.mark {
+            Mark::Ticket(ticket) => Some(ticket.tone),
+            _ => None,
+        });
         assert_eq!(tone, Some(AgeTone::Pink));
 
         // After the age-card window ends, the ticket disappears.
@@ -2203,9 +2206,9 @@ mod tests {
 
     #[test]
     fn failed_play_offers_report_a_problem_only_when_signed_in_and_sends_play_detail() {
+        use crate::host::WIRE;
         use contract::core_msg::{SessionState, SessionView};
         use contract::play::Report;
-        use crate::host::WIRE;
 
         let book = english();
         let window = Window::new(1440.0, 900.0);

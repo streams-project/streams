@@ -149,9 +149,8 @@ fn format_utc_day(
 ) -> String {
     #[cfg(target_arch = "wasm32")]
     {
-        let utc_ms =
-            js_sys::Date::utc(f64::from(year), f64::from(month - 1))
-                + f64::from(day - 1) * 86_400_000.0;
+        let utc_ms = js_sys::Date::utc(f64::from(year), f64::from(month - 1))
+            + f64::from(day - 1) * 86_400_000.0;
         if utc_ms.is_finite() {
             let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(utc_ms));
             let shape = js_sys::Object::new();
@@ -756,7 +755,10 @@ pub mod tests {
 
         // Coming soon: day + full month with no year unless > 11 months away.
         let today = (2026, 12, 29);
-        assert_eq!(coming_day_from("2027-01-14", today, "en", "latn"), "14 January");
+        assert_eq!(
+            coming_day_from("2027-01-14", today, "en", "latn"),
+            "14 January"
+        );
         assert_eq!(
             coming_day_from("2027-11-29", today, "en", "latn"),
             "29 November"
