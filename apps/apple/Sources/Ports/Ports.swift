@@ -271,6 +271,9 @@ public final class Seen {
     public var text: [Track] = []
     public var unreadNotifications: Int = 0
     public var offline: Bool = false
+    /// What this device keeps for the profile in use, once the core has read its list. A device with
+    /// no place to keep files never has one.
+    public var downloads: DownloadsView? = nil
 
     public init() {}
 }
@@ -304,6 +307,7 @@ extension Seen {
         if view.hasProfiles { profiles = view.profiles.profiles }
         if view.hasPlay { play = view.play }
         if view.hasHello { take(view.hello) }
+        if view.hasDownloads { downloads = view.downloads }
         if view.hasSession && view.session.hasProfile {
             active = view.session.profile
             return view.session.profile
@@ -333,6 +337,8 @@ public protocol Shell: AnyObject {
     /// that forgets to plug one in fails to compile, which is where that mistake belongs. The draw
     /// sites take it by value for the same reason (`SurfacesShared/Art.swift`).
     var pictures: Pictures { get }
+    /// Where files are kept, on a device that keeps any.
+    var downloads: Downloads? { get }
     func retry()
     func go(_ address: String)
     func swap(_ address: String)
@@ -350,6 +356,8 @@ public protocol Shell: AnyObject {
 }
 
 extension Shell {
+    public var downloads: Downloads? { nil }
+
     public func askStatus(_ path: String) async -> (Int, Data) {
         await withCheckedContinuation { continuation in
             ask(path) { status, body in

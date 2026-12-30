@@ -56,9 +56,7 @@ class DownloadsUiTest {
 
     /** The words the app is built with, read where the build reads them. */
     private val offlineBundle = words.filterKeys(
-        Regex("\"([a-z_.]+)\"").findAll(
-            java.io.File("../../app/build.gradle.kts").readText().substringAfter("val keys = setOf(").substringBefore(")"),
-        ).map { it.groupValues[1] }.toSet().also { check("downloads.title" in it) }::contains,
+        java.io.File("../../../../strings/built-in.txt").readLines().map(String::trim).toSet().also { check("downloads.title" in it) }::contains,
     )
 
     private val ferry = kept("movie:1", "Night Ferry", DownloadState.DOWNLOAD_STATE_DONE, minutes = 108, bytes = 1_240_000_000, total = 1_240_000_000)

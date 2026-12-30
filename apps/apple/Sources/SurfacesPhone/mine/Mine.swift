@@ -33,6 +33,7 @@ struct Mine: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: 0) {
                                 Color.clear.frame(height: 10).id("top")
+                                if shell.downloads != nil { SavedCard(count: seen.saved.count, words: words) { place?.openSaved() } }
                                 shelf(screen.sections, words)
                                 Color.clear.frame(height: barRoom)
                             }
@@ -77,7 +78,12 @@ struct Mine: View {
             .says(sayBoth(person?.name, seen.words["profile.settings"]))
             .padding(.leading, 12)
             Spacer(minLength: 8)
-            if seen.active != nil { Bell(shell: shell, seen: seen).padding(.trailing, 4) }
+            if seen.active != nil {
+                if shell.downloads != nil {
+                    HeaderAction(icon: "icon_download", count: seen.saved.count, says: seen.words["downloads.title"] ?? "") { place?.openSaved() }
+                }
+                Bell(shell: shell, seen: seen).padding(.trailing, 4)
+            }
         }
         .frame(height: topBarHeight)
         .overlay(alignment: .bottom) { hairline.frame(height: 1).opacity(scrolled ? 1 : 0) }
@@ -120,6 +126,41 @@ struct Mine: View {
             shareFrom: row.id == "liked" ? seen.server : nil,
             more: { await shell.read("/v1/more/" + $0, as: More.self) }
         )
+    }
+}
+
+/// The way to what this phone keeps, at the head of the viewer's own page (reference: 397.3 wide,
+/// 114 high, 12.1 from the edge).
+struct SavedCard: View {
+    let count: Int
+    let words: [String: String]
+    let go: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.card)
+        Button(action: go) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    Icon("icon_download", 22, tint: .white)
+                    Text(words["downloads.title"] ?? "").brand(17, 700).foregroundStyle(.white).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if count > 0 {
+                        Text(number(count)).brand(12, 700).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 2).background(Accent, in: Capsule())
+                    }
+                    Onward()
+                }
+                Text(words["downloads.help"] ?? "").brand(14, 400).foregroundStyle(Muted).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 34)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: 760)
+            .background(Plate, in: shape)
+            .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 1))
+        }
+        .buttonStyle(Pressed())
+        .saysItsWords()
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
     }
 }
 

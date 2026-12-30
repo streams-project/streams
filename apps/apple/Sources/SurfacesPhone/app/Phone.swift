@@ -6,7 +6,7 @@ import SwiftUI
 /// size, then the page the core routes to, the bar over it and the sheet over both.
 public struct Phone: View {
     let shell: Shell
-    @State private var place = Place()
+    @State private var place: Place
     @State private var search = SearchState()
     /// The page a title or the settings were opened from. It stays as it was under them, so going
     /// back finds it where it was left.
@@ -17,7 +17,12 @@ public struct Phone: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     public init(shell: Shell) {
+        self.init(shell: shell, place: Place())
+    }
+
+    init(shell: Shell, place: Place) {
         self.shell = shell
+        _place = State(initialValue: place)
     }
 
     public var body: some View {
@@ -38,7 +43,7 @@ public struct Phone: View {
                         .transition(.opacity)
                         // Out of sight and out of reach while something stands over it.
                         .allowsHitTesting(!over)
-                        .unread(over || place.sheet != nil)
+                        .unread(over || place.savedOpen || place.sheet != nil)
                         .overlay { if over { Color.black.opacity(0.4 * (1 - aside / max(1, room.size.width))).ignoresSafeArea().allowsHitTesting(false) } }
                 }
                 if over, let route {
@@ -49,12 +54,26 @@ public struct Phone: View {
                         .id(route.target == .watch ? 1 : BrandFont.asked)
                         .offset(x: seen.rtl ? -aside : aside)
                         .transition(.asymmetric(insertion: comes(from: .trailing, still).combined(with: .opacity), removal: .opacity))
+                        .unread(place.savedOpen || place.sheet != nil)
+                }
+                if place.savedOpen {
+                    let apart = route == nil || route?.target == .wait || route?.target == .start
+                    SavedPage(shell: shell, seen: seen, offline: apart)
+                        .background(Back.ignoresSafeArea())
+                        .id(BrandFont.asked)
+                        .transition(.asymmetric(insertion: comes(from: .trailing, still).combined(with: .opacity), removal: .opacity))
                         .unread(place.sheet != nil)
                 }
-                if let route, route.keepsBar, seen.active != nil || !seen.nav.isEmpty {
-                    BarAtFoot(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: place.tab.word) { place.topAsked += 1 })
+                if place.savedOpen ? !place.choosing : route?.keepsBar == true, !seen.nav.isEmpty || (seen.active != nil && !place.savedOpen) {
+                    BarAtFoot(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: place.savedOpen ? "mine" : place.tab.word, leave: place.closeSaved) { place.topAsked += 1 })
                         .overlay(alignment: .bottomTrailing) { KidsPill(shell: shell, seen: seen, wide: room.size.width) }
                         .unread(place.sheet != nil)
+                }
+                // Before the server has answered, and at the door: what is kept here can still be played.
+                if !place.savedOpen, canOpenSaved, route == nil || route?.target == .wait || route?.target == .start {
+                    QuietButton(word: seen.anyWords["downloads.title"] ?? "", high: 48) { place.openSaved() }
+                        .padding(.bottom, 24)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 if let said = place.said { Said(word: said, above: route?.keepsBar == true) }
                 SheetLayer(says: seen.words["say.close"] ?? "")
@@ -85,6 +104,9 @@ public struct Phone: View {
             ground = nil
         }
     }
+
+    /// There is a place to keep files and someone they are kept for.
+    private var canOpenSaved: Bool { shell.downloads != nil && shell.seen.active != nil }
 
     private func arrived(_ seen: Seen) {
         aside = 0
@@ -136,7 +158,7 @@ public struct Phone: View {
 
     @ViewBuilder
     private func page(_ seen: Seen) -> some View {
-        let words = seen.words
+        let words = seen.anyWords
         let route = seen.route
         switch route?.target {
         case .start: Door(shell: shell, seen: seen)
@@ -243,7 +265,7 @@ private struct KidsPill: View {
                 HStack(spacing: 8) {
                     ProfileAvatar(pictures: shell.pictures, profile: kids, server: seen.server, size: 28, cornerRadius: 6)
                     Text(kids.name).brand(15, 600).foregroundStyle(.white).lineLimit(1)
-                    Onward(size: 11)
+                    Onward(size: 20)
                 }
                 .padding(.horizontal, 14)
                 .frame(height: grown(48))

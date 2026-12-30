@@ -23,6 +23,12 @@ final class Place {
     /// Whether the way in was asked for by someone new. The core has one address for signing in and
     /// for joining.
     var joining = false
+    /// The page of downloads lies over whatever opened it, and goes when anything else is opened.
+    private(set) var savedOpen = false
+    /// Its rows are being chosen for deleting, and the bar gives way to the button.
+    var choosing = false
+    /// The last file asked for would not play.
+    private(set) var didNotOpen = false
     /// A small word at the foot of the page, said once.
     private(set) var said: String?
     private var saying: Task<Void, Never>?
@@ -68,6 +74,22 @@ final class Place {
         }
     }
 
+    func openSaved() {
+        didNotOpen = false
+        withAnimation(.easeOut(duration: 0.25)) { savedOpen = true }
+    }
+
+    func closeSaved() {
+        withAnimation(.easeOut(duration: 0.22)) { savedOpen = false }
+    }
+
+    /// Plays a file this device keeps.
+    func open(_ shell: Shell, _ item: DownloadView) async {
+        didNotOpen = false
+        didNotOpen = await shell.downloads?.play(item.key) != true
+        if didNotOpen, !savedOpen { openSaved(); didNotOpen = true }
+    }
+
     /// Whether the page in view was refused while nothing of it is there to show.
     func refused(_ seen: Seen) -> Bool { seen.notices > heard || seen.offline }
 
@@ -75,6 +97,7 @@ final class Place {
     func follow(_ route: RouteTarget?, _ seen: Seen) {
         heard = seen.notices
         if sheet != nil { close() }
+        if savedOpen { closeSaved() }
         guard let route else { return }
         if route.target != .screen || route.screen != .settings { enter([]) }
         switch route.target {

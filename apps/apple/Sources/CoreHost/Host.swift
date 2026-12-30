@@ -60,6 +60,8 @@ public final class Host: Shell, @unchecked Sendable {
     private static let wakeCapMs: Int64 = 60_000
     private static let touchEveryMs: Int64 = 10_000
     private static let restartLimit = 3
+    /// What the list of downloads may take in the store. It holds names, not files.
+    private static let listBytes: UInt64 = 1_000_000
     // Said to the viewer, not logged: this is the only moment the host has words of its own.
     private static let coreStopped = "This app could not start. Close it and open it again."
 
@@ -69,6 +71,7 @@ public final class Host: Shell, @unchecked Sendable {
     public let player: Player
     public let reel: Reel
     public let pictures: Pictures
+    public let downloads: Downloads?
     private let deviceClass: DeviceClass
     private let form: Form
     private let version: String
@@ -104,6 +107,7 @@ public final class Host: Shell, @unchecked Sendable {
         player: Player,
         reel: Reel,
         pictures: Pictures,
+        downloads: Downloads?,
         deviceClass: DeviceClass,
         form: Form,
         version: String,
@@ -116,6 +120,7 @@ public final class Host: Shell, @unchecked Sendable {
         self.player = player
         self.reel = reel
         self.pictures = pictures
+        self.downloads = downloads
         self.deviceClass = deviceClass
         self.form = form
         self.version = version
@@ -214,6 +219,14 @@ public final class Host: Shell, @unchecked Sendable {
             $0.os = os
             $0.seed = seed()
             $0.version = version
+            // The list of downloads and nothing else. Pages and commands go as they would without it.
+            if downloads != nil {
+                $0.layer = .with {
+                    $0.bootID = seed()
+                    $0.storageBytes = Self.listBytes
+                    $0.downloadsOnly = true
+                }
+            }
         }
         guard NativeCore.abi() == abiVersion else {
             fatalError("this core has another ABI")
@@ -224,6 +237,14 @@ public final class Host: Shell, @unchecked Sendable {
         }
         self.handle = h
         sendEvents([Events.address("/")])
+        downloads?.listen { [weak self] key, state, bytes in
+            let said = Event.Transfer.with {
+                $0.key = key
+                $0.state = state
+                if let bytes { $0.bytes = UInt64(max(0, bytes)) }
+            }
+            self?.sendEvents([Event.with { $0.transfer = said }])
+        }
     }
 
     private func seed() -> String {
@@ -510,7 +531,15 @@ public final class Host: Shell, @unchecked Sendable {
             }
         case .open, .log:
             break
-        case .timer, .transfer, .none:
+        case .transfer(let order):
+            guard let downloads else { return eventQueue.append(Events.unsupported(effect.id)) }
+            switch order.op {
+            case .start: downloads.start(order.key, order.file)
+            case .pause: downloads.pause(order.key)
+            case .remove: downloads.remove(order.key)
+            default: eventQueue.append(Events.unsupported(effect.id))
+            }
+        case .timer, .none:
             eventQueue.append(Events.unsupported(effect.id))
         }
     }

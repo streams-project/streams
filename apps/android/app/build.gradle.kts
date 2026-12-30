@@ -158,53 +158,17 @@ abstract class PrepareOfflineWords : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val localeFiles: ConfigurableFileCollection
 
+    /** Which words those are: one list for every phone app. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val keyFile: RegularFileProperty
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun generate() {
-        val keys = setOf(
-            "downloads.title",
-            "downloads.empty",
-            "downloads.open_error",
-            "common.back",
-            "common.cancel",
-            "downloads.again",
-            "downloads.cancel",
-            "downloads.expired",
-            "downloads.help",
-            "downloads.no_room",
-            "downloads.offline",
-            "downloads.pause",
-            "downloads.progress",
-            "downloads.queued",
-            "downloads.resume",
-            "downloads.used",
-            "downloads.free",
-            "downloads.waiting_connection",
-            "downloads.waiting_wifi",
-            "size.gb",
-            "size.mb",
-            "player.open_download",
-            "player.delete_download",
-            "player.download_failed",
-            "player.downloaded",
-            "player.downloading",
-            "player.paused",
-            "profiles.edit",
-            "common.done",
-            "say.delete",
-            "say.try_again",
-            "title.length.hours",
-            "title.length.minutes",
-            "title.episodes.count",
-            "say.loading",
-            "say.more_options",
-            "say.chosen",
-            "title.season.number",
-            "say.close",
-            "problem.retry",
-        )
+        val keys = keyFile.get().asFile.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
         val output = outputDir.get().asFile.resolve("offline-words")
         output.mkdirs()
         localeFiles.files.filter { it.isFile && it.extension == "json" }.sortedBy { it.name }.forEach { file ->
@@ -325,6 +289,7 @@ androidComponents {
 
         val wordsTask = tasks.register<PrepareOfflineWords>("prepareOfflineWords${variant.name.replaceFirstChar { it.uppercase() }}") {
             localeFiles.from(rootDir.resolve("../../strings").listFiles { file -> file.isFile && file.extension == "json" })
+            keyFile.set(rootDir.resolve("../../strings/built-in.txt"))
             outputDir.set(layout.buildDirectory.dir("generated/offline-words/${variant.name}"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(wordsTask, PrepareOfflineWords::outputDir)

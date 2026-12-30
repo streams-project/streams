@@ -16,11 +16,12 @@ struct BarItem: Identifiable {
 }
 
 @MainActor
-func makeBarItems(shell: Shell, seen: Seen, here: String, again: @escaping () -> Void = {}) -> [BarItem] {
+func makeBarItems(shell: Shell, seen: Seen, here: String, leave: @escaping () -> Void = {}, again: @escaping () -> Void = {}) -> [BarItem] {
     var items: [BarItem] = []
     // The tab already open goes to the top of its page, and home from a page under it.
     func open(_ screens: Set<ScreenName>, _ address: String) -> () -> Void {
         {
+            leave()
             let route = seen.route
             let there = route?.target == .home || route?.target == .kidsHome ? .home : (route?.target == .screen ? route?.screen : nil)
             if let there, screens.contains(there) { again() } else { shell.go(address) }

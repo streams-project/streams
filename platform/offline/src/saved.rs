@@ -403,6 +403,24 @@ impl Saved {
             _ => return,
         };
         self.set(&key, next);
+        if next == DownloadState::Running {
+            self.line_moves();
+        }
+    }
+
+    /// The host moves one file at a time and speaks of that one. Bytes that come for it say the
+    /// network the others waited for is here, so they wait for their turn alone.
+    fn line_moves(&mut self) {
+        for held in &mut self.kept.items {
+            if matches!(
+                held.item.state,
+                DownloadState::WaitingWifi | DownloadState::WaitingConnection
+            ) {
+                held.item.state = DownloadState::Queued;
+                self.write = true;
+                self.show = true;
+            }
+        }
     }
 
     /// Sign out, or another account: nothing of the last one stays.

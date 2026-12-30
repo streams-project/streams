@@ -355,6 +355,26 @@ fn asked_for_with_no_connection_it_waits_and_goes_when_the_network_is_back() {
 }
 
 #[test]
+fn once_one_file_moves_the_others_wait_for_their_turn_and_not_for_the_network() {
+    let mut phone = Phone::started(true);
+    for n in [7, 8, 9] {
+        phone.ask(DownloadOp::Add, film(n));
+    }
+    phone.report(film(7), TransferState::WaitingWifi, None);
+    phone.report(film(8), TransferState::WaitingConnection, None);
+    phone.ask(DownloadOp::Pause, film(9));
+    phone.report(film(7), TransferState::Running, Some(300));
+    assert_eq!(
+        phone.states(),
+        [
+            DownloadState::Running,
+            DownloadState::Queued,
+            DownloadState::Paused
+        ]
+    );
+}
+
+#[test]
 fn pause_keeps_a_late_report_out_and_resume_asks_for_a_fresh_grant() {
     let mut phone = Phone::started(true);
     phone.ask(DownloadOp::Add, film(7));

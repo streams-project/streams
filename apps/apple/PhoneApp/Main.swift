@@ -10,6 +10,11 @@ final class Standing: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         Turning.allowed
     }
+
+    /// The system finished a download while the app was away, and woke it to say so.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        BackgroundDownloads.woke(identifier, completionHandler)
+    }
 }
 
 @main
@@ -27,6 +32,7 @@ struct MainApp: App {
             player: AvPlayer(),
             reel: AvReel(),
             pictures: UrlPictures(),
+            downloads: BackgroundDownloads(),
             deviceClass: ThisDevice.deviceClass,
             form: ThisDevice.form,
             version: ThisDevice.version,

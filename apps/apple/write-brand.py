@@ -319,6 +319,34 @@ write(
     + "}\n",
 )
 
+# The words the phone carries inside it, for a start with no connection (strings/built-in.txt).
+built_in = [
+    line.strip()
+    for line in (ROOT / "strings/built-in.txt").read_text("utf-8").splitlines()
+    if line.strip() and not line.startswith("#")
+]
+languages = {}
+for path in sorted((ROOT / "strings").glob("*.json")):
+    texts = json.loads(path.read_text("utf-8"))
+    languages[path.stem] = {key: texts[key] for key in built_in if isinstance(texts.get(key), str)}
+write(
+    HERE / "Sources/SurfacesPhone/app/BuiltInWords.swift",
+    "// Generated from strings/ by write-brand.py. Do not commit.\n"
+    "import Foundation\n\n"
+    "/// The words the app has with no connection, for each language of `strings/`.\n"
+    "enum BuiltInWords {\n"
+    "    /// The words of this language, or of the device's when none is known yet.\n"
+    "    static func of(_ language: String) -> [String: String] {\n"
+    "        let wanted = language.isEmpty ? Locale.current.language.languageCode?.identifier ?? \"en\" : language\n"
+    "        return all[wanted] ?? all[String(wanted.prefix(2))] ?? all[\"en\"] ?? [:]\n"
+    "    }\n\n"
+    "    private static let all = (try? JSONDecoder().decode([String: [String: String]].self, from: Data(text.utf8))) ?? [:]\n\n"
+    '    private static let text = ###"""\n'
+    f"    {json.dumps(languages, ensure_ascii=False, sort_keys=True)}\n"
+    '    """###\n'
+    "}\n",
+)
+
 # Copy brand profile avatars (e.g. brand/streams/avatars/*.webp + sets.json) into gitignored
 # SurfacesShared resources so Apple surfaces display the brand's own original avatars.
 avatars_src = ROOT / brand["assets"] / "avatars"

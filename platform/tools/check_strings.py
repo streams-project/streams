@@ -55,6 +55,12 @@ def main() -> int:
     en_keys = list(en_data.keys())
     failed = False
 
+    # The words a phone app carries inside it are words that exist.
+    for key in (strings_dir / "built-in.txt").read_text(encoding="utf-8").splitlines():
+        if key.strip() and not key.startswith("#") and key.strip() not in en_data:
+            print(f"built-in.txt names {key.strip()}, which en.json does not have")
+            failed = True
+
     for path in sorted(strings_dir.glob("*.json")):
         if path.name == "en.json":
             continue

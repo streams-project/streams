@@ -103,6 +103,8 @@ struct Home: View {
                         name: title,
                         back: onHome ? nil : { shell.back() },
                         bell: onHome && seen.active != nil ? { shell.go(Address.notifications) } : nil,
+                        downloads: onHome && seen.active != nil && shell.downloads != nil ? { around?.openSaved() } : nil,
+                        savedCount: seen.saved.count,
                         unreadCount: seen.unreadNotifications,
                         words: words
                     )

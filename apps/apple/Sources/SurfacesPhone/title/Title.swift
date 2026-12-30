@@ -93,6 +93,8 @@ public struct Title: View {
     @State private var rating: Rating? = nil
     @State private var rateOpen = false
     @State private var watched: Int? = nil
+    /// Whether the server lets it be kept on this device.
+    @State private var keeps = false
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -119,6 +121,7 @@ public struct Title: View {
                     content(data, page.size)
                         .onAppear { take(data) }
                         .onChange(of: data) { _, now in take(now) }
+                        .task(id: "\(data.path) \(seen.active ?? "") \(seen.downloads == nil)") { keeps = await canSave(shell, seen, data.title) }
                 } else if place?.refused(seen) ?? seen.offline {
                     Problem(
                         title: seen.words[seen.offline ? "problem.offline" : "problem-failed"] ?? "",
@@ -173,7 +176,7 @@ public struct Title: View {
                 tabs(data, words)
 
                 if data.isSeries && selectedTab == .episodes {
-                    PhoneEpisodes(shell: shell, seen: seen, data: data).frame(maxWidth: 840, alignment: .leading)
+                    PhoneEpisodes(shell: shell, seen: seen, data: data, keeps: keeps).frame(maxWidth: 840, alignment: .leading)
                 } else {
                     PhoneMoreLike(shell: shell, data: data, pageWide: page.width)
                 }
@@ -203,6 +206,7 @@ public struct Title: View {
                 ?? words[watched != nil ? "title.resume" : "common.play"] ?? ""
             if let watched { WatchedLine(percent: watched).padding(.vertical, 3).decoration() }
             WideButton(word: word, icon: "icon_play", fill: .white, ink: Back) { playTitle(shell, data) }
+            if keeps { SaveButton(shell: shell, seen: seen, data: data) }
         }
     }
 
@@ -503,6 +507,7 @@ struct PhoneEpisodes: View {
     let shell: Shell
     let seen: Seen
     let data: TitleDetail
+    var keeps = false
 
     @Environment(Place.self) private var place: Place?
     @State private var chosen: UInt32? = nil
@@ -542,7 +547,13 @@ struct PhoneEpisodes: View {
             if let episodes {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     ForEach(episodes, id: \.number) { episode in
-                        PhoneEpisodeRow(episode: episode, seasonNumber: Int(season), dataPath: data.path, shell: shell)
+                        PhoneEpisodeRow(episode: episode, seasonNumber: Int(season), dataPath: data.path, shell: shell, room: keeps ? 48 : 0)
+                            .overlay(alignment: .topTrailing) {
+                                if keeps {
+                                    // Its own control, beside the row and not inside it: a button in a button is heard as one.
+                                    SaveArrow(shell: shell, seen: seen, data: data, season: season, episode: episode).padding(.top, 16)
+                                }
+                            }
                     }
                 }
             } else if failed {
@@ -584,6 +595,8 @@ private struct PhoneEpisodeRow: View {
     let seasonNumber: Int
     let dataPath: String
     let shell: Shell
+    /// What the row leaves free at its end for a control of its own.
+    var room: CGFloat = 0
 
     var body: some View {
         Button {
@@ -611,6 +624,7 @@ private struct PhoneEpisodeRow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, room)
                 }
                 if !episode.overview.isEmpty {
                     Text(episode.overview)
