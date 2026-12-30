@@ -93,7 +93,6 @@ import streams.shared.says
 import streams.shared.saysItsWords
 import streams.shared.tall
 import streams.shared.titleAddress
-import streams.shared.watchAddress
 import streams.shared.wide
 
 private val NewPopularFootFade = Brush.verticalGradient(
@@ -484,9 +483,7 @@ private fun NewPopularCard(
                         }
                     }
                 } else {
-                    CardButton(R.drawable.icon_play, words["common.play"].orEmpty(), light = true) {
-                        shell.go(if (tile.isSeries()) titleAddress(tile.title) else watchAddress(tile.title))
-                    }
+                    CardButton(R.drawable.icon_play, words["common.play"].orEmpty(), light = true) { detail?.let { playTitle(shell, it) } }
                     CardButton(
                         if (inList) R.drawable.icon_check else R.drawable.icon_plus,
                         words[if (inList) "list.added" else "list.add"].orEmpty(),

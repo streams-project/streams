@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import contract.v1.CalendarDay
+import contract.v1.EpisodeRef
+import contract.v1.Resume
 import contract.v1.Screen
 import contract.v1.ScreenName
 import contract.v1.Section
@@ -79,7 +81,7 @@ class NewPopularTest {
         assertEquals(PillArt.CALENDAR, PillArt.of(section("worth-the-wait", 1..1)))
     }
 
-    private fun show(): Showing {
+    private fun show(sections: List<Section> = this.sections): Showing {
         val shell = Showing(
             Seen(
                 words = words, language = "en",
@@ -135,5 +137,26 @@ class NewPopularTest {
         compose.onNodeWithText(words.getValue("remind.me")).assertExists()
         compose.onNodeWithText(words.getValue("common.play")).assertDoesNotExist()
         compose.onNodeWithText("12 January", substring = true).assertExists()
+    }
+
+    @Test
+    fun `Play on a series goes on from where the viewer was`() {
+        val series = requireNotNull(titleKey("tv:9"))
+        val row = Section.newBuilder().setId("popular").setTitle("Section popular")
+            .addTiles(Tile.newBuilder().setTitle(series).setName("Series 9")).build()
+        val shell = show(listOf(row))
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        val left = Resume.newBuilder().setPositionS(60)
+            .setEpisode(EpisodeRef.newBuilder().setSeason(2).setEpisode(5)).build()
+        compose.runOnIdle {
+            shell.answerWhere(
+                200,
+                TitleDetail.newBuilder().setTitle(series).setName("Series 9").setResume(left).build().toByteArray(),
+            ) { it == "/v1/titles/tv/9" }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("common.play")).performClick()
+        assertEquals(listOf("/watch/tv/9/2/5"), shell.went)
     }
 }
