@@ -98,7 +98,10 @@ struct ProfileSheet: View {
     private func card(_ me: Profile, _ words: [String: String]) -> some View {
         VStack(spacing: 10) {
             ProfileAvatar(pictures: shell.pictures, profile: me, server: seen.server, size: 100, cornerRadius: Corner.card)
-            Text(me.name).brand(17, 700).foregroundStyle(.white).lineLimit(1)
+            HStack(spacing: 6) {
+                Text(me.name).brand(17, 700).foregroundStyle(.white).lineLimit(1)
+                if me.kids { kidsBadge(9, words) }
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
@@ -125,12 +128,14 @@ struct ProfileSheet: View {
         } label: {
             VStack(spacing: 6) {
                 ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 64, cornerRadius: Corner.card)
+                    .overlay(alignment: .bottomTrailing) { if person.kids, !managing { kidsBadge(8, words).padding(3) } }
                     .overlay {
                         if managing {
                             RoundedRectangle(cornerRadius: Corner.card).fill(.black.opacity(0.6)).overlay { Icon("icon_pencil", 24) }
                         }
                     }
                 Text(person.name).brand(15, 600).foregroundStyle(.white).lineLimit(1)
+                if person.hasPin_p, !managing { Icon("icon_locked", 12, tint: Muted).decoration() }
             }
             .frame(width: 72)
         }
@@ -139,6 +144,16 @@ struct ProfileSheet: View {
             managing ? sayBoth(words["profile.edit"], person.name)
                 : person.hasPin_p ? (words["say.profile_locked"] ?? "").fill("name", person.name) : person.name
         )
+    }
+
+    /// The mark of a child's profile.
+    private func kidsBadge(_ size: CGFloat, _ words: [String: String]) -> some View {
+        Text(words["profile.badge.kids"] ?? "")
+            .brand(size, 800)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(Join, in: RoundedRectangle(cornerRadius: Corner.chip / 3))
     }
 
     private func add(_ words: [String: String]) -> some View {

@@ -27,17 +27,7 @@ struct SavedPage: View {
         let rows = open ? inside.map { [$0] } : gathered(all)
 
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Button { back(open) } label: { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 48) }
-                    .buttonStyle(Pressed())
-                    .padding(.leading, 4)
-                    .says(words["common.back"] ?? "")
-                Text(open ? inside[0].card.name : words["downloads.title"] ?? "")
-                    .brand(capped(24), 700)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            PlainBar(title: open ? inside[0].card.name : words["downloads.title"] ?? "", backSays: words["common.back"] ?? "", back: { back(open) }) {
                 if editing {
                     Button { leave() } label: {
                         Text(words["common.done"] ?? "").brand(16, 700).foregroundStyle(.white).padding(.horizontal, 16).frame(minHeight: 48)
@@ -51,7 +41,6 @@ struct SavedPage: View {
                         .says(words["profiles.edit"] ?? "")
                 }
             }
-            .frame(height: topBarHeight)
 
             if offline || seen.offline || all.contains(where: { $0.state == .waitingConnection }) { notice(words["downloads.offline"] ?? "") }
             if place?.didNotOpen == true { notice(words["downloads.open_error"] ?? "") }
