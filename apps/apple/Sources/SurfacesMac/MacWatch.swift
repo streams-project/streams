@@ -84,6 +84,7 @@ struct MacWatchView: SwiftUI.View {
     @State private var activityTick = 1
     @State private var showTracks = false
     @State private var showSpeed = false
+    @State private var showReport = false
     @State private var volume = 100
     @State private var muted = false
     @State private var dragging = false
@@ -233,6 +234,12 @@ struct MacWatchView: SwiftUI.View {
                         }
                     }
                 }
+
+                if showReport {
+                    MacReportCard(shell: shell, seen: seen, about: .play(play, positionMs: seen.positionMs)) {
+                        showReport = false
+                    }
+                }
             }
             .overlay(alignment: .topLeading) {
                 if showingTicket, startedItem == item, let ageMark, !failed {
@@ -247,7 +254,7 @@ struct MacWatchView: SwiftUI.View {
             .animation(.easeInOut(duration: 0.4), value: showingTicket)
             .contentShape(Rectangle())
             .onTapGesture {
-                guard !failed && !stillAsking else { return }
+                guard !failed && !stillAsking && !showReport else { return }
                 if showPauseScreen {
                     showPauseScreen = false
                     wake()
@@ -266,7 +273,7 @@ struct MacWatchView: SwiftUI.View {
                 }
             }
             .onContinuousHover { phase in
-                guard !failed && !stillAsking else { return }
+                guard !failed && !stillAsking && !showReport else { return }
                 if case .active(let pt) = phase {
                     let moved = lastHoverPoint.map { hypot($0.x - pt.x, $0.y - pt.y) > 4 } ?? true
                     if moved {
@@ -295,16 +302,16 @@ struct MacWatchView: SwiftUI.View {
             setMacWindowTrafficLightsHidden(!visible && !showPauseScreen)
             #endif
         }
-        .task(id: "\(activityTick)-\(playing)-\(showTracks)-\(showSpeed)-\(dragging)") {
-            guard playing, showControls, !showTracks, !showSpeed, !dragging else { return }
+        .task(id: "\(activityTick)-\(playing)-\(showTracks)-\(showSpeed)-\(showReport)-\(dragging)") {
+            guard playing, showControls, !showTracks, !showSpeed, !showReport, !dragging else { return }
             try? await Task.sleep(nanoseconds: UInt64(macControlsAutoHideSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.22)) {
                 showControls = false
             }
         }
-        .task(id: "\(activityTick)-\(paused)-\(showTracks)-\(showSpeed)-\(dragging)") {
-            guard paused, !showTracks, !showSpeed, !dragging else {
+        .task(id: "\(activityTick)-\(paused)-\(showTracks)-\(showSpeed)-\(showReport)-\(dragging)") {
+            guard paused, !showTracks, !showSpeed, !showReport, !dragging else {
                 showPauseScreen = false
                 return
             }
@@ -441,6 +448,15 @@ struct MacWatchView: SwiftUI.View {
         })
     }
 
+    private func stepVolume(_ delta: Int) {
+        wake()
+        volume = min(max(volume + delta, 0), 100)
+        muted = volume == 0
+        shell.player.command(DriverCommand.with {
+            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(muted ? 0 : volume) }
+        })
+    }
+
     private func toggleFullScreen() {
         wake()
         #if canImport(AppKit) && !canImport(UIKit)
@@ -461,7 +477,9 @@ struct MacWatchView: SwiftUI.View {
             let failed = play?.state == .failed
             let stillAsking = play?.stillAsking == true
             if event.keyCode == 53 { // Escape
-                if showTracks {
+                if showReport {
+                    showReport = false
+                } else if showTracks {
                     showTracks = false
                 } else if showSpeed {
                     showSpeed = false
@@ -470,7 +488,7 @@ struct MacWatchView: SwiftUI.View {
                 }
                 return nil
             }
-            guard !failed && !stillAsking else { return event }
+            guard !failed && !stillAsking && !showReport else { return event }
             switch event.keyCode {
             case 49: // Space
                 togglePlayPause(currentlyPlaying: play?.state != .paused)
@@ -481,10 +499,25 @@ struct MacWatchView: SwiftUI.View {
             case 124: // Right Arrow
                 seekBy(10_000)
                 return nil
+            case 125: // Down Arrow
+                stepVolume(-10)
+                return nil
+            case 126: // Up Arrow
+                stepVolume(10)
+                return nil
             default:
                 break
             }
             switch event.charactersIgnoringModifiers?.lowercased() {
+            case "k":
+                togglePlayPause(currentlyPlaying: play?.state != .paused)
+                return nil
+            case "j":
+                seekBy(-10_000)
+                return nil
+            case "l":
+                seekBy(10_000)
+                return nil
             case "m":
                 toggleMute()
                 return nil
@@ -612,7 +645,7 @@ struct MacWatchView: SwiftUI.View {
         }
     }
 
-    private func failedOverlay(play: PlayView?) -> some SwiftUI.View {
+    func failedOverlay(play: PlayView?) -> some SwiftUI.View {
         VStack(spacing: 16) {
             Text(seen.macNotice ?? macFallbackWord(seen, "error.no_source", "This title cannot play right now."))
                 .brand(18, 700)
@@ -641,6 +674,22 @@ struct MacWatchView: SwiftUI.View {
                 }
                 .buttonStyle(.plain)
                 .saysItsWords()
+            }
+            if MacTroubleKind.offered(seen) {
+                Button {
+                    showSpeed = false
+                    showTracks = false
+                    showReport = true
+                } label: {
+                    Text(seen.say(MacTroubleKind.heading))
+                        .brand(16, 400)
+                        .foregroundStyle(Muted)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+                .saysItsWords()
+                .accessibilityIdentifier("watch.report")
             }
         }
         .padding(28)
@@ -713,6 +762,25 @@ struct MacWatchView: SwiftUI.View {
                 .says(macFallbackWord(seen, "player.back", "Back"))
                 .accessibilityIdentifier("watch.back")
                 Spacer()
+                if MacTroubleKind.offered(seen) {
+                    Button {
+                        wake()
+                        showSpeed = false
+                        showTracks = false
+                        showReport.toggle()
+                    } label: {
+                        MacDrawn(drawing: .flag, size: 20)
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Rectangle())
+                            .scaleEffect(hoveredButton == "watch.report" ? 1.15 : 1.0)
+                            .animation(.easeOut(duration: 0.12), value: hoveredButton == "watch.report")
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { hoveredButton = $0 ? "watch.report" : (hoveredButton == "watch.report" ? nil : hoveredButton) }
+                    .says(seen.say(MacTroubleKind.heading))
+                    .accessibilityIdentifier("watch.report")
+                }
             }
             // On the line of the window's own buttons, which stay at the physical left in either direction.
             .padding(.leading, windowButtons)

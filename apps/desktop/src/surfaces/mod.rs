@@ -158,6 +158,12 @@ pub enum LocalMove {
     ToggleProfileMenu,
     ToggleTracksPanel,
     ToggleSpeedPanel,
+    /// Turn the sound off, or back to where it was.
+    Mute,
+    /// One step of the sound, up or down.
+    Louder(bool),
+    /// The sound at this many of a hundred.
+    SoundAt(u8),
     DismissNotice,
     ToggleSeasonMenu,
     /// The languages at the foot of the door's pages.
@@ -287,6 +293,8 @@ pub enum Ask {
     /// Keep these words as a file of this name where the viewer's downloads are, and say whether
     /// that worked ([`Surface::file_saved`]).
     SaveFile { name: String, text: String },
+    /// Play at this many of a hundred.
+    Volume(u8),
     /// Refresh the list of verified downloads for `scope` from local storage.
     RefreshDownloads { scope: String },
 }
@@ -351,6 +359,9 @@ pub struct Surface {
     profile_menu_open: bool,
     tracks_panel_open: bool,
     speed_panel_open: bool,
+    /// How loud it plays, of a hundred, and whether the sound is off.
+    volume: u8,
+    muted: bool,
     /// What comes up over a paused title nobody has touched for a while.
     pause: watch::PauseScreen,
     /// Offline downloads state (strictly profile-scoped; cleared on profile switch / sign-out).
@@ -493,6 +504,8 @@ impl Surface {
             profile_menu_open: false,
             tracks_panel_open: false,
             speed_panel_open: false,
+            volume: 100,
+            muted: false,
             pause: watch::PauseScreen::default(),
             downloads_open: false,
             download_scope_prefix: String::new(),
@@ -892,7 +905,12 @@ impl Surface {
             }
         }
         match (self.face(), key) {
+            // The card over the picture has the keys while it is up.
+            (Face::Watch, _) if self.report.is_some() => Vec::new(),
             (Face::Watch, "Escape") => vec![Ask::Act(Action::Stop)],
+            (Face::Watch, "m") => self.does(Ask::Local(LocalMove::Mute)),
+            (Face::Watch, "ArrowUp") => self.does(Ask::Local(LocalMove::Louder(true))),
+            (Face::Watch, "ArrowDown") => self.does(Ask::Local(LocalMove::Louder(false))),
             (Face::Watch, " " | "k") => {
                 let playing = self
                     .play
@@ -904,7 +922,7 @@ impl Surface {
                     Action::Unpause
                 })]
             }
-            (Face::Watch, "ArrowLeft") => {
+            (Face::Watch, "ArrowLeft" | "j") => {
                 if self.is_live_stream() {
                     Vec::new()
                 } else {
@@ -913,7 +931,7 @@ impl Surface {
                     })]
                 }
             }
-            (Face::Watch, "ArrowRight") => {
+            (Face::Watch, "ArrowRight" | "l") => {
                 if self.is_live_stream() {
                     Vec::new()
                 } else {
@@ -1986,6 +2004,15 @@ impl Surface {
         }
     }
 
+    /// How loud it is heard.
+    const fn heard(&self) -> u8 {
+        if self.muted { 0 } else { self.volume }
+    }
+
+    fn sound(&self) -> Vec<Ask> {
+        vec![Ask::Volume(self.heard())]
+    }
+
     /// What an ask from a part really does. Most are handed to the shell as they are; the ones
     /// that only move this surface are taken here, so a shell never sees them.
     fn does(&mut self, ask: Ask) -> Vec<Ask> {
@@ -2026,6 +2053,23 @@ impl Surface {
                 Vec::new()
             }
             Ask::Local(LocalMove::Noop) => Vec::new(),
+            Ask::Local(LocalMove::Mute) => {
+                self.muted = !self.muted;
+                self.sound()
+            }
+            Ask::Local(LocalMove::Louder(up)) => {
+                let to = if up {
+                    self.volume.saturating_add(10).min(100)
+                } else {
+                    self.volume.saturating_sub(10)
+                };
+                self.does(Ask::Local(LocalMove::SoundAt(to)))
+            }
+            Ask::Local(LocalMove::SoundAt(to)) => {
+                self.volume = to.min(100);
+                self.muted = self.volume == 0;
+                self.sound()
+            }
             Ask::Go(address) => {
                 if address.starts_with(contract::address::TITLE) {
                     let here = self.place();
@@ -2074,6 +2118,7 @@ impl Surface {
                 self.tracks_panel_open = !self.tracks_panel_open;
                 if self.tracks_panel_open {
                     self.speed_panel_open = false;
+                    self.report = None;
                 }
                 Vec::new()
             }
@@ -2081,6 +2126,7 @@ impl Surface {
                 self.speed_panel_open = !self.speed_panel_open;
                 if self.speed_panel_open {
                     self.tracks_panel_open = false;
+                    self.report = None;
                 }
                 Vec::new()
             }
@@ -2907,7 +2953,7 @@ impl Surface {
             page.advance(now);
         }
         let mut asks = self.peek_tick(now);
-        let busy = self.tracks_panel_open || self.speed_panel_open;
+        let busy = self.tracks_panel_open || self.speed_panel_open || self.report.is_some();
         self.pause.tick(busy, now);
         if self.search.due().is_some_and(|at| at <= now) {
             asks.extend(self.search_now());

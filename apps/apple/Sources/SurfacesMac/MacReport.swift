@@ -4,6 +4,12 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
+/// What a report is about: a title's own page, or what is playing in the player.
+enum MacReportAbout {
+    case title(TitleKey)
+    case play(PlayView?, positionMs: Int64)
+}
+
 /// What went wrong with a title, as the viewer says it: the website's four kinds, its words for them
 /// and the codes the server keeps (`apps/web/src/surfaces/report.rs`).
 enum MacTroubleKind: String, CaseIterable {
@@ -26,11 +32,24 @@ enum MacTroubleKind: String, CaseIterable {
 
     /// The report about a title. It names no profile and no account.
     func report(about title: TitleKey) -> Report {
+        report(about: .title(title))
+    }
+
+    /// The report about a title or what is playing, matching the website's detail format.
+    func report(about subject: MacReportAbout) -> Report {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         return Report.with {
             $0.code = rawValue
             $0.build = "mac \(version)"
-            $0.detail = "title=\(title.rawValue) surface=title"
+            switch subject {
+            case .title(let title):
+                $0.detail = "title=\(title.rawValue) surface=title"
+            case .play(let play, let positionMs):
+                if let play, play.hasTitle {
+                    let episode = play.hasEpisode ? " episode=\(play.episode.season)x\(play.episode.episode)" : ""
+                    $0.detail = "title=\(play.title.rawValue)\(episode) at_ms=\(max(0, positionMs)) state=\(play.state.word)"
+                }
+            }
         }
     }
 
@@ -40,17 +59,28 @@ enum MacTroubleKind: String, CaseIterable {
     }
 }
 
-/// The card over a title's page that says something is wrong with it.
+/// The card over a title's page or the player that says something is wrong with it.
 struct MacReportCard: SwiftUI.View {
     enum Stands { case asking, sending, failed, sent }
 
     let shell: Shell
     let seen: Seen
-    let title: TitleKey
+    let about: MacReportAbout
     let shut: () -> Void
 
     @State private var kind = MacTroubleKind.playback
     @State var stands = Stands.asking
+
+    init(shell: Shell, seen: Seen, about: MacReportAbout, shut: @escaping () -> Void) {
+        self.shell = shell
+        self.seen = seen
+        self.about = about
+        self.shut = shut
+    }
+
+    init(shell: Shell, seen: Seen, title: TitleKey, shut: @escaping () -> Void) {
+        self.init(shell: shell, seen: seen, about: .title(title), shut: shut)
+    }
 
     var body: some SwiftUI.View {
         MacCardOver {
@@ -87,7 +117,7 @@ struct MacReportCard: SwiftUI.View {
     }
 
     private func send() {
-        guard stands != .sending, let body = try? kind.report(about: title).serializedData() else { return }
+        guard stands != .sending, let body = try? kind.report(about: about).serializedData() else { return }
         stands = .sending
         Task {
             let (status, _) = await shell.sendStatus("POST", "/v1/reports", body)

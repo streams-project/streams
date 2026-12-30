@@ -17,6 +17,7 @@ use contract::{EpisodeRef, TitleKey};
 
 use super::downloads::DownloadStatus;
 use super::letters;
+use super::report;
 use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, readable_language, sizes};
 
@@ -107,6 +108,7 @@ fn watch_overlay_card(
     left_label: &str,
     left_ask: Ask,
     right_label: Option<(&str, Ask)>,
+    below_label: Option<(&str, Ask)>,
 ) {
     let wide = scene.window.wide;
     let high = scene.window.high;
@@ -123,10 +125,17 @@ fn watch_overlay_card(
     });
     let gap = if right_label.is_some() { 12.0 } else { 0.0 };
     let btns_w = left_w + gap + right_w;
-    let card_w = (btns_w.max(letters::wide_of(heading, heading_size, 700).min(inner_w))
+    let below_h = if below_label.is_some() { 28.0 } else { 0.0 };
+    let below_gap = if below_label.is_some() { 16.0 } else { 0.0 };
+    let below_w = below_label.as_ref().map_or(0.0, |(label, _)| {
+        (letters::wide_of(label, 16.0, 400) + 16.0).min(inner_w)
+    });
+    let card_w = (btns_w
+        .max(below_w)
+        .max(letters::wide_of(heading, heading_size, 700).min(inner_w))
         + pad * 2.0)
         .clamp(240.0, max_card_w);
-    let card_h = pad * 2.0 + head_h + 16.0 + btn_h;
+    let card_h = pad * 2.0 + head_h + 16.0 + btn_h + below_gap + below_h;
     let card = Rect::new(
         (wide - card_w) / 2.0,
         ((high - card_h) / 2.0).max(24.0),
@@ -166,6 +175,21 @@ fn watch_overlay_card(
                 .saying(right_text),
         );
         scene.add(Part::words(right_rect, Ink::Background, right_text, 14.0, 700).middle());
+    }
+    if let Some((below_text, below_ask)) = below_label {
+        let below_rect = Rect::new(
+            card.x + (card.wide - below_w) / 2.0,
+            btn_y + btn_h + below_gap,
+            below_w,
+            below_h,
+        );
+        scene.add(
+            Part::plate(below_rect, Ink::Surface, Corner::Field)
+                .opacity(0.01)
+                .touched(Touch::Does(below_ask))
+                .saying(below_text),
+        );
+        scene.add(Part::words(below_rect, Ink::Muted, below_text, 16.0, 400).middle());
     }
 }
 
@@ -539,6 +563,7 @@ fn still_asking(surface: &Surface, scene: &mut Scene, play: &PlayView) {
         &surface.text("player.still.no"),
         Ask::Act(Action::Stop),
         Some((&surface.text("player.still.yes"), yes_ask)),
+        None,
     );
 }
 
@@ -798,6 +823,15 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 }),
             )
         });
+        let report_label = surface.text("report.problem");
+        let report_below = surface.may_report().then(|| {
+            (
+                report_label.as_str(),
+                Ask::Local(LocalMove::Report(report::ReportMove::Open(
+                    report::About::Play,
+                ))),
+            )
+        });
         watch_overlay_card(
             scene,
             &said,
@@ -805,7 +839,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             &surface.text("player.back"),
             Ask::Act(Action::Stop),
             retry,
+            report_below,
         );
+        report::draw(surface, scene, report::About::Play);
         return;
     }
 
@@ -876,6 +912,26 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     let is_live = surface.is_live_stream();
     let pill = 40.0_f64;
+    let mut top_right = wide - edge;
+
+    // Top-right Report a problem flag (matching Netflix & Web player `control-flag`).
+    if surface.may_report() {
+        let fx = (top_right - 40.0).max(back_rect.right() + 12.0);
+        if fx + 40.0 <= top_right + 0.01 {
+            cinema_icon_button(
+                scene,
+                Rect::new(fx, top_y, 40.0, 40.0),
+                20.0,
+                Ink::Text,
+                Glyph::Flag,
+                &surface.text("report.problem"),
+                Ask::Local(LocalMove::Report(report::ReportMove::Open(
+                    report::About::Play,
+                ))),
+            );
+            top_right = fx - 12.0;
+        }
+    }
 
     // Top-right offline download pill (VOD + grant-capable + signed-in).
     if !is_live
@@ -912,8 +968,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 )
             };
         let dl_w = pill_width_for(wide, &dl_label, 124.0, 190.0);
-        let dl_x = (wide - edge - dl_w).max(back_rect.right() + 16.0);
-        if dl_x + dl_w <= wide - edge + 0.01 {
+        let dl_x = (top_right - dl_w).max(back_rect.right() + 16.0);
+        if dl_x + dl_w <= top_right + 0.01 {
             watch_icon_pill(
                 scene,
                 Rect::new(dl_x, top_y, dl_w, pill),
@@ -1070,6 +1126,64 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         }
     }
 
+    // Volume mute toggle + horizontal slider matching Web (`72px`) & MacWatch.
+    let heard = surface.heard();
+    let vol_label = surface.text(if heard == 0 {
+        "player.unmute"
+    } else {
+        "player.audio"
+    });
+    cinema_icon_button(
+        scene,
+        Rect::new(bx, icon_y, 36.0, 36.0),
+        22.0,
+        Ink::Text,
+        if heard == 0 {
+            Glyph::Muted
+        } else {
+            Glyph::Speaker
+        },
+        &vol_label,
+        Ask::Local(LocalMove::Mute),
+    );
+    bx += 36.0;
+    if !compact && bx + 6.0 + 72.0 < wide * 0.48 {
+        let slider_x = bx + 6.0;
+        let slider_w = 72.0;
+        let track_y = icon_y + (36.0 - 4.0) / 2.0;
+        let track = Rect::new(slider_x, track_y, slider_w, 4.0);
+        scene.add(Part::plate(track, Ink::Text, Corner::ChipEnd).opacity(0.30));
+        let fill_w = slider_w * (f64::from(heard) / 100.0);
+        if fill_w > 0.0 {
+            scene.add(Part::plate(
+                Rect::new(slider_x, track_y, fill_w, 4.0),
+                Ink::Text,
+                Corner::ChipEnd,
+            ));
+        }
+        let thumb_x = (slider_x + fill_w - 6.0).clamp(slider_x, slider_x + slider_w - 12.0);
+        scene.add(Part::plate(
+            Rect::new(thumb_x, icon_y + (36.0 - 12.0) / 2.0, 12.0, 12.0),
+            Ink::Text,
+            Corner::ChipEnd,
+        ));
+        // Five clickable zones along the bar so mouse clicks adjust volume cleanly.
+        let steps: [u8; 5] = [20, 40, 60, 80, 100];
+        let seg_w = slider_w / steps.len() as f64;
+        for (idx, level) in steps.iter().enumerate() {
+            let hit = Rect::new(slider_x + seg_w * idx as f64, icon_y, seg_w, 36.0);
+            scene.add(
+                Part::plate(hit, Ink::Surface, Corner::Square)
+                    .opacity(0.01)
+                    .touched(Touch::Does(Ask::Local(LocalMove::SoundAt(*level))))
+                    .saying(format!("{} {level}%", surface.text("player.audio"))),
+            );
+        }
+        bx = slider_x + slider_w + icon_gap;
+    } else {
+        bx += icon_gap;
+    }
+
     // Bottom-right borderless cinema cluster: Next, Speed, Audio & Subtitles, Next Subtitle, Fullscreen.
     let mut right_edge = wide - edge;
 
@@ -1183,6 +1297,24 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         }
     }
 
+    // Next Episode icon button on transport bar (matching Web, MacWatch, and Netflix).
+    if let Some(play) = &surface.play
+        && let Some(next_ep) = &play.next_episode
+        && right_edge - 36.0 >= bx + 12.0
+    {
+        let nx = right_edge - 36.0;
+        cinema_icon_button(
+            scene,
+            Rect::new(nx, icon_y, 36.0, 36.0),
+            22.0,
+            Ink::Text,
+            Glyph::Next,
+            &surface.text("player.next"),
+            Ask::Go(watch_address(play.title, next_ep)),
+        );
+        right_edge = nx - icon_gap;
+    }
+
     // Centered Title + Episode on the transport row (matching MacWatch & Netflix).
     if let Some(play) = &surface.play {
         let mut center_parts = Vec::new();
@@ -1285,6 +1417,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
             scene.add(Part::words(skip_rect, Ink::Background, words, 14.0, 700).middle());
         }
     }
+
+    report::draw(surface, scene, report::About::Play);
 }
 
 #[cfg(test)]
@@ -1416,6 +1550,8 @@ mod tests {
         let mut surface = watching(sample_play());
 
         // Before recap starts (and inside age card): age card is drawn, no skip pill is visible.
+        // (The transport bar's icon-only Next Episode button is present whenever `next_episode`
+        // exists, while the white "Next Episode" text pill appears only inside credits.)
         surface.at(2_000);
         assert_eq!(
             surface
@@ -1431,7 +1567,13 @@ mod tests {
         assert!(scene.says("16+"));
         assert!(!scene.says(&book["player.skip_recap"]));
         assert!(!scene.says(&book["player.skip_intro"]));
-        assert!(!scene.says(&book["player.next"]));
+        assert!(
+            !scene
+                .parts
+                .iter()
+                .any(|part| part.text() == Some(book["player.next"].as_str())),
+            "credits Next Episode pill must not draw before credits"
+        );
 
         // Inside recap (`5_000..25_000`, `seek_to_ms: None`): shows "Skip Recap" and seeks to `end_ms`.
         surface.at(5_000);
@@ -2039,6 +2181,92 @@ mod tests {
             vec![Ask::Act(Action::Seek { to_ms: 40_000 })]
         );
         assert_eq!(active.key(" "), vec![Ask::Act(Action::Pause)]);
+        assert_eq!(active.key("k"), vec![Ask::Act(Action::Pause)]);
+        assert_eq!(
+            active.key("j"),
+            vec![Ask::Act(Action::Seek { to_ms: 20_000 })]
+        );
+        assert_eq!(
+            active.key("l"),
+            vec![Ask::Act(Action::Seek { to_ms: 40_000 })]
+        );
+        assert_eq!(active.key("m"), vec![Ask::Volume(0)]);
+        assert_eq!(active.key("m"), vec![Ask::Volume(100)]);
+        assert_eq!(active.key("ArrowDown"), vec![Ask::Volume(90)]);
+        assert_eq!(active.key("ArrowUp"), vec![Ask::Volume(100)]);
+        assert_eq!(
+            active.press(window, &book["player.next"]),
+            vec![Ask::Go("/watch/tv/42/1/3".to_owned())]
+        );
         assert_eq!(active.key("Escape"), vec![Ask::Act(Action::Stop)]);
+    }
+
+    #[test]
+    fn failed_play_offers_report_a_problem_only_when_signed_in_and_sends_play_detail() {
+        use contract::core_msg::{SessionState, SessionView};
+        use contract::play::Report;
+        use crate::host::WIRE;
+
+        let book = english();
+        let window = Window::new(1440.0, 900.0);
+        let mut failed = sample_play();
+        failed.state = PlayState::Failed;
+
+        // Signed out: "Report a problem" is not offered.
+        let mut visitor = watching(failed.clone());
+        let mut out_turn = Turn::default();
+        out_turn.views.push(View {
+            session: Some(SessionView {
+                state: SessionState::SignedOut,
+                user_id: None,
+                email: None,
+                expires_at_ms: None,
+                profile: None,
+                scope: None,
+                ended: None,
+            }),
+            ..View::default()
+        });
+        visitor.apply(&out_turn);
+        assert!(!visitor.draw(window).says(&book["report.problem"]));
+
+        // Signed in: failed card offers "Report a problem", opens card, and sends play moment.
+        let mut member = watching(failed);
+        member.at(42_000);
+        let mut in_turn = Turn::default();
+        in_turn.views.push(View {
+            session: Some(SessionView {
+                state: SessionState::SignedIn,
+                user_id: None,
+                email: None,
+                expires_at_ms: None,
+                profile: None,
+                scope: None,
+                ended: None,
+            }),
+            ..View::default()
+        });
+        member.apply(&in_turn);
+        let scene = member.draw(window);
+        assert!(scene.says(&book["report.problem"]));
+        let _ = member.press(window, &book["report.problem"]);
+        assert!(member.draw(window).says(&book["settings.playback"]));
+        // Keys while report card is up do not control playback, and Escape closes the card.
+        assert!(member.key(" ").is_empty());
+        let asks = member.press(window, &book["common.done"]);
+        let [Ask::Request { path, body, .. }] = asks.as_slice() else {
+            panic!("expected one report request, got {asks:?}");
+        };
+        assert_eq!(path, "/v1/reports");
+        let sent: Report = WIRE
+            .read(&body.as_ref().expect("report body").0)
+            .expect("decoded report");
+        assert_eq!(sent.code, "viewer_playback");
+        assert_eq!(
+            sent.detail.as_deref(),
+            Some("title=tv:42 episode=1x2 at_ms=42000 state=failed")
+        );
+        assert!(member.key("Escape").is_empty());
+        assert!(!member.draw(window).says(&book["settings.playback"]));
     }
 }

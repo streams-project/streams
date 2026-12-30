@@ -97,7 +97,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let x = sizes::margin(scene.window.wide);
     disc(scene, x, y, Glyph::Back, says, ask);
     peek::rating(surface, scene, detail);
-    report::draw(surface, scene, detail.title);
+    report::draw(surface, scene, report::About::Title(detail.title));
 }
 
 /// The first picture of the first of these roles that has one, and whether it is a tall one.
@@ -230,7 +230,8 @@ fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, in
     // Across from the row: something is wrong with this title.
     if surface.may_report() {
         let says = surface.text("report.problem");
-        let ask = Ask::Local(LocalMove::Report(report::ReportMove::Open(title)));
+        let about = report::About::Title(title);
+        let ask = Ask::Local(LocalMove::Report(report::ReportMove::Open(about)));
         let foot = art - FLAG_FOOT - DISC;
         disc(scene, inside.right() - DISC, foot, Glyph::Flag, says, ask);
     }

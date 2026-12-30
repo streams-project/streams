@@ -283,6 +283,12 @@ impl Host {
         }
     }
 
+    /// Set how loud the player is. The core keeps no volume: it is this machine's own.
+    pub fn volume(&mut self, percent: u32) {
+        self.player
+            .command(contract::driver::DriverCommand::Volume { percent });
+    }
+
     /// Open a verified local `file:///` offline download directly on the native player driver.
     ///
     /// Returns `false` if `url` is not a `file://` URI. Any running stream session is closed first

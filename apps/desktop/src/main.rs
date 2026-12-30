@@ -2980,6 +2980,7 @@ fn dispatch(
                     surface.set_downloads(map_saved(sink.adapter.list(&scope)));
                 }
             }
+            Ask::Volume(percent) => host.volume(u32::from(percent)),
             Ask::SaveFile { name, text } => {
                 surface.file_saved(desktop::save_file(&name, &text));
             }

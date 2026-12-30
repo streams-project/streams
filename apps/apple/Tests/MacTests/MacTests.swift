@@ -1453,6 +1453,48 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testPlayerReportCarriesTitleEpisodePositionAndStateAndOffersOnFailure() async throws {
+        let play = PlayView.with {
+            $0.title = TitleKey(kind: .tv, id: 102)
+            $0.episode = EpisodeRef.with { $0.season = 1; $0.episode = 3 }
+            $0.state = .failed
+        }
+        let report = MacTroubleKind.playback.report(about: .play(play, positionMs: 42_000))
+        XCTAssertEqual(report.code, "viewer_playback")
+        XCTAssertTrue(report.build.hasPrefix("mac "))
+        XCTAssertEqual(report.detail, "title=tv:102 episode=1x3 at_ms=42000 state=failed")
+
+        let moviePlay = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 125)
+            $0.state = .playing
+        }
+        let movieReport = MacTroubleKind.sound.report(about: .play(moviePlay, positionMs: 12_500))
+        XCTAssertEqual(movieReport.detail, "title=movie:125 at_ms=12500 state=playing")
+
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        shell.seen.route = RouteTarget.with { $0.target = .watch }
+        shell.seen.play = play
+        XCTAssertFalse(MacTroubleKind.offered(shell.seen), "signed-out viewer must not see Report a problem")
+
+        let outRenderer = ImageRenderer(content: MacWatchView(shell: shell, seen: shell.seen).failedOverlay(play: play))
+        let outImg = try XCTUnwrap(outRenderer.nsImage)
+
+        shell.seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Nora")]
+        XCTAssertTrue(MacTroubleKind.offered(shell.seen))
+
+        let inRenderer = ImageRenderer(content: MacWatchView(shell: shell, seen: shell.seen).failedOverlay(play: play))
+        let inImg = try XCTUnwrap(inRenderer.nsImage)
+
+        XCTAssertGreaterThan(
+            inImg.size.height,
+            outImg.size.height + 24,
+            "signed-in failed watch card must render the Report a problem row below Back / Try Again"
+        )
+        XCTAssertNotEqual(inImg.tiffRepresentation, outImg.tiffRepresentation)
+    }
+
+    @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }
         struct Row: SwiftUI.View {
