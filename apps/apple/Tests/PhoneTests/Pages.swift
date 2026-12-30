@@ -251,5 +251,19 @@ final class PageTests: XCTestCase {
         ground?.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return bytes.prefix(3).map(Int.init)
     }
+
+    /// The server sends the genres of films and of series in one menu, and some names come for both.
+    func testEachPageListsItsOwnGenresAndHomeSaysWhichItMeans() {
+        let nav: [NavItem] = [
+            (ScreenName.series, "", "Series"), (.films, "", "Films"), (.genre, "film.classics", "Classics"),
+            (.genre, "film.action", "Action"), (.genre, "series.action", "Action"), (.genre, "kids.science-arts", "Science & Arts"),
+        ].map { screen, genre, label in
+            NavItem.with { $0.id = genre.isEmpty ? label : genre; $0.screen = screen; $0.label = label; if !genre.isEmpty { $0.genre = genre } }
+        }
+        let names = { (page: ScreenName?) in genresOf(nav, page: page, language: "en").map(\.name) }
+        XCTAssertEqual(names(.films), ["Action", "Classics", "Science & Arts"])
+        XCTAssertEqual(names(.series), ["Action", "Science & Arts"])
+        XCTAssertEqual(names(nil), ["Action · Films", "Action · Series", "Classics", "Science & Arts"])
+    }
 }
 #endif

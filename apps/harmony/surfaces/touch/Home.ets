@@ -31,20 +31,20 @@ import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
-import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
+import { genreAddress, isSeries, pageOfGenre, tabAddress, titleAddress, watchAddress } from './Pick';
 import { word, number } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BACK, brandFont, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK,
+  ACCENT, argb, BACK, brandFont, CORNER_CARD, FIRST_TINT, INK,
   MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
-  AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
-  CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
+  AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CHIP_ROW, CHIPS_MS,
   DOWNLOAD_ROW_MAX, DOWNLOADS_CARD_COUNT_PAD_X, DOWNLOADS_CARD_COUNT_PAD_Y,
   DOWNLOADS_CARD_COUNT_TYPE, DOWNLOADS_CARD_EDGE, DOWNLOADS_CARD_GAP, DOWNLOADS_CARD_GAP_BELOW,
   DOWNLOADS_CARD_HELP_INDENT, DOWNLOADS_CARD_HELP_TYPE, DOWNLOADS_CARD_ICON,
   DOWNLOADS_CARD_ICON_GAP, DOWNLOADS_CARD_PAD_X, DOWNLOADS_CARD_PAD_Y, DOWNLOADS_CARD_TITLE_TYPE,
+  GENRES_AIR, GENRES_EDGE, GENRES_EDGE_HOME, GENRES_LINE, GENRES_PAD, GENRES_TYPE, GENRES_WIDE,
   HAIRLINE, MINE_LIST_TOP, ROW_NAME_TYPE, ROW_SEE_ALL_ICON, ROW_START, TINT_HIGH, TINT_MS,
   TITLE_BODY_EDGE, TOP_BAR, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
@@ -395,7 +395,7 @@ export struct Home {
       })
 
       if (this.categories) {
-        this.categoryPage()
+        this.genreList()
       }
 
       if (this.gridOf !== null) {
@@ -526,69 +526,51 @@ export struct Home {
   }
 
   /**
-   * Every genre the server has, over the page. `browse/Home.kt:248-321`.
-   *
-   * The Kotlin sorts them with a `Collator` for the interface's language, which ArkTS has no
-   * equivalent of in this folder -- `@ohos.i18n` has one, and reaching it from a surface is the
-   * network-past-its-port mistake in a quieter form. So the server's order stands here, and that is
-   * an OPEN ITEM in the note rather than a decision: the right answer is probably that the server
-   * sorts `/v1/nav`, because it already knows the language and every other family would stop
-   * carrying a collator.
+   * The list of genres: a plate hung under the status bar, over the chips it was opened from
+   * (captures 161107 and 161129). A press beside it shuts it. `browse/Genres.kt`.
    */
   @Builder
-  categoryPage() {
-    Column() {
+  genreList() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .onClick(() => {
+          this.categories = false;
+        })
+        .accessibilityText(word(this.seen, 'say.close'))
       List() {
         Repeat<NavItem>(this.genres())
           .each((held: RepeatItem<NavItem>) => {
             ListItem() {
-              Stack() {
-                Text(held.item.label)
-                  .fontSize(CATEGORY_TYPE)
-                  .fontWeight(this.chosenGenre(held.item) ? FontWeight.Bold : FontWeight.Medium)
-                  .fontColor(this.chosenGenre(held.item) ? INK : CATEGORY_IDLE_INK)
-                  .textAlign(TextAlign.Center)
-              }
-              .width('100%')
-              .padding({ top: CATEGORY_PAD_HIGH, bottom: CATEGORY_PAD_HIGH, left: CATEGORY_PAD_SIDE, right: CATEGORY_PAD_SIDE })
-              .onClick(() => {
-                this.categories = false;
-                this.shell.go(genreAddress(held.item.genre ?? ''));
-              })
-              .accessibilityGroup(true)
+              Text(this.genreName(held.item))
+                .fontSize(GENRES_TYPE)
+                .fontWeight(this.chosenGenre(held.item) ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(INK)
+                .width('100%')
+                .constraintSize({ minHeight: GENRES_LINE })
+                .padding({ left: GENRES_PAD, right: GENRES_PAD })
+                .onClick(() => {
+                  this.categories = false;
+                  this.shell.go(genreAddress(held.item.genre ?? ''));
+                })
             }
           })
           .key((item: NavItem, index: number) => item.id)
           .virtualScroll()
       }
-      .width('100%')
-      .layoutWeight(1)
+      .width(GENRES_WIDE)
+      .constraintSize({ maxHeight: '100%' })
       .scrollBar(BarState.Off)
-      .contentStartOffset(CATEGORY_TOP)
-
-      // A cross drawn on a canvas has nothing for a reader to gather, so this control is given
-      // words (`browse/Home.kt:296-298`).
-      Stack() {
-        Text('×')
-          .fontSize(CLOSE_GLYPH_TYPE)
-          .fontColor(BACK)
-          .accessibilityLevel(SKIP_ALL)
-      }
-      .width(CLOSE_BOX)
-      .height(CLOSE_BOX)
-      .backgroundColor(INK)
-      .borderRadius(round(CORNER_BUTTON, CLOSE_BOX))
-      .margin({ bottom: CLOSE_LIFT })
-      .onClick(() => {
-        this.categories = false;
-      })
-      .accessibilityGroup(true)
-      .accessibilityText(word(this.seen, 'say.close'))
+      .padding({ top: GENRES_AIR, bottom: GENRES_AIR })
+      .backgroundColor(argb(RAISED, 0.96))
+      .borderRadius(CORNER_CARD)
+      .clip(true)
+      .margin({ start: LengthMetrics.vp(this.onHome() ? GENRES_EDGE_HOME : GENRES_EDGE) })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(argb(BACK, 0.9))
-    .alignItems(HorizontalAlign.Center)
+    .padding({ top: this.topInset + GENRES_AIR, bottom: this.bottomInset + GENRES_AIR })
   }
 
   // --- what the page is -------------------------------------------------------------------------
@@ -672,6 +654,13 @@ export struct Home {
    * `touch_check.py`'s empty gap set says.
    */
   private pageName(): string {
+    // The page of one genre goes on being called Films or Series, and its chip names the genre (161103).
+    const kind = this.kindPage();
+    for (const item of this.seen.nav) {
+      if (kind.length > 0 && item.screen === kind) {
+        return item.label;
+      }
+    }
     const picked = this.pickedGenre();
     if (picked !== null) {
       return picked.label;
@@ -698,14 +687,45 @@ export struct Home {
     return this.currentScreen() !== null;
   }
 
+  /** Films or Series, where the page is one of them or one of their genres. */
+  private kindPage(): string {
+    const here = this.here();
+    if (here === 'genre') {
+      return pageOfGenre(this.seen.route?.genre);
+    }
+    return here === 'films' || here === 'series' ? here : '';
+  }
+
+  /** The genres this page offers, by name: Films its own, Series its own, any other page every one. */
   private genres(): NavItem[] {
+    const kind = this.kindPage();
     const held: NavItem[] = [];
     for (const item of this.seen.nav) {
-      if (item.screen === 'genre') {
+      const own = pageOfGenre(item.genre);
+      if (item.screen === 'genre' && (kind.length === 0 || own.length === 0 || own === kind)) {
         held.push(item);
       }
     }
-    return held;
+    return held.sort((a: NavItem, b: NavItem) => this.genreName(a).localeCompare(this.genreName(b)));
+  }
+
+  /** Where every genre is listed, a name that comes for films and for series says which it is. */
+  private genreName(item: NavItem): string {
+    if (this.kindPage().length > 0) {
+      return item.label;
+    }
+    const own = pageOfGenre(item.genre);
+    let times = 0;
+    let kind = '';
+    for (const each of this.seen.nav) {
+      if (each.screen === 'genre' && each.label === item.label) {
+        times += 1;
+      }
+      if (own.length > 0 && each.screen === own) {
+        kind = each.label;
+      }
+    }
+    return times > 1 && kind.length > 0 ? `${item.label} · ${kind}` : item.label;
   }
 
   private chosenGenre(item: NavItem): boolean {

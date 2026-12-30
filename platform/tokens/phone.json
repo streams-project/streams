@@ -37,6 +37,12 @@
     "chip_caret_size": { "value": 18, "kind": "size", "group": "chips" },
     "chip_caret_gap": { "value": 4, "kind": "size", "group": "chips" },
 
+    "genres_width": { "value": 260, "kind": "size", "group": "genres" },
+    "genres_edge": { "value": 16, "kind": "size", "group": "genres" },
+    "genres_edge_home": { "value": 132, "kind": "size", "group": "genres" },
+    "genres_line": { "value": 56, "kind": "size", "group": "genres" },
+    "genres_pad": { "value": 12, "kind": "size", "group": "genres" },
+    "genres_text_size": { "value": 19, "kind": "text", "group": "genres" },
     "billboard_side": { "value": 20, "kind": "size", "group": "billboard" },
     "billboard_ratio": { "value": 0.712, "kind": "ratio", "group": "billboard" },
     "billboard_share": { "value": 0.572, "kind": "ratio", "group": "billboard" },

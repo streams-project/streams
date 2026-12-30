@@ -38,6 +38,7 @@ import {
   P_TITLE_CREDITS_TOP, P_TITLE_EDGE, P_TITLE_MADE_BY_TOP, P_TITLE_NAME_LINE, P_TITLE_NAME_SIZE,
   P_TITLE_SYNOPSIS_TOP, P_TITLE_TAB_BAR_HEIGHT, P_TITLE_TAB_HEIGHT, P_TITLE_TAB_PAD_X,
   P_TITLE_TAB_TEXT_SIZE, P_TOP_BAR_BADGE_MIN, P_TOP_BAR_HEIGHT,
+  P_GENRES_WIDTH, P_GENRES_EDGE, P_GENRES_EDGE_HOME, P_GENRES_LINE, P_GENRES_PAD, P_GENRES_TEXT_SIZE,
 } from './PhoneTokens';
 
 /**
@@ -504,16 +505,20 @@ export const FACE_LOCK_GAP: number = 4;
 /** Between the billboard and the first row. `browse/Home.kt:232`. */
 export const BILLBOARD_GAP: number = 16;
 
-/** The categories page: 21 a line, 12 by 24 around each, 40 down from the top, 120 clear at the foot. `browse/Home.kt:298,311,317`. */
-export const CATEGORY_TYPE: number = 21;
-export const CATEGORY_PAD_HIGH: number = 12;
+/** The list of genres: its plate, where it hangs on a page and on Home, and its lines. `browse/Genres.kt`. */
+export const GENRES_WIDE: number = P_GENRES_WIDTH;
+export const GENRES_EDGE: number = P_GENRES_EDGE;
+export const GENRES_EDGE_HOME: number = P_GENRES_EDGE_HOME;
+export const GENRES_LINE: number = P_GENRES_LINE;
+export const GENRES_PAD: number = P_GENRES_PAD;
+export const GENRES_TYPE: number = P_GENRES_TEXT_SIZE;
+/** The air above and below that plate, and inside it. `browse/Genres.kt:81,85`. */
+export const GENRES_AIR: number = 6;
+/** The air at each end of a button of the Door. `door/Doors.kt:306`. */
 export const CATEGORY_PAD_SIDE: number = 24;
-export const CATEGORY_TOP: number = 40;
-export const CATEGORY_BOTTOM: number = 120;
 
-/** Its round close, and how far it sits off the foot. `browse/Home.kt:329-330`. */
+/** The box round the pencil of the profile sheet. `mine/Mine.kt:583`. */
 export const CLOSE_BOX: number = 56;
-export const CLOSE_LIFT: number = 24;
 
 /** The gap between the back arrow and the name on a page a row's name opens. `browse/Rows.kt:540`. */
 export const GRID_BAR_GAP: number = 8;
@@ -563,21 +568,19 @@ export const EPISODE_PAD_HIGH: number = 4;
 export const SEASON_CLOSE_LIFT: number = 20;
 
 // ---------------------------------------------------------------------------------------------
-// NOT MEASURED. Three numbers this surface chose, and the only three in this file.
+// NOT MEASURED. Two numbers this surface chose, and the only two in this file.
 //
 // Each one is a substitution rather than a port: the Android surface draws its close as two lines
-// on a `Canvas` (`browse/Home.kt:340-341`, `title/Title.kt:179-180`, `title/Episodes.kt:198-199`), and
+// on a `Canvas` (`title/Title.kt:179-180`, `title/Episodes.kt:198-199`), and
 // this surface draws the multiplication sign at a size that fills the same box, because ArkUI's
 // canvas text was already the one `ASSUMED` call in `Tiles.ets` and a glyph needs none of it. The
-// Kotlin's own numbers are the canvas box -- 20, 20 and 16 -- and a type size is not a box size,
+// Kotlin's own numbers are the canvas box -- 20 and 16 -- and a type size is not a box size,
 // so citing them here would be a false citation.
 //
-// `platform/tools/touch_check.py` holds this list exactly: a fourth number cannot join it quietly,
-// and taking one away without giving it a citation fails too. What would settle all three is one
+// `platform/tools/touch_check.py` holds this list exactly: a third number cannot join it quietly,
+// and taking one away without giving it a citation fails too. What would settle both is one
 // look at the drawn screen, which wants the SDK.
 
-/** The categories page's close glyph, in a 56 box. `browse/Home.kt:339` draws a 20 canvas instead. */
-export const CLOSE_GLYPH_TYPE: number = 28;
 /** The title page's close glyph, in a 48 box. `title/Title.kt:179` draws a 16 canvas instead. */
 export const TITLE_CLOSE_GLYPH_TYPE: number = 20;
 /** The season sheet's close glyph, in a 64 box. `title/Episodes.kt:189,196` draws a 20 canvas instead. */

@@ -29,6 +29,12 @@ public enum PhoneTokens {
     public static let chipTextWeight: Int = 500
     public static let chipCaretSize: CGFloat = 18
     public static let chipCaretGap: CGFloat = 4
+    public static let genresWidth: CGFloat = 260
+    public static let genresEdge: CGFloat = 16
+    public static let genresEdgeHome: CGFloat = 132
+    public static let genresLine: CGFloat = 56
+    public static let genresPad: CGFloat = 12
+    public static let genresTextSize: CGFloat = 19
     public static let billboardSide: CGFloat = 20
     public static let billboardRatio: CGFloat = 0.712
     public static let billboardShare: CGFloat = 0.572

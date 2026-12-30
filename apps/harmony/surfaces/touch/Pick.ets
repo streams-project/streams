@@ -120,6 +120,15 @@ export function tabAddress(screen: string): string {
   return ADDRESS.HOME;
 }
 
+/** Films or Series: which of the two holds this genre page. Nothing for one that holds both. `Genres.kt`. */
+export function pageOfGenre(genre: string | undefined): string {
+  const held = (genre ?? '').split('.')[0];
+  if (held === 'film' || held === 'kids-film') {
+    return 'films';
+  }
+  return held === 'series' || held === 'kids-series' ? 'series' : '';
+}
+
 /** A genre's page. `browse/Home.kt:271`. */
 export function genreAddress(genre: string): string {
   return ADDRESS.GENRE + genre;

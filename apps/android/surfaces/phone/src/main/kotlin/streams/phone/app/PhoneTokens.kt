@@ -35,6 +35,12 @@ object PhoneTokens {
     val CHIP_TEXT_WEIGHT: FontWeight = FontWeight(500)
     val CHIP_CARET_SIZE: Dp = 18.dp
     val CHIP_CARET_GAP: Dp = 4.dp
+    val GENRES_WIDTH: Dp = 260.dp
+    val GENRES_EDGE: Dp = 16.dp
+    val GENRES_EDGE_HOME: Dp = 132.dp
+    val GENRES_LINE: Dp = 56.dp
+    val GENRES_PAD: Dp = 12.dp
+    val GENRES_TEXT_SIZE: TextUnit = 19.sp
     val BILLBOARD_SIDE: Dp = 20.dp
     const val BILLBOARD_RATIO: Float = 0.712f
     const val BILLBOARD_SHARE: Float = 0.572f

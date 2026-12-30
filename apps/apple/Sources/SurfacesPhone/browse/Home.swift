@@ -53,11 +53,14 @@ struct Home: View {
         let rows = sections.filter { rowKinds.contains($0.kind) }
         let onHome = here == .home || here == .kids
         let genre = here == .genre ? seen.nav.first(where: { $0.screen == .genre && $0.genre == route?.genre })?.label : nil
-        let title = genre ?? seen.nav.first(where: { $0.screen == here })?.label ?? words["app.title"] ?? seen.brand
+        // The page of one genre goes on being called Films or Series, and its chip names the genre (161103).
+        let kind = here == .genre ? pageOfGenre(route?.genre) : [.films, .series].contains(here) ? here : nil
+        let title = seen.nav.first(where: { kind != nil && $0.screen == kind })?.label ?? genre
+            ?? seen.nav.first(where: { $0.screen == here })?.label ?? words["app.title"] ?? seen.brand
 
         GeometryReader { proxy in
             let topInset = proxy.safeAreaInsets.top
-            let chips = makeChips(onHome: onHome, genre: genre, route: route)
+            let chips = makeChips(onHome: onHome, genre: genre, kind: kind, route: route)
             let chipsHigh = chips.isEmpty ? 0 : grown(chipRowHeight)
             let headerHigh = topBarHeight + chipsHigh
 
@@ -256,9 +259,9 @@ struct Home: View {
         }
     }
 
-    private func makeChips(onHome: Bool, genre: String?, route: RouteTarget?) -> [Chip] {
+    private func makeChips(onHome: Bool, genre: String?, kind: ScreenName?, route: RouteTarget?) -> [Chip] {
         let categories = Chip(word: genre ?? seen.say("nav.categories"), chosen: false, drops: true) {
-            around?.show { Categories(shell: shell, seen: seen, chosen: route?.genre) }
+            around?.show { Categories(shell: shell, seen: seen, chosen: route?.genre, page: kind, onHome: onHome) }
         }
         // With no genre to offer there is no menu to open.
         let menu = seen.nav.contains { $0.screen == .genre } ? [categories] : []
@@ -271,36 +274,62 @@ struct Home: View {
     }
 }
 
-/// The menu of genres: a dark plate over the darkened page (reference: 260 wide at x 131.5 on a
-/// 421.5 phone, rows 56 apart, 20 pt white text). On wider screens it stays under the chip row.
+/// Films or Series: which of the two holds this genre page. Nothing for one that holds both.
+func pageOfGenre(_ genre: String?) -> ScreenName? {
+    switch genre?.prefix(while: { $0 != "." }) {
+    case "film", "kids-film": .films
+    case "series", "kids-series": .series
+    default: nil
+    }
+}
+
+/// The genres a page offers, by name: Films its own, Series its own, any other page every one. Where a
+/// name comes twice, once for films and once for series, each says which it is.
+func genresOf(_ nav: [NavItem], page: ScreenName?, language: String) -> [(item: NavItem, name: String)] {
+    let held = nav.filter { item in
+        guard item.screen == .genre else { return false }
+        let own = pageOfGenre(item.genre)
+        return page == nil || own == nil || own == page
+    }
+    let times = Dictionary(grouping: held, by: \.label).mapValues(\.count)
+    let locale = Locale(identifier: language.isEmpty ? "en" : language)
+    return held.map { item in
+        let own = pageOfGenre(item.genre)
+        let kind = own.flatMap { own in nav.first { $0.screen == own }?.label }
+        return (item, times[item.label] ?? 0 > 1 ? [item.label, kind].compactMap { $0 }.joined(separator: " · ") : item.label)
+    }.sorted {
+        $0.name.compare($1.name, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) == .orderedAscending
+    }
+}
+
+/// The list of genres: a plate hung under the status bar, over the chips it was opened from (captures
+/// 161107 and 161129, and `05-mobile-app-other-screens.md` for Home).
 struct Categories: View {
     let shell: Shell
     let seen: Seen
     let chosen: String?
+    let page: ScreenName?
+    let onHome: Bool
     @Environment(Place.self) private var place: Place?
 
     var body: some View {
-        let locale = Locale(identifier: seen.language.isEmpty ? "en" : seen.language)
-        let genres = seen.nav.filter { $0.screen == .genre }.sorted {
-            $0.label.compare($1.label, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) == .orderedAscending
-        }
+        let genres = genresOf(seen.nav, page: page, language: seen.language)
         GeometryReader { room in
-            let inset = min(max(12, room.size.width - 288), 360)
+            let inset = min(onHome ? PhoneTokens.genresEdgeHome : PhoneTokens.genresEdge, max(12, room.size.width - PhoneTokens.genresWidth - 12))
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(genres, id: \.id) { item in
+                    ForEach(genres, id: \.item.id) { item, name in
                         let on = item.genre == chosen
                         Button {
                             place?.close()
                             if !on { shell.go(Address.genre + item.genre) }
                         } label: {
-                            Text(item.label)
-                                .brand(19, on ? 700 : 400)
+                            Text(name)
+                                .brand(PhoneTokens.genresTextSize, on ? 700 : 400)
                                 .foregroundStyle(.white)
                                 .multilineTextAlignment(.leading)
-                                .padding(.horizontal, 14)
-                                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                                .background(on ? chosenFill : .clear)
+                                .padding(.horizontal, PhoneTokens.genresPad)
+                                .frame(maxWidth: .infinity, minHeight: PhoneTokens.genresLine, alignment: .leading)
                         }
                         .buttonStyle(Pressed())
                         .saysItsWords(on: on)
@@ -308,7 +337,7 @@ struct Categories: View {
                 }
                 .padding(.vertical, 6)
             }
-            .frame(width: min(260, max(180, room.size.width - 24)))
+            .frame(width: min(PhoneTokens.genresWidth, max(180, room.size.width - 24)))
             .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.card))
             .clipShape(RoundedRectangle(cornerRadius: Corner.card))
             .padding(.leading, inset)

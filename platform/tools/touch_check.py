@@ -198,8 +198,8 @@ def written(value: str) -> re.Pattern[str]:
 
 # The numbers in `Sizes.ets` that are this surface's own and not a port of a measurement, each one
 # named in that file with what it replaces and why a citation would be false. The set is exact: a
-# fourth cannot join it without a line here, and giving one of these a citation fails this too.
-NOT_MEASURED = {"CLOSE_GLYPH_TYPE", "TITLE_CLOSE_GLYPH_TYPE", "SEASON_CLOSE_GLYPH_TYPE"}
+# third cannot join it without a line here, and giving one of these a citation fails this too.
+NOT_MEASURED = {"TITLE_CLOSE_GLYPH_TYPE", "SEASON_CLOSE_GLYPH_TYPE"}
 
 
 def suite_numbers() -> None:

@@ -9,7 +9,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -28,12 +27,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,7 +45,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -57,12 +53,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import streams.ports.ActionCommand
 import contract.Address
 import streams.ports.CommandHide
@@ -70,8 +63,6 @@ import streams.ports.CommandList
 import contract.v1.SectionKind
 import contract.v1.Target
 import contract.v1.Tile
-import java.text.Collator
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -84,7 +75,6 @@ import streams.shared.detailOf
 import streams.shared.isSeries
 import streams.shared.rememberDetails
 import streams.shared.says
-import streams.shared.saysItsWords
 import streams.shared.tabAddress
 import streams.shared.titleAddress
 import streams.shared.watchAddress
@@ -167,7 +157,10 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     // in `strings/` and is still listed as a deliberate gap by `WordsTest.kt`; the brand is the
     // answer either way, and it is what a person would call this app out loud.
     val savedCount = seen.saved().size
-    val title = pickedGenre?.label
+    // The page of one genre goes on being called Films or Series, and its chip names the genre (161103).
+    val kind = if (here == "genre") pageOfGenre(seen.route?.genre) else here.takeIf { it == "films" || it == "series" }
+    val title = seen.nav.firstOrNull { kind != null && it.screen.text == kind }?.label
+        ?: pickedGenre?.label
         ?: seen.nav.firstOrNull { it.screen.text == here }?.label
         ?: words["app.title"]?.takeIf { it.isNotEmpty() }
         ?: seen.brand
@@ -222,13 +215,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
 
     fun open(tile: Tile) = shell.go(titleAddress(tile.title))
 
-    val collator = remember(seen.language) {
-        Collator.getInstance(Locale.forLanguageTag(seen.language.ifEmpty { "en" }))
-    }
-    val genres = remember(seen.nav, collator) {
-        seen.nav.filter { it.screen.text == "genre" }
-            .sortedWith { a, b -> collator.compare(a.label, b.label) }
-    }
+    val genres = remember(seen.nav, seen.language, kind) { genresOf(seen.nav, kind, seen.language) }
 
     val rail = useNavigationRail()
     val barItems = phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here)
@@ -406,78 +393,16 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
             }
         }
 
-        // Categories full-screen overlay (replacing DropdownMenu):
-        AnimatedVisibility(
-            visible = categories,
-            enter = fadeIn(tween(250)),
-            exit = fadeOut(tween(200)),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Back.copy(alpha = 0.90f)),
-            ) {
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = top + 40.dp, bottom = 120.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    items(genres, key = { it.id }) { item ->
-                        val isChosen = here == "genre" && item.genre == seen.route?.genre
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    categories = false
-                                    shell.go(Address.GENRE + item.genre.orEmpty())
-                                }
-                                .saysItsWords()
-                                .padding(vertical = 12.dp, horizontal = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = item.label,
-                                color = if (isChosen) Color.White else Color(0xFFC0C0C0),
-                                fontSize = 21.sp,
-                                fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-                // Round white/grey close button (X) at bottom center (56 dp round circle)
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 24.dp)
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(Corner.BUTTON.dp))
-                        .background(Color.White)
-                        .clickable { categories = false }
-                        // The cross is two lines on a canvas: there is nothing here for a reader to
-                        // gather, so this control is given words.
-                        .says(words["say.close"].orEmpty()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.size(20.dp)) {
-                        val strokeWidth = 2.5f.dp.toPx()
-                        drawLine(
-                            color = Back,
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height),
-                            strokeWidth = strokeWidth,
-                            cap = StrokeCap.Round,
-                        )
-                        drawLine(
-                            color = Back,
-                            start = Offset(0f, size.height),
-                            end = Offset(size.width, 0f),
-                            strokeWidth = strokeWidth,
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                }
+        AnimatedVisibility(visible = categories, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+            GenreList(
+                genres,
+                chosen = seen.route?.genre?.takeIf { here == "genre" },
+                onHome = onHome,
+                close = words["say.close"].orEmpty(),
+                shut = { categories = false },
+            ) { item ->
+                categories = false
+                shell.go(Address.GENRE + item.genre.orEmpty())
             }
         }
     }
