@@ -28,9 +28,13 @@ import streams.ports.ActionSetRate
 import streams.ports.ActionUnpause
 import contract.Address
 import contract.v1.Cue
+import contract.v1.Episode
 import contract.v1.EpisodeRef
 import contract.v1.PlayState
 import contract.v1.PlayView
+import contract.v1.Season
+import contract.v1.SeasonSummary
+import contract.v1.TitleDetail
 import contract.v1.SubtitleBody
 import contract.v1.SubtitleFile
 import contract.v1.SubtitleLanguage
@@ -368,7 +372,7 @@ class PlayerHeardTest {
         val shell = Showing(seen)
         heardOn(seen, shell = shell, holdClock = false)
 
-        compose.onNodeWithText(words.getValue("player.subtitles")).performClick()
+        compose.onNodeWithText(words.getValue("player.audio_subtitles")).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText(words.getValue("player.audio")).assertIsDisplayed()
@@ -426,6 +430,32 @@ class PlayerHeardTest {
         compose.onNodeWithText(words.getValue("player.still.no")).assertIsDisplayed().performClick()
         assertTrue(shell.acted.contains(ActionStop))
         assertTrue(shell.went.contains("back"))
+    }
+
+    @Test
+    fun `the episode picker reads the current season and replaces playback with a selected episode`() {
+        val title = requireNotNull(titleKey("tv:42"))
+        val base = playing(PlayState.PLAY_STATE_PAUSED, title = title)
+        val seen = base.copy(
+            play = base.play!!.toBuilder().setEpisode(EpisodeRef.newBuilder().setSeason(1).setEpisode(1)).build(),
+            detail = TitleDetail.newBuilder().setTitle(title).setName("Signal Horizon")
+                .addSeasons(SeasonSummary.newBuilder().setNumber(1))
+                .addSeasons(SeasonSummary.newBuilder().setNumber(2)).build(),
+        )
+        val shell = Showing(seen)
+        heardOn(seen, shell = shell, holdClock = false)
+
+        compose.onNodeWithText(words.getValue("title.episodes_more")).performClick()
+        assertEquals(listOf("/v1/titles/tv/42/seasons/1"), shell.asks)
+        compose.onNodeWithContentDescription(words.getValue("common.play")).assertDoesNotExist()
+        val season = Season.newBuilder().setNumber(1)
+            .addEpisodes(Episode.newBuilder().setNumber(1).setName("Low Water"))
+            .addEpisodes(Episode.newBuilder().setNumber(2).setName("First Light")).build()
+        compose.runOnIdle { shell.answer(200, season.toByteArray()) }
+        compose.onNodeWithText("2. First Light").performClick()
+
+        assertEquals(listOf("${Address.WATCH}tv/42/1/2"), shell.went)
+        compose.onNodeWithText("2. First Light").assertDoesNotExist()
     }
 
     @Test
@@ -576,7 +606,7 @@ class PlayerHeardTest {
         compose.onNodeWithText("Active caption line").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithContentDescription("Earlier line").fetchSemanticsNodes().size)
 
-        compose.onNodeWithText(words.getValue("player.subtitles")).performClick()
+        compose.onNodeWithText(words.getValue("player.audio_subtitles")).performClick()
         compose.waitForIdle()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
 
@@ -625,7 +655,7 @@ class PlayerHeardTest {
         val shell = Showing(seen)
         heardOn(seen, shell = shell, holdClock = false)
 
-        compose.onNodeWithText(words.getValue("player.subtitles")).performClick()
+        compose.onNodeWithText(words.getValue("player.audio_subtitles")).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("Arabic").assertIsDisplayed()
@@ -672,7 +702,7 @@ class PlayerHeardTest {
         )
         compose.onNodeWithContentDescription(words.getValue("say.pause")).assertIsDisplayed()
         compose.onNodeWithText(words.getValue("player.lock")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("player.subtitles")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("player.audio_subtitles")).assertIsDisplayed()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
 
         // Left and right double-taps must not emit ActionSeek on live streams.

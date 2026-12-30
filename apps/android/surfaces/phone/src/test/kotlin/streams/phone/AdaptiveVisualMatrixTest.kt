@@ -154,7 +154,7 @@ class AdaptiveVisualMatrixTest {
         val shell = Showing(seen)
         compose.setContent { Brand { Watch(shell, seen, tv = false) } }
         compose.waitForIdle()
-        compose.onNodeWithText(seen.words.getValue("player.subtitles")).performClick()
+        compose.onNodeWithText(seen.words.getValue("player.audio_subtitles")).performClick()
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText("1:0").fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodesWithText("Arabic").fetchSemanticsNodes().size)
@@ -180,7 +180,7 @@ class AdaptiveVisualMatrixTest {
         }
         compose.waitForIdle()
         savePng("host-phone-landscape-watch-cue-914x411.png")
-        compose.onNodeWithText(seen.words.getValue("player.subtitles")).performClick()
+        compose.onNodeWithText(seen.words.getValue("player.audio_subtitles")).performClick()
         compose.waitForIdle()
         savePng("host-phone-landscape-trackpicker-914x411.png")
     }

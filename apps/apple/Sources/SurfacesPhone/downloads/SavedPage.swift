@@ -84,9 +84,14 @@ struct SavedPage: View {
                 if editing { delete(all, words) }
             }
         }
-        .onChange(of: all.isEmpty) { _, none in if none { leave() } }
-        // The last episode of a series was deleted: its page has nothing left to show.
-        .onChange(of: open) { _, open in if !open { series = nil } }
+        .onChange(of: Set(all.map(\.key))) { _, available in
+            if available.isEmpty || (series != nil && !open) {
+                series = nil
+                leave()
+            } else {
+                picked.formIntersection(available)
+            }
+        }
         .onDisappear { leave() }
     }
 
@@ -117,12 +122,13 @@ struct SavedPage: View {
     }
 
     private func delete(_ all: [DownloadView], _ words: [String: String]) -> some View {
-        let some = !picked.isEmpty
+        let selected = all.filter { picked.contains($0.key) }
+        let some = !selected.isEmpty
         return Button {
-            for item in all where picked.contains(item.key) { shell.keep(.remove, item.title, item.which) }
+            for item in selected { shell.keep(.remove, item.title, item.which) }
             leave()
         } label: {
-            Text((words["say.delete"] ?? "") + (some ? " (\(number(picked.count)))" : ""))
+            Text((words["say.delete"] ?? "") + (some ? " (\(number(selected.count)))" : ""))
                 .brand(16, 700)
                 .foregroundStyle(some ? Color.black : Muted)
                 .frame(maxWidth: 480, minHeight: 48)

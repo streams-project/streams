@@ -215,13 +215,13 @@ struct EpisodesPanel: View {
     let seen: Seen
     let detail: TitleDetail
     let playing: EpisodeRef
-    let close: () -> Void
+    let close: (Bool) -> Void
 
     @State private var season: UInt32
     @State private var episodes: [Episode]?
     @State private var refused = false
 
-    init(shell: Shell, seen: Seen, detail: TitleDetail, playing: EpisodeRef, close: @escaping () -> Void) {
+    init(shell: Shell, seen: Seen, detail: TitleDetail, playing: EpisodeRef, close: @escaping (Bool) -> Void) {
         self.shell = shell
         self.seen = seen
         self.detail = detail
@@ -231,7 +231,7 @@ struct EpisodesPanel: View {
     }
 
     var body: some View {
-        OverFilm(closeSays: seen.say("say.close"), rtl: seen.rtl, close: close) {
+        OverFilm(closeSays: seen.say("say.close"), rtl: seen.rtl, close: { close(true) }) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(detail.name).brand(20, 700).foregroundStyle(.white).lineLimit(1).accessibilityAddTraits(.isHeader).padding(.trailing, 56)
                     .padding(.horizontal, 24)
@@ -251,7 +251,11 @@ struct EpisodesPanel: View {
                             }
                             .padding(.horizontal, 24)
                         }
-                        .onChange(of: episodes?.count) { _, _ in if season == playing.season { reader.scrollTo(playing.episode, anchor: .center) } }
+                        .onChange(of: episodes?.map(\.number)) { _, numbers in
+                            if season == playing.season, numbers?.contains(playing.episode) == true {
+                                reader.scrollTo(playing.episode, anchor: .center)
+                            }
+                        }
                     }
                     .frame(maxHeight: 250)
                 }
@@ -279,7 +283,8 @@ struct EpisodesPanel: View {
     private func card(_ episode: Episode) -> some View {
         let here = season == playing.season && episode.number == playing.episode
         return Button {
-            guard !here else { return close() }
+            close(here)
+            guard !here else { return }
             shell.swap(watchAddress(detail.title, season, episode.number))
         } label: {
             VStack(alignment: .leading, spacing: 8) {

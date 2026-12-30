@@ -2,6 +2,7 @@ package streams.phone
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -149,6 +150,23 @@ class DownloadsUiTest {
             shell.asked.map { it.op to it.episode },
         )
         assertTrue("picking never plays", shell.opened.isEmpty())
+    }
+
+    @Test
+    fun `a download that disappears while editing no longer counts towards delete`() {
+        val seen = away(ferry, one)
+        val shell = Holding(seen)
+        compose.setContent { Brand { DownloadsScreen(shell, shell.seen.collectAsState().value) {} } }
+
+        compose.onNodeWithContentDescription(words.getValue("profiles.edit")).performClick()
+        compose.onNodeWithText("Night Ferry").performClick()
+        val delete = words.getValue("say.delete")
+        compose.onNodeWithText("$delete (1)").assertIsDisplayed()
+
+        compose.runOnIdle { shell.under.show(seen.copy(downloads = list(one))) }
+        compose.onNodeWithText("$delete (1)").assertDoesNotExist()
+        compose.onNodeWithText(delete).assertIsNotEnabled()
+        assertTrue(shell.asked.isEmpty())
     }
 
     @Test

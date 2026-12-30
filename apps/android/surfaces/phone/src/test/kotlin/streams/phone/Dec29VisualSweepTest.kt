@@ -606,7 +606,7 @@ class Dec29VisualSweepTest {
 
         compose.onNodeWithText(seen.words.getValue("say.close")).performClick()
         settle()
-        compose.onNodeWithText(seen.words.getValue("player.subtitles")).performClick()
+        compose.onNodeWithText(seen.words.getValue("player.audio_subtitles")).performClick()
         settle()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         save("watch-tracks-land-914x411.png")
