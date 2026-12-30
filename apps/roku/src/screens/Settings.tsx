@@ -697,8 +697,8 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
                   />
                   <label
                     text={row.label}
-                    translation={[across(28, row.value ? rowW - 320 : rowW - 56, rtl(), rowW), 0]}
-                    width={row.value ? rowW - 320 : rowW - 56}
+                    translation={[across(28, row.value ? rowW - 440 : rowW - 56, rtl(), rowW), 0]}
+                    width={row.value ? rowW - 440 : rowW - 56}
                     height={72}
                     horizAlign={lineStart(rtl())}
                     vertAlign="center"
@@ -709,8 +709,8 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
                   <Show when={row.value !== undefined}>
                     <label
                       text={row.value!}
-                      translation={[across(rowW - 268, 240, rtl(), rowW), 0]}
-                      width={240}
+                      translation={[across(rowW - 408, 380, rtl(), rowW), 0]}
+                      width={380}
                       height={72}
                       horizAlign={rtl() ? "left" : "right"}
                       vertAlign="center"
