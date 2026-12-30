@@ -698,11 +698,14 @@ export struct DownloadsScreen {
           }
 
           List({ space: DOWNLOAD_ROW_GAP }) {
-            ForEach(this.groups(), (group: DownloadGroup) => {
-              ListItem() {
-                this.row(group.items)
-              }
-            }, (group: DownloadGroup) => group.key)
+            Repeat<DownloadGroup>(this.groups())
+              .each((held: RepeatItem<DownloadGroup>) => {
+                ListItem() {
+                  this.row(held.item.items)
+                }
+              })
+              .key((group: DownloadGroup) => group.key)
+              .virtualScroll()
 
             ListItem() {
               Stack().height(BAR_ROOM + WIDE_BUTTON_GAP)

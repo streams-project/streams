@@ -778,6 +778,7 @@ export struct Title {
           }
         })
         .key((tile: Tile, index: number) => tile.title)
+        .virtualScroll()
     }
     .columnsTemplate(this.moreColumns())
     .columnsGap(MORE_GAP)

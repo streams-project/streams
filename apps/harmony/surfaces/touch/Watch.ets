@@ -1245,11 +1245,14 @@ export struct Watch {
       } else {
         List({ initialIndex: Math.max(0, this.episodes.findIndex((ep: Episode) => this.isCurrentEpisode(ep))),
           space: WATCH_EPISODE_CARD_GAP }) {
-          ForEach(this.episodes, (ep: Episode) => {
-            ListItem() {
-              this.episodeCard(detail, ep)
-            }
-          }, (ep: Episode) => this.season.toString() + ':' + ep.number.toString())
+          Repeat<Episode>(this.episodes)
+            .each((held: RepeatItem<Episode>) => {
+              ListItem() {
+                this.episodeCard(detail, held.item)
+              }
+            })
+            .key((ep: Episode) => this.season.toString() + ':' + ep.number.toString())
+            .virtualScroll()
         }
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)
@@ -1512,35 +1515,39 @@ export struct Watch {
         Stack().height(WATCH_ACTION_ICON_GAP)
 
         List({ space: WATCH_ACTION_ICON_GAP }) {
-          ForEach(PLAYBACK_RATES, (percent: number) => {
-            ListItem() {
-              Row() {
-                Text(formatRate(percent))
-                  .fontFamily(brandFont(this.seen, activeRatePercent(this.seen.play) === percent ? 700 : 500))
-                  .fontSize(WATCH_OPTION_TYPE)
-                  .fontWeight(activeRatePercent(this.seen.play) === percent ? FontWeight.Bold : FontWeight.Medium)
-                  .fontColor(activeRatePercent(this.seen.play) === percent ? BLACK : INK)
-                  .maxLines(1)
-              }
-              .height(SEASON_CHIP_HIGH)
-              .padding({
-                start: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
-                end: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
-              })
-              .backgroundColor(activeRatePercent(this.seen.play) === percent ? INK : argb(INK, 0.14))
-              .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
-              .alignItems(VerticalAlign.Center)
-              .onClick(() => {
-                if (canSeek(this.seen)) {
-                  this.shell.act(setRateAction(percent));
+          Repeat<number>(PLAYBACK_RATES)
+            .each((held: RepeatItem<number>) => {
+              ListItem() {
+                Row() {
+                  Text(formatRate(held.item))
+                    .fontFamily(brandFont(this.seen, activeRatePercent(this.seen.play) === held.item ? 700 : 500))
+                    .fontSize(WATCH_OPTION_TYPE)
+                    .fontWeight(activeRatePercent(this.seen.play) === held.item ? FontWeight.Bold : FontWeight.Medium)
+                    .fontColor(activeRatePercent(this.seen.play) === held.item ? BLACK : INK)
+                    .maxLines(1)
                 }
-                this.showSpeed = false;
-                this.wake();
-              })
-              .accessibilityGroup(true)
-              .accessibilityLevel(READ_ANYWAY)
-            }
-          }, (percent: number) => percent.toString())
+                .height(SEASON_CHIP_HIGH)
+                .padding({
+                  start: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
+                  end: LengthMetrics.vp(WATCH_PILL_PAD_SIDE),
+                })
+                .backgroundColor(activeRatePercent(this.seen.play) === held.item ? INK : argb(INK, 0.14))
+                .borderRadius(round(CORNER_BUTTON, SEASON_CHIP_HIGH))
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => {
+                  const percent = held.item;
+                  if (canSeek(this.seen)) {
+                    this.shell.act(setRateAction(percent));
+                  }
+                  this.showSpeed = false;
+                  this.wake();
+                })
+                .accessibilityGroup(true)
+                .accessibilityLevel(READ_ANYWAY)
+              }
+            })
+            .key((percent: number) => percent.toString())
+            .virtualScroll()
         }
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)

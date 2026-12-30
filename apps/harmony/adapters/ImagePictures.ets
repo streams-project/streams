@@ -9,22 +9,36 @@ import { http } from '@kit.NetworkKit';
 import { image } from '@kit.ImageKit';
 import { Picture, Pictures, Stop, Want } from '../ports/Ports';
 
-const CACHE_CAP = 32;
+const CACHE_CAP = 128;
+const CACHE_MAX_BYTES = 24 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15000;
+
+interface DownloadWaiter {
+  handle: CancelHandle;
+  done: (buf: ArrayBuffer | null, reason: string) => void;
+}
+
+class PendingDownload {
+  readonly waiters: DownloadWaiter[] = [];
+  req: http.HttpRequest | null = null;
+  finished: boolean = false;
+}
 
 class CancelHandle implements Stop {
   cancelled: boolean = false;
-  private req: http.HttpRequest | null = null;
+  private onStop: (() => void) | null = null;
 
-  attach(req: http.HttpRequest): void {
-    this.req = req;
+  bind(onStop: () => void): void {
+    this.onStop = onStop;
     if (this.cancelled) {
-      this.destroyReq();
+      const fn = this.onStop;
+      this.onStop = null;
+      fn();
     }
   }
 
   detach(): void {
-    this.req = null;
+    this.onStop = null;
   }
 
   stop(): void {
@@ -32,23 +46,18 @@ class CancelHandle implements Stop {
       return;
     }
     this.cancelled = true;
-    this.destroyReq();
-  }
-
-  private destroyReq(): void {
-    const active = this.req;
-    this.req = null;
-    if (active !== null) {
-      try {
-        active.destroy();
-      } catch (_ignored) {
-      }
+    const fn = this.onStop;
+    this.onStop = null;
+    if (fn !== null) {
+      fn();
     }
   }
 }
 
 export class ImagePictures implements Pictures {
   private readonly cache: Map<string, ArrayBuffer> = new Map();
+  private readonly inFlight: Map<string, PendingDownload> = new Map();
+  private cacheBytes: number = 0;
 
   fetch(want: Want, done: (picture: Picture) => void): Stop {
     const handle = new CancelHandle();
@@ -58,7 +67,7 @@ export class ImagePictures implements Pictures {
       return handle;
     }
 
-    const cached = this.cache.get(url);
+    const cached = this.touch(url);
     if (cached !== undefined) {
       this.decode(cached, want, handle, done);
       return handle;
@@ -72,7 +81,6 @@ export class ImagePictures implements Pictures {
         done({ kind: 'unpainted', reason: reason });
         return;
       }
-      this.remember(url, buf);
       this.decode(buf, want, handle, done);
     });
     return handle;
@@ -80,33 +88,54 @@ export class ImagePictures implements Pictures {
 
   warm(want: Want, done?: () => void): void {
     const url = want.url.trim();
-    if (url.length === 0 || this.cache.has(url)) {
+    if (url.length === 0 || this.touch(url) !== undefined) {
       if (done !== undefined) {
         done();
       }
       return;
     }
     const handle = new CancelHandle();
-    this.download(url, handle, (buf: ArrayBuffer | null) => {
-      if (buf !== null) {
-        this.remember(url, buf);
-      }
+    this.download(url, handle, (_buf: ArrayBuffer | null) => {
       if (done !== undefined) {
         done();
       }
     });
   }
 
-  private remember(url: string, buf: ArrayBuffer): void {
-    if (this.cache.has(url)) {
+  private touch(url: string): ArrayBuffer | undefined {
+    const cached = this.cache.get(url);
+    if (cached !== undefined) {
       this.cache.delete(url);
-    } else if (this.cache.size >= CACHE_CAP) {
+      this.cache.set(url, cached);
+    }
+    return cached;
+  }
+
+  private remember(url: string, buf: ArrayBuffer): void {
+    const existing = this.cache.get(url);
+    if (existing !== undefined) {
+      this.cacheBytes -= existing.byteLength;
+      this.cache.delete(url);
+    }
+    if (buf.byteLength > CACHE_MAX_BYTES) {
+      return;
+    }
+    while (
+      this.cache.size >= CACHE_CAP ||
+      (this.cacheBytes + buf.byteLength > CACHE_MAX_BYTES && this.cache.size > 0)
+    ) {
       const oldest = this.cache.keys().next();
-      if (!oldest.done) {
-        this.cache.delete(oldest.value);
+      if (oldest.done) {
+        break;
       }
+      const evicted = this.cache.get(oldest.value);
+      if (evicted !== undefined) {
+        this.cacheBytes -= evicted.byteLength;
+      }
+      this.cache.delete(oldest.value);
     }
     this.cache.set(url, buf);
+    this.cacheBytes += buf.byteLength;
   }
 
   private download(
@@ -114,33 +143,78 @@ export class ImagePictures implements Pictures {
     handle: CancelHandle,
     done: (buf: ArrayBuffer | null, reason: string) => void,
   ): void {
+    let pending = this.inFlight.get(url);
+    const waiter: DownloadWaiter = { handle: handle, done: done };
+    if (pending !== undefined) {
+      pending.waiters.push(waiter);
+      handle.bind(() => this.cancelWaiter(url, pending!, waiter));
+      return;
+    }
+
+    pending = new PendingDownload();
+    pending.waiters.push(waiter);
+    this.inFlight.set(url, pending);
+    handle.bind(() => this.cancelWaiter(url, pending!, waiter));
+
     const req = http.createHttp();
-    handle.attach(req);
+    pending.req = req;
     const options: http.HttpRequestOptions = {
       method: http.RequestMethod.GET,
       connectTimeout: FETCH_TIMEOUT_MS,
       readTimeout: FETCH_TIMEOUT_MS,
       expectDataType: http.HttpDataType.ARRAY_BUFFER,
     };
+    const activePending = pending;
     req.request(url, options, (err, data) => {
-      handle.detach();
+      activePending.finished = true;
+      activePending.req = null;
+      if (this.inFlight.get(url) === activePending) {
+        this.inFlight.delete(url);
+      }
       try {
         req.destroy();
       } catch (_ignored) {
       }
-      if (handle.cancelled) {
-        return;
-      }
+      let resultBuf: ArrayBuffer | null = null;
+      let reason = '';
       if (err || data.responseCode < 200 || data.responseCode > 299) {
-        done(null, err ? 'network error' : `http ${data.responseCode}`);
-        return;
+        reason = err ? 'network error' : `http ${data.responseCode}`;
+      } else if (data.result instanceof ArrayBuffer && data.result.byteLength > 0) {
+        resultBuf = data.result;
+        this.remember(url, resultBuf);
+      } else {
+        reason = 'empty body';
       }
-      if (data.result instanceof ArrayBuffer && data.result.byteLength > 0) {
-        done(data.result, '');
-        return;
+      const listeners = activePending.waiters.slice();
+      activePending.waiters.length = 0;
+      for (let i = 0; i < listeners.length; i++) {
+        const w = listeners[i];
+        w.handle.detach();
+        if (!w.handle.cancelled) {
+          w.done(resultBuf, reason);
+        }
       }
-      done(null, 'empty body');
     });
+  }
+
+  private cancelWaiter(url: string, pending: PendingDownload, waiter: DownloadWaiter): void {
+    const idx = pending.waiters.indexOf(waiter);
+    if (idx >= 0) {
+      pending.waiters.splice(idx, 1);
+    }
+    if (pending.waiters.length === 0 && !pending.finished) {
+      if (this.inFlight.get(url) === pending) {
+        this.inFlight.delete(url);
+      }
+      const req = pending.req;
+      pending.req = null;
+      if (req !== null) {
+        try {
+          req.destroy();
+        } catch (_ignored) {
+        }
+      }
+    }
   }
 
   private decode(
