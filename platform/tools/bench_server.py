@@ -29,6 +29,7 @@ import os
 import random
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -435,6 +436,9 @@ def run(args: argparse.Namespace) -> None:
     asks = requests_of(data, [name for name in args.only.split(",") if name])
     tokens = work / "tokens"
     tokens.write_text("\n".join(map(token_of, range(args.viewers))))
+    with socket.socket() as knock:
+        if knock.connect_ex((LISTEN.split(":")[0], int(LISTEN.split(":")[1]))) == 0:
+            sys.exit(f"something already answers at {LISTEN}: stop it first")
     log = (work / f"{args.label}.log").open("wb")
     server = subprocess.Popen(
         [args.server, "serve"], env=settings, stdout=log, stderr=log
@@ -443,7 +447,7 @@ def run(args: argparse.Namespace) -> None:
 
     rounds_done = 0
 
-    def measure(name: str, lines: list[str], rounds: int = 1) -> None:
+    def measure(name: str, lines: list[str], rounds: int = 1, step: int = 0) -> None:
         nonlocal rounds_done
         (work / "requests").write_text("\n".join(lines))
         command = [
@@ -454,8 +458,9 @@ def run(args: argparse.Namespace) -> None:
             str(rounds),
             str(tokens),
             str(work / "requests"),
+            str(step),
         ]
-        rounds_done += rounds
+        rounds_done += rounds if step == 0 else 0
         before = spent_by([server.pid, *store_pids(args.database)])
         done = subprocess.run(command, capture_output=True, text=True, check=False)
         spent = spent_since(before, [server.pid])
@@ -502,6 +507,12 @@ def run(args: argparse.Namespace) -> None:
         whole = [line for _, line in asks]
         measure("evening_cold", whole)
         measure("evening", whole)
+        if args.steps:
+            # Every viewer goes through one evening together, so each request finds what the one
+            # ahead of it left behind, and is measured by itself.
+            for step, (name, line) in enumerate(asks, 1):
+                measure(name, [line], step=step)
+            rounds_done += 1
         if args.each:
             for name, line in dict(asks).items():
                 measure(name, [line], args.each)
@@ -539,6 +550,11 @@ def main() -> None:
         default=0,
         metavar="ROUNDS",
         help="after the evenings, measure every request alone",
+    )
+    runs.add_argument(
+        "--steps",
+        action="store_true",
+        help="measure the requests of one evening in turn",
     )
     runs.add_argument("--setting", action="append", default=[], metavar="NAME=VALUE")
     args = parser.parse_args()

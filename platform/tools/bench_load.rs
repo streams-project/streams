@@ -3,7 +3,9 @@
 //! out. The work is the same on every run and for every server, so what two servers spent on it can
 //! be compared. `platform/tools/bench_server.py` starts the server, runs this and adds what it spent.
 //!
-//! Arguments: address, connections, first round, rounds, tokens file, script file. A line of the
+//! Arguments: address, connections, first round, rounds, tokens file, script file, step. A step
+//! other than 0 is one line of a script sent by itself: it rolls its own numbers and holds what the
+//! whole round holds. A line of the
 //! script is `name method path [body]`. `{n}` is a number of its own, `{pick:a|b|c}` one of the
 //! words, and `{hold:a|b|c}` one of the words that stays the same for the whole round, as the film
 //! a viewer is watching does. One line of JSON comes out per name, and one for all.
@@ -131,6 +133,7 @@ struct Work<'a> {
     address: &'a str,
     first: u64,
     rounds: u64,
+    step: u64,
     tokens: &'a [String],
     script: &'a [Ask],
     /// The next evening to hand out: one viewer going through the script once.
@@ -156,6 +159,9 @@ fn worker(work: &Work<'_>) -> Result<BTreeMap<String, Seen>> {
         let number = (work.first + evening / viewers) * viewers + viewer + 1;
         let mut dice = Dice(number.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let held = dice.roll(u64::MAX) | 1;
+        if work.step > 0 {
+            dice = Dice((number ^ (work.step << 40)).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        }
         let token = &work.tokens[usize::try_from(viewer).unwrap_or(0)];
         for ask in work.script {
             let path = fill(&ask.path, &mut dice, held);
@@ -225,9 +231,9 @@ fn line_of(name: &str, seen: &mut Seen, seconds: f64) -> String {
 
 fn main() -> Result<()> {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let [address, connections, first, rounds, tokens, script] = words.as_slice() else {
+    let [address, connections, first, rounds, tokens, script, step] = words.as_slice() else {
         return Err(Error::other(
-            "use: load address connections first-round rounds tokens-file script-file",
+            "use: load address connections first-round rounds tokens-file script-file step",
         ));
     };
     let connections: u64 = connections.parse().map_err(Error::other)?;
@@ -240,6 +246,7 @@ fn main() -> Result<()> {
         address,
         first: first.parse().map_err(Error::other)?,
         rounds: rounds.parse().map_err(Error::other)?,
+        step: step.parse().map_err(Error::other)?,
         tokens: &tokens,
         script: &script,
         next: AtomicU64::new(0),
