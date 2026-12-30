@@ -369,12 +369,16 @@ class TvFidelityCaptureTest {
         val posterA = makePoster("NIGHT FERRY", 0xFF2E3B59.toInt(), 0xFF6B2D3C.toInt())
         val posterB = makePoster("NORTH WIND", 0xFF1D4E4F.toInt(), 0xFF293241.toInt())
         val logoBmp = makeLogo("LANTERN HILL")
+        val ferryLogoBmp = makeLogo("NIGHT FERRY")
+        val signalLogoBmp = makeLogo("SIGNAL")
         val bitmaps = mapOf(
             "http://box/hero.png" to heroArt,
             "http://box/row.png" to rowArt,
             "http://box/p1.png" to posterA,
             "http://box/p2.png" to posterB,
             "http://box/logo.png" to logoBmp,
+            "http://box/logo-ferry.png" to ferryLogoBmp,
+            "http://box/logo-signal.png" to signalLogoBmp,
         )
         val heroTile = sampleTile(
             1, "Lantern Hill", "tv", "http://box/hero.png", "http://box/p1.png", "http://box/logo.png",
@@ -389,7 +393,7 @@ class TvFidelityCaptureTest {
                 sampleTile(
                     i, "Night Ferry $i", "movie", "http://box/row.png",
                     if (i % 2 == 0) "http://box/p1.png" else "http://box/p2.png",
-                    logoUrl = "http://box/logo.png",
+                    logoUrl = "http://box/logo-ferry.png",
                     badges = if (i == 2) listOf(Badge.newBuilder().setKind(BadgeKind.BADGE_KIND_NEW).build()) else emptyList(),
                 )
             },
@@ -400,7 +404,7 @@ class TvFidelityCaptureTest {
                 sampleTile(
                     i, "Top Show ${i - 9}", "tv", "http://box/row.png",
                     if (i % 2 == 0) "http://box/p2.png" else "http://box/p1.png",
-                    logoUrl = "http://box/logo.png",
+                    logoUrl = "http://box/logo-signal.png",
                     badges = if (i == 11) listOf(Badge.newBuilder().setKind(BadgeKind.BADGE_KIND_NEW).build()) else emptyList(),
                 )
             },
@@ -448,18 +452,17 @@ class TvFidelityCaptureTest {
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         watching.answerLatestWhere(
             200,
-            sampleDetail(2, "Night Ferry 2", "movie", "http://box/row.png", "http://box/logo.png", seasons = 0).toByteArray(),
+            sampleDetail(2, "Night Ferry 2", "movie", "http://box/row.png", "http://box/logo-ferry.png", seasons = 0).toByteArray(),
         ) { it == "/v1/titles/movie/2" }
         settle()
         save("02-home-row-focused-1920x1080.png")
 
-        // Down to Top 10 row, move Right to #2
+        // Down to Top 10 row (#1 focused, matching 04-top10-row-1920x1080.jpg and sister rigs)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
         watching.answerLatestWhere(
             200,
-            sampleDetail(11, "Top Show 2", "tv", "http://box/row.png", "http://box/logo.png").toByteArray(),
-        ) { it == "/v1/titles/tv/11" }
+            sampleDetail(10, "Signal", "tv", "http://box/row.png", "http://box/logo-signal.png", seasons = 4).toByteArray(),
+        ) { it == "/v1/titles/tv/10" }
         settle()
         save("03-top10-row-1920x1080.png")
 
