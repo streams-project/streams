@@ -94,15 +94,64 @@ impl DataSet {
             picked: pick.is_some(),
         };
         self.nearby.lists.get_with(key, || {
-            let found = self.nearest(vector, depth).into_iter();
-            found
-                .filter(|(key, _)| {
-                    let item = self.catalog.get(key);
-                    item.is_some_and(|item| pick.is_none_or(|pick| pick(item)))
-                })
-                .filter_map(|(key, _)| self.near_row(vector, self.vectors.index_of(key)?))
+            let rows = self.rows_near(vector, &[depth]);
+            self.near_of(vector, &rows, pick)
+        })
+    }
+
+    /// Have both lists of one centre ready by a single search: the `depth` nearest, and those of
+    /// the `deep` nearest that `pick` picks.
+    pub fn near_both(
+        &self,
+        centre: &Centre,
+        vector: &[f32],
+        depth: usize,
+        (deep, pick): (usize, fn(&CatalogItem) -> bool),
+    ) {
+        let key = |depth, picked| Key {
+            centre: centre.clone(),
+            depth,
+            picked,
+        };
+        let (all, picked) = (key(depth, false), key(deep, true));
+        let lists = &self.nearby.lists;
+        if lists.contains_key(&all) && lists.contains_key(&picked) {
+            return;
+        }
+        let rows = self.rows_near(vector, &[depth, deep]);
+        lists.insert(
+            all,
+            self.near_of(vector, &rows[..depth.min(rows.len())], None),
+        );
+        lists.insert(picked, self.near_of(vector, &rows, Some(pick)));
+    }
+
+    /// The rows nearest to `vector`: the first so many are the nearest so many, for each of
+    /// `depths`.
+    fn rows_near(&self, vector: &[f32], depths: &[usize]) -> Vec<u32> {
+        self.scanned(vector, depths).unwrap_or_else(|| {
+            let deepest = depths.last().copied().unwrap_or(0);
+            self.by_index(vector, deepest)
+                .into_iter()
+                .filter_map(|(key, _)| u32::try_from(self.vectors.index_of(key)?).ok())
                 .collect()
         })
+    }
+
+    fn near_of(
+        &self,
+        vector: &[f32],
+        rows: &[u32],
+        pick: Option<fn(&CatalogItem) -> bool>,
+    ) -> Arc<[Near]> {
+        rows.iter()
+            .map(|row| *row as usize)
+            .filter(|row| {
+                let item = self.catalog.get(&self.vectors.ids[*row]);
+                item.is_some_and(|item| pick.is_none_or(|pick| pick(item)))
+            })
+            .filter_map(|row| self.near_row(vector, row))
+            .collect()
     }
 
     /// How near one row of the vectors is.

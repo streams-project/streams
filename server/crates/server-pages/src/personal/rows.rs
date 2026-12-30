@@ -23,6 +23,9 @@ const PAGE_FIT_WEIGHT: f32 = 0.1;
 /// A genre page's centre is the mean of this many of its row titles at most.
 const PAGE_CENTRE_TITLES: usize = 4000;
 
+/// How far around a taste Picked for You Today looks, and Gems for You, which few titles pass.
+const PICKED_DEPTH: usize = 800;
+const GEMS_DEPTH: usize = 2500;
 /// Titles that go on to be ranked by taste, best quality first, off a genre page.
 const RANKED: usize = 400;
 
@@ -538,9 +541,21 @@ impl<'a> PageContext<'a> {
             parts.push((*k, 0.8));
         }
         let taste = self.taste_of(&parts);
+        // Picked for You Today and Gems for You look around the same point.
+        if let (Some(taste), None) = (&taste, page) {
+            let gems = (GEMS_DEPTH, is_gem as fn(&CatalogItem) -> bool);
+            self.data
+                .near_both(&Centre::of(&parts), taste, PICKED_DEPTH, gems);
+        }
         // Picked for You Today
         let top = match &taste {
-            Some(t) => self.rank_by_taste(Centre::of(&parts), t, 800, false, choice.past(&used)),
+            Some(t) => self.rank_by_taste(
+                Centre::of(&parts),
+                t,
+                PICKED_DEPTH,
+                false,
+                choice.past(&used),
+            ),
             None if kids_genre_page => Vec::new(),
             None => self.session_pool(1500, &used, false, 100_003, page),
         };
@@ -620,7 +635,9 @@ impl<'a> PageContext<'a> {
         }
         // Gems for You: hidden favourites near the taste, or the best of them for a new profile
         let gems = match &taste {
-            Some(t) => self.rank_by_taste(Centre::of(&parts), t, 2500, true, choice.past(&used)),
+            Some(t) => {
+                self.rank_by_taste(Centre::of(&parts), t, GEMS_DEPTH, true, choice.past(&used))
+            }
             None => self.session_pool(0, &used, true, 200_017, page),
         };
         if let Some(mut r) = self.row_of("Gems for You", "personal", &gems) {

@@ -362,10 +362,38 @@ impl DataSet {
         })
     }
 
-    /// Nearest titles by cosine, reranked by popularity, by the index or by the exact scan. Both
-    /// paths rank the same way.
+    /// Nearest titles by cosine, reranked by popularity: by a scan of every row where that is no
+    /// more work, else by the index. Both rank the same way.
     #[must_use]
     pub fn nearest(&self, query: &[f32], k: usize) -> Vec<(u32, f32)> {
+        let found = self.keys_scanned(query, k);
+        let mut results = found.unwrap_or_else(|| self.by_index(query, k));
+        rank_neighbours(&self.catalog, &mut results);
+        results
+    }
+
+    /// The nearest titles by a scan, where [`Self::scanned`] has one.
+    pub(crate) fn keys_scanned(&self, query: &[f32], k: usize) -> Option<Vec<(u32, f32)>> {
+        let rows = self.scanned(query, &[k])?.into_iter();
+        Some(
+            rows.map(|row| row as usize)
+                .map(|row| (self.vectors.ids[row], self.vectors.likeness(query, row)))
+                .collect(),
+        )
+    }
+
+    /// The rows nearest to `query` by a scan, when that is no more work than the index, or while
+    /// there is no index. `depths` is as in [`crate::vectors::VectorStore::scan`].
+    pub(crate) fn scanned(&self, query: &[f32], depths: &[usize]) -> Option<Vec<u32>> {
+        let deepest = *depths.last()?;
+        if self.vectors.scan_is_quicker(deepest) || self.index.load().is_none() {
+            return self.vectors.scan(query, depths);
+        }
+        None
+    }
+
+    /// The nearest titles by the index, the nearest first, or by the exact scan when it fails.
+    pub(crate) fn by_index(&self, query: &[f32], k: usize) -> Vec<(u32, f32)> {
         let guard = self.index.load();
         let found = guard
             .as_ref()
@@ -378,9 +406,7 @@ impl DataSet {
                     None
                 }
             });
-        let mut results = found.unwrap_or_else(|| self.vectors.brute_force_topk(query, k));
-        rank_neighbours(&self.catalog, &mut results);
-        results
+        found.unwrap_or_else(|| self.vectors.brute_force_topk(query, k))
     }
 }
 
