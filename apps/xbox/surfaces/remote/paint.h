@@ -396,8 +396,8 @@ constexpr int NEXT_NAME_UNDER_CARD = 944;
 constexpr int NEXT_TOP_UNDER_CARD = 998;
 constexpr int NEXT_ROW_SHARE = 50;
 // Continue Watching progress track uses the brand accent role (`brand.json` colors.accent), never
-// the signed-out join colour (`Ink::JOIN`).
-constexpr int PROGRESS_HIGH = 8;
+// the signed-out join colour (`Ink::JOIN`). Height matches `Cards.java:125` and Roku `numbers.ts`.
+constexpr int PROGRESS_HIGH = 6;
 constexpr int PROGRESS_TRACK_SHARE = 30;
 constexpr std::uint32_t PROGRESS_COLOR = Ink::ACCENT;
 constexpr int SLIDE_MS = 240;
@@ -520,6 +520,45 @@ constexpr int EDGE = 3;
 
 } // namespace Door
 
+// Settings and Get Help layout shared across all four television surfaces (`Settings.kt`,
+// `Settings.swift`, `GetHelp.kt`, `GetHelp.swift`, Roku `SETTINGS_LAYOUT` / `HELP_LAYOUT`):
+// boxless right panes directly on `Ink::BACK`, white capsule pill focus.
+namespace Settings {
+
+constexpr int HEADING_Y = 60;
+constexpr int INTRO_Y = 126;
+constexpr int FIRST_LINE = 262;
+constexpr int MENU_WORDS = 36;
+constexpr int RAIL_X = Corner::SUB_EDGE - MENU_WORDS;
+constexpr int RAIL_WIDE = 480;
+constexpr int RAIL_ROW_HIGH = 63;
+constexpr int RAIL_STEP = 69;
+constexpr int PANE_X = 700;
+constexpr int PANE_WIDE = 1080;
+constexpr int ROW_HIGH = 68;
+constexpr int ROW_STEP = 78;
+constexpr int ROW_INSET_X = 32;
+
+} // namespace Settings
+
+namespace Help {
+
+constexpr int HEADING_Y = 60;
+constexpr int RAIL_X = Corner::SUB_EDGE - Settings::MENU_WORDS;
+constexpr int RAIL_Y = 136;
+constexpr int RAIL_WIDE = 560;
+constexpr int RAIL_ROW_HIGH = 63;
+constexpr int RAIL_STEP = 69;
+constexpr int RAIL_ICON_X = 33;
+constexpr int RAIL_WORDS_X = 90;
+constexpr int PANE_X = 720;
+constexpr int PANE_Y = 136;
+constexpr int PANE_WIDE = 1040;
+constexpr int FACT_HEAD_TO_VALUE = 48;
+constexpr int FACT_STEP = 118;
+
+} // namespace Help
+
 // Maturity rating ticket tones (`AgeInk.kt` / Roku `AGE_INK`). Each pair meets >= 4.5:1 contrast.
 namespace AgeInk {
 
@@ -544,6 +583,7 @@ constexpr int TICKET_BEFORE = 20;
 constexpr int TICKET_HIGH = 34;
 constexpr int TICKET_MIN_WIDE = 48;
 constexpr int TICKET_BESIDE = 17;
+constexpr float TICKET_NOTCH = 5.6f; // 0.28 * TICKET_TYPE (`TicketPlate.kt:97`)
 constexpr int TICKET_CORNER = 2;
 constexpr int TICKET_RIM_SHARE = 55;
 
