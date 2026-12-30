@@ -1,9 +1,10 @@
+// The pages with nothing on them but a reason, and the wait while the app connects. A port of
+// `help/Problem.kt` of the Android phone.
+import { LengthMetrics } from '@kit.ArkUI';
 import { Seen, Shell } from '../../ports/Ports';
-import {
-  BAR_BOX, BAR_ICON, CARD_PAD, DOOR_BRAND_GAP, DOOR_BRAND_TYPE, ROW_NAME_TYPE, SIGNIN_TITLE_TYPE,
-  WIDE_BUTTON_GAP,
-} from './Sizes';
-import { brandFont, ACCENT, BACK, CORNER_BUTTON, INK, MUTED, RAISED } from './Theme';
+import { Reason, Say } from './Page';
+import { BAR_ICON, FIRST_MARK_GAP, FIRST_NAME_TYPE, PROBLEM_AIR } from './Sizes';
+import { ACCENT, BACK } from './Theme';
 import { word } from './Words';
 
 @ComponentV2
@@ -15,40 +16,17 @@ export struct ProblemScreen {
   @Event act: () => void = () => {};
 
   build() {
-    Scroll() {
-      Column({ space: WIDE_BUTTON_GAP }) {
-        if (this.title.length > 0) {
-          Text(this.title)
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(SIGNIN_TITLE_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .textAlign(TextAlign.Center)
-        }
-        if (this.message.length > 0) {
-          Text(this.message)
-            .fontFamily(brandFont(this.seen))
-            .fontSize(ROW_NAME_TYPE)
-            .fontColor(MUTED)
-            .textAlign(TextAlign.Center)
-        }
-        if (this.action.length > 0) {
-          Button(this.action)
-            .fontFamily(brandFont(this.seen))
-            .constraintSize({ minHeight: BAR_BOX, minWidth: BAR_BOX })
-            .borderRadius(CORNER_BUTTON)
-            .backgroundColor(RAISED)
-            .fontColor(INK)
-            .onClick(this.act)
-        }
+    Stack() {
+      // Words twice as large can be taller than a phone on its side.
+      Scroll() {
+        Reason({ seen: this.seen, title: this.title, help: this.message, action: this.action, go: () => this.act() })
       }
-      .width('100%')
-      .padding(CARD_PAD)
-      .alignItems(HorizontalAlign.Center)
+      .constraintSize({ maxHeight: '100%' })
+      .scrollBar(BarState.Off)
+      .padding({ top: LengthMetrics.vp(PROBLEM_AIR), bottom: LengthMetrics.vp(PROBLEM_AIR) })
     }
     .width('100%')
     .height('100%')
-    .align(Alignment.Center)
     .backgroundColor(BACK)
   }
 }
@@ -69,14 +47,9 @@ export struct WaitingScreen {
           act: () => this.shell.retry(),
         })
       } else {
-        Column({ space: DOOR_BRAND_GAP }) {
+        Column({ space: FIRST_MARK_GAP }) {
           if (this.seen.brand.length > 0) {
-            Text(this.seen.brand)
-              .fontFamily(brandFont(this.seen, 800))
-              .fontSize(DOOR_BRAND_TYPE)
-              .fontWeight(FontWeight.Bolder)
-              .fontColor(INK)
-              .textAlign(TextAlign.Center)
+            Say({ seen: this.seen, words: this.seen.brand, type: FIRST_NAME_TYPE, weight: 800, sits: TextAlign.Center })
           }
           LoadingProgress()
             .width(BAR_ICON)
