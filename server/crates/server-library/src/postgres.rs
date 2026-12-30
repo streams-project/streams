@@ -2,6 +2,8 @@
 //! checks need a live database to prepare, and none is available where this was written. The
 //! tests in `tests/wired/tests/library_on_a_real_database.rs` run these queries on a real database.
 
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use contract::command::{Change, FeedbackEvent, Outcome, SettingKey};
 use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
@@ -9,12 +11,14 @@ use server_domain::ProfileId;
 use sqlx::postgres::{PgPool, PgRow};
 use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::apply::{progress_change, title_change};
 use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
+use crate::positions::{PositionAsk, PositionFacts, PositionWrites, SavedPoint, SessionFact};
 use crate::reads::SettingsView;
 use crate::store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -235,6 +239,298 @@ macro_rules! heard {
     };
 }
 
+/// The counter row of a profile, locked for one transaction.
+struct Held {
+    seq: u64,
+    cleared_ms: Option<u64>,
+}
+
+/// Lock the profiles of these reports, in the order of their ids so that two servers never wait
+/// for each other. A profile's first report makes its row.
+async fn hold(
+    tx: &mut Transaction<'static, Postgres>,
+    asks: &[PositionAsk],
+) -> Row<HashMap<ProfileId, Held>> {
+    let ids: Vec<Uuid> = asks.iter().map(|ask| ask.profile.0).collect();
+    for again in [true, false] {
+        let rows = sqlx::query(
+            "select profile_id, seq, history_cleared_at from profile_library
+             where profile_id = any($1) order by profile_id for update",
+        )
+        .bind(&ids)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(fail)?;
+        if again && rows.len() < ids.len() {
+            sqlx::query(
+                "insert into profile_library (profile_id)
+                 select id from unnest($1::uuid[]) id order by id on conflict do nothing",
+            )
+            .bind(&ids)
+            .execute(&mut **tx)
+            .await
+            .map_err(fail)?;
+            continue;
+        }
+        let held = |row: &PgRow| -> Result<_, sqlx::Error> {
+            let cleared: Option<OffsetDateTime> = row.try_get("history_cleared_at")?;
+            let held = Held {
+                seq: wide(row.try_get("seq")?),
+                cleared_ms: cleared.map(to_ms),
+            };
+            Ok((ProfileId(row.try_get("profile_id")?), held))
+        };
+        return rows
+            .iter()
+            .map(held)
+            .collect::<Result<_, _>>()
+            .map_err(fail);
+    }
+    Err(LibraryError::Unavailable)
+}
+
+fn session_fact(
+    row: &PgRow,
+    [changed, epoch, known]: [&str; 3],
+) -> Result<Option<SessionFact>, sqlx::Error> {
+    let Some(changed) = row.try_get::<Option<OffsetDateTime>, _>(changed)? else {
+        return Ok(None);
+    };
+    Ok(Some(SessionFact {
+        changed_ms: to_ms(changed),
+        restart_epoch: wide(row.try_get(epoch)?),
+        age_known: row.try_get(known)?,
+    }))
+}
+
+fn facts_row(row: &PgRow) -> Result<(Option<Outcome>, PositionFacts), sqlx::Error> {
+    let answered: Option<String> = row.try_get("outcome")?;
+    let hidden: Option<OffsetDateTime> = row.try_get("hidden_at")?;
+    let changed: Option<OffsetDateTime> = row.try_get("changed_at")?;
+    let saved = changed
+        .map(|changed| -> Result<_, sqlx::Error> {
+            Ok(SavedPoint {
+                position_s: narrow(row.try_get("position_s")?),
+                version: wide(row.try_get("version")?),
+                changed_ms: to_ms(changed),
+                active_session_id: row.try_get("active_session_id")?,
+                restart_epoch: wide(row.try_get("restart_epoch")?),
+            })
+        })
+        .transpose()?;
+    let facts = PositionFacts {
+        cleared_ms: None,
+        hidden_ms: hidden.map(to_ms),
+        saved,
+        own: session_fact(row, ["own_changed", "own_epoch", "own_known"])?,
+        active: session_fact(row, ["active_changed", "active_epoch", "active_known"])?,
+    };
+    Ok((answered.as_deref().map(outcome_of), facts))
+}
+
+/// What the rule reads for each report, in their order. Asked after `hold`, so it sees what the
+/// writer before this one wrote.
+async fn report_facts(
+    tx: &mut Transaction<'static, Postgres>,
+    asks: &[PositionAsk],
+) -> Row<Vec<(Option<Outcome>, PositionFacts)>> {
+    let mut places = Places::default();
+    for ask in asks {
+        places.push(ask);
+    }
+    let ops: Vec<&str> = asks.iter().map(|ask| ask.op_id.as_str()).collect();
+    let rows = sqlx::query(
+        "select o.outcome, h.hidden_at,
+           p.position_s, p.version, p.changed_at, p.active_session_id, p.restart_epoch,
+           own.changed_at own_changed, own.restart_epoch own_epoch, own.age_known own_known,
+           act.changed_at active_changed, act.restart_epoch active_epoch,
+           act.age_known active_known
+         from unnest($1::uuid[], $2::text[], $3::int[], $4::int[], $5::int[], $6::text[],
+           $7::text[]) with ordinality
+           a(profile_id, kind, title_id, season, episode, session, op_id, n)
+         left join applied_ops o using (profile_id, op_id)
+         left join hidden_titles h using (profile_id, kind, title_id)
+         left join episode_progress p using (profile_id, kind, title_id, season, episode)
+         left join episode_watch_sessions own
+           on (own.profile_id, own.kind, own.title_id, own.season, own.episode,
+               own.watch_session_id)
+            = (a.profile_id, a.kind, a.title_id, a.season, a.episode, a.session)
+         left join episode_watch_sessions act
+           on (act.profile_id, act.kind, act.title_id, act.season, act.episode,
+               act.watch_session_id)
+            = (a.profile_id, a.kind, a.title_id, a.season, a.episode, p.active_session_id)
+         order by a.n",
+    )
+    .bind(&places.profile)
+    .bind(&places.kind)
+    .bind(&places.title)
+    .bind(&places.season)
+    .bind(&places.episode)
+    .bind(&places.session)
+    .bind(&ops)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(fail)?;
+    rows.iter()
+        .map(facts_row)
+        .collect::<Result<_, _>>()
+        .map_err(fail)
+}
+
+/// Where reports point, a column each.
+#[derive(Default)]
+struct Places {
+    profile: Vec<Uuid>,
+    kind: Vec<&'static str>,
+    title: Vec<i32>,
+    season: Vec<i32>,
+    episode: Vec<i32>,
+    session: Vec<Option<String>>,
+}
+
+impl Places {
+    fn push(&mut self, ask: &PositionAsk) {
+        let (season, episode) = parts(ask.episode.clone());
+        self.profile.push(ask.profile.0);
+        self.kind.push(kind_word(ask.title));
+        self.title.push(id_of(ask.title));
+        self.season.push(season);
+        self.episode.push(episode);
+        self.session.push(ask.watch_session_id.clone());
+    }
+}
+
+/// What the reports of one transaction write, a column each.
+#[derive(Default)]
+struct ReportColumns {
+    places: Places,
+    op: Vec<String>,
+    outcome: Vec<&'static str>,
+    position: Vec<i32>,
+    duration: Vec<i32>,
+    completed: Vec<bool>,
+    said_at: Vec<OffsetDateTime>,
+    age_known: Vec<bool>,
+    /// The restart epoch of the session row, or none to leave that row alone.
+    session_epoch: Vec<Option<i64>>,
+    unhide: Vec<bool>,
+    /// The version of the saved point, or none to leave that alone.
+    version: Vec<Option<i64>>,
+    changed_at: Vec<OffsetDateTime>,
+    seq: Vec<i64>,
+    active: Vec<Option<String>>,
+    epoch: Vec<i64>,
+}
+
+impl ReportColumns {
+    fn push(&mut self, ask: &PositionAsk, writes: PositionWrites, seq: u64) {
+        let progress = writes.progress.as_ref();
+        self.places.push(ask);
+        self.op.push(ask.op_id.clone());
+        self.outcome.push(outcome_word(writes.outcome));
+        let position_s = ask.position_s.min(ask.duration_s);
+        self.position.push(small(position_s));
+        self.duration.push(small(ask.duration_s));
+        self.completed.push(
+            progress.is_some_and(|row| row.completed)
+                || writes.session.as_ref().is_some_and(|row| row.completed),
+        );
+        self.said_at.push(to_time(ask.at));
+        self.age_known.push(ask.age_known);
+        self.session_epoch
+            .push(writes.session.as_ref().map(|row| big(row.restart_epoch)));
+        self.unhide.push(writes.unhide);
+        self.version.push(progress.map(|row| big(row.version)));
+        self.changed_at
+            .push(to_time(progress.map_or(ask.at, |row| row.changed_ms)));
+        self.seq.push(big(seq));
+        self.active
+            .push(progress.and_then(|row| row.active_session_id.clone()));
+        self.epoch
+            .push(progress.map_or(0, |row| big(row.restart_epoch)));
+    }
+
+    /// One statement for every table, so a hundred reports are one trip to the database.
+    async fn write(self, tx: &mut Transaction<'static, Postgres>, now_ms: u64) -> Row<()> {
+        if self.op.is_empty() {
+            return Ok(());
+        }
+        sqlx::query(concat!(
+            "with v as (
+               select * from unnest($1::uuid[], $2::text[], $3::int[], $4::int[], $5::int[],
+                 $6::text[], $7::text[], $8::text[], $9::int[], $10::int[], $11::bool[],
+                 $12::timestamptz[], $13::bool[], $14::bigint[], $15::bool[], $16::bigint[],
+                 $17::timestamptz[], $18::bigint[], $19::text[], $20::bigint[])
+                 v(profile_id, kind, title_id, season, episode, session, op_id, outcome,
+                   position_s, duration_s, completed, said_at, age_known, session_epoch, unhide,
+                   version, changed_at, seq, active, epoch)
+             ), sessions as (
+               insert into episode_watch_sessions (profile_id, kind, title_id, season, episode,
+                 watch_session_id, position_s, duration_s, completed, restart_epoch, age_known,
+                 changed_at, updated_at)
+               select profile_id, kind, title_id, season, episode, session, position_s,
+                 duration_s, completed, session_epoch, age_known, said_at, now()
+               from v where session_epoch is not null
+               on conflict (profile_id, kind, title_id, season, episode, watch_session_id)
+               do update set
+                 position_s = excluded.position_s, duration_s = excluded.duration_s,
+                 completed = excluded.completed, restart_epoch = excluded.restart_epoch,
+                 age_known = excluded.age_known, changed_at = excluded.changed_at,
+                 updated_at = now()
+             ), shown as (
+               delete from hidden_titles h using v
+               where v.unhide and h.profile_id = v.profile_id and h.kind = v.kind
+                 and h.title_id = v.title_id
+             ), progress as (
+               insert into episode_progress (profile_id, kind, title_id, season, episode,
+                 position_s, duration_s, completed, version, changed_at, seq, active_session_id,
+                 restart_epoch)
+               select profile_id, kind, title_id, season, episode, position_s, duration_s,
+                 completed, version, changed_at, seq, active, epoch
+               from v where version is not null
+               on conflict (profile_id, kind, title_id, season, episode) do update set
+                 position_s = excluded.position_s, duration_s = excluded.duration_s,
+                 completed = excluded.completed, version = excluded.version,
+                 changed_at = excluded.changed_at, seq = excluded.seq,
+                 active_session_id = excluded.active_session_id,
+                 restart_epoch = excluded.restart_epoch
+             ), ops as (
+               insert into applied_ops (profile_id, op_id, outcome, at)
+               select profile_id, op_id, outcome, $21 from v on conflict do nothing
+             )
+             update profile_library l set seq = v.seq from v
+             where v.version is not null and l.profile_id = v.profile_id
+             returning ",
+            heard!("l.profile_id")
+        ))
+        .bind(self.places.profile)
+        .bind(self.places.kind)
+        .bind(self.places.title)
+        .bind(self.places.season)
+        .bind(self.places.episode)
+        .bind(self.places.session)
+        .bind(self.op)
+        .bind(self.outcome)
+        .bind(self.position)
+        .bind(self.duration)
+        .bind(self.completed)
+        .bind(self.said_at)
+        .bind(self.age_known)
+        .bind(self.session_epoch)
+        .bind(self.unhide)
+        .bind(self.version)
+        .bind(self.changed_at)
+        .bind(self.seq)
+        .bind(self.active)
+        .bind(self.epoch)
+        .bind(to_time(now_ms))
+        .execute(&mut **tx)
+        .await
+        .map_err(fail)?;
+        Ok(())
+    }
+}
+
 struct PgTx {
     tx: Transaction<'static, Postgres>,
     profile: ProfileId,
@@ -242,6 +538,10 @@ struct PgTx {
 
 #[async_trait]
 impl LibraryTx for PgTx {
+    fn profile(&self) -> ProfileId {
+        self.profile
+    }
+
     async fn next_seq(&mut self) -> Row<u64> {
         let row = sqlx::query(concat!(
             "update profile_library set seq = seq + 1 where profile_id = $1 returning seq, ",
@@ -1163,6 +1463,31 @@ impl LibraryStore for PgLibrary {
             .await
             .map_err(fail)?;
         Ok(Box::new(PgTx { tx, profile }))
+    }
+
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+        let mut tx = self.pool.begin().await.map_err(fail)?;
+        let held = hold(&mut tx, asks).await?;
+        let read = report_facts(&mut tx, asks).await?;
+        if read.len() != asks.len() {
+            return Err(LibraryError::Unavailable);
+        }
+        let mut outcomes = Vec::with_capacity(asks.len());
+        let mut columns = ReportColumns::default();
+        for (ask, (answered, mut facts)) in asks.iter().zip(read) {
+            let held = held.get(&ask.profile).ok_or(LibraryError::Unavailable)?;
+            if let Some(old) = answered {
+                outcomes.push(old);
+                continue;
+            }
+            facts.cleared_ms = held.cleared_ms;
+            let writes = ask.decide(&facts);
+            outcomes.push(writes.outcome);
+            columns.push(ask, writes, held.seq + 1);
+        }
+        columns.write(&mut tx, now_ms).await?;
+        tx.commit().await.map_err(fail)?;
+        Ok(outcomes)
     }
 
     /// One transaction over every table of this store keyed to the profile. The names come from

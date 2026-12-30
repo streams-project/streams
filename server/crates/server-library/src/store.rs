@@ -11,6 +11,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
+use crate::positions::PositionAsk;
 use crate::reads::SettingsView;
 use crate::taste::Taste;
 
@@ -32,6 +33,8 @@ pub type Row<T> = Result<T, LibraryError>;
 /// One open transaction on one profile.
 #[async_trait]
 pub trait LibraryTx: Send {
+    /// Whose library this writes.
+    fn profile(&self) -> ProfileId;
     /// The next change number of this profile.
     async fn next_seq(&mut self) -> Row<u64>;
     /// The answer given to an op id already seen.
@@ -173,6 +176,13 @@ pub trait LibraryRead: Send + Sync {
 pub trait LibraryStore: LibraryRead {
     /// Open the writer of one profile. A second writer waits.
     async fn begin(&self, profile: ProfileId) -> Row<Box<dyn LibraryTx>>;
+    /// Save one position report of each of these profiles, all of them or none, and answer with
+    /// their outcomes in order. An op id seen before gets its old answer. No profile is named
+    /// twice.
+    ///
+    /// # Errors
+    /// The store did not answer, or refused one of them. None is kept then.
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>>;
     /// Remove everything this store holds for a profile: its list and ratings, its positions and
     /// hidden titles, its settings, its taste and viewing signals, its reminders, its read marks,
     /// its refused trailers, its op ids and its change counter.

@@ -10,11 +10,12 @@ use contract::{EpisodeRef, Rating, TitleKey};
 use server_domain::ProfileId;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
-use crate::apply::{progress_change, title_change};
+use crate::apply::{position, progress_change, title_change};
 use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
+use crate::positions::PositionAsk;
 use crate::reads::SettingsView;
 use crate::store::{LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -99,6 +100,9 @@ fn apply_setting(settings: &mut SettingsView, key: SettingKey, value: &str) {
 
 #[async_trait]
 impl LibraryTx for MemoryTx {
+    fn profile(&self) -> ProfileId {
+        self.id
+    }
     async fn next_seq(&mut self) -> Row<u64> {
         self.work.seq += 1;
         Ok(self.work.seq)
@@ -432,6 +436,27 @@ impl LibraryStore for Arc<MemoryLibrary> {
             work: self.with(profile, Clone::clone),
             _writer: writer,
         }))
+    }
+
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+        let mut open = Vec::with_capacity(asks.len());
+        let mut outcomes = Vec::with_capacity(asks.len());
+        for ask in asks {
+            let mut tx = self.begin(ask.profile).await?;
+            outcomes.push(match tx.seen_op(&ask.op_id).await? {
+                Some(old) => old,
+                None => {
+                    let outcome = position(tx.as_mut(), ask).await?;
+                    tx.record_op(&ask.op_id, outcome, now_ms).await?;
+                    outcome
+                }
+            });
+            open.push(tx);
+        }
+        for tx in open {
+            tx.commit().await?;
+        }
+        Ok(outcomes)
     }
 
     /// The whole profile goes: one entry holds its list, ratings, positions, hidden titles,

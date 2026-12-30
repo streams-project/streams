@@ -18,6 +18,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
+use crate::positions::PositionAsk;
 use crate::reads::SettingsView;
 use crate::store::{LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -338,6 +339,16 @@ impl LibraryStore for KeptLibrary {
         }))
     }
 
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+        let writing: Vec<Writing> = asks
+            .iter()
+            .map(|ask| self.writing(ask.profile, &[Part::History]))
+            .collect();
+        let done = self.store.report(asks, now_ms).await;
+        writing.into_iter().for_each(Writing::ended);
+        done
+    }
+
     async fn delete_profile(&self, profile: ProfileId) -> Row<()> {
         let writing = self.writing(profile, &PARTS);
         let done = self.store.delete_profile(profile).await;
@@ -409,6 +420,10 @@ struct KeptTx {
 
 #[async_trait]
 impl LibraryTx for KeptTx {
+    fn profile(&self) -> ProfileId {
+        self.tx.profile()
+    }
+
     async fn next_seq(&mut self) -> Row<u64> {
         self.tx.next_seq().await
     }
