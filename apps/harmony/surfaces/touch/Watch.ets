@@ -1150,7 +1150,7 @@ export struct Watch {
               .fontColor(INK)
           }
           .constraintSize({ minHeight: BAR_BOX })
-          .padding({ start: WATCH_ACTION_PAD_SIDE, end: WATCH_ACTION_PAD_SIDE })
+          .padding({ start: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE), end: LengthMetrics.vp(WATCH_ACTION_PAD_SIDE) })
           .onClick(() => this.openEpisodes())
           .accessibilityGroup(true)
         }
@@ -1218,7 +1218,7 @@ export struct Watch {
                 .fontSize(WATCH_OPTION_TYPE)
                 .fontColor(choice.number === this.season ? BLACK : INK)
                 .constraintSize({ minHeight: BAR_BOX })
-                .padding({ start: WATCH_EPISODE_CARD_GAP, end: WATCH_EPISODE_CARD_GAP })
+                .padding({ start: LengthMetrics.vp(WATCH_EPISODE_CARD_GAP), end: LengthMetrics.vp(WATCH_EPISODE_CARD_GAP) })
                 .backgroundColor(choice.number === this.season ? INK : PLATE)
                 .borderRadius(round(CORNER_BUTTON, BAR_BOX))
                 .onClick(() => this.readEpisodes(choice.number))
