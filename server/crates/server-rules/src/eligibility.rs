@@ -170,7 +170,7 @@ pub fn is_childrens_title(channels: &KidsChannels, item: &CatalogItem) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use server_domain::catalog::{Lgbtq, TitleProfile};
@@ -186,7 +186,7 @@ mod tests {
         }
     }
 
-    fn item(genres: &[&str], keywords: &[&str], adult: bool, flags: u8) -> CatalogItem {
+    pub(crate) fn item(genres: &[&str], keywords: &[&str], adult: bool, flags: u8) -> CatalogItem {
         CatalogItem {
             id: 1,
             title_id: 1,

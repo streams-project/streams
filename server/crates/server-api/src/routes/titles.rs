@@ -96,6 +96,7 @@ fn site_signature(state: &AppState) -> u64 {
     state.config.image_base_art.hash(&mut h);
     state.config.image_size_poster.hash(&mut h);
     state.config.image_size_backdrop.hash(&mut h);
+    state.config.image_sizes_tile.hash(&mut h);
     state.config.image_size_still.hash(&mut h);
     state.config.image_size_logo.hash(&mut h);
     state.config.image_size_avatar.hash(&mut h);

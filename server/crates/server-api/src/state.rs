@@ -177,10 +177,17 @@ impl AppState {
         if let Some(s) = &config.image_size_avatar {
             sizes.avatar = s.clone();
         }
+        if let Some(s) = &config.image_sizes_tile {
+            let sizes_said = s.split(',').map(str::trim);
+            sizes.tile = sizes_said
+                .filter(|size| !size.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
         let images = Images::with_options(
             config.image_base.as_deref(),
             config.image_base_art.as_deref(),
-            sizes,
+            &sizes,
         );
         let brand = config.brand_name.clone();
         let help = config

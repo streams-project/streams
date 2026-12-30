@@ -99,6 +99,8 @@ pub struct ImageSizes {
     pub still: String,
     pub logo: String,
     pub avatar: String,
+    /// The sizes a tile's backdrop is offered in beside its own.
+    pub tile: Vec<String>,
 }
 
 impl Default for ImageSizes {
@@ -110,6 +112,44 @@ impl Default for ImageSizes {
             still: "w300".to_owned(),
             logo: "w500".to_owned(),
             avatar: "w185".to_owned(),
+            tile: vec!["w780".to_owned(), "w500".to_owned()],
+        }
+    }
+}
+
+/// The place pictures of one size are under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Place {
+    /// The address up to the picture's own name.
+    at: String,
+    /// How wide they are, when the size says so.
+    width: Option<u32>,
+}
+
+/// The width a size such as `w500` names.
+fn width_of(size: &str) -> Option<u32> {
+    size.strip_prefix('w')?.parse().ok()
+}
+
+impl Place {
+    /// A size under a base address. A base that ends in a size of its own gives that one up.
+    fn new(base: &str, size: &str) -> Self {
+        let base = base.trim_end_matches('/');
+        let base = match base.rsplit_once('/') {
+            Some((above, last)) if width_of(last).is_some() => above,
+            _ => base,
+        };
+        Self {
+            at: format!("{base}/{size}/"),
+            width: width_of(size),
+        }
+    }
+
+    fn image(&self, role: ImageRole, path: &str) -> Image {
+        Image {
+            role,
+            url: [&self.at, path.trim_start_matches('/')].concat(),
+            width: None,
         }
     }
 }
@@ -117,9 +157,15 @@ impl Default for ImageSizes {
 /// Where images come from. Each deployment sets its own host; with none, images are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Images {
-    base: Option<String>,
-    art_base: Option<String>,
-    sizes: ImageSizes,
+    poster: Option<Place>,
+    art: Option<Place>,
+    backdrop: Option<Place>,
+    still: Option<Place>,
+    logo: Option<Place>,
+    avatar: Option<Place>,
+    other: Option<Place>,
+    /// Where a tile's backdrop is narrower than the full one.
+    narrower: Vec<Place>,
 }
 
 impl Images {
@@ -127,87 +173,59 @@ impl Images {
     /// tile poster w342, art w1280, backdrop w1280, still w300, logo w500, avatar w185 (R3.4).
     #[must_use]
     pub fn new(base: Option<&str>) -> Self {
-        Self::with_options(base, None, ImageSizes::default())
+        Self::with_options(base, None, &ImageSizes::default())
     }
 
     /// Images under a base address, with an optional separate address for art (`ImageRole::Art`).
     #[must_use]
     pub fn with_art_base(base: Option<&str>, art_base: Option<&str>) -> Self {
-        Self::with_options(base, art_base, ImageSizes::default())
+        Self::with_options(base, art_base, &ImageSizes::default())
     }
 
     /// Images under a base address, with optional separate art address and custom role sizes.
     #[must_use]
-    pub fn with_options(base: Option<&str>, art_base: Option<&str>, sizes: ImageSizes) -> Self {
-        let base = base.map(|text| text.trim_end_matches('/').to_owned());
-        let art_base = art_base
-            .map(|text| text.trim_end_matches('/').to_owned())
-            .or_else(|| {
-                base.as_ref().map(|b| {
-                    if let Some(idx) = b.rfind("/w") {
-                        let after_w = &b[idx + 2..];
-                        if after_w.chars().all(|c| c.is_ascii_digit()) && !after_w.is_empty() {
-                            format!("{}{}", &b[..idx + 1], sizes.art)
-                        } else {
-                            format!("{b}/{}", sizes.art)
-                        }
-                    } else {
-                        format!("{b}/{}", sizes.art)
-                    }
-                })
-            });
+    pub fn with_options(base: Option<&str>, art_base: Option<&str>, sizes: &ImageSizes) -> Self {
+        let under = |size: &str| base.map(|base| Place::new(base, size));
+        let backdrop = under(&sizes.backdrop);
+        let full = backdrop.as_ref().and_then(|place| place.width);
         Self {
-            base,
-            art_base,
-            sizes,
-        }
-    }
-
-    /// Look up the configured size for an image role.
-    #[must_use]
-    pub fn size_for(&self, role: ImageRole) -> &str {
-        match role {
-            ImageRole::Poster => &self.sizes.poster,
-            ImageRole::Art => &self.sizes.art,
-            ImageRole::Backdrop => &self.sizes.backdrop,
-            ImageRole::Still => &self.sizes.still,
-            ImageRole::Logo => &self.sizes.logo,
-            ImageRole::Avatar => &self.sizes.avatar,
-            _ => "w780",
+            poster: under(&sizes.poster),
+            // An address given for art alone is used as it stands.
+            art: art_base.map_or_else(
+                || under(&sizes.art),
+                |base| {
+                    Some(Place {
+                        at: format!("{}/", base.trim_end_matches('/')),
+                        width: None,
+                    })
+                },
+            ),
+            still: under(&sizes.still),
+            logo: under(&sizes.logo),
+            avatar: under(&sizes.avatar),
+            other: under("w780"),
+            narrower: sizes
+                .tile
+                .iter()
+                .filter_map(|size| under(size))
+                .filter(|place| place.width.is_some() && place.width < full)
+                .collect(),
+            backdrop,
         }
     }
 
     fn image(&self, role: ImageRole, path: Option<&str>) -> Option<Image> {
-        let path = path.filter(|p| !p.is_empty())?;
-        let slash = if path.starts_with('/') { "" } else { "/" };
-
-        if role == ImageRole::Art && self.art_base.is_some() {
-            let base = self.art_base.as_deref().unwrap();
-            return Some(Image {
-                role,
-                url: format!("{base}{slash}{path}"),
-                width: None,
-            });
-        }
-
-        let base = self.base.as_deref()?;
-        let size = self.size_for(role);
-        let url = if let Some(idx) = base.rfind("/w") {
-            let after_w = &base[idx + 2..];
-            if after_w.chars().all(|c| c.is_ascii_digit()) && !after_w.is_empty() {
-                format!("{}{size}{slash}{path}", &base[..idx + 1])
-            } else {
-                format!("{base}/{size}{slash}{path}")
-            }
-        } else {
-            format!("{base}/{size}{slash}{path}")
+        let path = path.filter(|path| !path.is_empty())?;
+        let place = match role {
+            ImageRole::Poster => &self.poster,
+            ImageRole::Art => &self.art,
+            ImageRole::Backdrop => &self.backdrop,
+            ImageRole::Still => &self.still,
+            ImageRole::Logo => &self.logo,
+            ImageRole::Avatar => &self.avatar,
+            _ => &self.other,
         };
-
-        Some(Image {
-            role,
-            url,
-            width: None,
-        })
+        Some(place.as_ref()?.image(role, path))
     }
 
     /// The picture of one episode, if it has one.
@@ -236,6 +254,26 @@ impl Images {
         .into_iter()
         .flatten()
         .collect()
+    }
+
+    /// The pictures of a tile. A tile is drawn at many sizes, so its backdrop is offered in
+    /// several widths. The full one stays first, for a client that takes the first of a role.
+    fn of_tile(&self, item: &CatalogItem) -> Vec<Image> {
+        let mut images = self.of_title(item);
+        let role = ImageRole::Backdrop;
+        if self.narrower.is_empty() {
+            return images;
+        }
+        if let Some(full) = images.iter_mut().find(|image| image.role == role)
+            && let Some(path) = item.backdrop_path.as_deref()
+        {
+            full.width = self.backdrop.as_ref().and_then(|place| place.width);
+            images.extend(self.narrower.iter().map(|place| Image {
+                width: place.width,
+                ..place.image(role, path)
+            }));
+        }
+        images
     }
 }
 
@@ -267,7 +305,7 @@ impl SafeTile {
         Some(Self(Tile {
             title: title_key(item)?,
             name: item.title.to_string(),
-            images: images.of_title(item),
+            images: images.of_tile(item),
             badges: extras.badges,
             tags: extras.tags,
             episode: extras.episode,
@@ -623,6 +661,45 @@ mod tests {
         let images = Images::new(Some("https://images.example/t"));
         let art = images.image(ImageRole::Art, Some("/art.jpg")).unwrap();
         assert_eq!(art.url, "https://images.example/t/w1280/art.jpg");
+    }
+
+    #[test]
+    fn a_tile_offers_its_backdrop_in_several_widths_and_the_full_one_first() {
+        let item = CatalogItem {
+            backdrop_path: Some("/b.jpg".into()),
+            poster_path: Some("/p.jpg".into()),
+            ..crate::eligibility::tests::item(&[], &[], false, 0)
+        };
+        let of = |sizes: &ImageSizes| {
+            let images = Images::with_options(Some("https://images.example/t"), None, sizes);
+            let tile = images.of_tile(&item).into_iter();
+            tile.filter(|image| image.role == ImageRole::Backdrop)
+                .map(|image| (image.width, image.url))
+                .collect::<Vec<_>>()
+        };
+        let at = |size: &str| format!("https://images.example/t/{size}/b.jpg");
+        assert_eq!(
+            of(&ImageSizes::default()),
+            [
+                (Some(1280), at("w1280")),
+                (Some(780), at("w780")),
+                (Some(500), at("w500")),
+            ]
+        );
+        let narrow = ImageSizes {
+            backdrop: String::from("w780"),
+            ..ImageSizes::default()
+        };
+        assert_eq!(
+            of(&narrow),
+            [(Some(780), at("w780")), (Some(500), at("w500"))]
+        );
+        let one = ImageSizes {
+            tile: Vec::new(),
+            ..ImageSizes::default()
+        };
+        assert_eq!(of(&one), [(None, at("w1280"))]);
+        assert!(Images::new(None).of_tile(&item).is_empty());
     }
 
     #[test]
