@@ -116,7 +116,7 @@ impl KeptLibrary {
         let share = |parts: u64| bytes / 17 * parts;
         Self {
             store,
-            epochs: Arc::new(Epochs::default()),
+            epochs: Arc::new(Epochs::new(server_accounts::ticks)),
             list: kept(share(2), weigh_rows),
             rated: kept(share(2), weigh_rows),
             recent: kept(share(7), weigh_rows),

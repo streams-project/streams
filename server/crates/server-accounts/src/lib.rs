@@ -27,7 +27,7 @@ pub use hybrid_token::{
     HybridTokenError, KeyRing, MemoryRevocationSyncSource, PgRevocationSyncSource, RevocationCache,
     RevocationSignal, RevocationState, RevocationSyncSource,
 };
-pub use kept::KeptAccounts;
+pub use kept::{KeptAccounts, ticks};
 pub use memory::MemoryStore;
 pub use pin::{
     BcryptError, BcryptLimiter, DEFAULT_BCRYPT_PERMITS, configure_bcrypt, shared_bcrypt_limiter,

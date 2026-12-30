@@ -6,7 +6,7 @@
 
 use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const PLACES: usize = 1 << 14;
 
@@ -17,7 +17,7 @@ const UNSURE: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 struct Place {
     epoch: AtomicU64,
-    /// Milliseconds after the start of the table. Zero is open.
+    /// A reading of the table's clock. Zero is open.
     shut_until: AtomicU64,
 }
 
@@ -30,29 +30,26 @@ pub struct Epochs {
     any: AtomicU64,
     /// Off while this server cannot hear what another one writes.
     listening: AtomicBool,
-    started: Instant,
+    /// Milliseconds on a clock that never goes back.
+    ticks: fn() -> u64,
 }
 
-impl Default for Epochs {
-    fn default() -> Self {
+impl Epochs {
+    /// `ticks` reads milliseconds off a clock that never goes back.
+    #[must_use]
+    pub fn new(ticks: fn() -> u64) -> Self {
         Self {
             hasher: RandomState::new(),
             places: (0..PLACES).map(|_| Place::default()).collect(),
             any: AtomicU64::new(1),
             listening: AtomicBool::new(true),
-            started: Instant::now(),
+            ticks,
         }
     }
-}
 
-impl Epochs {
     fn place(&self, of: &impl Hash) -> &Place {
         let at = usize::try_from(self.hasher.hash_one(of) % PLACES as u64).unwrap_or(0);
         &self.places[at]
-    }
-
-    fn now(&self) -> u64 {
-        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     /// The epoch to read a row under, or none when nothing read now may be kept. Take it before
@@ -61,7 +58,7 @@ impl Epochs {
     pub fn now_of(&self, of: &impl Hash) -> Option<u64> {
         let place = self.place(of);
         let shut = place.shut_until.load(Ordering::Acquire);
-        let open = self.listening.load(Ordering::Acquire) && (shut == 0 || shut <= self.now());
+        let open = self.listening.load(Ordering::Acquire) && (shut == 0 || shut <= (self.ticks)());
         open.then(|| place.epoch.load(Ordering::Acquire))
     }
 
@@ -80,9 +77,8 @@ impl Epochs {
 
     /// A write to this one began and its end was not seen.
     pub fn unsure(&self, of: &impl Hash) {
-        let until = self
-            .now()
-            .saturating_add(u64::try_from(UNSURE.as_millis()).unwrap_or(u64::MAX));
+        let unsure = u64::try_from(UNSURE.as_millis()).unwrap_or(u64::MAX);
+        let until = (self.ticks)().saturating_add(unsure);
         self.place(of).shut_until.fetch_max(until, Ordering::AcqRel);
         self.wrote(of);
     }
@@ -114,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_write_makes_the_copies_of_one_person_stale() {
-        let epochs = Epochs::default();
+        let epochs = Epochs::new(|| 0);
         let (before, other) = (epochs.now_of(&1), epochs.now_of(&2));
         epochs.wrote(&1);
         assert_ne!(epochs.now_of(&1), before);
@@ -123,15 +119,20 @@ mod tests {
     }
 
     #[test]
-    fn a_write_whose_end_was_not_seen_keeps_nothing() {
-        let epochs = Epochs::default();
+    fn a_write_whose_end_was_not_seen_keeps_nothing_for_a_minute() {
+        static NOW: AtomicU64 = AtomicU64::new(5);
+        let epochs = Epochs::new(|| NOW.load(Ordering::Relaxed));
         epochs.unsure(&1);
         assert_eq!(epochs.now_of(&1), None);
+        NOW.store(60_004, Ordering::Relaxed);
+        assert_eq!(epochs.now_of(&1), None);
+        NOW.store(60_005, Ordering::Relaxed);
+        assert!(epochs.now_of(&1).is_some());
     }
 
     #[test]
     fn nothing_is_kept_while_the_other_servers_are_not_heard() {
-        let epochs = Epochs::default();
+        let epochs = Epochs::new(|| 0);
         let before = epochs.now_of(&1);
         epochs.listen(false);
         assert_eq!(epochs.now_of(&1), None);

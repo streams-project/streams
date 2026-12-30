@@ -5,8 +5,8 @@
 //! signed out, a profile's limits or a moved profile hold from the next request on, as they did
 //! when every request read them. How long a token still lasts is judged by the door each time.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use moka::sync::Cache;
@@ -44,6 +44,13 @@ pub struct KeptAccounts {
     profiles: Cache<ProfileId, (ReadUnder, Profile)>,
 }
 
+/// Milliseconds since this server first asked, on a clock that never goes back.
+#[must_use]
+pub fn ticks() -> u64 {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    u64::try_from(STARTED.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
 impl std::fmt::Debug for KeptAccounts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("KeptAccounts")
@@ -56,7 +63,7 @@ impl KeptAccounts {
     pub fn new(store: Arc<dyn AccountStore>) -> Self {
         Self {
             store,
-            epochs: Epochs::default(),
+            epochs: Epochs::new(ticks),
             sessions: Cache::builder()
                 .max_capacity(KEPT)
                 .time_to_live(KEPT_AT_MOST)
