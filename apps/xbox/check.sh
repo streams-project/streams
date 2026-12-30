@@ -154,6 +154,15 @@ $cxx $flags -I "$contract" -I apps/xbox/wire apps/xbox/wire/proto_reader.cpp \
 "$out/proto" platform/contract-proto/fixtures/2026-12-05 "$fixtures"
 
 echo
+echo "== the C++20 scene layer and shared parts: primitives, RTL, icons, zero-alloc reuse"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/scene_test.cpp -o "$out/scene"
+"$out/scene"
+
+echo
 echo "== the core boundary, against a real static library built for $host"
 CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --target "$host"
 $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/smoke_test.cpp \
@@ -161,4 +170,4 @@ $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/sm
 "$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
-echo "all sixteen held. No test here touches an Xbox, WinRT, a screen or a controller."
+echo "all seventeen held. No test here touches an Xbox, WinRT, a screen or a controller."

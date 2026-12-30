@@ -6,15 +6,12 @@ television: this is a **remote** surface. The core is native code here.
 Every measured figure below comes from the Netflix reference folder in the project's notes, which
 sits outside this repository; paths like `netflix-reference/tv/...` are inside that folder.
 
-Status: no app, and one native route left standing. This folder holds a README, a `.gitignore`,
-`host/` (the C++ side of the core boundary, with a test that drives it) and `surfaces/remote/` (the
-input grammar, the drawing numbers, the reading of the contract into pages, notifications, search,
-help, settings, gate, and the player, and all ten key maps -- a page of rows, a title's own three
-pages, notifications, search with its seven-across letter grid, the profile gate with its editor and
-adder, the door, get help and the help centre, settings, the player with its `TimeWindow` skip marks
-and track lists, and the shared QWERTY keyboard -- each with a test). Nothing draws
-a screen, because drawing needs a Windows machine and this is not one. What does not need Windows is written and run here: every test runs on a
-developer's own machine with no Xbox, with `./apps/xbox/check.sh`.
+Status: `host/` (the C++ side of the core boundary, with a test that drives it), `surfaces/remote/`
+(the input grammar, the drawing numbers, the reading of the contract into pages, notifications,
+search, help, settings, gate, and the player, and all ten key maps -- each with a test), and
+`scene/` (the platform-free C++20 draw-command layer and shared TV parts, built in progress toward
+full screen coverage and a thin Windows Direct2D/DirectWrite painter). Every test that does not
+need Windows runs on a developer's own machine with `./apps/xbox/check.sh`.
 
 The C++ contract that earlier versions of this file called the blocker is not one any more.
 `platform/contract/generated/types/Contract.hpp` is generated and this surface reads it directly, so

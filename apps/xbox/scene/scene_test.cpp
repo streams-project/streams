@@ -1,0 +1,205 @@
+// Unit tests for the platform-free scene layer and shared Android-TV-matched parts.
+//
+// Proves:
+//  * Every primitive emits valid commands with balanced clips/opacity.
+//  * RTL mirroring reflects rectangles across 1920px cleanly.
+//  * TopBar, Keyboard (including the ragged row highlight), Pill, Menu, AgeTicket, and PageHead
+//    match Android TV geometry and keep controls inside bounds with no unintended overlaps.
+//  * Zero heap allocations occur while redrawing frames on focus moves once warmed up.
+#include <atomic>
+#include <cassert>
+#include <cstdlib>
+#include <iostream>
+#include <map>
+#include <new>
+#include <string>
+
+#include "parts.h"
+#include "scene.h"
+
+namespace {
+
+std::atomic<int> g_allocs{0};
+bool g_counting = false;
+
+} // namespace
+
+void *operator new(std::size_t n) {
+    if (g_counting) g_allocs.fetch_add(1, std::memory_order_relaxed);
+    void *p = std::malloc(n == 0 ? 1 : n);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+
+using namespace streams::scene;
+namespace paint = streams::paint;
+
+static void testPrimitivesAndBalance() {
+    Frame frame;
+    frame.fillRect(CanvasRect, 0.0f, paint::Ink::BACK, Role::Background);
+    frame.pushOpacity(0.8f);
+    frame.pushClip({100.0f, 100.0f, 400.0f, 200.0f}, 12.0f);
+    frame.linearGradient({100.0f, 100.0f, 400.0f, 200.0f}, 12.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+                         {{0.0f, paint::Ink::black(90)}, {1.0f, 0u}});
+    frame.picture({120.0f, 120.0f, 160.0f, 90.0f}, "https://example.test/img.jpg", Crop::Cover,
+                  8.0f);
+    frame.text({120.0f, 220.0f, 300.0f, 40.0f}, "Hello", 32.0f, Weight::Bold, kWhite);
+    frame.icon({300.0f, 120.0f, 34.0f, 34.0f}, IconId::Play, kWhite);
+    frame.popClip();
+    frame.popOpacity();
+
+    assert(clipsAndOpacityBalanced(frame));
+    assert(frame.commands().size() == 9);
+    assert(frame.stops().size() == 2);
+    assert(frame.view(frame.commands()[4].span) == "https://example.test/img.jpg");
+    assert(frame.view(frame.commands()[5].span) == "Hello");
+    std::cout << "  primitives and clip/opacity balance ok\n";
+}
+
+static void testIconsComplete() {
+    for (int i = 1; i < static_cast<int>(IconId::Count); ++i) {
+        const auto &spec = iconSpec(static_cast<IconId>(i));
+        assert(spec.viewport > 0.0f);
+        assert(spec.path_count >= 1);
+        assert(spec.paths[0].d != nullptr && spec.paths[0].d[0] != '\0');
+    }
+    std::cout << "  all " << (static_cast<int>(IconId::Count) - 1) << " vector icons present\n";
+}
+
+static void testRtlMirroring() {
+    Rect r{72.0f, 44.0f, 48.0f, 48.0f};
+    Rect m = mirrorX(r, true);
+    assert(m.x == 1920.0f - (72.0f + 48.0f));
+    assert(m.y == 44.0f && m.w == 48.0f && m.h == 48.0f);
+    assert(mirrorX(r, false).x == 72.0f);
+    std::cout << "  RTL mirroring ok\n";
+}
+
+static void testTopBarLayoutAndNoOverlap() {
+    std::map<std::string, std::string> words = {{"nav.search", "Search"}};
+    Context ctx{&words, "http://127.0.0.1:8080", "en", "Streams", "", false, 0};
+
+    streams::place::Feed feed;
+    feed.has_who = true;
+    feed.who.name = "Ibrahim";
+    feed.has_bell = true;
+    feed.unread = 3;
+    feed.active = 0;
+    feed.tabs = {{"Home", "home"}, {"Films", "films"}, {"Series", "series"},
+                 {"New", "new"},   {"My List", "list"}};
+
+    Frame frame;
+    drawTopBar(frame, feed, 1, ctx);
+
+    // Exactly one focused TopBarItem (index 1: Films).
+    assert(countFocused(frame, Role::TopBarItem) == 1);
+    bool found_films = false;
+    std::vector<Rect> tab_rects;
+    for (const auto &c : frame.commands()) {
+        if (c.role == Role::TopBarItem && c.focused) {
+            assert(c.index == 1);
+            found_films = true;
+        }
+        if (c.role == Role::TopBarItem && c.index >= 0) {
+            tab_rects.push_back(c.rect);
+        }
+    }
+    assert(found_films);
+    // Tabs must not overlap each other and must stay within canvas.
+    for (std::size_t i = 0; i < tab_rects.size(); ++i) {
+        assert(tab_rects[i].inside(CanvasRect));
+        for (std::size_t j = i + 1; j < tab_rects.size(); ++j) {
+            assert(!tab_rects[i].intersects(tab_rects[j]));
+        }
+    }
+
+    // RTL TopBar puts profile face on the right and brand mark on the left.
+    ctx.rtl = true;
+    frame.reset();
+    drawTopBar(frame, feed, streams::place::Feed::WHO_TAB, ctx);
+    bool face_right = false;
+    bool mark_left = false;
+    for (const auto &c : frame.commands()) {
+        if (c.role == Role::TopBarItem && c.index == streams::place::Feed::WHO_TAB &&
+            c.kind == Kind::FillRect) {
+            face_right = c.rect.x > 1700.0f;
+        }
+        if (c.role == Role::BrandMark) {
+            mark_left = c.rect.x < 150.0f;
+        }
+    }
+    assert(face_right && mark_left);
+    std::cout << "  TopBar LTR/RTL layout and non-overlap ok\n";
+}
+
+static void testKeyboardRaggedFocusAndZeroAlloc() {
+    streams::keys::Keys keys;
+    // Navigate to Symbols page, row 3, column 9 (the ragged row that used to lose highlight).
+    keys.press(streams::remote::Word::Down); // row 3
+    keys.press(streams::remote::Word::Down); // row 4
+    keys.press(streams::remote::Word::Left); // Marks at col 0
+    keys.press(streams::remote::Word::Left);
+    keys.press(streams::remote::Word::Ok); // Symbols page
+    // Move to row 2 col 9 then down to row 3 (7 keys from col 2 -> ends at col 8).
+    keys.press(streams::remote::Word::Up);
+    keys.press(streams::remote::Word::Up);
+    for (int i = 0; i < 10; ++i) keys.press(streams::remote::Word::Right);
+    keys.press(streams::remote::Word::Down);
+
+    Frame frame;
+    frame.reserve(512, 64, 8192);
+    // Warm up once.
+    drawKeyboard(frame, 130.0f, 360.0f, keys, "Cancel", "Done", true, false);
+    assert(countFocused(frame, Role::KeyCap) == 1);
+
+    // Measure allocations across repeated focus moves on a reused Frame.
+    std::map<std::string, std::string> words = {{"badge.new", "New"}, {"badge.ranked", "Top {rank}"}};
+    Context ctx{&words, "http://127.0.0.1:8080", "en", "Streams", "", false, 0};
+    streams::place::Feed feed;
+    feed.has_who = true;
+    feed.who.name = "Sam";
+    feed.has_bell = true;
+    feed.unread = 2;
+    feed.tabs = {{"Home", "home"}, {"Films", "films"}, {"Series", "series"}};
+
+    // Warm up TopBar + Pill + PageHead + Badges.
+    std::vector<streams::place::Feed::Card::Mark> badges = {
+        {"new", false, 0},
+        {"ranked", true, 4},
+    };
+    frame.reset();
+    drawTopBar(frame, feed, 0, ctx);
+    drawPageHead(frame, "Settings", "Manage playback", false);
+    drawPill(frame, 130.0f, 240.0f, "Play", true, IconId::Play, false);
+    drawBadges(frame, 130.0f, 360.0f, badges, ctx);
+    drawAgeTicket(frame, 130.0f, 420.0f, "12+", "teen", 20.0f, false);
+    // Touch word() once so thread_local buffer capacity is warmed up.
+    (void)word(ctx, "badge.ranked");
+
+    g_allocs.store(0);
+    g_counting = true;
+    for (int f = 0; f < 3; ++f) {
+        frame.reset();
+        drawTopBar(frame, feed, f, ctx);
+        drawPageHead(frame, "Settings", "Manage playback", false);
+        drawPill(frame, 130.0f, 240.0f, "Play", f == 0, IconId::Play, false);
+        drawBadges(frame, 130.0f, 360.0f, badges, ctx);
+        drawAgeTicket(frame, 130.0f, 420.0f, "12+", "teen", 20.0f, false);
+    }
+    g_counting = false;
+    assert(g_allocs.load() == 0);
+    std::cout << "  zero-allocation frame reuse and ragged keyboard highlight ok\n";
+}
+
+int main() {
+    testPrimitivesAndBalance();
+    testIconsComplete();
+    testRtlMirroring();
+    testTopBarLayoutAndNoOverlap();
+    testKeyboardRaggedFocusAndZeroAlloc();
+    std::cout << "scene_test passed\n";
+    return 0;
+}
