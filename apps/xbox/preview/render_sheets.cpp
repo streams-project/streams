@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../scene/door_scene.h"
+#include "../scene/gate_scene.h"
 #include "../scene/parts.h"
 #include "../scene/scene.h"
 #include "mac_painter.h"
@@ -140,6 +141,30 @@ int main(int argc, char **argv) {
         buildSignInScene(frame, {&si, {}, {}}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "02b-door-signin-remote", "",
                        "02b · Door — Sign In (Remote Keyboard)");
+    }
+
+    // 4. Profile Gate — Chooser
+    {
+        std::vector<streams::gate::Person> people = {
+            {"p1", "Test", "", false, false, "en", true, ""},
+            {"p2", "Kids", "", true, false, "en", false, ""},
+        };
+        streams::gate::FeatureItem feat;
+        feat.key = "mv:1";
+        feat.name = "Norric Orchcot";
+        streams::gate::Gate gate(people, 5, 4, false);
+        frame.reset();
+        buildGateScene(frame, {&gate, &feat, "Crime"}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "03-gate-chooser", "gtv-03-profiles.png",
+                       "03 · Profile Gate — Chooser");
+
+        // Sub-states: Edit Menu & PIN panel & Add Profile
+        gate.press(streams::remote::Word::Left);
+        gate.press(streams::remote::Word::Ok);
+        frame.reset();
+        buildGateScene(frame, {&gate, nullptr, {}}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "03b-gate-edit", "",
+                       "03b · Profile Gate — Edit Profile");
     }
 
     return 0;

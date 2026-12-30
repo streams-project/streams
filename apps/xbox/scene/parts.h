@@ -84,6 +84,14 @@ void drawFacts(Frame &frame, float logical_x, float logical_y, float max_w,
                const std::string_view *facts, std::size_t count, std::string_view age_label,
                std::string_view age_tone, const Context &ctx);
 
+// Draws the 4-column ticked language grid (`parts/TickGrid.kt`: 8 lines/col, x={212,612,1015,1425}).
+void drawTickGrid(Frame &frame, const std::vector<std::string_view> &labels, int ticked, int focus,
+                  bool rtl);
+
+// Draws a low left pill for Done / Cancel (`profiles/EditSteps.kt`: SUB_EDGE, 224x61).
+void drawLowPill(Frame &frame, float logical_y, std::string_view label, bool focused, bool rtl,
+                 std::int32_t index = -1);
+
 } // namespace streams::scene
 
 #endif // STREAMS_XBOX_SCENE_PARTS_H

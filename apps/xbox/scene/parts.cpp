@@ -465,4 +465,42 @@ void drawFacts(Frame &frame, float logical_x, float logical_y, float max_w,
     }
 }
 
+void drawTickGrid(Frame &frame, const std::vector<std::string_view> &labels, int ticked, int focus,
+                  bool rtl) {
+    constexpr int kLines = 8;
+    constexpr float kColX[4] = {212.0f, 612.0f, 1015.0f, 1425.0f};
+    constexpr float kFirstMiddle = 293.0f;
+    constexpr float kLineStep = 75.0f;
+
+    for (int i = 0; i < static_cast<int>(labels.size()); ++i) {
+        int col = std::min(i / kLines, 3);
+        int row = i % kLines;
+        float x = kColX[col] - 90.0f;
+        float y = kFirstMiddle + static_cast<float>(row) * kLineStep - 31.0f;
+        bool on = (i == focus);
+        std::uint32_t fg = on ? paint::Ink::BACK : kWhite;
+        Rect pill = mirrorX({x, y, 390.0f, 63.0f}, rtl);
+        if (on) {
+            frame.fillRect(pill, 31.5f, kWhite, Role::MenuItem, i, true);
+        }
+        if (i == ticked) {
+            Rect ir = mirrorX({x + 32.0f, y + (63.0f - 34.0f) * 0.5f, 34.0f, 34.0f}, rtl);
+            frame.icon(ir, IconId::Check, fg, false, Role::Icon, i);
+        }
+        Rect tr = mirrorX({x + 90.0f, y, 276.0f, 63.0f}, rtl);
+        frame.text(tr, labels[static_cast<std::size_t>(i)], 30.0f,
+                   on ? Weight::Bold : Weight::Normal, fg, 1, Align::Start, VAlign::Center, true,
+                   rtl, on ? Role::None : Role::MenuItem, i, false);
+    }
+}
+
+void drawLowPill(Frame &frame, float logical_y, std::string_view label, bool focused, bool rtl,
+                 std::int32_t index) {
+    if (label.empty()) return;
+    Rect r = mirrorX({static_cast<float>(paint::Corner::SUB_EDGE), logical_y, 224.0f, 61.0f}, rtl);
+    frame.fillRect(r, 30.5f, focused ? kWhite : paint::Ink::white(16), Role::Pill, index, focused);
+    frame.text(r, label, 30.0f, Weight::Bold, focused ? paint::Ink::BACK : kWhite, 1, Align::Center,
+               VAlign::Center, true, rtl);
+}
+
 } // namespace streams::scene

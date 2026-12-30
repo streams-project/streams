@@ -172,6 +172,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     apps/xbox/scene/door_scene_test.cpp -o "$out/door_scene"
 "$out/door_scene"
 
+echo
+echo "== profile gate scenes: chooser, PIN panel, editor (menu/name/icon/language/lock), adder"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/gate_scene_test.cpp -o "$out/gate_scene"
+"$out/gate_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
