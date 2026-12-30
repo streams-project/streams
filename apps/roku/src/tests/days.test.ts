@@ -48,4 +48,40 @@ describe("calendar days in viewer words", () => {
     expect(momentWords(-5, "en", "latn", true)).toBe("");
     expect(momentWords(1798000000000, "en", "latn", true)).toBe("23 December 2026");
   });
+
+  it("needs nothing from the device: a Roku may have no Intl, and every date was then empty", () => {
+    const held = globalThis as { Intl?: unknown };
+    const intl = held.Intl;
+    delete held.Intl;
+    try {
+      const wanted: Record<string, [string, string]> = {
+        ar: ["٢٩ ديسمبر ٢٠٢٦", "١٤ يناير"],
+        de: ["29. Dezember 2026", "14. Januar"],
+        en: ["29 December 2026", "14 January"],
+        es: ["29 de diciembre de 2026", "14 de enero"],
+        fa: ["۲۹ دسامبر ۲۰۲۶", "۱۴ ژانویه"],
+        fr: ["29 décembre 2026", "14 janvier"],
+        he: ["29 בדצמבר 2026", "14 בינואר"],
+        hi: ["29 दिसंबर 2026", "14 जनवरी"],
+        it: ["29 dicembre 2026", "14 gennaio"],
+        ja: ["2026年12月29日", "1月14日"],
+        ko: ["2026년 12월 29일", "1월 14일"],
+        nl: ["29 december 2026", "14 januari"],
+        pl: ["29 grudnia 2026", "14 stycznia"],
+        pt: ["29 de dezembro de 2026", "14 de janeiro"],
+        ru: ["29 декабря 2026 г.", "14 января"],
+        sv: ["29 december 2026", "14 januari"],
+        tr: ["29 Aralık 2026", "14 Ocak"],
+        zh: ["2026年12月29日", "1月14日"],
+      };
+      const today = { year: 2026, month: 12, day: 29 };
+      for (const [lang, [full, coming]] of Object.entries(wanted)) {
+        expect(dayWords("2026-12-29", lang)).toBe(full);
+        expect(comingDayWords("2027-01-14", lang, undefined, today)).toBe(coming);
+      }
+      expect(momentWords(1798000000000, "en", "latn", true)).toBe("23 December 2026");
+    } finally {
+      held.Intl = intl;
+    }
+  });
 });
