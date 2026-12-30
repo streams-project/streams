@@ -722,14 +722,13 @@ export struct DownloadsScreen {
 
       if (this.editing) {
         this.deleteBar()
-      } else if (this.seen.nav.length > 0) {
+      } else if (this.seen.nav.length > 0 && this.sheetItem() === null) {
         BarAtFoot({
           items: phoneBar(this.shell, this.seen, 'mine', null),
           seen: this.seen,
           pictures: this.pictures,
           bottomInset: this.bottomInset,
         })
-          .accessibilityLevel(this.sheetItem() === null ? 'auto' : SKIP_ALL)
       }
 
       if (this.sheetItem() !== null) {
