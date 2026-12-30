@@ -1,5 +1,5 @@
 // Host-side tests for the device adapters.
-import { GivenLaunch, NoLaunch, NoPlayer, ServerPictures, StandingStore } from "../adapters";
+import { GivenLaunch, NoLaunch, NoPlayer, RegistryStore, ServerPictures, StandingStore } from "../adapters";
 import { serverFrom } from "../door";
 import { RokuNetwork } from "../adapters-network";
 import type { BinaryRequest, ReadFetch, StartBinaryTask } from "../adapters-network";
@@ -269,6 +269,39 @@ describe("what this app keeps", () => {
     expect(store.get("constructor")).toBeNull();
     expect(store.get("toString")).toBeNull();
     expect(serverFrom({}, store.get("toString")).from).toBe("none");
+  });
+
+  it("skips redundant firmware registry writes and flushes when the stored value is unchanged", () => {
+    const backing: Record<string, string> = { "app:server": "https://streams.example" };
+    let writes = 0;
+    let flushes = 0;
+    const store = new RegistryStore({
+      create: () => ({
+        read: (key) => backing[key] ?? null,
+        write: (key, value) => {
+          writes += 1;
+          backing[key] = value;
+          return true;
+        },
+        delete: (key) => {
+          delete backing[key];
+          return true;
+        },
+      }),
+      flush: () => {
+        flushes += 1;
+        return true;
+      },
+    });
+    store.put("app:server", "https://streams.example");
+    expect(writes).toBe(0);
+    expect(flushes).toBe(0);
+    store.put("app:server", "https://other.example");
+    expect(writes).toBe(1);
+    expect(flushes).toBe(1);
+    store.put("app:server", "https://other.example");
+    expect(writes).toBe(1);
+    expect(flushes).toBe(1);
   });
 });
 
