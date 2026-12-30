@@ -559,6 +559,24 @@ constexpr int FACT_STEP = 118;
 
 } // namespace Help
 
+// Full-width notification cards (`NoticesView.java`, `Notices.swift`, Roku `NOTIFICATIONS_LAYOUT`):
+// heading only (no unread-count subtitle), rounded 1660x261 cards with full-card 3 px white focus.
+namespace Notifications {
+
+constexpr int HEADING_Y = 74;
+constexpr int FIRST_Y = 203;
+constexpr int CARD_X = Corner::SUB_EDGE;
+constexpr int CARD_WIDE = Ref::W - 2 * Corner::SUB_EDGE;
+constexpr int STILL_WIDE = 459;
+constexpr int STILL_HIGH = 261;
+constexpr int GAP = 25;
+constexpr int STEP = STILL_HIGH + GAP;
+constexpr int WORDS_AT = STILL_WIDE + GAP;
+constexpr int WORDS_WIDE = CARD_WIDE - WORDS_AT - GAP;
+constexpr int EDGE = 3;
+
+} // namespace Notifications
+
 // Maturity rating ticket tones (`AgeInk.kt` / Roku `AGE_INK`). Each pair meets >= 4.5:1 contrast.
 namespace AgeInk {
 

@@ -403,6 +403,13 @@ int main(int argc, char **argv) {
                paint::Help::PANE_Y == 136 && paint::Help::PANE_WIDE == 1040 &&
                paint::Help::FACT_HEAD_TO_VALUE == 48 && paint::Help::FACT_STEP == 118,
            "Get Help rail and stacked fact gaps match Android TV and the unified TV spec");
+        ok(paint::Notifications::HEADING_Y == 74 && paint::Notifications::FIRST_Y == 203 &&
+               paint::Notifications::CARD_X == 130 && paint::Notifications::CARD_WIDE == 1660 &&
+               paint::Notifications::STILL_WIDE == 459 && paint::Notifications::STILL_HIGH == 261 &&
+               paint::Notifications::GAP == 25 && paint::Notifications::STEP == 286 &&
+               paint::Notifications::WORDS_AT == 484 && paint::Notifications::WORDS_WIDE == 1151 &&
+               paint::Notifications::EDGE == 3,
+           "Notifications full-width card layout matches Android TV, Apple TV, and Roku");
         ok(near(paint::AgeInk::TICKET_NOTCH, 5.6f, 0.01f),
            "AgeInk cinema-ticket notch radius is 0.28 * 20 = 5.6 ref px");
 
