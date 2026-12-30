@@ -1,25 +1,30 @@
 // Search recommendations come from `/v1/screens/search` in the server's own order and title, using
 // the phone's landscape list. Results keep the poster grid. Only the current edit may display them.
 import { LengthMetrics } from '@kit.ArkUI';
-import { ADDRESS, NavItem, Profile, Screen, Tile } from '../../contract/contract';
+import { Screen, Tile } from '../../contract/contract';
 import { good, readScreen, readSeason, readSuggestions } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
-import { BarItem, BottomBar } from './BottomBar';
+import { BarAtFoot, phoneBar } from './BottomBar';
 import { Art } from './Pictures';
-import { Chip, ChipRow } from './Header';
 import { isSeries, tall, titleAddress, watchAddress, wide } from './Pick';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { ACCENT, argb, BACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, MUTED, RAISED, round } from './Theme';
-import { ICON_BACK, ICON_CLIPS, ICON_HOME, ICON_PLAY, ICON_SEARCH, ICON_USER } from './Icons';
+import {
+  ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE,
+  RAISED, round,
+} from './Theme';
+import { ICON_BACK, ICON_PLAY, ICON_SEARCH } from './Icons';
 import {
   dedupeOrder, pickRecommendedIndex, recommendationTitle, recommendStatus,
   SEARCH_RECOMMENDATIONS_PATH, SearchRequests,
 } from './SearchRequests';
 import {
-  BAR_BOX, BAR_ICON, BAR_LIFT, BAR_ROOM, EPISODE_ART_WIDE, EPISODE_RING, EPISODE_RING_EDGE,
-  EPISODE_RING_ICON, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP, GRID_EDGE_HIGH, GRID_TITLE_TYPE,
-  ROW_NAME_TYPE, ROW_START, SETTLE_MS, TILE_GAP, TILE_RATIO, TITLE_ART_RATIO,
+  BAR_BOX, BAR_BOX_EDGE, BAR_ICON, BAR_ROOM, BAR_WORD_GAP, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP,
+  GRID_EDGE_HIGH, GRID_TITLE_TYPE, HAIRLINE, ROW_NAME_TYPE, ROW_START, SEARCH_CHIP_GAP,
+  SEARCH_CHIP_HIGH, SEARCH_CHIP_PAD, SEARCH_CHIP_TYPE, SEARCH_FIELD_TYPE, SEARCH_HEADING_BOTTOM,
+  SEARCH_HEADING_HIGH, SEARCH_HEADING_TOP, SEARCH_ICON, SEARCH_ICON_GAP, SEARCH_PLAY_ICON,
+  SEARCH_PLAY_RING, SEARCH_PLAY_STROKE, SEARCH_ROW_GAP, SEARCH_ROW_HIGH, SEARCH_THUMB_GAP,
+  SEARCH_THUMB_WIDE, SEARCH_TITLE_TYPE, SETTLE_MS, TILE_GAP, TILE_RATIO, TITLE_CLOSE_GLYPH_TYPE,
 } from './Sizes';
 
 enum SearchState {
@@ -35,6 +40,8 @@ export struct SearchScreen {
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
   @Require @Param screenWide: number;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
 
   @Local typed: string = '';
   @Local results: Tile[] = [];
@@ -46,16 +53,31 @@ export struct SearchScreen {
 
   private settling: number = 0;
   private requests: SearchRequests = new SearchRequests();
+  private suggestRequests: SearchRequests = new SearchRequests();
   private recommendations: SearchRequests = new SearchRequests();
 
   aboutToAppear(): void {
     this.loadOffered();
+    this.loadSuggestions('');
   }
 
   aboutToDisappear(): void {
     this.stopSettling();
     this.requests.invalidate();
+    this.suggestRequests.invalidate();
     this.recommendations.invalidate();
+  }
+
+  private loadSuggestions(query: string): void {
+    this.suggestRequests.invalidate();
+    const encoded = encodeURIComponent(query);
+    this.suggestRequests.send(
+      (path, reply) => this.ask(path, reply),
+      '/v1/search/suggest?q=' + encoded,
+      (status, body) => {
+        this.suggestions = good(status) ? readSuggestions(body)?.items ?? [] : [];
+      },
+    );
   }
 
   private ask(path: string, reply: (status: number, body: ArrayBuffer) => void): void {
@@ -154,11 +176,13 @@ export struct SearchScreen {
   private asked(text: string, submitted: boolean): void {
     this.stopSettling();
     this.requests.invalidate();
+    this.suggestRequests.invalidate();
     this.typed = text;
     this.suggestions = [];
     this.results = [];
     const query = text.trim();
     if (query.length === 0) {
+      this.loadSuggestions('');
       return;
     }
     this.resultState = SearchState.Loading;
@@ -176,9 +200,7 @@ export struct SearchScreen {
     const encoded = encodeURIComponent(query);
     const ask = (path: string, reply: (status: number, body: ArrayBuffer) => void): void => this.ask(path, reply);
     if (suggest) {
-      this.requests.send(ask, '/v1/search/suggest?q=' + encoded, (status, body) => {
-        this.suggestions = good(status) ? readSuggestions(body)?.items ?? [] : [];
-      });
+      this.loadSuggestions(query);
     }
     this.requests.send(ask, '/v1/search?q=' + encoded, (status, body) => {
       const screen = good(status) ? readScreen(body) : null;
@@ -206,25 +228,61 @@ export struct SearchScreen {
           .accessibilityGroup(true)
           .accessibilityText(word(this.seen, 'common.back'))
 
-          Search({ value: this.typed, placeholder: word(this.seen, 'nav.search') })
+          Image(ICON_SEARCH)
+            .width(SEARCH_ICON)
+            .height(SEARCH_ICON)
+            .fillColor(MUTED)
+            .margin({ start: LengthMetrics.vp(BAR_WORD_GAP), end: LengthMetrics.vp(SEARCH_ICON_GAP) })
+            .accessibilityLevel(SKIP_ALL)
+
+          TextInput({ text: this.typed, placeholder: word(this.seen, 'nav.search') })
             .layoutWeight(1)
-            .defaultFocus(true)
-            .backgroundColor(RAISED)
-            .borderRadius(CORNER_FIELD)
-            .placeholderColor(MUTED)
+            .height('100%')
+            .backgroundColor(argb(BACK, 0))
+            .padding(0)
+            .fontFamily(brandFont(this.seen, 400))
+            .fontSize(SEARCH_FIELD_TYPE)
             .fontColor(INK)
-            .caretStyle({ color: INK })
+            .placeholderColor(MUTED)
+            .placeholderFont({ size: SEARCH_FIELD_TYPE, family: brandFont(this.seen, 400) })
+            .caretColor(INK)
+            .enterKeyType(EnterKeyType.Search)
             .onChange((value: string) => {
               if (value !== this.typed) {
                 this.asked(value, false);
               }
             })
-            .onSubmit((value: string) => this.asked(value, true))
+            .onSubmit(() => this.asked(this.typed, true))
+
+          if (this.typed.length > 0) {
+            Stack() {
+              Text('×')
+                .fontSize(TITLE_CLOSE_GLYPH_TYPE)
+                .fontColor(INK)
+                .accessibilityLevel(SKIP_ALL)
+            }
+            .width(BAR_BOX)
+            .height(BAR_BOX)
+            .onClick(() => this.asked('', false))
+            .focusable(true)
+            .accessibilityGroup(true)
+            .accessibilityText(word(this.seen, 'say.delete'))
+          }
         }
         .height(GRID_BAR)
         .width('100%')
-        .padding({ end: LengthMetrics.vp(ROW_START) })
+        .backgroundColor(PLATE)
+        .padding({ start: LengthMetrics.vp(BAR_BOX_EDGE), end: LengthMetrics.vp(BAR_BOX_EDGE) })
         .alignItems(VerticalAlign.Center)
+
+        Stack()
+          .width('100%')
+          .height(HAIRLINE)
+          .backgroundColor(argb(INK, 0.08))
+
+        if (this.suggestions.length > 0) {
+          this.suggestionChips()
+        }
 
         if (this.typed.trim().length === 0) {
           if (this.offered.length > 0) {
@@ -233,9 +291,6 @@ export struct SearchScreen {
             this.status(this.offeredState, '', () => this.loadOffered())
           }
         } else {
-          if (this.suggestions.length > 0) {
-            ChipRow({ seen: this.seen, chips: this.chips(), shown: 1 })
-          }
           if (this.results.length > 0) {
             this.posters()
           } else {
@@ -246,22 +301,53 @@ export struct SearchScreen {
       }
       .width('100%')
       .height('100%')
+      .padding({ top: LengthMetrics.vp(this.topInset) })
       .alignItems(HorizontalAlign.Start)
 
-      Row() {
-        BottomBar({
-          items: this.bar(),
-          server: this.seen.server,
-          pictures: this.pictures,
-        })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .position({ bottom: LengthMetrics.vp(BAR_LIFT), start: LengthMetrics.vp(0) })
+      BarAtFoot({
+        items: phoneBar(this.shell, this.seen, 'search', (): void => {}),
+        seen: this.seen,
+        pictures: this.pictures,
+        bottomInset: this.bottomInset,
+      })
     }
     .width('100%')
     .height('100%')
     .backgroundColor(BACK)
+  }
+
+  @Builder
+  suggestionChips() {
+    List({ space: SEARCH_CHIP_GAP }) {
+      Repeat<string>(this.suggestions)
+        .each((held: RepeatItem<string>) => {
+          ListItem() {
+            Stack({ alignContent: Alignment.Center }) {
+              Text(held.item)
+                .fontFamily(brandFont(this.seen, 500))
+                .fontSize(SEARCH_CHIP_TYPE)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(INK)
+                .maxLines(1)
+            }
+            .height(SEARCH_CHIP_HIGH)
+            .padding({ start: LengthMetrics.vp(SEARCH_CHIP_PAD), end: LengthMetrics.vp(SEARCH_CHIP_PAD) })
+            .backgroundColor(argb(INK, 0.08))
+            .border({ width: HAIRLINE, color: argb(INK, 0.14) })
+            .borderRadius(CORNER_CHIP)
+            .onClick(() => this.asked(held.item, true))
+            .accessibilityGroup(true)
+          }
+        })
+        .key((item: string) => item)
+        .virtualScroll()
+    }
+    .listDirection(Axis.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .height(SEARCH_CHIP_HIGH)
+    .contentStartOffset(ROW_START)
+    .margin({ top: LengthMetrics.vp(ROW_START) })
   }
 
   @Builder
@@ -297,14 +383,22 @@ export struct SearchScreen {
 
   @Builder
   recommended() {
-    List({ space: GRID_BAR_GAP }) {
-      ListItem() {
-        Text(this.offeredTitle.length > 0 ? this.offeredTitle : word(this.seen, 'search.recommended'))
-          .fontSize(GRID_TITLE_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .width('100%')
-      }
+    Stack({ alignContent: Alignment.Start }) {
+      Text(this.offeredTitle.length > 0 ? this.offeredTitle : word(this.seen, 'search.recommended'))
+        .fontFamily(brandFont(this.seen, 700))
+        .fontSize(GRID_TITLE_TYPE)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(INK)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+    }
+    .width('100%')
+    .constraintSize({ minHeight: SEARCH_HEADING_HIGH })
+    .padding({ start: LengthMetrics.vp(ROW_START), end: LengthMetrics.vp(ROW_START) })
+    .margin({ top: LengthMetrics.vp(SEARCH_HEADING_TOP), bottom: LengthMetrics.vp(SEARCH_HEADING_BOTTOM) })
+
+    List({ space: SEARCH_ROW_GAP }) {
       Repeat<Tile>(this.offered)
         .each((held: RepeatItem<Tile>) => {
           ListItem() {
@@ -323,32 +417,38 @@ export struct SearchScreen {
     .padding({
       start: LengthMetrics.vp(ROW_START),
       end: LengthMetrics.vp(ROW_START),
-      top: LengthMetrics.vp(GRID_EDGE_HIGH),
     })
   }
 
   @Builder
   recommendation(tile: Tile) {
-    Row({ space: GRID_BAR_GAP }) {
-      Row({ space: GRID_BAR_GAP }) {
+    Row() {
+      Row({ space: SEARCH_THUMB_GAP }) {
         Stack() {
-          Art({ url: wide(tile.images) ?? tall(tile.images), wide: this.recThumbWide(), high: this.thumbnailHigh(),
-            pictures: this.pictures })
+          Art({
+            url: wide(tile.images) ?? tall(tile.images),
+            wide: SEARCH_THUMB_WIDE,
+            high: SEARCH_ROW_HIGH,
+            pictures: this.pictures,
+          })
         }
-        .width(this.recThumbWide())
-        .height(this.thumbnailHigh())
+        .width(SEARCH_THUMB_WIDE)
+        .height(SEARCH_ROW_HIGH)
         .backgroundColor(RAISED)
         .borderRadius(CORNER_CARD)
         .clip(true)
         Text(tile.name)
           .layoutWeight(1)
+          .fontFamily(brandFont(this.seen, 600))
           .fontColor(INK)
-          .fontSize(ROW_NAME_TYPE)
+          .fontSize(SEARCH_TITLE_TYPE)
           .fontWeight(FontWeight.Medium)
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .layoutWeight(1)
+      .height('100%')
+      .alignItems(VerticalAlign.Center)
       .onClick(() => this.shell.go(titleAddress(tile.title)))
       .focusable(true)
       .accessibilityGroup(true)
@@ -356,15 +456,16 @@ export struct SearchScreen {
       Stack() {
         Stack() {
           Image(ICON_PLAY)
-            .width(EPISODE_RING_ICON)
-            .height(EPISODE_RING_ICON)
+            .width(SEARCH_PLAY_ICON)
+            .height(SEARCH_PLAY_ICON)
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
         }
-        .width(EPISODE_RING)
-        .height(EPISODE_RING)
-        .border({ width: EPISODE_RING_EDGE, color: argb(INK, 0.8) })
-        .borderRadius(round(CORNER_BUTTON, EPISODE_RING))
+        .width(SEARCH_PLAY_RING)
+        .height(SEARCH_PLAY_RING)
+        .backgroundColor(argb(BLACK, 0.45))
+        .border({ width: SEARCH_PLAY_STROKE, color: argb(INK, 0.85) })
+        .borderRadius(round(CORNER_BUTTON, SEARCH_PLAY_RING))
       }
       .width(BAR_BOX)
       .height(BAR_BOX)
@@ -374,6 +475,7 @@ export struct SearchScreen {
       .accessibilityText(word(this.seen, 'common.play') + ' ' + tile.name)
     }
     .width('100%')
+    .height(SEARCH_ROW_HIGH)
     .alignItems(VerticalAlign.Center)
   }
 
@@ -414,10 +516,6 @@ export struct SearchScreen {
     })
   }
 
-  private chips(): Chip[] {
-    return this.suggestions.map((name: string) => new Chip(name, false, false, () => this.asked(name, true)));
-  }
-
   private columns(): string {
     const parts: string[] = [];
     for (let at = 0; at < GRID_ACROSS; at++) {
@@ -430,61 +528,8 @@ export struct SearchScreen {
     return (this.screenWide - ROW_START * 2 - TILE_GAP * (GRID_ACROSS - 1)) / GRID_ACROSS;
   }
 
-  private recThumbWide(): number {
-    const cell = this.cellWide();
-    return cell < EPISODE_ART_WIDE ? cell : EPISODE_ART_WIDE;
-  }
-
-  private thumbnailHigh(): number {
-    return Math.round(this.recThumbWide() / TITLE_ART_RATIO);
-  }
-
   private posterHigh(): number {
     return Math.round(this.cellWide() / TILE_RATIO);
   }
 
-  private person(): Profile | null {
-    for (const profile of this.seen.profiles) {
-      if (profile.id === this.seen.active) {
-        return profile;
-      }
-    }
-    return null;
-  }
-
-  private navOf(screen: string): NavItem | null {
-    for (const item of this.seen.nav) {
-      if (item.screen === screen) {
-        return item;
-      }
-    }
-    return null;
-  }
-
-  private navLabel(screen: string): string {
-    const found = this.navOf(screen);
-    return found === null ? '' : found.label;
-  }
-
-  private bar(): BarItem[] {
-    const held: BarItem[] = [];
-    const kids = this.person()?.kids === true;
-    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), false, null, () => {
-      this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
-    }));
-    const clips = this.navOf('clips');
-    if (clips !== null) {
-      held.push(new BarItem(ICON_CLIPS, clips.label, false, null, () => {
-        this.shell.go(ADDRESS.CLIPS);
-      }));
-    }
-    held.push(new BarItem(ICON_SEARCH, word(this.seen, 'nav.search'), true, null, () => {}));
-    const mine = this.navOf('mine');
-    if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, false, this.person(), () => {
-        this.shell.go(ADDRESS.MINE);
-      }));
-    }
-    return held;
-  }
 }

@@ -28,6 +28,15 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
         return;
       }
+      try {
+        const win = windowStage.getMainWindowSync();
+        const sys = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+        const nav = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+        const ui = win.getUIContext();
+        AppStorage.setOrCreate('topInsetVp', ui.px2vp(sys.topRect.height));
+        AppStorage.setOrCreate('bottomInsetVp', ui.px2vp(nav.bottomRect.height));
+      } catch (_ignored) {
+      }
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
     });
   }

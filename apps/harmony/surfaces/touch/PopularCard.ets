@@ -9,9 +9,10 @@ import { SKIP_ALL } from './Heard';
 import { ICON_BELL, ICON_CHECK, ICON_PLAY, ICON_PLUS } from './Icons';
 import { Art } from './Pictures';
 import { isSeries, logo, titleAddress, watchAddress, wide } from './Pick';
-import { fill, word } from './Words';
+import { AgeTicket } from './AgeTicket';
+import { dayWords, fill, word } from './Words';
 import {
-  BADGE_EDGE, CARD_PAD, GRID_TITLE_TYPE, HAIRLINE, TITLE_AGE_PAD_SIDE, TITLE_AGE_PAD_TOP,
+  BADGE_EDGE, CARD_PAD, GRID_TITLE_TYPE, HAIRLINE,
   TITLE_AGE_TYPE, TITLE_ART_RATIO, TITLE_BUTTON_WORD_GAP, TITLE_COMING_TYPE, TITLE_LOGO_HIGH,
   TITLE_LOGO_SHARE, TITLE_PLAY_HIGH, TITLE_PLAY_ICON, TITLE_SYNOPSIS_LINE, TITLE_SYNOPSIS_LINES,
   TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_GAP, WIDE_BUTTON_TYPE,
@@ -103,19 +104,7 @@ export struct PopularCard {
             pictures: this.pictures,
           })
           if (this.detail?.age !== undefined) {
-            Text(this.detail.age.label)
-              .fontSize(TITLE_AGE_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(INK)
-              .backgroundColor(argb(BLACK, 0.72))
-              .border({ width: HAIRLINE, color: argb(INK, 0.45) })
-              .borderRadius(round(CORNER_BUTTON, TITLE_PLAY_ICON))
-              .padding({
-                start: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
-                end: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
-                top: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
-                bottom: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
-              })
+            AgeTicket({ mark: this.detail.age, em: TITLE_AGE_TYPE })
               .margin({ top: LengthMetrics.vp(BADGE_EDGE), end: LengthMetrics.vp(BADGE_EDGE) })
           }
         }
@@ -143,7 +132,7 @@ export struct PopularCard {
               .width('100%')
           }
           if (this.detail?.available_from !== undefined) {
-            Text(fill(word(this.seen, 'gate.coming'), 'date', this.detail.available_from))
+            Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, this.detail.available_from)))
               .fontSize(TITLE_COMING_TYPE)
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)

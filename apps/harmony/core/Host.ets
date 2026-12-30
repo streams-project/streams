@@ -24,16 +24,17 @@ import {
   Event,
   Form,
   Profile,
+  TransferState,
 } from '../contract/contract';
 import { abi, close, open, step } from './NativeCore';
-import { Answer, Call, Network, Pictures, Player, Reel, Secrets, Seen, Shell, Store } from '../ports/Ports';
+import { Answer, Call, Downloads, Network, Pictures, Player, Reel, Secrets, Seen, Sharing, Shell, Store } from '../ports/Ports';
 // The seam. Everything ArkTS refuses about the generated contract lives there, in TypeScript.
 import {
-  EffectHttp, EffectSecret, EffectStore,
-  actionEvent, activityEvent, addressEvent, asHttp, asPlayer, asSecret, asStore, asView,
+  EffectHttp, EffectSecret, EffectStore, EffectTransfer,
+  actionEvent, activityEvent, addressEvent, asHttp, asPlayer, asSecret, asStore, asTransfer, asView,
   coreConfigBytes, coreInBytes, driverEvent, httpDoneEvent, httpFailedEvent, networkEvent,
-  pauseAction, readCoreOut, requestAction, secretDoneEvent, stopAction, storeDoneEvent, unsupportedEvent,
-  visibilityEvent,
+  pauseAction, readCoreOut, requestAction, secretDoneEvent, stopAction, storeDoneEvent, transferEvent,
+  unsupportedEvent, visibilityEvent,
 } from '../contract/effects';
 import {
   readNav, readNotificationCount, readScreen, readStrings, readTitle,
@@ -42,6 +43,7 @@ import {
 const DEFAULT_LANGUAGE = 'en';
 const WAKE_CAP_MS = 60000;
 const TOUCH_EVERY_MS = 10000;
+const LOCAL_PLAYBACK_CHECK_MS = 30000;
 const ROUNDS = 64;
 
 // OPEN QUESTION Q2 IS ANSWERED, AND THE ANSWER IS BETTER THAN THE QUESTION EXPECTED.
@@ -128,6 +130,10 @@ export class Host implements Shell {
   private readonly trail: string[] = [];
   private here: string = '/';
   private wake: number = 0;
+  private localCheck: number = 0;
+  private localGen: number = 0;
+  private openKey: string | null = null;
+  private localError: (() => void) | null = null;
   private lastTouch: number = 0;
   private stepping: boolean = false;
 
@@ -141,6 +147,10 @@ export class Host implements Shell {
   // `Host.kt` does with its own `pictures`. There is no default: a family that forgets to plug an
   // adapter in fails to compile, which is where that mistake belongs.
   readonly pictures: Pictures;
+  // Carried for the screens in the same way.
+  readonly sharing: Sharing;
+  readonly downloads?: Downloads;
+  private readonly offlineWordsByLanguage: Record<string, Record<string, string>>;
   private readonly machine: Machine;
   private readonly deviceClass: DeviceClass;
   private readonly form: Form;
@@ -154,11 +164,14 @@ export class Host implements Shell {
     player: Player,
     reel: Reel,
     pictures: Pictures,
+    sharing: Sharing,
     machine: Machine,
     deviceClass: DeviceClass,
     form: Form,
     version: string,
     server: string,
+    downloads?: Downloads,
+    offlineWordsByLanguage?: Record<string, Record<string, string>>,
   ) {
     this.network = network;
     this.secrets = secrets;
@@ -166,11 +179,15 @@ export class Host implements Shell {
     this.player = player;
     this.reel = reel;
     this.pictures = pictures;
+    this.sharing = sharing;
+    this.downloads = downloads;
+    this.offlineWordsByLanguage = offlineWordsByLanguage ?? {};
     this.machine = machine;
     this.deviceClass = deviceClass;
     this.form = form;
     this.version = version;
     this.server = server;
+    this.seen.offlineWords = this.pickOfflineWords(this.machine.language() ?? DEFAULT_LANGUAGE);
     this.network.watch((online: boolean) => {
       this.seen.offline = !online;
       this.changed();
@@ -274,15 +291,23 @@ export class Host implements Shell {
       'harmony',
       this.machine.seedHex(),
       this.version,
+      this.downloads !== undefined,
     );
     this.handle = open(config);
     if (this.handle === 0) {
       throw new Error('the core did not open');
     }
     this.step([addressEvent('/')]);
+    if (this.downloads !== undefined) {
+      this.downloads.listen((key: string, state: TransferState, bytes?: number) => {
+        this.step([transferEvent(key, state, bytes)]);
+      });
+    }
   }
 
   stop(): void {
+    this.closeLocalPlayback();
+    this.downloads?.quiet();
     if (this.handle !== 0) {
       close(this.handle);
       this.handle = 0;
@@ -389,6 +414,109 @@ export class Host implements Shell {
     });
   }
 
+  openDownload(key: string, onError: () => void): void {
+    const port = this.downloads;
+    const items = this.seen.downloads?.items ?? [];
+    const mine = items.some((item) => item.key === key);
+    if (port === undefined || !mine) {
+      onError();
+      return;
+    }
+    const gen = ++this.localGen;
+    const active = this.seen.active;
+    port.ready(key).then(
+      (path: string | null) => {
+        if (gen !== this.localGen) {
+          return;
+        }
+        if (path === null || path.length === 0 || this.seen.active !== active) {
+          onError();
+          return;
+        }
+        if (this.localCheck !== 0) {
+          clearTimeout(this.localCheck);
+          this.localCheck = 0;
+        }
+        this.step([actionEvent(pauseAction())]);
+        this.openKey = key;
+        this.localError = onError;
+        this.seen.localPlayback = path;
+        this.changed();
+        this.scheduleLocalCheck(key, path);
+      },
+      () => {
+        if (gen === this.localGen) {
+          onError();
+        }
+      },
+    );
+  }
+
+  closeLocalPlayback(): void {
+    this.localGen += 1;
+    if (this.localCheck !== 0) {
+      clearTimeout(this.localCheck);
+      this.localCheck = 0;
+    }
+    this.openKey = null;
+    this.localError = null;
+    if (this.seen.localPlayback !== null) {
+      this.seen.localPlayback = null;
+      this.changed();
+    }
+  }
+
+  onLocalPlaybackError(): void {
+    const callback = this.localError;
+    this.closeLocalPlayback();
+    if (callback !== null) {
+      callback();
+    }
+  }
+
+  private scheduleLocalCheck(key: string, path: string): void {
+    const port = this.downloads;
+    if (port === undefined) {
+      return;
+    }
+    this.localCheck = setTimeout(() => {
+      this.localCheck = 0;
+      if (this.seen.localPlayback !== path || this.openKey !== key) {
+        return;
+      }
+      port.ready(key).then(
+        (ready: string | null) => {
+          if (this.seen.localPlayback !== path || this.openKey !== key) {
+            return;
+          }
+          if (ready !== path) {
+            this.closeLocalPlayback();
+          } else {
+            this.scheduleLocalCheck(key, path);
+          }
+        },
+        () => {
+          if (this.seen.localPlayback === path && this.openKey === key) {
+            this.closeLocalPlayback();
+          }
+        },
+      );
+    }, LOCAL_PLAYBACK_CHECK_MS);
+  }
+
+  private pickOfflineWords(language: string): Record<string, string> {
+    const exact = this.offlineWordsByLanguage[language];
+    if (exact !== undefined) {
+      return exact;
+    }
+    const base = language.split('-')[0];
+    const short = this.offlineWordsByLanguage[base];
+    if (short !== undefined) {
+      return short;
+    }
+    return this.offlineWordsByLanguage[DEFAULT_LANGUAGE] ?? {};
+  }
+
   /**
    * One step, then every step the effects ask for, up to [ROUNDS]. Everything here runs on one
    * thread, because a core handle is used from one thread at a time.
@@ -460,10 +588,15 @@ export class Host implements Shell {
       this.seen.play = view.play ?? this.seen.play;
       this.seen.brand = view.hello?.brand.name ?? this.seen.brand;
       this.seen.accountsRequired = view.hello?.features?.accounts_required ?? this.seen.accountsRequired;
+      if (view.downloads !== undefined) {
+        this.seen.downloads = view.downloads;
+      }
       if (view.session !== undefined) {
         this.seen.active = view.session.profile ?? null;
         if (view.session.state === 'signed_out') {
           this.seen.profiles = [];
+          this.seen.downloads = null;
+          this.closeLocalPlayback();
         }
         if (view.session.state === 'signed_out' || this.seen.active !== wasActive) {
           this.seen.screen = null;
@@ -525,6 +658,7 @@ export class Host implements Shell {
           words[key] = read.texts[key].replace('{brand}', brand);
         }
         this.seen.words = words;
+        this.seen.offlineWords = this.pickOfflineWords(read.lang);
         this.seen.language = read.lang;
         this.seen.rtl = read.dir === 'rtl';
         this.changed();
@@ -554,11 +688,34 @@ export class Host implements Shell {
         }
         break;
       }
+      case 'transfer':
+        this.transfer(asTransfer(effect));
+        break;
       case 'open':
       case 'log':
         break;
       default:
         this.queue.push(unsupportedEvent(effect.id));
+    }
+  }
+
+  private transfer(effect: EffectTransfer): void {
+    const port = this.downloads;
+    if (port === undefined) {
+      this.queue.push(unsupportedEvent(effect.id));
+      return;
+    }
+    if (effect.op === 'start' && effect.file !== undefined) {
+      port.start(effect.key, effect.file);
+    } else if (effect.op === 'pause') {
+      port.pause(effect.key);
+    } else if (effect.op === 'remove') {
+      if (this.openKey === effect.key) {
+        this.closeLocalPlayback();
+      }
+      port.remove(effect.key);
+    } else {
+      this.queue.push(unsupportedEvent(effect.id));
     }
   }
 

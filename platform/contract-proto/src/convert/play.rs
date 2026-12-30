@@ -2,9 +2,9 @@
 
 use contract::driver::KeyDelivery;
 use contract::play::{
-    AgeCard, Attempt, Cue, DownloadGrant, DownloadGrantRequest, Marks, MarksRequest, MoreAttempts,
-    PlayAnswer, PlayEvent, PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleFile,
-    SubtitleLanguage, SubtitleList, TimeWindow,
+    AgeCard, Attempt, Cue, DownloadAsk, DownloadGrant, DownloadGrantRequest, DownloadOffer, Marks,
+    MarksRequest, MoreAttempts, PlayAnswer, PlayEvent, PlayEvents, PlayRequest, Report,
+    SubtitleBody, SubtitleFile, SubtitleLanguage, SubtitleList, TimeWindow,
 };
 use contract::{EpisodeRef, TitleKey};
 
@@ -147,6 +147,41 @@ impl ProtoWire for MoreAttempts {
         Ok(Self {
             attempts: map_vec(wire.attempts, Attempt::from_proto)?,
             more: req(wire.more, "MoreAttempts.more")?,
+        })
+    }
+}
+
+impl ProtoWire for DownloadOffer {
+    type Proto = p::DownloadOffer;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::DownloadOffer {
+            total_bytes: self.total_bytes,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        Ok(Self {
+            total_bytes: wire.total_bytes,
+        })
+    }
+}
+
+impl ProtoWire for DownloadAsk {
+    type Proto = p::DownloadAsk;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::DownloadAsk {
+            title: Some(self.title.to_proto()?),
+            episode: map_opt_ref(self.episode.as_ref(), EpisodeRef::to_proto)?,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::download_ask(&wire)?;
+        Ok(Self {
+            title: TitleKey::from_proto(req(wire.title, "DownloadAsk.title")?)?,
+            episode: map_opt(wire.episode, EpisodeRef::from_proto)?,
         })
     }
 }

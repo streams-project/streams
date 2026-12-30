@@ -8,6 +8,7 @@ pub mod health;
 mod log;
 mod marks;
 mod rank;
+mod saved;
 pub mod streams;
 pub mod subtitles;
 
@@ -29,6 +30,7 @@ pub use rank::{
     Viewing, audio_score, host_of, host_penalties_from, keep_for, rank, rank_with_health,
     usable_headers,
 };
+pub use saved::Saveable;
 pub use streams::{
     Claim, MemoryStreamStore, PgStreamStore, STREAM_STALE_S, STREAMS_MAX_DEFAULT, StreamKey,
     StreamStore,

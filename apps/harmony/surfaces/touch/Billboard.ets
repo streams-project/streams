@@ -15,7 +15,6 @@
 // them is refused. The reference's RTL guide is explicit: "use the generalized direction terms start
 // and end as parameter types instead of absolute terms".
 import { LengthMetrics } from '@kit.ArkUI';
-import { image } from '@kit.ImageKit';
 import { Tile } from '../../contract/contract';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
@@ -23,14 +22,13 @@ import { isSeries, logo, tall } from './Pick';
 import { word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  argb, BLACK, CARD_PLATE, CORNER_BUTTON, CORNER_PANEL, INK, round, SECOND_FILL, TAG_INK,
+  argb, BLACK, brandFont, CARD_PLATE, CORNER_BUTTON, CORNER_PANEL, INK, round, SECOND_FILL, TAG_INK,
 } from './Theme';
 import { ICON_CHECK, ICON_PLAY, ICON_PLUS } from './Icons';
 import {
   CARD_BOTTOM, CARD_LOGO_GAP, CARD_LOGO_HIGH, CARD_LOGO_SHARE, CARD_NAME_TYPE, CARD_PAD,
   CARD_RATIO, CARD_SHARE, CARD_SIDE, CARD_TAGS_GAP, CARD_TAGS_MOST, CARD_TAGS_TYPE, HAIRLINE,
   WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_ICON, WIDE_BUTTON_TYPE, WIDE_BUTTON_WORD_GAP,
-  widthClass, WidthClass,
 } from './Sizes';
 
 @ComponentV2
@@ -45,8 +43,8 @@ export struct Billboard {
   @Event play: () => void = () => {};
   @Event list: () => void = () => {};
   @Event open: () => void = () => {};
-  /** Handed the picture's main colour, for the page behind the card. */
-  @Event tint: (picture: image.PixelMap) => void = () => {};
+  /** Handed the picture's 32x18 RGBA sample, for the page behind the card. */
+  @Event tint: (sample: Uint8Array) => void = () => {};
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
@@ -58,17 +56,24 @@ export struct Billboard {
           // The page behind the card takes this picture's main colour, so the pixels are read back.
           pixels: true,
           pictures: this.pictures,
-          tint: (picture: image.PixelMap) => this.tint(picture),
+          tint: (sample: Uint8Array) => this.tint(sample),
         })
 
-        // The fade the words sit on. Transparent to 45 percent, then black at 0.88
-        // (`browse/Billboard.kt:81`).
+        // The smooth 7-stop fade the words sit on (`browse/Billboard.kt:92-99`).
         Stack()
           .width('100%')
           .height('100%')
           .linearGradient({
             angle: 180,
-            colors: [[argb(BLACK, 0), 0.45], [argb(BLACK, 0.88), 1]],
+            colors: [
+              [argb(BLACK, 0), 0.36],
+              [argb(BLACK, 0.09), 0.48],
+              [argb(BLACK, 0.28), 0.58],
+              [argb(BLACK, 0.56), 0.69],
+              [argb(BLACK, 0.77), 0.80],
+              [argb(BLACK, 0.88), 0.90],
+              [argb(BLACK, 0.92), 1],
+            ],
           })
           .accessibilityLevel(SKIP_ALL)
 
@@ -84,6 +89,7 @@ export struct Billboard {
               .height(CARD_LOGO_HIGH)
           } else {
             Text(this.tile.name)
+              .fontFamily(brandFont(this.seen, 800))
               .fontSize(CARD_NAME_TYPE)
               .fontWeight(FontWeight.Bolder)
               .fontColor(INK)
@@ -97,10 +103,13 @@ export struct Billboard {
           // `browse/Billboard.kt:181-197`.
           Text() {
             Span(word(this.seen, isSeries(this.tile) ? 'title.kind.series' : 'title.kind.film'))
+              .fontFamily(brandFont(this.seen, 700))
               .fontWeight(FontWeight.Bold)
               .fontColor(INK)
             Span(this.tags())
+              .fontFamily(brandFont(this.seen, 400))
           }
+          .fontFamily(brandFont(this.seen, 400))
           .fontSize(CARD_TAGS_TYPE)
           .fontColor(TAG_INK)
           .textAlign(TextAlign.Center)
@@ -135,13 +144,20 @@ export struct Billboard {
           bottom: LengthMetrics.vp(CARD_BOTTOM),
         })
         .alignItems(HorizontalAlign.Center)
+
+        Stack()
+          .width('100%')
+          .height('100%')
+          .borderRadius(CORNER_PANEL)
+          .border({ width: HAIRLINE, color: argb(INK, 0.24) })
+          .hitTestBehavior(HitTestMode.None)
+          .accessibilityLevel(SKIP_ALL)
       }
       .width(this.wide())
       .height(this.high())
       .backgroundColor(CARD_PLATE)
       .borderRadius(CORNER_PANEL)
       .clip(true)
-      .border({ width: HAIRLINE, color: argb(INK, 0.28) })
       .onClick(() => this.open())
       // "The card is one control that opens the title. Its picture, its logo and its tag line carry
       // the same name between them, so the name is said once, here, and the two buttons inside it
@@ -170,8 +186,9 @@ export struct Billboard {
         .accessibilityLevel(SKIP_ALL)
       Stack().width(WIDE_BUTTON_WORD_GAP)
       Text(says)
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(WIDE_BUTTON_TYPE)
-        .fontWeight(FontWeight.Medium)
+        .fontWeight(FontWeight.Bold)
         .fontColor(ink)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -215,9 +232,6 @@ export struct Billboard {
   private high(): number {
     const filled = this.screenWide - CARD_SIDE * 2;
     const byWidth = filled / CARD_RATIO;
-    if (widthClass(this.screenWide) !== WidthClass.EXPANDED) {
-      return byWidth;
-    }
     const byShare = this.screenHigh * CARD_SHARE;
     return byWidth < byShare ? byWidth : byShare;
   }

@@ -59,7 +59,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
 import streams.ports.titleKey
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Brand
 import streams.shared.Speaking
 import streams.shared.installLoader
@@ -295,7 +295,7 @@ class HomeCraftTest {
         assertTrue("the languages were found: $languages", languages.size >= 18)
         var seen by mutableStateOf(home("en", tile(101, "Signal Horizon", "tower"), emptyList()))
         compose.setContent {
-            Brand { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomBar(phoneBottomBar(Showing(seen), seen, "home") { }) } }
+            Brand { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BottomBar(phoneBottomBar(Showing(seen), seen, "home")) } }
         }
         val cut = languages.filter { language ->
             compose.runOnIdle { seen = home(language, tile(101, "Signal Horizon", "tower"), emptyList()) }
@@ -345,6 +345,35 @@ class HomeCraftTest {
             }
         }
         assertEquals(Color.Black, ambient(Color.Black, 0.04f))
+    }
+
+    @Test
+    fun `same hero pixels yield exact shared ambient tint sides`() {
+        fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+        fun hex(c: Color): String {
+            val argb = c.toArgb()
+            return String.format("#%02x%02x%02x", (argb ushr 16) and 0xFF, (argb ushr 8) and 0xFF, argb and 0xFF)
+        }
+        val warm = bytes(210, 120, 45, 255, 180, 90, 30, 255, 30, 35, 50, 255, 200, 110, 40, 255)
+        val harbour = bytes(24, 118, 162, 255, 32, 134, 178, 255, 15, 24, 34, 255, 20, 90, 130, 255)
+        val grey = bytes(120, 120, 120, 255, 40, 40, 40, 255, 80, 80, 80, 255, 80, 80, 80, 255)
+        val black = bytes(0, 0, 0, 255, 0, 0, 0, 255)
+
+        val (ws, we) = ambientSides(pickHeroColor(warm))
+        assertEquals("#25190f", hex(ws))
+        assertEquals("#493424", hex(we))
+
+        val (hs, he) = ambientSides(pickHeroColor(harbour))
+        assertEquals("#0f1d24", hex(hs))
+        assertEquals("#243b47", hex(he))
+
+        val (gs, ge) = ambientSides(pickHeroColor(grey))
+        assertEquals("#1b1b1b", hex(gs))
+        assertEquals("#383838", hex(ge))
+
+        val (bs, be) = ambientSides(pickHeroColor(black))
+        assertEquals("#000000", hex(bs))
+        assertEquals("#000000", hex(be))
     }
 
     @Test

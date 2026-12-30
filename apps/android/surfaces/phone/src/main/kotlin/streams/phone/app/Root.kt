@@ -40,8 +40,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Brand
+import streams.shared.BrandType
+import streams.shared.PlainType
 import streams.shared.Corner
 import streams.shared.Plate
 import streams.shared.R
@@ -76,15 +78,25 @@ fun Root(shell: Shell, tv: Boolean) {
     Speaking.code = seen.language.ifEmpty { "en" }
     val scale = seen.words["language.text_scale"]?.toFloatOrNull()?.coerceIn(0.8f, 1.4f) ?: 1f
     val density = LocalDensity.current
-    Brand {
+    // The brand's file holds the Western European letters. A language that needs more is drawn whole
+    // in the system's face: half a word in each, or an Arabic heading that lost its weight, is worse.
+    val held = remember(seen.words) { seen.words.values.all { word -> word.none { it.isLetter() && it.code > 0xFF } } }
+    Brand(if (held) BrandType else PlainType, Back) {
         CompositionLocalProvider(
             LocalLayoutDirection provides if (seen.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
             LocalDensity provides Density(density.density, density.fontScale * scale),
         ) {
         Box(Modifier.fillMaxSize().background(Back)) {
             if (!tv && downloadsOpen) {
+                // It lies over the page that opened it, so going anywhere closes it first.
+                val leaving = remember(shell) {
+                    object : Shell by shell {
+                        override fun go(address: String) { downloadsOpen = false; shell.go(address) }
+                    }
+                }
+                val apart = seen.route?.target.let { it == null || it == Target.TARGET_WAIT || it == Target.TARGET_START }
                 key(seen.server, seen.active, seen.sessionScope) {
-                    DownloadsScreen(shell, seen) { downloadsOpen = false }
+                    DownloadsScreen(leaving, seen, offline = apart) { downloadsOpen = false }
                 }
                 return@Box
             }
@@ -119,11 +131,11 @@ fun Root(shell: Shell, tv: Boolean) {
                     onAction = null,
                 )
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NEW ->
-                    NewPopularScreen(shell, seen, openDownloads)
+                    NewPopularScreen(shell, seen)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_NOTIFICATIONS ->
                     NotificationsScreen(shell, seen)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SEARCH ->
-                    SearchScreen(shell, seen, search, openDownloads)
+                    SearchScreen(shell, seen, search)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_MINE ->
                     MineScreen(shell, seen, openDownloads)
                 target == Target.TARGET_SCREEN && seen.route?.screen == ScreenName.SCREEN_NAME_SETTINGS ->

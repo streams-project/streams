@@ -14,3 +14,4 @@ C2,contract.v1.KeptCommand
 C7,contract.v1.KeptSession
 C100,contract.v1.KeptIndex
 C100,contract.v1.KeptEntry
+N18,contract.v1.KeptDownloads

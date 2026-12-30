@@ -2,6 +2,7 @@
 //
 // Obeys adapters/README.md: reports facts (first_frame, position, stalled, ended, tracks, error)
 // and decides nothing — never retries, re-ranks, or picks a source.
+import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { DriverCommand, DriverEvent, Track } from '../contract/contract';
@@ -28,6 +29,7 @@ export class AvPlayer implements Player {
   private videoWidth: number = 0;
   private listeners: ((generation: number, event: DriverEvent) => void)[] = [];
   private selectedTextTrack: number = -1;
+  private openLocalFile: fileIo.File | null = null;
 
   picture(surfaceId: string): void {
     this.surfaceId = surfaceId;
@@ -178,8 +180,20 @@ export class AvPlayer implements Player {
     const active = this.av;
     this.av = null;
     this.state = 'released';
+    this.closeLocalFd();
     if (active !== null) {
       active.release().catch(() => {});
+    }
+  }
+
+  private closeLocalFd(): void {
+    const opened = this.openLocalFile;
+    this.openLocalFile = null;
+    if (opened !== null) {
+      try {
+        fileIo.closeSync(opened);
+      } catch (_err) {
+      }
     }
   }
 
@@ -191,6 +205,7 @@ export class AvPlayer implements Player {
   ): void {
     const previous = this.av;
     this.av = null;
+    this.closeLocalFd();
     if (previous !== null) {
       previous.release().catch(() => {});
     }
@@ -213,7 +228,17 @@ export class AvPlayer implements Player {
           this.av = player;
           this.attachCallbacks(player, generation);
           const headerKeys = Object.keys(headers);
-          if (headerKeys.length > 0) {
+          if (url.startsWith('/') || url.startsWith('file://')) {
+            const path = url.startsWith('file://') ? url.substring(7) : url;
+            try {
+              const local = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+              const stat = fileIo.statSync(local.fd);
+              this.openLocalFile = local;
+              player.fdSrc = { fd: local.fd, offset: 0, length: stat.size };
+            } catch (_err) {
+              this.emit(generation, errorDriverEvent('decode'));
+            }
+          } else if (headerKeys.length > 0) {
             try {
               const src = media.createMediaSourceWithUrl(url, headers);
               player.setMediaSource(src).catch(() => {

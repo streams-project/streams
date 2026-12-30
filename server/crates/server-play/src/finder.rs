@@ -19,6 +19,8 @@ pub use net_guard::canonical_url_key;
 use net_guard::{Ask, Fetched, Guard, Limits, MediaRequestKey};
 use thiserror::Error;
 
+use crate::saved::Saveable;
+
 const FINDER_ACCEPT: &str = PROTOBUF_MEDIA_TYPE;
 
 fn is_protobuf_response(fetched: &Fetched) -> bool {
@@ -166,6 +168,11 @@ pub trait Finder: Send + Sync {
         _url: &str,
     ) -> Option<&OpenFilmDownload> {
         None
+    }
+
+    /// Every file of this title that the operator lets a device keep, in the list's order.
+    fn saveable(&self, _request: &FindRequest) -> Vec<Saveable> {
+        Vec::new()
     }
 
     /// Health of each configured finder endpoint.
@@ -1120,6 +1127,27 @@ impl Finder for HttpFinder {
         self.open_films
             .as_ref()?
             .download(title, episode.is_some(), url)
+    }
+
+    fn saveable(&self, request: &FindRequest) -> Vec<Saveable> {
+        let Some(films) = self.open_films.as_ref() else {
+            return Vec::new();
+        };
+        films
+            .resolve(request)
+            .into_iter()
+            .filter_map(|source| {
+                let record =
+                    films.download(request.title, request.episode.is_some(), &source.url)?;
+                Some(Saveable {
+                    url: source.url,
+                    total_bytes: record.total_bytes,
+                    sha256: record.sha256.clone(),
+                    expires_at_ms: record.expires_at_ms,
+                    verified: source.verified,
+                })
+            })
+            .collect()
     }
 
     async fn report_invalid_attempt(

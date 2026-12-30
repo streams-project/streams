@@ -1,0 +1,34 @@
+{
+  "downloads": {
+    "items": [
+      {
+        "key": "u1/p1|tv:102|1|2",
+        "title": "tv:102",
+        "episode": {
+          "season": 1,
+          "episode": 2
+        },
+        "card": {
+          "name": "Night Ferry",
+          "episode_name": "Low Tide",
+          "image": "/i/still.webp",
+          "runtime_min": 48
+        },
+        "state": "running",
+        "bytes": 1048576,
+        "total_bytes": 734003200,
+        "expires_at_ms": 1798000000000
+      },
+      {
+        "key": "u1/p1|movie:550||",
+        "title": "movie:550",
+        "card": {
+          "name": "The Long Field"
+        },
+        "state": "queued",
+        "bytes": 0
+      }
+    ],
+    "wifi_only": true
+  }
+}

@@ -44,6 +44,7 @@ fun Seen.after(view: View): Seen {
         lengthMs = if (playChanged) 0L else lengthMs,
         audio = if (playChanged) emptyList() else audio,
         text = if (playChanged) emptyList() else text,
+        downloads = if (view.hasDownloads()) view.downloads else downloads,
         localPlayback = if (clearLocal) null else localPlayback,
     )
 }

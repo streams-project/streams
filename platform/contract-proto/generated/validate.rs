@@ -4,8 +4,8 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 234 messages in the contract, 200 with a validator, 725 fields read.
-// Rules: required 367, bounds 3, closed 2, value 1.
+// 246 messages in the contract, 211 with a validator, 769 fields read.
+// Rules: required 386, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
@@ -89,6 +89,8 @@ pub fn action(m: &c::Action) -> Result<(), Refused> {
             c::action::Action::FinishRecovery(inner) => action_finish_recovery(inner)?,
             c::action::Action::ApproveDevice(inner) => action_approve_device(inner)?,
             c::action::Action::DenyDevice(inner) => action_deny_device(inner)?,
+            c::action::Action::Download(inner) => action_download(inner)?,
+            c::action::Action::DownloadsWifiOnly(inner) => action_downloads_wifi_only(inner)?,
             _ => {}
         }
     }
@@ -136,6 +138,38 @@ pub fn action_deny_device(m: &c::action::DenyDevice) -> Result<(), Refused> {
 pub fn action_device_sign_in(m: &c::action::DeviceSignIn) -> Result<(), Refused> {
     if m.device_name.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Action.DeviceSignIn.device_name"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.Download`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_download(m: &c::action::Download) -> Result<(), Refused> {
+    if m.op.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.Download.op"));
+    }
+    match &m.title {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.Action.Download.title")),
+        Some(inner) => title_key(inner)?,
+    }
+    if let Some(inner) = &m.episode {
+        episode_ref(inner)?;
+    }
+    if let Some(inner) = &m.card {
+        download_card(inner)?;
+    }
+    Ok(())
+}
+
+/// `contract.v1.Action.DownloadsWifiOnly`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn action_downloads_wifi_only(m: &c::action::DownloadsWifiOnly) -> Result<(), Refused> {
+    if m.on.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Action.DownloadsWifiOnly.on"));
     }
     Ok(())
 }
@@ -1143,6 +1177,32 @@ pub fn done(m: &c::Done) -> Result<(), Refused> {
     Ok(())
 }
 
+/// `contract.v1.DownloadAsk`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn download_ask(m: &c::DownloadAsk) -> Result<(), Refused> {
+    match &m.title {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.DownloadAsk.title")),
+        Some(inner) => title_key(inner)?,
+    }
+    if let Some(inner) = &m.episode {
+        episode_ref(inner)?;
+    }
+    Ok(())
+}
+
+/// `contract.v1.DownloadCard`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn download_card(m: &c::DownloadCard) -> Result<(), Refused> {
+    if m.name.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadCard.name"));
+    }
+    Ok(())
+}
+
 /// `contract.v1.DownloadGrant`.
 ///
 /// # Errors
@@ -1180,6 +1240,42 @@ pub fn download_grant(m: &c::DownloadGrant) -> Result<(), Refused> {
 pub fn download_grant_request(m: &c::DownloadGrantRequest) -> Result<(), Refused> {
     if m.attempt_id.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.DownloadGrantRequest.attempt_id"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.DownloadView`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn download_view(m: &c::DownloadView) -> Result<(), Refused> {
+    if m.key.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadView.key"));
+    }
+    match &m.title {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.DownloadView.title")),
+        Some(inner) => title_key(inner)?,
+    }
+    if let Some(inner) = &m.episode {
+        episode_ref(inner)?;
+    }
+    match &m.card {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.DownloadView.card")),
+        Some(inner) => download_card(inner)?,
+    }
+    if m.state.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.DownloadView.state"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.DownloadsView`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn downloads_view(m: &c::DownloadsView) -> Result<(), Refused> {
+    for item in &m.items {
+        download_view(item)?;
     }
     Ok(())
 }
@@ -1343,6 +1439,7 @@ pub fn effect(m: &c::Effect) -> Result<(), Refused> {
             c::effect::Body::View(inner) => effect_view_effect(inner)?,
             c::effect::Body::Open(inner) => effect_open(inner)?,
             c::effect::Body::Log(inner) => effect_log(inner)?,
+            c::effect::Body::Transfer(inner) => effect_transfer(inner)?,
             _ => {}
         }
     }
@@ -1446,6 +1543,23 @@ pub fn effect_timer(m: &c::effect::Timer) -> Result<(), Refused> {
     Ok(())
 }
 
+/// `contract.v1.Effect.Transfer`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn effect_transfer(m: &c::effect::Transfer) -> Result<(), Refused> {
+    if m.op.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Effect.Transfer.op"));
+    }
+    if m.key.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Effect.Transfer.key"));
+    }
+    if let Some(inner) = &m.file {
+        transfer_file(inner)?;
+    }
+    Ok(())
+}
+
 /// `contract.v1.Effect.ViewEffect`.
 ///
 /// # Errors
@@ -1537,6 +1651,7 @@ pub fn event(m: &c::Event) -> Result<(), Refused> {
             c::event::Body::Address(inner) => event_address(inner)?,
             c::event::Body::Action(inner) => event_action_event(inner)?,
             c::event::Body::Driver(inner) => event_driver(inner)?,
+            c::event::Body::Transfer(inner) => event_transfer(inner)?,
             _ => {}
         }
     }
@@ -1610,6 +1725,20 @@ pub fn event_http_failed(m: &c::event::HttpFailed) -> Result<(), Refused> {
 pub fn event_network(m: &c::event::Network) -> Result<(), Refused> {
     if m.online.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.Event.Network.online"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.Event.Transfer`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn event_transfer(m: &c::event::Transfer) -> Result<(), Refused> {
+    if m.key.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Event.Transfer.key"));
+    }
+    if m.state.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.Event.Transfer.state"));
     }
     Ok(())
 }
@@ -2009,6 +2138,32 @@ pub fn kept_command(m: &c::KeptCommand) -> Result<(), Refused> {
     }
     if m.boot.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.KeptCommand.boot"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.KeptDownload`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn kept_download(m: &c::KeptDownload) -> Result<(), Refused> {
+    if m.scope.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.KeptDownload.scope"));
+    }
+    match &m.item {
+        None => return Err(Refused::new(Rule::Required, "contract.v1.KeptDownload.item")),
+        Some(inner) => download_view(inner)?,
+    }
+    Ok(())
+}
+
+/// `contract.v1.KeptDownloads`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn kept_downloads(m: &c::KeptDownloads) -> Result<(), Refused> {
+    for item in &m.items {
+        kept_download(item)?;
     }
     Ok(())
 }
@@ -3118,6 +3273,26 @@ pub fn track(m: &c::Track) -> Result<(), Refused> {
     Ok(())
 }
 
+/// `contract.v1.TransferFile`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn transfer_file(m: &c::TransferFile) -> Result<(), Refused> {
+    if m.url.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.TransferFile.url"));
+    }
+    if m.total_bytes.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.TransferFile.total_bytes"));
+    }
+    if m.sha256.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.TransferFile.sha256"));
+    }
+    if m.expires_at_ms.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.TransferFile.expires_at_ms"));
+    }
+    Ok(())
+}
+
 /// `contract.v1.VersionRange`.
 ///
 /// # Errors
@@ -3162,6 +3337,9 @@ pub fn view(m: &c::View) -> Result<(), Refused> {
     }
     if let Some(inner) = &m.account {
         account_step_view(inner)?;
+    }
+    if let Some(inner) = &m.downloads {
+        downloads_view(inner)?;
     }
     Ok(())
 }

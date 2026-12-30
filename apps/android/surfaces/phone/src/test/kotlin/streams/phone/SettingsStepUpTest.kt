@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import streams.phone.settings.SettingsPage
 import streams.phone.settings.SettingsScreen
 import streams.ports.ActionSignOut
 import streams.ports.Seen
@@ -100,16 +101,10 @@ class SettingsStepUpTest {
         )
     }
 
-    private fun answerBaseReads(shell: InteractiveShell, devicesStatus: Int, devicesBody: ByteArray) {
-        shell.answerAsk(
-            200,
-            LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray(),
-        ) { it == "/v1/languages" }
-        shell.answerAsk(
-            200,
-            ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(true).build().toByteArray(),
-        ) { it == "/v1/profiles/me/settings" }
-        shell.answerAsk(devicesStatus, devicesBody) { it == "/v1/devices" }
+    private fun answerBaseReads(shell: InteractiveShell, devicesStatus: Int, devicesBody: ByteArray, includeDevices: Boolean = true) {
+        if (includeDevices) {
+            shell.answerAsk(devicesStatus, devicesBody) { it == "/v1/devices" }
+        }
         shell.answerAsk(
             200,
             Account.newBuilder().setId("u1").setEmail("viewer@streams.local").setFirstName("Ibrahim").setLastName("Ali").build().toByteArray(),
@@ -120,7 +115,7 @@ class SettingsStepUpTest {
     fun `403 on GET devices prompts inline step-up, confirms password, and retries GET devices`() {
         val seen = settingsSeen()
         val shell = InteractiveShell(seen)
-        compose.setContent { Brand { SettingsScreen(shell, seen) } }
+        compose.setContent { Brand { SettingsScreen(shell, seen, initialPage = SettingsPage.DEVICES) } }
         compose.waitForIdle()
 
         compose.runOnIdle { answerBaseReads(shell, 403, ByteArray(0)) }
@@ -171,7 +166,7 @@ class SettingsStepUpTest {
     fun `403 on DELETE devices prompts step-up and retries DELETE devices`() {
         val seen = settingsSeen()
         val shell = InteractiveShell(seen)
-        compose.setContent { Brand { SettingsScreen(shell, seen) } }
+        compose.setContent { Brand { SettingsScreen(shell, seen, initialPage = SettingsPage.DEVICES) } }
         compose.waitForIdle()
 
         val initialDevices = DeviceList.newBuilder()
@@ -224,10 +219,10 @@ class SettingsStepUpTest {
     fun `delete account retries after 403 step-up and signs out everywhere, and pair TV opens activate`() {
         val seen = settingsSeen()
         val shell = InteractiveShell(seen)
-        compose.setContent { Brand { SettingsScreen(shell, seen) } }
+        compose.setContent { Brand { SettingsScreen(shell, seen, initialPage = SettingsPage.ACCOUNT) } }
         compose.waitForIdle()
 
-        compose.runOnIdle { answerBaseReads(shell, 200, DeviceList.getDefaultInstance().toByteArray()) }
+        compose.runOnIdle { answerBaseReads(shell, 200, DeviceList.getDefaultInstance().toByteArray(), includeDevices = false) }
         compose.waitForIdle()
 
         // Sign in on TV navigates to /activate via Address.ACTIVATE.

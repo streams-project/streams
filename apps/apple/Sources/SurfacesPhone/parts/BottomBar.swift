@@ -16,11 +16,12 @@ struct BarItem: Identifiable {
 }
 
 @MainActor
-func makeBarItems(shell: Shell, seen: Seen, here: String, again: @escaping () -> Void = {}) -> [BarItem] {
+func makeBarItems(shell: Shell, seen: Seen, here: String, leave: @escaping () -> Void = {}, again: @escaping () -> Void = {}) -> [BarItem] {
     var items: [BarItem] = []
     // The tab already open goes to the top of its page, and home from a page under it.
     func open(_ screens: Set<ScreenName>, _ address: String) -> () -> Void {
         {
+            leave()
             let route = seen.route
             let there = route?.target == .home || route?.target == .kidsHome ? .home : (route?.target == .screen ? route?.screen : nil)
             if let there, screens.contains(there) { again() } else { shell.go(address) }
@@ -61,29 +62,29 @@ struct BottomBar: View {
     let items: [BarItem]
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: min(Corner.button, 31.5))
+        let shape = RoundedRectangle(cornerRadius: min(Corner.button, PhoneTokens.barHeight / 2))
 
-        HStack(spacing: 2) {
+        HStack(spacing: PhoneTokens.barItemGap) {
             ForEach(items) { item in
                 Button(action: item.go) {
-                    VStack(spacing: 2) {
+                    VStack(spacing: PhoneTokens.barLabelGap) {
                         if let face = item.face {
                             // The face stands where the other places draw an icon, and the word
                             // beside it already names the place. A line round it says it is chosen.
-                            ProfileAvatar(pictures: pictures, profile: face, server: item.server, size: 24, cornerRadius: 6)
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: item.here ? 1.5 : 0))
+                            ProfileAvatar(pictures: pictures, profile: face, server: item.server, size: PhoneTokens.barIcon, cornerRadius: PhoneTokens.barAvatarCorner)
+                                .overlay(RoundedRectangle(cornerRadius: PhoneTokens.barAvatarCorner).stroke(.white, lineWidth: item.here ? 1.5 : 0))
                         } else {
-                            Icon(item.here && item.icon == "icon_home" ? "icon_home_filled" : item.icon, 24, tint: item.here ? .white : quietInk)
+                            Icon(item.icon, PhoneTokens.barIcon, tint: item.here ? .white : quietInk)
                         }
                         Text(item.word)
-                            .brand(capped(11), item.here ? 600 : 400)
+                            .brand(capped(PhoneTokens.barLabelSize), item.here ? 600 : 400)
                             .foregroundStyle(item.here ? .white : quietInk)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                     }
                     .padding(.horizontal, 4)
-                    .frame(width: 76, height: 48)
-                    .background(item.here ? chosenFill : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+                    .frame(width: PhoneTokens.barItemWidth, height: PhoneTokens.barItemHeight)
+                    .background(item.here ? barChosen : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, PhoneTokens.barItemHeight / 2)))
                     .animation(.easeOut(duration: 0.2), value: item.here)
                 }
                 .buttonStyle(Pressed())
@@ -93,9 +94,9 @@ struct BottomBar: View {
                 .saysItsWords(on: item.here)
             }
         }
-        .padding(.horizontal, 7.5)
-        .frame(height: 63)
-        .background(sheetFill.opacity(0.97), in: shape)
+        .padding(.horizontal, PhoneTokens.barPadX)
+        .frame(height: PhoneTokens.barHeight)
+        .background(barFill.opacity(0.97), in: shape)
         .overlay(shape.stroke(hairline, lineWidth: 1))
     }
 }
@@ -113,7 +114,16 @@ struct BarAtFoot: View {
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, foot > 0 ? max(0, 33 - foot) : 16)
                 .background(alignment: .bottom) {
-                    LinearGradient(colors: [Back.opacity(0), Back.opacity(0.9)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(
+                        stops: [
+                            .init(color: Back.opacity(0), location: 0),
+                            .init(color: Back.opacity(0.35), location: 0.35),
+                            .init(color: Back.opacity(0.88), location: 0.75),
+                            .init(color: Back, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                         .frame(height: 110 + foot)
                         .offset(y: foot)
                         .allowsHitTesting(false)

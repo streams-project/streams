@@ -81,7 +81,15 @@ use serde_json::{Value, json};
 /// subtitle list types and their readers); 526_783 with sign up, recovery, confirming and answering
 /// a device in the core (six new actions, about 361 bytes of prost merge loop each). Nothing large
 /// is waste. The one part to take out is `split_whitespace` with `join`, about 2_100 bytes.
-const SIZE_CEILING: u64 = 526_783;
+///
+/// 2026-12-29: from 526_783, for 16_280 bytes, for downloads on phones, which the owner asked for.
+/// The list itself lives in the offline layer behind its `saved` feature, which this module does
+/// not turn on; with the list inside, the module was 589_890. What is left is the contract's new
+/// wire types (two actions, an event, an effect and the list on `View`), which every core reads
+/// and writes. `twiggy top` names 9_468 bytes of them, the largest 580 (`DownloadView`); the rest
+/// is in `Action`, `Event` and `View`, which grew by a branch each. About 1_500 bytes are the drop
+/// of the list's unused map, the one part that could still be taken out.
+const SIZE_CEILING: u64 = 543_063;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -104,7 +112,8 @@ const SIZE_CEILING: u64 = 526_783;
 /// 2026-12-29: from 153_067, for 1 byte. The module is the same 526_783 bytes; 5 of them differ,
 /// the line numbers of panic places in the generated validators, which moved when a title gained
 /// its cast and who made it. No code was added.
-const GZIP_CEILING: u64 = 153_068;
+/// 2026-12-29: from 153_068, for the downloads types written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 156_980;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

@@ -1,0 +1,13 @@
+{
+  "id": "l4",
+  "kind": "transfer",
+  "op": "start",
+  "key": "u1/p1|tv:102|1|2",
+  "file": {
+    "url": "https://media.example/ferry.mp4",
+    "total_bytes": 734003200,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expires_at_ms": 1798000000000,
+    "wifi_only": true
+  }
+}

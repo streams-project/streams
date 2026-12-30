@@ -8,6 +8,52 @@
 // the note -- `streams build harmony` has to write this file, or these six numbers drift.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import { Seen } from '../../ports/Ports';
+
+/**
+ * Static Inter font family names instantiated from the brand's `inter.ttf` (one weight per file,
+ * avoiding HarmonyOS Previewer's variable-font `fvar` glyph-ID fallback bug). Holds Latin-1
+ * letters; languages with non-Latin-1 letters fall back to the system font (`''`), matching
+ * Android `Root.kt:86`.
+ */
+export const BRAND_FONT_400: string = 'inter-400';
+export const BRAND_FONT_500: string = 'inter-500';
+export const BRAND_FONT_600: string = 'inter-600';
+export const BRAND_FONT_700: string = 'inter-700';
+export const BRAND_FONT_800: string = 'inter-800';
+export const BRAND_FONT: string = BRAND_FONT_400;
+
+export function brandFont(seen: Seen, weight: number = 400): string {
+  const keys = Object.keys(seen.words);
+  if (keys.length === 0) {
+    if (seen.rtl) {
+      return '';
+    }
+  } else {
+    for (const key of keys) {
+      const value = seen.words[key];
+      for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code > 0xFF && (code < 0x2000 || code > 0x206F)) {
+          return '';
+        }
+      }
+    }
+  }
+  if (weight >= 800) {
+    return BRAND_FONT_800;
+  }
+  if (weight >= 700) {
+    return BRAND_FONT_700;
+  }
+  if (weight >= 600) {
+    return BRAND_FONT_600;
+  }
+  if (weight >= 500) {
+    return BRAND_FONT_500;
+  }
+  return BRAND_FONT_400;
+}
 
 /**
  * `brand.json` `colors`. The names are that file's, not this surface's.
@@ -17,13 +63,18 @@
  * the same picture and needs no second colour format; the two gradients that need a per-stop alpha
  * use [argb], which is marked ASSUMED below.
  */
-export const BACK: string = '#141414';
+/** The ground of a phone's pages, `background_phone`. The website and the computers keep another. */
+export const BACK: string = '#000000';
 export const PLATE: string = '#181818';
 export const RAISED: string = '#262626';
 export const INK: string = '#ffffff';
 export const MUTED: string = '#a3a3a3';
 export const ACCENT: string = '#2f6bff';
 export const JOIN: string = '#e5352b';
+/** The floating bar's plate, a chosen place on it, and the plate of a sheet. */
+export const BAR_FILL: string = '#2d2d2d';
+export const BAR_CHOSEN: string = '#383838';
+export const SHEET_FILL: string = '#2b2b2b';
 export const BLACK: string = '#000000';
 
 /**
@@ -71,9 +122,7 @@ export const TAG_INK: string = '#d4d4d1';
 export const SECOND_FILL: string = '#3a3f47';
 /** The chip row's words. `browse/Header.kt:137` -- the reference's grey (191, 191, 190). */
 export const CHIP_INK: string = '#bfbfbe';
-/** The floating bar's plate, a chosen place on it, and its idle words. `parts/BottomBar.kt:44-46`. */
-export const BAR_FILL: string = '#2d2d2d';
-export const BAR_CHOSEN: string = '#383838';
+/** The floating bar's idle words. `parts/BottomBar.kt:56`. */
 export const BAR_IDLE_INK: string = '#c0c0c0';
 /**
  * The gate's edit and action tiles, and the same grey the gate wears when no picture has been read
@@ -86,14 +135,28 @@ export const GATE_NEUTRAL_BAND: string = '#1a1a1a';
 /** A Top 10 numeral: filled this, stroked that. `browse/Rows.kt:282,292`. */
 export const RANK_FILL: string = '#1e1e1e';
 export const RANK_STROKE_INK: string = '#9e9e9e';
-/** The page the chips open, and the "more" that opens a synopsis. `browse/Home.kt:278`, `title/Title.kt:406`. */
+/** The page the chips open. `browse/Home.kt:278`. */
 export const CATEGORY_IDLE_INK: string = '#c0c0c0';
-export const MORE_INK: string = '#e7e7e7';
 /** Before the billboard's colours are read, the page wears our blue, darkened. `browse/Home.kt:79-80`. */
 export const FIRST_TINT: string = '#1a2a55';
 
 /** The billboard's plate under its picture. `browse/Billboard.kt:119`. */
 export const CARD_PLATE: string = '#181818';
 
-/** Yellow subtitle text choice. `settings/Settings.kt:423`. */
+/** Yellow subtitle text choice. `profiles/EditProfile.kt:1572`. */
 export const SUBTITLE_YELLOW: string = '#ffff00';
+
+/**
+ * The eight fills of an age ticket and the dark ink on the light four. The mark's own and not the
+ * brand's: a green ticket means the same thing in every app.
+ * `apps/android/surfaces/shared/src/main/kotlin/streams/shared/AgeInk.kt:14-21`.
+ */
+export const TICKET_GREEN: string = '#00a826';
+export const TICKET_YELLOW: string = '#f5a800';
+export const TICKET_ORANGE: string = '#f05a1a';
+export const TICKET_PINK: string = '#eb287f';
+export const TICKET_RED: string = '#dc1420';
+export const TICKET_DARK_RED: string = '#7f1d1d';
+export const TICKET_BLUE: string = '#0060cf';
+export const TICKET_GREY: string = '#6b6b72';
+export const TICKET_INK: string = '#0b0b0c';

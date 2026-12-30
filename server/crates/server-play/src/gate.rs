@@ -30,7 +30,7 @@ use crate::streams::{Claim, STREAMS_MAX_DEFAULT, StreamKey, StreamStore};
 const PLAY_TTL_S: u64 = 6 * 3600;
 const PLAY_SESSIONS_MAX: u64 = 100_000;
 /// The budget of a find when the operator set none for this class.
-const DEFAULT_BUDGET_MS: u32 = 8000;
+pub(crate) const DEFAULT_BUDGET_MS: u32 = 8000;
 /// Most attempts one answer holds.
 const ATTEMPTS_MAX: usize = 24;
 
@@ -108,7 +108,7 @@ pub struct PlayAsk {
 
 /// The play gate.
 pub struct Play {
-    finder: Arc<dyn Finder>,
+    pub(crate) finder: Arc<dyn Finder>,
     /// Plays in progress, for the id checks. Per process, and never the stream count: see
     /// [`crate::streams`].
     sessions: Cache<String, PlaySession>,
@@ -131,7 +131,7 @@ fn owner_of(scope: &ProfileScope) -> String {
     format!("{}:{}", scope.session(), scope.profile())
 }
 
-fn packed(key: TitleKey) -> u32 {
+pub(crate) fn packed(key: TitleKey) -> u32 {
     let word = if key.kind() == TitleKind::Tv {
         "tv"
     } else {
@@ -140,7 +140,7 @@ fn packed(key: TitleKey) -> u32 {
     item_key(word, key.id())
 }
 
-fn episode_fits(title: TitleKey, episode: Option<&EpisodeRef>) -> bool {
+pub(crate) fn episode_fits(title: TitleKey, episode: Option<&EpisodeRef>) -> bool {
     match episode {
         Some(found) => {
             title.kind() == TitleKind::Tv && found.season <= 9_999 && found.episode <= 99_999

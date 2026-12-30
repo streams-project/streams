@@ -64,7 +64,7 @@ import streams.shared.Art
 import streams.shared.decoration
 import streams.shared.says
 import streams.shared.saysItsWords
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Muted
 import streams.shared.Plate

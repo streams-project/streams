@@ -9,6 +9,10 @@ publish.workspace = true
 path = "src/lib.rs"
 
 [[test]]
+name = "saved"
+required-features = ["saved"]
+
+[[test]]
 name = "downloads"
 required-features = ["chunk-integrity"]
 
@@ -17,6 +21,8 @@ name = "range"
 required-features = ["chunk-integrity"]
 
 [features]
+# The list of titles kept on this device. For a host that has files to keep.
+saved = []
 # Storage hosts opt into authenticated offline downloads. The command queue and cache
 # used by both bridges keep the minimal serde-free default dependency graph.
 chunk-integrity = ["dep:hmac", "dep:sha2", "dep:serde", "dep:serde_json"]

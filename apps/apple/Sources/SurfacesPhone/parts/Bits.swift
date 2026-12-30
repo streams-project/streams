@@ -40,26 +40,10 @@ struct CrossShape: Shape {
 
 /// An arrow head pointing on, at the end of a row that opens another page.
 struct Onward: View {
-    var size: CGFloat = 14
+    var size: CGFloat = 24
     var ink: Color = .white
 
-    var body: some View {
-        OnwardShape()
-            .stroke(ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            .frame(width: size / 2, height: size)
-            .flipsForRightToLeftLayoutDirection(true)
-            .decoration()
-    }
-}
-
-private struct OnwardShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        return path
-    }
+    var body: some View { Icon("icon_onward", size, tint: ink).decoration() }
 }
 
 /// The bar of a page reached from another: an arrow back and the page's name (reference: 51.9 high,

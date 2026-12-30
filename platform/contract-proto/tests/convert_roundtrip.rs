@@ -30,8 +30,9 @@ use contract::hello::{Features, Hello, Language, LanguageList, Ready, Strings, T
 use contract::help::{HelpArticle, HelpHome, HelpPolicy, HelpResults};
 use contract::notification::{NoticeItem, NotificationCount, NotificationRead, Notifications};
 use contract::play::{
-    Attempt, AttemptKind, DownloadGrant, DownloadGrantRequest, Marks, MarksRequest, MoreAttempts,
-    PlayAnswer, PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleList,
+    Attempt, AttemptKind, DownloadAsk, DownloadGrant, DownloadGrantRequest, DownloadOffer, Marks,
+    MarksRequest, MoreAttempts, PlayAnswer, PlayEvents, PlayRequest, Report, SubtitleBody,
+    SubtitleList,
 };
 use contract::screen::{
     Badge, BadgeKind, CalendarDay, Cursor, GateLine, GateLineKind, GateTitle, Image, ImageRole,
@@ -133,8 +134,10 @@ fn encode_by_name(type_name: &str, value: &Value) -> Option<Result<(Vec<u8>, Val
         DeviceCode,
         DeviceCodeRequest,
         DeviceDecision,
+        DownloadAsk,
         DownloadGrant,
         DownloadGrantRequest,
+        DownloadOffer,
         DeviceList,
         DeviceTokenAnswer,
         DeviceTokenRequest,
@@ -600,7 +603,7 @@ fn stress_large_screen_and_command_batch_round_trip_smaller_than_json() {
 /// always wrote (decision 82, D1b).
 #[test]
 fn kept_values_round_trip_and_keep_their_json() {
-    use contract::kept::{KeptCommand, KeptIndex, KeptSession};
+    use contract::kept::{KeptCommand, KeptDownloads, KeptIndex, KeptSession};
     let session: KeptSession = serde_json::from_str(
         r#"{"refresh_token":"rt","user_id":"u1","email":"a@b.example","profile":"p1","kids":true,"seen_ms":5}"#,
     )
@@ -637,6 +640,15 @@ fn kept_values_round_trip_and_keep_their_json() {
     assert_eq!(
         KeptCommand::decode_proto(&command.encode_proto().unwrap()).unwrap(),
         command
+    );
+
+    let downloads: KeptDownloads = serde_json::from_str(
+        r#"{"items":[{"scope":"u1/p1","item":{"key":"k","title":"movie:550","card":{"name":"A film"},"state":"paused","bytes":4,"total_bytes":9,"expires_at_ms":7},"sha256":"ab"}],"any_network":true}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        KeptDownloads::decode_proto(&downloads.encode_proto().unwrap()).unwrap(),
+        downloads
     );
     // A kept value missing what it must hold is refused, not read as empty.
     assert!(KeptSession::decode_proto(&[]).is_err());

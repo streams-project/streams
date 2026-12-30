@@ -3,6 +3,7 @@ package streams.phone
 import streams.ports.text
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,13 +63,15 @@ import contract.v1.SectionKind
 import contract.v1.Tile
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
+import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
 import streams.shared.decoration
 import streams.shared.fill
 import streams.shared.number
+import streams.shared.Says
 import streams.shared.says
 import streams.shared.saysItsWords
 import streams.shared.tall
@@ -82,15 +86,15 @@ val RowKinds = setOf(SectionKind.SECTION_KIND_ROW, SectionKind.SECTION_KIND_RANK
  * taller". This replaces the 184.6 x 369.2 dp panel the first row used to draw, which came from the
  * 2026-10-04 reading in `netflix-reference/00-design-tokens.md:86`.
  */
-internal val TileWide = 119.dp
-internal val TileHigh = 166.6.dp
+internal val TileWide = PhoneTokens.TILE_WIDTH
+internal val TileHigh = PhoneTokens.TILE_HEIGHT
 
 /** Between tiles, and the row's start from the screen's edge (reference: 5.9 and 12.1 dp). */
-internal val TileGap = 6.dp
-internal val RowStart = 12.dp
+internal val TileGap = PhoneTokens.TILE_GAP
+internal val RowStart = PhoneTokens.ROW_EDGE
 
-/** The picture of a Continue Watching tile, which carries its controls under the art. */
-private val ContinueHigh = 138.dp
+/** The picture of a Continue Watching tile, matching the reference's standard tile height. */
+private val ContinueHigh = PhoneTokens.TILE_HEIGHT
 
 /** Pictures read ahead of the last tile on screen, as the television surface reads its next posters. */
 private const val WARM_AHEAD = 6
@@ -114,6 +118,7 @@ fun SectionRow(
     openInfo: ((Tile) -> Unit)? = null,
     onRemove: ((Tile) -> Unit)? = null,
     openGrid: ((Section) -> Unit)? = null,
+    onShare: ((Tile) -> Unit)? = null,
 ) {
     val rawTiles = depth.tiles(section)
     var hiddenTitles by remember { mutableStateOf(setOf<String>()) }
@@ -151,7 +156,8 @@ fun SectionRow(
         // name and a "\u203a", which tells a reader nothing about where the control goes.
         Box(
             modifier = Modifier
-                .defaultMinSize(minHeight = 34.dp)
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = PhoneTokens.ROW_TITLE_HEIGHT)
                 .padding(horizontal = startEdge)
                 .then(
                     if (hasMore) {
@@ -164,28 +170,51 @@ fun SectionRow(
                 ),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = section.title.orEmpty(),
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = PhoneTokens.ROW_TITLE_SIZE,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = if (openGrid != null) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
                 )
-                if (hasMore) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "›",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
+                if (openGrid != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PhoneTokens.ROW_SEE_ALL_GAP),
+                    ) {
+                        Text(
+                            text = words["row.see_all"].orEmpty(),
+                            color = Color.White,
+                            fontSize = PhoneTokens.ROW_SEE_ALL_SIZE,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.icon_onward),
+                            contentDescription = null,
+                            modifier = Modifier.size(PhoneTokens.ROW_SEE_ALL_ICON),
+                            tint = Color.White,
+                        )
+                    }
+                } else if (hasMore) {
+                    Spacer(Modifier.width(PhoneTokens.ROW_SEE_ALL_GAP))
+                    Icon(
+                        painter = painterResource(R.drawable.icon_onward),
+                        contentDescription = null,
+                        modifier = Modifier.size(PhoneTokens.ROW_SEE_ALL_ICON),
+                        tint = Color.White.copy(alpha = 0.7f),
                     )
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(PhoneTokens.ROW_TITLE_GAP))
         LazyRow(
             state = row,
             contentPadding = PaddingValues(horizontal = startEdge),
@@ -219,13 +248,23 @@ fun SectionRow(
                     }
                     else -> {
                         val rank = tile.badgesList.orEmpty().firstOrNull { it.hasRank() }?.rank
-                        TileCard(
-                            tile = tile,
-                            rank = rank,
-                            percent = null,
-                            words = words,
-                            open = { open(tile) },
-                        )
+                        if (onShare != null) {
+                            LikedTileCard(
+                                tile = tile,
+                                rank = rank,
+                                words = words,
+                                open = { open(tile) },
+                                share = { onShare(tile) },
+                            )
+                        } else {
+                            TileCard(
+                                tile = tile,
+                                rank = rank,
+                                percent = null,
+                                words = words,
+                                open = { open(tile) },
+                            )
+                        }
                     }
                 }
             }
@@ -311,7 +350,8 @@ private fun RankedTileCard(
 }
 
 /**
- * Continue Watching tile: art with progress bar, plus info and menu buttons under the art.
+ * Continue Watching tile: poster with centered 40 dp play disc, then progress bar on a grey track,
+ * then (i), thin vertical divider, and vertical three dots on `Plate` (matching capture 161029).
  */
 @Composable
 private fun ContinueCard(
@@ -323,14 +363,15 @@ private fun ContinueCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Corner.CARD.dp)
+    val circleShape = RoundedCornerShape(Corner.BUTTON.dp)
     Column(
         modifier = Modifier
             .width(TileWide)
             .clip(shape)
-            .background(Raised),
+            .background(Plate),
     ) {
-        // Art with progress bar. The bar is drawn, so how far in the viewer is has to be said:
-        // a reader otherwise hears the same words for a title half watched and one not started.
+        // Art with centered play circle. The bar below says how far in the viewer is, so this
+        // control announces watched progress to screen readers.
         val watched = tile.takeIf { it.hasPercent() }?.percent?.coerceIn(0, 100)
         Box(
             modifier = Modifier
@@ -346,52 +387,76 @@ private fun ContinueCard(
                 ),
         ) {
             Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, ContinueHigh, fallbackTitle = tile.name)
-            val percent = tile.percent
             Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.3f)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(PhoneTokens.CONTINUE_PLAY_DISC)
+                    .background(Color.Black.copy(alpha = 0.55f), circleShape)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.9f), circleShape)
+                    .decoration(),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(percent.coerceIn(0, 100) / 100f)
-                        .height(3.dp)
-                        .background(Accent),
+                Icon(
+                    painter = painterResource(R.drawable.icon_play),
+                    contentDescription = null,
+                    modifier = Modifier.size(PhoneTokens.CONTINUE_PLAY_ICON),
+                    tint = Color.White,
                 )
             }
         }
-        // Control strip under the art
+        // Progress line on grey track under the poster (5 dp top/side pad, 3 dp height).
+        val percent = tile.percent.coerceIn(0, 100)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    top = PhoneTokens.CONTINUE_PROGRESS_PAD_TOP,
+                    start = PhoneTokens.CONTINUE_PROGRESS_PAD_X,
+                    end = PhoneTokens.CONTINUE_PROGRESS_PAD_X,
+                )
+                .height(PhoneTokens.CONTINUE_PROGRESS_HEIGHT)
+                .clip(circleShape)
+                .background(Color.White.copy(alpha = 0.35f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(percent / 100f)
+                    .fillMaxHeight()
+                    .background(Accent),
+            )
+        }
+        // Control strip under the progress line: (i) | thin divider | vertical three dots.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
-                .background(Raised)
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(PhoneTokens.CONTINUE_FOOT_HEIGHT)
+                .background(Plate),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                    .weight(1f)
+                    .fillMaxHeight()
                     .clickable(onClick = openInfo)
                     .says(words["common.more_info"].orEmpty()),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.icon_info),
-                    // The words are on the control around it, which is what a reader focuses.
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(PhoneTokens.CONTINUE_ICON_INFO),
                     tint = Color.White,
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(Corner.BUTTON.dp))
+                    .size(PhoneTokens.CONTINUE_DIVIDER_WIDTH, PhoneTokens.CONTINUE_DIVIDER_HEIGHT)
+                    .background(Color.White.copy(alpha = 0.20f)),
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
                     .clickable { menuOpen = true }
                     .says(words["say.more_options"].orEmpty()),
                 contentAlignment = Alignment.Center,
@@ -399,7 +464,7 @@ private fun ContinueCard(
                 Icon(
                     painter = painterResource(R.drawable.icon_more),
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(PhoneTokens.CONTINUE_ICON_MORE),
                     tint = Color.White,
                 )
                 DropdownMenu(
@@ -425,6 +490,58 @@ private fun ContinueCard(
     }
 }
 
+/** Liked tile with Share foot (capture 161208). */
+@Composable
+private fun LikedTileCard(
+    tile: Tile,
+    rank: Int?,
+    words: Map<String, String>,
+    open: () -> Unit,
+    share: () -> Unit,
+) {
+    val shape = RoundedCornerShape(Corner.CARD.dp)
+    val shareWord = words["title.share"].orEmpty()
+    Column(
+        modifier = Modifier
+            .width(TileWide)
+            .clip(shape)
+            .background(Plate),
+    ) {
+        TileCard(
+            tile = tile,
+            rank = rank,
+            percent = null,
+            words = words,
+            open = open,
+            square = true,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PhoneTokens.LIKED_SHARE_HEIGHT)
+                .clickable(onClick = share)
+                .says(Says.sayBoth(shareWord, tile.name)),
+            horizontalArrangement = Arrangement.spacedBy(PhoneTokens.LIKED_SHARE_GAP, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.icon_share),
+                contentDescription = null,
+                modifier = Modifier.size(PhoneTokens.LIKED_SHARE_ICON),
+                tint = Color.White,
+            )
+            Text(
+                text = shareWord,
+                color = Color.White,
+                fontSize = PhoneTokens.LIKED_SHARE_TEXT_SIZE,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /**
  * One tile: the title's picture at 119 x 166.6 dp, rounded by the brand (reference about 6 dp).
  *
@@ -440,8 +557,9 @@ private fun TileCard(
     words: Map<String, String>,
     open: () -> Unit,
     says: String = tile.name,
+    square: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(Corner.CARD.dp)
+    val shape = RoundedCornerShape(if (square) 0.dp else Corner.CARD.dp)
     // A tile draws a picture and sometimes a badge over it, and no words of its own. The title's
     // name is the tile: it is the one thing a reader has to hear, and it comes from the answer, so
     // it needs no key. The badges are drawn inside this merged node and are read after it.

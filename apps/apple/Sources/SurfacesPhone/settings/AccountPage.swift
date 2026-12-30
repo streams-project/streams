@@ -54,6 +54,8 @@ struct AccountPage: View {
         .alert(words["settings.sign_out_everywhere"] ?? "", isPresented: $leavingAll) {
             Button(words["common.cancel"] ?? "", role: .cancel) {}
             Button(words["settings.device_remove"] ?? "", role: .destructive) { shell.act(.signOut(ActionSignOut(everywhere: true))) }
+        } message: {
+            Text(words["settings.sign_out_everywhere.ask_here"] ?? "")
         }
         .alert(words["settings.delete_account"] ?? "", isPresented: $deleting) {
             Button(words["common.cancel"] ?? "", role: .cancel) {}

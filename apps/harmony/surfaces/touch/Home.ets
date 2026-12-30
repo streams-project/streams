@@ -12,7 +12,6 @@
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { LengthMetrics } from '@kit.ArkUI';
-import { image } from '@kit.ImageKit';
 import { ADDRESS, NavItem, Profile, Screen, Section, Tile, TitleDetail } from '../../contract/contract';
 // Every action this page raises is built on the TypeScript side of the seam. An object literal in
 // ArkTS has to be typed by a named class or interface with no methods
@@ -20,29 +19,34 @@ import { ADDRESS, NavItem, Profile, Screen, Section, Tile, TitleDetail } from '.
 // unions of anonymous shapes -- so no `.ets` file in this folder writes one.
 import { commandAction, hideCommand, listCommand } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
+import { ambientSides, colourGone, headerAlpha, parseHexRgb, pickHeroRgb, Rgb } from './Ambient';
 import { Billboard } from './Billboard';
 import { ProfileMenu } from './ProfileMenu';
 import { PopularCard } from './PopularCard';
-import { BarItem, BottomBar } from './BottomBar';
+import { BarAtFoot, phoneBar } from './BottomBar';
+import { savedItems } from './Downloads';
 import { Chip, ChipRow, TopBar } from './Header';
+import { ICON_DOWNLOAD, ICON_ONWARD } from './Icons';
 import { Depth, Page } from './Paging';
 import { DetailStore } from './Details';
 import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
-import { mainColour } from './Pictures';
 import { genreAddress, isSeries, tabAddress, titleAddress, watchAddress } from './Pick';
-import { word } from './Words';
+import { word, number } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  argb, BACK, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK, MUTED, PLATE, RAISED,
-  round,
+  ACCENT, argb, BACK, brandFont, CATEGORY_IDLE_INK, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK,
+  MUTED, PLATE, RAISED, round,
 } from './Theme';
-import { ICON_CLIPS, ICON_HOME, ICON_SEARCH, ICON_USER } from './Icons';
 import {
-  AT_TOP_WITHIN, BAR_LIFT, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
+  AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CATEGORY_PAD_HIGH, CATEGORY_PAD_SIDE,
   CATEGORY_TOP, CATEGORY_TYPE, CHIP_ROW, CHIPS_MS, CLOSE_BOX, CLOSE_GLYPH_TYPE, CLOSE_LIFT,
-  HAIRLINE, ROW_NAME_TYPE, ROW_START, TINT_HIGH, TINT_MS, TOP_BAR, WIDE_BUTTON_GAP,
-  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  DOWNLOAD_ROW_MAX, DOWNLOADS_CARD_COUNT_PAD_X, DOWNLOADS_CARD_COUNT_PAD_Y,
+  DOWNLOADS_CARD_COUNT_TYPE, DOWNLOADS_CARD_EDGE, DOWNLOADS_CARD_GAP, DOWNLOADS_CARD_GAP_BELOW,
+  DOWNLOADS_CARD_HELP_INDENT, DOWNLOADS_CARD_HELP_TYPE, DOWNLOADS_CARD_ICON,
+  DOWNLOADS_CARD_ICON_GAP, DOWNLOADS_CARD_PAD_X, DOWNLOADS_CARD_PAD_Y, DOWNLOADS_CARD_TITLE_TYPE,
+  HAIRLINE, MINE_LIST_TOP, ROW_NAME_TYPE, ROW_SEE_ALL_ICON, ROW_START, TINT_HIGH, TINT_MS,
+  TITLE_BODY_EDGE, TOP_BAR, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 /** The pages the chips offer, in the reference's order. `browse/Home.kt:82`. */
@@ -55,6 +59,10 @@ export struct Home {
   @Require @Param pictures: Pictures;
   @Require @Param screenWide: number;
   @Require @Param screenHigh: number;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
+  @Param hasDownloads: boolean = false;
+  @Event openDownloads: () => void = () => {};
 
   /** Every section the page can reach: the answer's, plus every part read since. */
   @Local sections: Section[] = [];
@@ -69,7 +77,8 @@ export struct Home {
   @Local lead: Tile | null = null;
   @Local rowList: Section[] = [];
   /** The billboard's colour behind the top of the page. */
-  @Local tint: string = FIRST_TINT;
+  @Local tintRgb: Rgb = parseHexRgb(FIRST_TINT);
+  @Local scrollY: number = 0;
   @Local chipsHidden: boolean = false;
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
@@ -134,7 +143,7 @@ export struct Home {
     const lead = this.lead;
     const store = this.store;
     if (lead !== null && store !== null) {
-      store.settle(lead.title, (detail: TitleDetail): void => {
+      store.immediate(lead.title, (detail: TitleDetail): void => {
         if (this.page === page && this.lead?.title === detail.title) {
           this.detail = detail;
         }
@@ -166,18 +175,37 @@ export struct Home {
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      // The billboard's colour behind the top of the page, fading to black. Only shown on pages
-      // with a billboard so personal and feed tabs stay on pure background.
-      if (!this.onMine() && !this.onPopular()) {
-        Stack()
-          .width('100%')
-          .height(TINT_HIGH)
-          .linearGradient({
-            angle: 180,
-            colors: [[argb(this.tint, 0.95), 0], [BACK, 1]],
-          })
-          .animation({ duration: TINT_MS })
-          .accessibilityLevel(SKIP_ALL)
+      // The billboard's colour behind the top of the page, held to the shared Android/iPhone
+      // ambient wash: horizontal (start, end) + vertical fade to pure black + scroll fade-out.
+      if (!this.onMine() && !this.onPopular() && colourGone(this.scrollY) < 1) {
+        Stack() {
+          Stack()
+            .width('100%')
+            .height('100%')
+            .linearGradient({
+              angle: this.seen.rtl ? 270 : 90,
+              colors: [[ambientSides(this.tintRgb)[0], 0], [ambientSides(this.tintRgb)[1], 1]],
+            })
+            .animation({ duration: TINT_MS })
+          Stack()
+            .width('100%')
+            .height('100%')
+            .linearGradient({
+              angle: 180,
+              colors: [
+                [argb(BACK, 0), 0],
+                [argb(BACK, 0), 0.20],
+                [argb(BACK, 0.26), 0.45],
+                [argb(BACK, 0.60), 0.72],
+                [BACK, 1],
+              ],
+            })
+        }
+        .width('100%')
+        .height(this.topInset + TINT_HIGH)
+        .opacity(1 - colourGone(this.scrollY))
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityLevel(SKIP_ALL)
       }
 
       // The reference "puts nothing else in an empty body, however long it stays empty"
@@ -204,17 +232,24 @@ export struct Home {
               play: () => this.playLead(),
               list: () => this.listLead(),
               open: () => this.open(this.lead),
-              tint: (picture: image.PixelMap) => {
-                mainColour(picture).then((found: string | null) => {
-                  if (found !== null) {
-                    this.tint = found;
-                  }
-                });
+              tint: (sample: Uint8Array) => {
+                this.tintRgb = pickHeroRgb(sample);
               },
             })
           }
           ListItem() {
             Stack().height(BILLBOARD_GAP)
+          }
+        }
+        if (this.onMine()) {
+          if (this.hasDownloads) {
+            ListItem() {
+              this.downloadsCard()
+            }
+          } else {
+            ListItem() {
+              Stack().height(TITLE_BODY_EDGE)
+            }
           }
         }
         if (this.onPopular()) {
@@ -257,6 +292,7 @@ export struct Home {
           ListItem() {
             Column({ space: WIDE_BUTTON_GAP }) {
               Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
+                .fontFamily(brandFont(this.seen))
                 .fontSize(ROW_NAME_TYPE)
                 .fontColor(MUTED)
                 .width('100%')
@@ -302,7 +338,7 @@ export struct Home {
           this.morePopular(end);
         } else if (page !== null) {
           // The billboard and the gap under it are two items of the list, so the rows start two in.
-          page.near(this.rowList.length + (this.lead === null ? 0 : 2), end);
+          page.near(this.rowList.length + (this.lead === null ? (this.onMine() ? 1 : 0) : 2), end);
         }
       })
 
@@ -316,11 +352,12 @@ export struct Home {
           person: this.onMine() ? this.person() : null,
           back: !this.onHome() && !this.onMine(),
           hasBell: (this.onHome() || this.onMine()) && !this.isKids(),
-          hasMore: this.onMine(),
+          hasDownloads: (this.onHome() || this.onMine()) && this.hasDownloads,
+          savedCount: savedItems(this.seen).length,
           goPerson: () => { this.profileOpen = true; },
-          goMore: () => { this.profileOpen = true; },
           unread: this.seen.unreadNotifications,
           goBack: () => this.shell.back(),
+          goDownloads: () => this.openDownloads(),
           goBell: () => this.shell.go(ADDRESS.NOTIFICATIONS),
         })
         if (!this.onMine() && (!this.onPopular() || this.rowList.length > 0)) {
@@ -339,26 +376,23 @@ export struct Home {
         }
       }
       .width('100%')
-      .backgroundColor(this.onMine() || this.onPopular() || !this.atTop ? BACK : argb(BACK, 0))
+      .padding({ top: LengthMetrics.vp(this.topInset) })
+      .backgroundColor(
+        this.onMine() || this.onPopular() ? BACK : argb(BACK, headerAlpha(this.scrollY)),
+      )
       .bindSheet(this.profileOpen, this.profileSheet(), {
         height: SheetSize.LARGE,
         backgroundColor: PLATE,
         onDisappear: () => { this.profileOpen = false; },
       })
 
-      // The floating bar, lifted off the foot of the page. Positioned rather than laid out in a
-      // full-size overlay, so that only the bar's own strip catches a tap -- an overlay the size of
-      // the page "blocks all user interactions with components beneath it".
-      Row() {
-        BottomBar({
-          items: this.bar(),
-          server: this.seen.server,
-          pictures: this.pictures,
-        })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .position({ bottom: LengthMetrics.vp(BAR_LIFT), start: LengthMetrics.vp(0) })
+      // The floating bar over a vertical black fade matching Android and iPhone.
+      BarAtFoot({
+        items: phoneBar(this.shell, this.seen, this.onMine() ? 'mine' : 'home', this.onHome() || this.onMine() ? (): void => this.scroller.scrollToIndex(0) : null),
+        seen: this.seen,
+        pictures: this.pictures,
+        bottomInset: this.bottomInset,
+      })
 
       if (this.categories) {
         this.categoryPage()
@@ -384,11 +418,90 @@ export struct Home {
   }
 
   @Builder
+  downloadsCard() {
+    Column() {
+      Column({ space: DOWNLOADS_CARD_GAP }) {
+        Row({ space: DOWNLOADS_CARD_ICON_GAP }) {
+          Image(ICON_DOWNLOAD)
+            .width(DOWNLOADS_CARD_ICON)
+            .height(DOWNLOADS_CARD_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+          Text(word(this.seen, 'downloads.title'))
+            .fontFamily(brandFont(this.seen, 700))
+            .fontSize(DOWNLOADS_CARD_TITLE_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (savedItems(this.seen).length > 0) {
+            Text(number(savedItems(this.seen).length))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(DOWNLOADS_CARD_COUNT_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .backgroundColor(ACCENT)
+              .borderRadius(round(CORNER_BUTTON, DOWNLOADS_CARD_ICON))
+              .padding({
+                start: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_X),
+                end: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_X),
+                top: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_Y),
+                bottom: LengthMetrics.vp(DOWNLOADS_CARD_COUNT_PAD_Y),
+              })
+          }
+          Image(ICON_ONWARD)
+            .width(ROW_SEE_ALL_ICON)
+            .height(ROW_SEE_ALL_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        Text(word(this.seen, 'downloads.help'))
+          .fontFamily(brandFont(this.seen, 400))
+          .fontSize(DOWNLOADS_CARD_HELP_TYPE)
+          .fontColor(MUTED)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .padding({ start: LengthMetrics.vp(DOWNLOADS_CARD_HELP_INDENT) })
+      }
+      .constraintSize({ maxWidth: DOWNLOAD_ROW_MAX })
+      .width('100%')
+      .padding({
+        start: LengthMetrics.vp(DOWNLOADS_CARD_PAD_X),
+        end: LengthMetrics.vp(DOWNLOADS_CARD_PAD_X),
+        top: LengthMetrics.vp(DOWNLOADS_CARD_PAD_Y),
+        bottom: LengthMetrics.vp(DOWNLOADS_CARD_PAD_Y),
+      })
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.14) })
+      .borderRadius(CORNER_CARD)
+      .alignItems(HorizontalAlign.Start)
+      .onClick(() => this.openDownloads())
+      .focusable(true)
+      .accessibilityGroup(true)
+    }
+    .width('100%')
+    .padding({
+      start: LengthMetrics.vp(DOWNLOADS_CARD_EDGE),
+      end: LengthMetrics.vp(DOWNLOADS_CARD_EDGE),
+      top: LengthMetrics.vp(MINE_LIST_TOP),
+      bottom: LengthMetrics.vp(DOWNLOADS_CARD_GAP_BELOW),
+    })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
   profileSheet() {
     ProfileMenu({
       shell: this.shell,
       seen: this.seen,
       pictures: this.pictures,
+      topInset: this.topInset,
+      bottomInset: this.bottomInset,
       close: () => { this.profileOpen = false; },
     })
   }
@@ -400,9 +513,11 @@ export struct Home {
       seen: this.seen,
       pictures: this.pictures,
       depth: this.depth!,
+      hasShare: this.onMine() && section.id === 'liked',
       open: (tile: Tile) => this.open(tile),
       openInfo: (tile: Tile) => this.shell.go(titleAddress(tile.title)),
       remove: (tile: Tile) => this.hide(tile),
+      share: (tile: Tile) => this.shell.sharing.text(tile.name),
       openGrid: (held: Section, tiles: Tile[]) => {
         this.gridOf = held;
         this.gridTiles = tiles;
@@ -515,7 +630,7 @@ export struct Home {
   }
 
   private headerRoom(): number {
-    return this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW;
+    return this.topInset + (this.onMine() ? TOP_BAR : TOP_BAR + CHIP_ROW);
   }
 
   /** `browse/Home.kt:102`. */
@@ -652,7 +767,9 @@ export struct Home {
     // to a component yet, and the typed-as-non-null `offset()` that replaces it is API 23. So this
     // reads it defensively rather than trusting the declared type.
     const now = this.scroller.currentOffset();
-    this.atTop = now === undefined ? true : now.yOffset < AT_TOP_WITHIN;
+    const offset = now === undefined ? 0 : (now.yOffset < 0 ? 0 : now.yOffset);
+    this.scrollY = offset;
+    this.atTop = offset < AT_TOP_WITHIN;
   }
 
   // --- the chips and the bar --------------------------------------------------------------------
@@ -702,52 +819,6 @@ export struct Home {
    */
   private isKids(): boolean {
     return this.person()?.kids === true;
-  }
-
-  private bar(): BarItem[] {
-    const held: BarItem[] = [];
-    const kids = this.isKids();
-    held.push(new BarItem(ICON_HOME, this.navLabel(kids ? 'kids' : 'home'), this.onHome(), null, () => {
-      if (this.onHome()) {
-        this.scroller.scrollToIndex(0);
-      } else {
-        this.shell.go(kids ? ADDRESS.KIDS : ADDRESS.HOME);
-      }
-    }));
-    const clips = this.navOf('clips');
-    if (clips !== null) {
-      held.push(new BarItem(ICON_CLIPS, clips.label, false, null, () => {
-        this.shell.go(ADDRESS.CLIPS);
-      }));
-    }
-    held.push(new BarItem(ICON_SEARCH, word(this.seen, 'nav.search'), false, null, () => {
-      this.shell.go(ADDRESS.SEARCH);
-    }));
-    const mine = this.navOf('mine');
-    if (mine !== null) {
-      held.push(new BarItem(ICON_USER, mine.label, this.onMine(), this.person(), () => {
-        if (this.onMine()) {
-          this.scroller.scrollToIndex(0);
-        } else {
-          this.shell.go(ADDRESS.MINE);
-        }
-      }));
-    }
-    return held;
-  }
-
-  private navOf(screen: string): NavItem | null {
-    for (const item of this.seen.nav) {
-      if (item.screen === screen) {
-        return item;
-      }
-    }
-    return null;
-  }
-
-  private navLabel(screen: string): string {
-    const found = this.navOf(screen);
-    return found === null ? '' : found.label;
   }
 
   private person(): Profile | null {

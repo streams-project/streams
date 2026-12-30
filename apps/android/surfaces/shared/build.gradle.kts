@@ -33,9 +33,9 @@ android {
         // it. An ARGB int is a form both toolkits take -- `Color(Int)` and
         // `GradientDrawable.setColor` -- and `BuildConfig` is generated Java, so generating them
         // here gives the brand's colour one home for both languages, as the corners above have.
-        // The six are the six the surfaces draw with; a role no family asks for is not emitted.
+        // These are the ones the surfaces draw with; a role no family asks for is not emitted.
         val colors = brand["colors"] as Map<*, *>
-        for (role in listOf("background", "surface", "raised", "muted", "accent", "join")) {
+        for (role in listOf("background", "surface", "raised", "muted", "accent", "join", "background_phone", "bar_phone", "bar_chosen_phone", "sheet_phone")) {
             buildConfigField("int", "${role.uppercase()}_COLOR", argb(colors[role] as String))
         }
     }

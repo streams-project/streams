@@ -178,6 +178,19 @@ export type Action =
       method: HttpMethod;
       path: string;
     }
+  | {
+      /** Something asked of one download. `card` comes with an `add`. */
+      action: "download";
+      card?: DownloadCard;
+      episode?: EpisodeRef;
+      op: DownloadOp;
+      title: TitleKey;
+    }
+  | {
+      /** Whether downloads move over Wi-Fi alone. True until the viewer says otherwise. */
+      action: "downloads_wifi_only";
+      on: boolean;
+    }
   ;
 
 /** Age card shown once at the start of play. */
@@ -673,6 +686,21 @@ export interface Done {
   done: boolean;
 }
 
+/** Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`. */
+export interface DownloadAsk {
+  episode?: EpisodeRef;
+  title: TitleKey;
+}
+
+/** What a page already shows of a title, kept with its download so the list can be drawn with no connection. */
+export interface DownloadCard {
+  episode_name?: string;
+  /** A picture's address on the server. */
+  image?: string;
+  name: string;
+  runtime_min?: number;
+}
+
 /** Exact, profile-bound authorization for one direct media asset. */
 export interface DownloadGrant {
   episode?: EpisodeRef;
@@ -689,6 +717,38 @@ export interface DownloadGrant {
 /** Request an offline grant for one attempt in a profile-owned play session. */
 export interface DownloadGrantRequest {
   attempt_id: string;
+}
+
+/** `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode. */
+export interface DownloadOffer {
+  /** Absent when this title cannot be downloaded, so no button is drawn. */
+  total_bytes?: number;
+}
+
+/** What a viewer asks of a download. An add asks again after it failed or ran out. */
+export type DownloadOp = "add" | "pause" | "resume" | "remove" | (string & {});
+
+/** Where a download stands, as a screen draws it. */
+export type DownloadState = "queued" | "running" | "paused" | "waiting_wifi" | "waiting_connection" | "failed" | "done" | "expired" | "no_room" | (string & {});
+
+/** One download of the profile in use. */
+export interface DownloadView {
+  bytes?: number;
+  card: DownloadCard;
+  episode?: EpisodeRef;
+  expires_at_ms?: number;
+  /** Names its file at the host, and nothing else. */
+  key: string;
+  state: DownloadState;
+  title: TitleKey;
+  /** Absent until the server has said how large it is. */
+  total_bytes?: number;
+}
+
+/** The downloads of the profile in use, in the order they were asked for. */
+export interface DownloadsView {
+  items?: DownloadView[];
+  wifi_only?: boolean;
 }
 
 /** A command to the player. Attempts carry their headers here. */
@@ -826,6 +886,15 @@ export type Effect =
       detail?: string;
       level: LogLevel;
     }
+  | {
+      /** Move a file to this device. The host checks the size and the digest before it says done, and keeps the file until it is told to remove it. */
+      kind: "transfer";
+      id: string;
+      /** With a start. */
+      file?: TransferFile;
+      key: string;
+      op: TransferOp;
+    }
   ;
 
 export interface EmailChange {
@@ -956,6 +1025,15 @@ export type Event =
       id?: string;
       event: DriverEvent;
       generation: number;
+    }
+  | {
+      /** How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and one for each file the host holds when it starts. */
+      type: "transfer";
+      id?: string;
+      /** Bytes on the device. */
+      bytes?: number;
+      key: string;
+      state: TransferState;
     }
   ;
 
@@ -1211,6 +1289,8 @@ export interface LanguageList {
 export interface LayerConfig {
   /** Names this boot. It changes when monotonic time restarts. */
   boot_id: string;
+  /** True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer. */
+  downloads_only?: boolean;
   /** The byte cap from the capability card. 0 means nothing is kept across a restart. */
   storage_bytes: number;
 }
@@ -1803,6 +1883,23 @@ export interface Track {
   selected?: boolean;
 }
 
+/** A file to fetch, from its grant. */
+export interface TransferFile {
+  /** Wall time, ms since 1970, after which the file may not be played. */
+  expires_at_ms: number;
+  /** SHA-256 digest as 64 lowercase hexadecimal characters. */
+  sha256: string;
+  total_bytes: number;
+  url: string;
+  wifi_only?: boolean;
+}
+
+/** Transfer operations for the host. Files are fetched one after another, in the order their starts came. A start for a file that is whole takes its new end date and answers done. A pause keeps what has arrived. */
+export type TransferOp = "start" | "pause" | "remove" | (string & {});
+
+/** What the host says of one transfer. */
+export type TransferState = "running" | "waiting_wifi" | "waiting_connection" | "done" | "no_room" | "failed" | "stale" | "gone" | (string & {});
+
 /** The wire dates a server answers. Never compared for equality. */
 export interface VersionRange {
   max: WireDate;
@@ -1813,6 +1910,7 @@ export interface VersionRange {
 export interface View {
   account?: AccountStepView;
   device_sign_in?: DeviceSignInView;
+  downloads?: DownloadsView;
   gate?: GateView;
   /** The last hello read, so a screen takes limits and features from one place. */
   hello?: Hello;

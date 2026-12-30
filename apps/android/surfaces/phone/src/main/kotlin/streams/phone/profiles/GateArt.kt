@@ -40,6 +40,7 @@ import streams.shared.tall
 import streams.shared.wide
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import android.text.format.DateFormat
 import java.util.Locale
 
 fun gateArtUrl(tile: Tile?): String? {
@@ -53,11 +54,13 @@ fun gateLogoUrl(tile: Tile?): String? {
     return tile?.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
 }
 
+/** A day as the interface's language orders it: 14 January, 1月14日. Our English is British. */
 fun formatGateDate(dateStr: String?, lang: String): String {
     if (dateStr.isNullOrEmpty()) return ""
     return try {
         val date = LocalDate.parse(dateStr)
-        val formatter = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag(lang))
+        val locale = Locale.forLanguageTag(if (lang == "en") "en-GB" else lang)
+        val formatter = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "dMMMM"), locale)
         number(date.format(formatter))
     } catch (_: Exception) {
         dateStr

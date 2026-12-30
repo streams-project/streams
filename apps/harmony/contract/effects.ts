@@ -38,8 +38,9 @@
 // TypeScript, `Extract` is exactly the right tool and the members keep the generator's own field
 // names.
 import {
-  Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DriverCommand, DriverEvent, Effect,
-  EpisodeRef, ErrorClass, Event, Form, Rating, SettingKey, TitleKey, Track, WIRE_VERSION,
+  Action, Command, CoreConfig, CoreIn, CoreOut, DeviceClass, DownloadCard, DownloadOp,
+  DriverCommand, DriverEvent, Effect, EpisodeRef, ErrorClass, Event, Form, Rating, SettingKey,
+  TitleKey, Track, TransferState, WIRE_VERSION,
 } from './contract';
 import { decode, encode } from './wire';
 
@@ -57,6 +58,9 @@ export type EffectPlayer = Extract<Effect, { kind: 'player' }>;
 
 /** The `view` member of `Effect`. */
 export type EffectView = Extract<Effect, { kind: 'view' }>;
+
+/** The `transfer` member of `Effect`. */
+export type EffectTransfer = Extract<Effect, { kind: 'transfer' }>;
 
 /**
  * Which member of `Effect` this is, as a plain string.
@@ -86,6 +90,10 @@ export function asPlayer(effect: Effect): EffectPlayer {
 
 export function asView(effect: Effect): EffectView {
   return effect as EffectView;
+}
+
+export function asTransfer(effect: Effect): EffectTransfer {
+  return effect as EffectTransfer;
 }
 
 // --- the events a host sends back ---------------------------------------------------------------
@@ -142,6 +150,12 @@ export function httpDoneEvent(
 
 export function httpFailedEvent(id: string, reason: string): Event {
   return { type: 'http_failed', id, reason };
+}
+
+export function transferEvent(key: string, state: TransferState, bytes?: number): Event {
+  return bytes === undefined
+    ? { type: 'transfer', key, state }
+    : { type: 'transfer', key, state, bytes };
 }
 
 // --- the actions a screen raises -----------------------------------------------------------------
@@ -242,6 +256,26 @@ export function requestAction(method: string, path: string, body?: ArrayBuffer):
   return { action: 'request', method, path, body } as unknown as Action;
 }
 
+export function downloadAction(
+  op: DownloadOp,
+  title: TitleKey,
+  episode?: EpisodeRef,
+  card?: DownloadCard,
+): Action {
+  const act: Extract<Action, { action: 'download' }> = { action: 'download', op, title };
+  if (episode !== undefined) {
+    act.episode = episode;
+  }
+  if (card !== undefined) {
+    act.card = card;
+  }
+  return act;
+}
+
+export function downloadsWifiOnlyAction(on: boolean): Action {
+  return { action: 'downloads_wifi_only', on };
+}
+
 // --- player commands and driver events -----------------------------------------------------------
 
 export type DriverOpen = Extract<DriverCommand, { op: 'open' }>;
@@ -310,12 +344,22 @@ export function errorDriverEvent(errorClass: ErrorClass): DriverEvent {
   return { kind: 'error', class: errorClass };
 }
 
+export function localOpenCommand(url: string): DriverCommand {
+  return { op: 'open', generation: 1, url, headers: {}, start_at_ms: 0 };
+}
+
+export function localCloseCommand(): DriverCommand {
+  return { op: 'close' };
+}
+
 // --- what crosses the ABI ------------------------------------------------------------------------
 //
 // Both of these are written and read here rather than in the host, for the same reason as
 // everything else in this file: `CoreConfig.contract` is typed `WireDate`, a template literal type,
 // and `CoreIn.events` is an array of anonymous union members. A host that built either literal in
 // an `.ets` file would be writing a type ArkTS cannot name.
+
+const DOWNLOAD_LIST_BYTES = 1_000_000;
 
 /** The config the core is opened with, encoded as protobuf bytes. `WIRE_VERSION` fills contract. */
 export function coreConfigBytes(
@@ -325,6 +369,7 @@ export function coreConfigBytes(
   os: string,
   seedHex: string,
   version: string,
+  downloadsOnly: boolean = false,
 ): ArrayBuffer {
   const config: CoreConfig = {
     app,
@@ -337,6 +382,13 @@ export function coreConfigBytes(
     type: 'core_config',
     version,
   };
+  if (downloadsOnly) {
+    config.layer = {
+      boot_id: seedHex,
+      storage_bytes: DOWNLOAD_LIST_BYTES,
+      downloads_only: true,
+    };
+  }
   return encode('contract.v1.CoreConfig', config);
 }
 

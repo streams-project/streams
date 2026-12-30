@@ -49,6 +49,9 @@ part_guards() {
     # The build ships the server, no app asks for an address, and every door honours accounts_required.
     run python3 platform/tools/check_bound_server.py
 
+    # Every phone family layout token stays generated from one data file across Android, Apple, and Harmony.
+    run python3 platform/tools/make_phone_tokens.py --check
+
     # Every id a server test name claims must be a real ledger row.
     run sh -c 'cd server && python3 scripts/check_test_ids.py'
 }
@@ -157,6 +160,8 @@ part_tools() {
     run python3 tools/test_check_parts.py
     run python3 tools/test_diff_router.py
     run python3 tools/test_attest_pack.py
+    run python3 tools/test_make_phone_tokens.py
+    run python3 tools/test_harmony_ambient.py
 }
 
 part_surfaces() {

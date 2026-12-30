@@ -21,5 +21,7 @@ xcuserdata/
 Sources/SurfacesShared/Resources/Brand.xcassets/
 Sources/SurfacesShared/Resources/BrandAvatars/
 Sources/SurfacesShared/Resources/BrandLockup/
+Sources/SurfacesPhone/app/BuiltInWords.swift
+Sources/SurfacesShared/BrandPhone.swift
 Sources/SurfacesShared/BrandShape.swift
 MacApp/Sources/BoundDeployment.swift

@@ -30,6 +30,7 @@ class NumbersTest {
     private val empty = File(root, "$MAIN/browse/Empty.kt").readText()
     private val billboard = File(root, "$MAIN/browse/Billboard.kt").readText()
     private val sizes = File(root, "$MAIN/app/Sizes.kt").readText()
+    private val appleTokens = File(root, "$APPLE/app/PhoneTokens.swift").readText()
 
     /** The capture every number on this surface was read off, as `browse/Empty.kt:40` records it. */
     private val capture = theOne(
@@ -123,21 +124,14 @@ class NumbersTest {
      */
     @Test
     fun `the tile and its gaps are the same on both platforms`() {
-        val apple = File(root, "$APPLE/browse/Rows.swift").readText()
-        val tile = theOne(
-            Regex("""public let tileWide: CGFloat = ([\d.]+)\s*\n\s*public let tileHigh: CGFloat = ([\d.]+)"""),
-            apple,
-            "the Apple phone's tile",
-        ).groupValues
-        assertEquals(TileWide.value, tile[1].toFloat(), 0f)
-        assertEquals(TileHigh.value, tile[2].toFloat(), 0f)
-        val gaps = theOne(
-            Regex("""private let tileGap: CGFloat = ([\d.]+)\s*\n\s*private let rowStart: CGFloat = ([\d.]+)"""),
-            apple,
-            "the Apple phone's gaps",
-        ).groupValues
-        assertEquals(TileGap.value, gaps[1].toFloat(), 0f)
-        assertEquals(RowStart.value, gaps[2].toFloat(), 0f)
+        val appleWide = number("""public static let tileWidth: CGFloat = ([\d.]+)""", appleTokens, "Apple tileWidth")
+        val appleHigh = number("""public static let tileHeight: CGFloat = ([\d.]+)""", appleTokens, "Apple tileHeight")
+        assertEquals(TileWide.value, appleWide, 0f)
+        assertEquals(TileHigh.value, appleHigh, 0f)
+        val appleGap = number("""public static let tileGap: CGFloat = ([\d.]+)""", appleTokens, "Apple tileGap")
+        val appleEdge = number("""public static let rowEdge: CGFloat = ([\d.]+)""", appleTokens, "Apple rowEdge")
+        assertEquals(TileGap.value, appleGap, 0f)
+        assertEquals(RowStart.value, appleEdge, 0f)
     }
 
     /**
@@ -172,7 +166,7 @@ class NumbersTest {
         val screen = said[3].toFloat()
         assertEquals("the comment has to divide the two numbers it just gave", cardHigh, said[4].toFloat(), 0f)
         assertEquals(screen, said[5].toFloat(), 0f)
-        val share = number("""private const val CARD_SHARE = ([\d.]+)f""", billboard, "CARD_SHARE")
+        val share = PhoneTokens.BILLBOARD_SHARE
         assertEquals(
             "$cardHigh / $screen to the three digits the constant carries",
             round3(cardHigh / screen),
@@ -197,7 +191,7 @@ class NumbersTest {
             billboard,
             "the billboard's stated shape",
         ).groupValues
-        val ratio = number("""private const val CARD_RATIO = ([\d.]+)f""", billboard, "CARD_RATIO")
+        val ratio = PhoneTokens.BILLBOARD_RATIO
         assertEquals(
             "${card[1]} / ${card[2]} to three digits",
             round3(card[1].toFloat() / card[2].toFloat()),

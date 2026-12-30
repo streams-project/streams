@@ -2,15 +2,18 @@ package streams.shared
 
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** The brand's colours, from brand.json `colors` through `Colour` at the end of this file. */
 val Back = Color(Colour.BACKGROUND)
@@ -21,11 +24,16 @@ val Accent = Color(Colour.ACCENT)
 val Join = Color(Colour.JOIN)
 
 @Composable
-fun Brand(content: @Composable () -> Unit) {
+fun Brand(content: @Composable () -> Unit) = Brand(Typography(), content = content)
+
+/** The same with text styles of the surface's choosing: [BrandType] on a phone. */
+@Composable
+fun Brand(type: Typography, ground: Color = Back, content: @Composable () -> Unit) {
     MaterialTheme(
+        typography = type,
         colorScheme = darkColorScheme(
-            background = Back,
-            surface = Back,
+            background = ground,
+            surface = ground,
             surfaceVariant = Raised,
             primary = Color.White,
             onPrimary = Color.Black,
@@ -33,7 +41,7 @@ fun Brand(content: @Composable () -> Unit) {
             onSurface = Color.White,
         ),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        CompositionLocalProvider(LocalContentColor provides Color.White, androidx.compose.material3.LocalTextStyle provides type.bodyLarge, content = content)
     }
 }
 
@@ -46,6 +54,26 @@ private fun inter(weight: Int) = Font(
 )
 
 val BrandFont = FontFamily(inter(400), inter(500), inter(600), inter(700), inter(800))
+
+/**
+ * The toolkit's text styles in the brand's face with no letter spacing. Material spaces its body
+ * text .5 sp apart, which is what an unstyled `Text` was drawn with; the reference spaces nothing.
+ */
+val BrandType: Typography = typeIn(BrandFont)
+
+/** The same in the system's face, for a language the brand's file holds only some letters of. */
+val PlainType: Typography = typeIn(null)
+
+private fun typeIn(face: FontFamily?): Typography = Typography().run {
+    fun TextStyle.ours() = copy(fontFamily = face, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+    Typography(
+        displayLarge.ours(), displayMedium.ours(), displaySmall.ours(),
+        headlineLarge.ours(), headlineMedium.ours(), headlineSmall.ours(),
+        titleLarge.ours(), titleMedium.ours(), titleSmall.ours(),
+        bodyLarge.ours(), bodyMedium.ours(), bodySmall.ours(),
+        labelLarge.ours(), labelMedium.ours(), labelSmall.ours(),
+    )
+}
 
 /** The brand's corners from brand.json `shape`, in dp on a phone. Each family scales them for its screen. */
 object Corner {
@@ -159,4 +187,19 @@ object Colour {
     const val MUTED = BuildConfig.MUTED_COLOR
     const val ACCENT = BuildConfig.ACCENT_COLOR
     const val JOIN = BuildConfig.JOIN_COLOR
+    const val BACKGROUND_PHONE = BuildConfig.BACKGROUND_PHONE_COLOR
+    const val BAR_PHONE = BuildConfig.BAR_PHONE_COLOR
+    const val BAR_CHOSEN_PHONE = BuildConfig.BAR_CHOSEN_PHONE_COLOR
+    const val SHEET_PHONE = BuildConfig.SHEET_PHONE_COLOR
 }
+
+/**
+ * The phone and tablet ground: black, as the reference's phone app is, while its site and its
+ * televisions stand on [Back]. A phone screen imports this `as Back`, and `GroundTest` refuses the
+ * other one there.
+ */
+val PhoneBack = Color(Colour.BACKGROUND_PHONE)
+/** The phone's floating bar, the place on it in view, and a sheet that comes up from the foot. */
+val BarPlate = Color(Colour.BAR_PHONE)
+val BarChosen = Color(Colour.BAR_CHOSEN_PHONE)
+val SheetPlate = Color(Colour.SHEET_PHONE)

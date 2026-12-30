@@ -1323,6 +1323,111 @@ async fn explicit_download_grant_is_bound_to_a_profile_and_exact_clear_attempt()
 }
 
 #[tokio::test]
+async fn a_download_is_offered_and_granted_by_one_rule() {
+    use server_play::{HttpFinder, OpenFilms};
+
+    let row = |title: &str, file: &str, every: bool, verified: bool| {
+        json!({"title":title, "url":format!("https://media.example/{file}.mp4"), "kind":"file",
+               "licence":"CC0", "every_episode":every, "verified":verified,
+               "download":{"total_bytes":8192, "sha256":"a".repeat(64),
+                           "expires_at_ms":common::START_MS + 600_000}})
+    };
+    let films = OpenFilms::from_json(
+        &json!([
+            row("movie:100", "film", false, false),
+            row("tv:102", "series", true, false),
+            row("tv:105", "whole", false, false),
+            row("movie:106", "family", false, false),
+            row("movie:118", "vouched", false, true),
+            {"title":"movie:103", "url":"https://media.example/watch.mp4", "kind":"file", "licence":"CC0"}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let server = harness_play(Arc::new(
+        HttpFinder::new(&[], "").unwrap().with_open_films(films),
+    ));
+    let token = enter(&server, false).await;
+    let kids = enter(&server, true).await;
+    let offer = async |title: &str, token: &str| {
+        get(&format!("/v1/titles/{}/download", title.replace(':', "/")))
+            .token(token)
+            .on(&server.state)
+            .await
+    };
+    let ask = async |body: serde_json::Value, token: &str| {
+        call(Method::POST, "/v1/downloads")
+            .token(token)
+            .json(body)
+            .on(&server.state)
+            .await
+    };
+
+    // What is offered is granted, and what is not offered is not.
+    let film = offer("movie:100", &token).await;
+    assert_eq!(film.status, StatusCode::OK, "{}", film.body);
+    assert_eq!(film.body["total_bytes"], 8192);
+    assert_eq!(film.headers["cache-control"], "private, no-store");
+    let grant = ask(json!({"title":"movie:100"}), &token).await;
+    assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
+    assert_eq!(grant.body["url"], "https://media.example/film.mp4");
+    assert_eq!(grant.headers["cache-control"], "private, no-store");
+
+    let series = offer("tv:102", &token).await;
+    assert_eq!(series.body["total_bytes"], 8192);
+    let episode = json!({"season":1, "episode":2});
+    let grant = ask(json!({"title":"tv:102", "episode":episode}), &token).await;
+    assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
+    assert_eq!(grant.body["episode"], episode);
+    // A series is asked for by the episode.
+    assert_eq!(
+        ask(json!({"title":"tv:102"}), &token).await.status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // A file that stands for the series and not its episodes, and one that is only for watching.
+    for (title, body) in [
+        ("tv:105", json!({"title":"tv:105", "episode":episode})),
+        ("movie:103", json!({"title":"movie:103"})),
+    ] {
+        let none = offer(title, &token).await;
+        assert_eq!(none.status, StatusCode::OK, "{title} {}", none.body);
+        assert!(none.body.get("total_bytes").is_none(), "{title}");
+        assert_eq!(ask(body, &token).await.status, StatusCode::NOT_FOUND);
+    }
+
+    // A Kids profile is refused a title it may not see, and a file nobody vouched for.
+    assert_ne!(offer("movie:100", &kids).await.status, StatusCode::OK);
+    assert_ne!(
+        ask(json!({"title":"movie:100"}), &kids).await.status,
+        StatusCode::OK
+    );
+    let unvouched = offer("movie:106", &kids).await;
+    assert_eq!(unvouched.status, StatusCode::OK, "{}", unvouched.body);
+    assert!(unvouched.body.get("total_bytes").is_none());
+    assert_eq!(
+        ask(json!({"title":"movie:106"}), &kids).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(offer("movie:118", &kids).await.body["total_bytes"], 8192);
+    assert_eq!(
+        ask(json!({"title":"movie:118"}), &kids).await.status,
+        StatusCode::OK
+    );
+
+    // No visitor, and nothing past the end date.
+    let nobody = get("/v1/titles/movie/100/download").on(&server.state).await;
+    assert_eq!(nobody.status, StatusCode::UNAUTHORIZED);
+    server.clock.advance_ms(600_000);
+    let late = offer("movie:100", &token).await;
+    assert!(late.body.get("total_bytes").is_none(), "{}", late.body);
+    assert_eq!(
+        ask(json!({"title":"movie:100"}), &token).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn visitor_mode_allows_play_more_marks_events_and_subtitles_while_preserving_tier_and_isolation()
  {
     // Default (`ACCOUNTS_REQUIRED=true`) still rejects unauthenticated playback with 401.

@@ -1,5 +1,6 @@
 package streams.phone.mine
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,10 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +56,6 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
@@ -70,23 +69,30 @@ import streams.ports.ActionSignOut
 import streams.ports.CommandHide
 import streams.ports.text
 import streams.phone.BottomBar
+import streams.phone.HeaderAction
 import streams.phone.NavigationRailBar
+import streams.phone.PhoneTokens
 import streams.phone.RowKinds
 import streams.phone.SectionRow
 import streams.phone.TOP_BAR
 import streams.phone.WaitingRows
+import streams.phone.bellWords
+import streams.phone.downloads.saved
 import streams.phone.pageEdge
 import streams.phone.pageStamp
 import streams.phone.phoneBottomBar
+import streams.phone.profiles.AddProfile
 import streams.phone.profiles.EditProfile
 import streams.phone.profiles.PinSheet
+import streams.phone.settings.SettingsPage
+import streams.phone.settings.SettingsScreen
 import streams.phone.rememberDepth
 import streams.phone.rememberPage
 import streams.phone.useNavigationRail
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Face
 import streams.shared.Join
@@ -94,6 +100,7 @@ import streams.shared.Muted
 import streams.shared.Plate
 import streams.shared.R
 import streams.shared.Raised
+import streams.shared.SheetPlate
 import streams.shared.decoration
 import streams.shared.fill
 import streams.shared.number
@@ -115,7 +122,7 @@ private data class ShelfSpec(
     val browseAction: Boolean = false,
 )
 
-private val CanonicalShelves = listOf(
+private val EmptyShelves = listOf(
     ShelfSpec(id = "continue", titleKey = "row.continue_watching", art = ShelfArt.CLOCK),
     ShelfSpec(id = "my-list", titleKey = "row.my_list", art = ShelfArt.CHEST, browseAction = true),
     ShelfSpec(id = "liked", titleKey = "row.liked", art = ShelfArt.THUMBS_UP),
@@ -143,39 +150,27 @@ fun MineScreen(
     val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
     val isKids = person?.kids == true
     val edge = pageEdge().dp
+    val context = LocalContext.current
     val density = LocalDensity.current
 
     var profileSheetOpen by remember { mutableStateOf(false) }
     var sheetManageMode by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var addingProfile by remember { mutableStateOf(false) }
+    var accountOpen by remember { mutableStateOf(false) }
     var pinProfile by remember { mutableStateOf<Profile?>(null) }
     var askSignOut by remember { mutableStateOf(false) }
-    var savedDownloadCount by remember { mutableIntStateOf(0) }
+    val savedDownloadCount = seen.saved().size
     var footHigh by remember { mutableStateOf(0.dp) }
-
-    val downloadsAdapter = shell.downloads
-    val downloadScope = seen.sessionScope
-    val serverBase = seen.server.trimEnd('/')
-    LaunchedEffect(downloadsAdapter, serverBase, downloadScope, seen.active) {
-        savedDownloadCount = if (downloadsAdapter != null && !downloadScope.isNullOrBlank() && serverBase.isNotBlank()) {
-            withContext(Dispatchers.IO) { downloadsAdapter.list("$serverBase/$downloadScope").size }
-        } else {
-            0
-        }
-    }
 
     val list = rememberLazyListState()
     val stamp = pageStamp("mine:${seen.active.orEmpty()}", seen.screen)
     val sections = rememberPage(shell, seen.screen, stamp, list)
     val depth = rememberDepth(shell, stamp)
     val hasMineScreen = seen.screen?.takeIf { it.hasName() }?.name?.text == "mine"
-    val sectionById = remember(sections, hasMineScreen) {
-        if (hasMineScreen) sections.associateBy { it.id } else emptyMap()
-    }
-    val canonicalIds = remember { CanonicalShelves.map { it.id }.toSet() }
-    val extraSections = remember(sections, hasMineScreen) {
+    val serverRows = remember(sections, hasMineScreen) {
         if (hasMineScreen) {
-            sections.filter { it.id !in canonicalIds && it.kind in RowKinds && it.tilesList.isNotEmpty() }
+            sections.filter { it.kind in RowKinds && it.tilesList.isNotEmpty() }
         } else {
             emptyList()
         }
@@ -186,14 +181,36 @@ fun MineScreen(
         sheetManageMode = false
     }
 
-    BackHandler(enabled = editingProfile != null || pinProfile != null || askSignOut || profileSheetOpen) {
+    BackHandler(enabled = accountOpen || addingProfile || editingProfile != null || pinProfile != null || askSignOut || profileSheetOpen) {
         when {
             askSignOut -> askSignOut = false
             pinProfile != null -> pinProfile = null
+            accountOpen -> accountOpen = false
+            addingProfile -> addingProfile = false
             editingProfile != null -> editingProfile = null
             sheetManageMode -> sheetManageMode = false
             profileSheetOpen -> closeProfileSheet()
         }
+    }
+
+    // Inline Account screen opened from the Profile Sheet Account row (capture 161809).
+    if (accountOpen) {
+        SettingsScreen(
+            shell = shell,
+            seen = seen,
+            initialPage = SettingsPage.ACCOUNT,
+            onClose = { accountOpen = false },
+        )
+        return
+    }
+
+    if (addingProfile) {
+        AddProfile(
+            shell = shell,
+            seen = seen,
+            leave = { addingProfile = false },
+        )
+        return
     }
 
     // Inline Edit Profile opened from the Profile Sheet pencil button (non-Kids).
@@ -212,9 +229,8 @@ fun MineScreen(
         ?: word("nav.mine").ifBlank { seen.brand }
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
     val buttonShape = RoundedCornerShape(Corner.BUTTON.dp)
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = "mine", openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "mine")
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Column(
@@ -227,7 +243,7 @@ fun MineScreen(
                 Modifier
                     .fillMaxWidth()
                     .height(TOP_BAR.dp)
-                    .padding(horizontal = edge)
+                    .padding(start = PhoneTokens.MINE_HEADER_EDGE, end = PhoneTokens.TOP_BAR_EDGE)
                     .semantics { isTraversalGroup = true; traversalIndex = -1f },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -237,130 +253,78 @@ fun MineScreen(
                         .clip(buttonShape)
                         .clickable { profileSheetOpen = true }
                         .says(person?.name ?: pageLabel)
-                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                        .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PhoneTokens.MINE_HEADER_GAP),
                 ) {
                     if (person != null) {
                         Face(
                             person = person,
                             server = seen.server,
-                            modifier = Modifier.size(34.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            fontSize = 16.sp,
+                            modifier = Modifier.size(PhoneTokens.MINE_AVATAR_SIZE),
+                            shape = RoundedCornerShape(PhoneTokens.MINE_AVATAR_CORNER),
+                            fontSize = 15.sp,
                         )
                     }
-                    Text(
-                        person?.name ?: pageLabel,
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
                         modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (isKids) {
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PhoneTokens.MINE_CARET_GAP),
+                    ) {
                         Text(
-                            word("profile.badge.kids"),
-                            Modifier
-                                .clip(RoundedCornerShape((Corner.CHIP / 3).dp))
-                                .background(Join)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            person?.name ?: pageLabel,
                             color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = PhoneTokens.TOP_BAR_TITLE_SIZE,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isKids) {
+                            Text(
+                                word("profile.badge.kids"),
+                                Modifier
+                                    .clip(RoundedCornerShape((Corner.CHIP / 3).dp))
+                                    .background(Join)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Icon(
+                            painterResource(R.drawable.icon_caret_down),
+                            null,
+                            Modifier.size(PhoneTokens.MINE_CARET_SIZE),
+                            tint = Color.White,
                         )
                     }
-                    Icon(
-                        painterResource(R.drawable.icon_caret_down),
-                        null,
-                        Modifier.size(20.dp),
-                        tint = Color.White,
-                    )
                 }
 
-                if (openDownloads != null) {
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(buttonShape)
-                            .clickable(onClick = openDownloads)
-                            .says(word("downloads.title")),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(R.drawable.icon_download), null, Modifier.size(22.dp), tint = Color.White)
-                        if (savedDownloadCount > 0) {
-                            val countText = if (savedDownloadCount > 9) "${number(9)}+" else number(savedDownloadCount)
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 4.dp)
-                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                    .background(Accent, buttonShape)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(countText, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
+                if (openDownloads != null) HeaderAction(R.drawable.icon_download, word("downloads.title"), savedDownloadCount, openDownloads)
                 // Note 77: Kids profile top bar hides the notifications bell.
                 if (!isKids) {
-                    val bellSays = if (seen.unreadNotifications > 0) {
-                        word("say.notifications_unread").fill("n", seen.unreadNotifications)
-                    } else {
-                        word("notifications.title")
-                    }
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(buttonShape)
-                            .clickable { shell.go(Address.NOTIFICATIONS) }
-                            .says(bellSays),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(R.drawable.icon_bell), null, Modifier.size(22.dp), tint = Color.White)
-                        if (seen.unreadNotifications > 0) {
-                            val countText = if (seen.unreadNotifications > 9) "${number(9)}+" else number(seen.unreadNotifications)
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 4.dp)
-                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                    .background(Accent, buttonShape)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(countText, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(buttonShape)
-                        .clickable { profileSheetOpen = true }
-                        .says(word("say.more_options")),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(R.drawable.icon_more), null, Modifier.size(22.dp), tint = Color.White)
+                    HeaderAction(R.drawable.icon_bell, bellWords(words, seen.unreadNotifications), seen.unreadNotifications) { shell.go(Address.NOTIFICATIONS) }
                 }
             }
 
-            // Personal content body: Downloads card + Continue Watching + My List + Liked shelves.
+            // Personal content body: Downloads card + server shelves in exact server order.
             LazyColumn(
                 state = list,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = if (rail) 28.dp else footHigh + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = if (rail) 28.dp else footHigh + 24.dp),
             ) {
                 if (openDownloads != null) {
                     item(key = "downloads-card") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = edge)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = edge,
+                                    end = edge,
+                                    bottom = PhoneTokens.DOWNLOADS_CARD_GAP_BELOW,
+                                ),
+                        ) {
                             Column(
                                 Modifier
                                     .widthIn(max = 760.dp)
@@ -387,7 +351,7 @@ fun MineScreen(
                                     Text(
                                         word("downloads.title"),
                                         color = Color.White,
-                                        fontSize = 17.sp,
+                                        fontSize = PhoneTokens.DOWNLOADS_CARD_TITLE_SIZE,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -410,20 +374,16 @@ fun MineScreen(
                                         }
                                     }
                                     Icon(
-                                        painterResource(R.drawable.icon_caret_down),
+                                        painterResource(R.drawable.icon_onward),
                                         null,
-                                        Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                                        Modifier.size(PhoneTokens.ROW_SEE_ALL_ICON),
                                         tint = Color.White,
                                     )
                                 }
                                 Text(
-                                    if (savedDownloadCount > 0) {
-                                        number(savedDownloadCount)
-                                    } else {
-                                        word("downloads.empty")
-                                    },
+                                    word("downloads.help"),
                                     color = Muted,
-                                    fontSize = 14.sp,
+                                    fontSize = PhoneTokens.DOWNLOADS_CARD_HELP_SIZE,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(start = 34.dp),
@@ -437,39 +397,39 @@ fun MineScreen(
                     item(key = "mine-loading") {
                         WaitingRows(Modifier.padding(top = 4.dp))
                     }
-                } else {
-                    items(CanonicalShelves, key = { it.id }) { spec ->
-                        val section: Section? = sectionById[spec.id]?.takeIf { it.tilesList.isNotEmpty() }
-                        if (section != null) {
-                            SectionRow(
-                                section = section,
-                                words = words,
-                                depth = depth,
-                                open = { shell.go(titleAddress(it.title)) },
-                                openInfo = { shell.go(titleAddress(it.title)) },
-                                onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
-                                openGrid = if (spec.id == "my-list") ({ shell.go(Address.MY_LIST) }) else null,
-                            )
-                        } else {
-                            EmptyShelfCard(
-                                heading = word(spec.titleKey),
-                                emptyCopy = word("mine.empty"),
-                                art = spec.art,
-                                actionLabel = if (spec.browseAction) word("nav.home") else null,
-                                onAction = if (spec.browseAction) ({ shell.go(Address.HOME) }) else null,
-                                edge = edge,
-                            )
-                        }
+                } else if (serverRows.isEmpty()) {
+                    items(EmptyShelves, key = { it.id }) { spec ->
+                        EmptyShelfCard(
+                            heading = word(spec.titleKey),
+                            emptyCopy = word("mine.empty"),
+                            art = spec.art,
+                            actionLabel = if (spec.browseAction) word("nav.home") else null,
+                            onAction = if (spec.browseAction) ({ shell.go(Address.HOME) }) else null,
+                            edge = edge,
+                        )
                     }
-
-                    items(extraSections, key = { it.id }) { extra ->
+                } else {
+                    items(serverRows, key = { it.id }) { section ->
                         SectionRow(
-                            section = extra,
+                            section = section,
                             words = words,
                             depth = depth,
                             open = { shell.go(titleAddress(it.title)) },
                             openInfo = { shell.go(titleAddress(it.title)) },
                             onRemove = { shell.act(ActionCommand(CommandHide(it.title))) },
+                            openGrid = if (section.id == "my-list") ({ shell.go(Address.MY_LIST) }) else null,
+                            onShare = if (section.id == "liked") {
+                                { tile ->
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, tile.name)
+                                        putExtra(Intent.EXTRA_TEXT, seen.server + titleAddress(tile.title))
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(send, tile.name)) }
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -500,7 +460,7 @@ fun MineScreen(
             }
         }
 
-        // Profile Sheet overlay: centered active avatar hero, inline edit toggle, and sleek card rows.
+        // Profile Sheet overlay (capture 161809): centered active avatar hero, other profiles, Manage Profiles, and 4 card rows.
         if (profileSheetOpen) {
             Box(
                 Modifier
@@ -510,14 +470,13 @@ fun MineScreen(
                     .says(word("say.close")),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                val sheetShape = RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp)
+                val sheetShape = RoundedCornerShape(topStart = Corner.CARD.dp, topEnd = Corner.CARD.dp)
                 Column(
                     Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
                         .clip(sheetShape)
-                        .background(Plate)
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), sheetShape)
+                        .background(SheetPlate)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -525,22 +484,21 @@ fun MineScreen(
                         )
                         .navigationBarsPadding()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(top = 10.dp, bottom = 24.dp),
                 ) {
-                    // Drag handle pill per 08-account-settings-hierarchy-android.md.
+                    // Drag handle pill (capture 161809).
                     Box(
                         Modifier
                             .align(Alignment.CenterHorizontally)
-                            .width(36.dp)
+                            .width(32.dp)
                             .height(4.dp)
-                            .background(Color.White.copy(alpha = 0.25f), CircleShape),
+                            .background(Color.White.copy(alpha = 0.35f), CircleShape),
                     )
 
                     // Centered header title + circular close X at end.
-                    Box(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 10.dp)) {
                         Text(
-                            pageLabel,
+                            word("profile.settings").ifBlank { pageLabel },
                             color = Color.White,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
@@ -561,7 +519,7 @@ fun MineScreen(
                                 Modifier
                                     .size(34.dp)
                                     .clip(buttonShape)
-                                    .background(Raised),
+                                    .background(Color.White.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text("✕", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -569,14 +527,15 @@ fun MineScreen(
                         }
                     }
 
-                    // Active profile centered hero card (matching android_manage_profiles.png).
+                    // Active profile centered hero card (capture 161809: 100 dp face, white @ 0.05 plate).
                     if (person != null) {
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(cardShape)
-                                .background(Raised)
-                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(Corner.PANEL.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .padding(vertical = 16.dp),
                         ) {
                             Column(
                                 Modifier.align(Alignment.Center),
@@ -586,9 +545,9 @@ fun MineScreen(
                                 Face(
                                     person = person,
                                     server = seen.server,
-                                    modifier = Modifier.size(80.dp),
+                                    modifier = Modifier.size(100.dp),
                                     shape = cardShape,
-                                    fontSize = 34.sp,
+                                    fontSize = 40.sp,
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -597,7 +556,7 @@ fun MineScreen(
                                     Text(
                                         person.name,
                                         color = Color.White,
-                                        fontSize = 16.sp,
+                                        fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -619,8 +578,9 @@ fun MineScreen(
                             if (!isKids) {
                                 Box(
                                     Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(48.dp)
+                                        .align(Alignment.CenterEnd)
+                                        .padding(end = 12.dp, bottom = 24.dp)
+                                        .size(56.dp)
                                         .clip(buttonShape)
                                         .clickable {
                                             closeProfileSheet()
@@ -632,7 +592,7 @@ fun MineScreen(
                                     Icon(
                                         painterResource(R.drawable.icon_pencil),
                                         null,
-                                        Modifier.size(22.dp),
+                                        Modifier.size(24.dp),
                                         tint = Color.White,
                                     )
                                 }
@@ -640,13 +600,18 @@ fun MineScreen(
                         }
                     }
 
-                    // Centered horizontal other-profiles strip.
+                    // Centered horizontal other-profiles strip (capture 161809: 64 dp faces).
                     val others = seen.profiles.filter { it.id != person?.id }
-                    if (others.isNotEmpty()) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (others.isNotEmpty() || (sheetManageMode && seen.profiles.size < 5)) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(top = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                                Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 others.forEach { other ->
@@ -657,7 +622,7 @@ fun MineScreen(
                                     }
                                     Column(
                                         Modifier
-                                            .width(68.dp)
+                                            .width(72.dp)
                                             .clip(cardShape)
                                             .clickable {
                                                 if (sheetManageMode) {
@@ -672,18 +637,17 @@ fun MineScreen(
                                                     }
                                                 }
                                             }
-                                            .says(otherSays)
-                                            .padding(vertical = 4.dp),
+                                            .says(otherSays),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Box(Modifier.size(56.dp).clip(cardShape)) {
+                                        Box(Modifier.size(64.dp).clip(cardShape)) {
                                             Face(
                                                 person = other,
                                                 server = seen.server,
                                                 modifier = Modifier.fillMaxSize(),
                                                 shape = cardShape,
-                                                fontSize = 22.sp,
+                                                fontSize = 24.sp,
                                             )
                                             if (!sheetManageMode && other.kids) {
                                                 Box(
@@ -705,14 +669,14 @@ fun MineScreen(
                                                 Box(
                                                     Modifier
                                                         .fillMaxSize()
-                                                        .background(Color.Black.copy(alpha = 0.52f))
+                                                        .background(Color.Black.copy(alpha = 0.6f))
                                                         .decoration(),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
                                                         painterResource(R.drawable.icon_pencil),
                                                         null,
-                                                        Modifier.size(22.dp),
+                                                        Modifier.size(24.dp),
                                                         tint = Color.White,
                                                     )
                                                 }
@@ -721,7 +685,7 @@ fun MineScreen(
                                         Text(
                                             other.name,
                                             color = Color.White,
-                                            fontSize = 12.sp,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -737,61 +701,104 @@ fun MineScreen(
                                         }
                                     }
                                 }
+                                if (sheetManageMode && !isKids && seen.profiles.size < 5) {
+                                    Column(
+                                        Modifier
+                                            .width(72.dp)
+                                            .clip(cardShape)
+                                            .clickable {
+                                                closeProfileSheet()
+                                                addingProfile = true
+                                            }
+                                            .saysItsWords(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(64.dp)
+                                                .clip(cardShape)
+                                                .background(Color.White.copy(alpha = 0.08f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(painterResource(R.drawable.icon_plus), null, Modifier.size(24.dp), tint = Color.White)
+                                        }
+                                        Text(
+                                            word("profile.add"),
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Centered Manage Profiles / Done pill (inline edit toggle for adults; Switch Profiles for Kids).
+                    // Centered Manage Profiles / Done pill (capture 161809).
                     if (signedIn && !isKids) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier
-                                    .defaultMinSize(minHeight = 42.dp)
+                                    .defaultMinSize(minHeight = 43.dp)
                                     .clip(buttonShape)
-                                    .background(if (sheetManageMode) Color.White else Raised)
+                                    .background(if (sheetManageMode) Color.White else Color.White.copy(alpha = 0.08f))
                                     .clickable { sheetManageMode = !sheetManageMode }
                                     .saysItsWords()
-                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                                    .padding(horizontal = 17.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     if (sheetManageMode) word("common.done") else word("profiles.manage"),
                                     color = if (sheetManageMode) Color.Black else Color.White,
-                                    fontSize = 14.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
                     } else if (signedIn) {
-                        SheetRow(
-                            icon = R.drawable.icon_person,
-                            label = word("menu.switch"),
-                            rtl = rtl,
-                            onClick = {
-                                closeProfileSheet()
-                                shell.go(Address.PROFILES)
-                            },
-                        )
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                            SheetRow(
+                                icon = R.drawable.icon_person,
+                                label = word("menu.switch"),
+                                onClick = {
+                                    closeProfileSheet()
+                                    shell.go(Address.PROFILES)
+                                },
+                            )
+                        }
                     }
 
-                    // Action cards matching android_manage_profiles.png (Corner.CARD rows, crisp white ink).
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Four action rows matching capture 161809: Settings, Account, Help, Sign Out.
+                    Column(
+                        Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         if (signedIn && !isKids) {
                             SheetRow(
-                                icon = R.drawable.icon_language,
-                                label = word("menu.settings"),
-                                rtl = rtl,
+                                icon = R.drawable.icon_gear,
+                                label = word("settings.title"),
                                 onClick = {
                                     closeProfileSheet()
                                     shell.go(Address.SETTINGS)
+                                },
+                            )
+                            SheetRow(
+                                icon = R.drawable.icon_person,
+                                label = word("settings.account"),
+                                onClick = {
+                                    closeProfileSheet()
+                                    accountOpen = true
                                 },
                             )
                         }
 
                         SheetRow(
                             icon = R.drawable.icon_question,
-                            label = word("menu.help"),
-                            rtl = rtl,
+                            label = word("help.title"),
                             onClick = {
                                 closeProfileSheet()
                                 shell.go(Address.HELP)
@@ -802,7 +809,6 @@ fun MineScreen(
                             SheetRow(
                                 icon = R.drawable.icon_leave,
                                 label = word("menu.sign_out"),
-                                rtl = rtl,
                                 onClick = {
                                     closeProfileSheet()
                                     askSignOut = true
@@ -812,7 +818,6 @@ fun MineScreen(
                             SheetRow(
                                 icon = R.drawable.icon_person,
                                 label = word("door.sign_in"),
-                                rtl = rtl,
                                 onClick = {
                                     closeProfileSheet()
                                     shell.go(Address.SIGN_IN)
@@ -854,7 +859,7 @@ fun MineScreen(
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(word("menu.sign_out.ask"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(word("menu.sign_out.ask_here").ifBlank { word("menu.sign_out.ask") }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
                             Modifier
@@ -957,34 +962,34 @@ private fun EmptyShelfCard(
 private fun SheetRow(
     icon: Int,
     label: String,
-    rtl: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 58.dp)
             .clip(RoundedCornerShape(Corner.CARD.dp))
-            .background(Raised)
+            .background(Color.White.copy(alpha = 0.05f))
             .clickable(onClick = onClick)
             .saysItsWords()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = Color.White)
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.White)
         Text(
             label,
             Modifier.weight(1f),
             color = Color.White,
-            fontSize = 15.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Icon(
-            painterResource(R.drawable.icon_caret_down),
+            painterResource(R.drawable.icon_onward),
             null,
-            Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+            Modifier.size(20.dp),
             tint = Color.White.copy(alpha = 0.72f),
         )
     }

@@ -20,6 +20,7 @@ import contract.v1.Effect
 import contract.v1.Event
 import contract.v1.Form
 import contract.v1.HttpMethod
+import contract.v1.LayerConfig
 import contract.v1.Nav
 import contract.v1.NoAnswerReason
 import contract.v1.NotificationCount
@@ -32,6 +33,7 @@ import contract.v1.Strings
 import contract.v1.Target
 import contract.v1.TextDirection
 import contract.v1.TitleDetail
+import contract.v1.TransferOp
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.concurrent.Executors
@@ -47,7 +49,6 @@ import streams.ports.Network
 import streams.ports.NoReply
 import streams.ports.Pictures
 import streams.ports.Downloads
-import streams.ports.SavedDownload
 import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Reply
@@ -87,6 +88,7 @@ class Host(
         const val WAKE_CAP_MS = 60_000L
         const val TOUCH_EVERY_MS = 10_000L
         const val LOCAL_PLAYBACK_CHECK_MS = 30_000L
+        const val LIST_BYTES = 1_000_000L
         val TITLE_KEY_PATTERN = Regex("^(movie|tv):[A-Za-z0-9_-]{1,64}$")
     }
 
@@ -110,29 +112,19 @@ class Host(
     private var here = "/"
     private var pendingTitleAddress: String? = null
     private var pendingActivateAddress: String? = null
-    private var savedPlayback: SavedDownload? = null
+    private var openKey: String? = null
     private var localPlaybackError: (() -> Unit)? = null
     private val wake = Runnable { send(emptyList()) }
     private val localPlaybackCheck = object : Runnable {
         override fun run() {
-            val current = state.value
-            val path = current.localPlayback ?: return
-            val saved = savedPlayback
-            val play = current.play
-            val scope = current.sessionScope
-            val active = current.active
-            val server = current.server.trimEnd('/')
-            if ((play == null && saved == null) || scope == null || active.isNullOrBlank() || server.isBlank() || downloads == null) return
-            val title = saved?.title ?: play!!.title
-            val episode = saved?.episode ?: play?.takeIf { it.hasEpisode() }?.episode
+            val path = state.value.localPlayback ?: return
+            val key = openKey ?: return
+            val port = downloads ?: return
             localIo.execute {
-                val ready = downloads.ready("$server/$scope", title, episode)
+                val ready = port.ready(key)
                 loop.post {
-                    val latest = state.value
-                    val latestEp = latest.play?.takeIf { it.hasEpisode() }?.episode
-                    val playEp = play?.takeIf { it.hasEpisode() }?.episode
-                    if (latest.localPlayback != path || latest.server.trimEnd('/') != server || latest.active != active || latest.sessionScope != scope || savedPlayback != saved || (saved == null && (latest.play?.title != play?.title || latestEp != playEp))) return@post
-                    if (ready != path) state.update { it.copy(localPlayback = null) }
+                    if (state.value.localPlayback != path || openKey != key) return@post
+                    if (ready != path) closeLocalPlayback()
                     else loop.postDelayed(this, LOCAL_PLAYBACK_CHECK_MS)
                 }
             }
@@ -195,11 +187,25 @@ class Host(
             .setOs("android")
             .setSeed(seed())
             .setVersion(version)
+            // The list of downloads and nothing else. Pages and commands go as they would without it.
+            .apply {
+                if (downloads != null) {
+                    setLayer(LayerConfig.newBuilder().setBootId(seed()).setStorageBytes(LIST_BYTES).setDownloadsOnly(true))
+                }
+            }
             .build()
         check(NativeCore.abi() == ABI_VERSION) { "this core has another ABI" }
         handle = NativeCore.open(config.toByteArray())
         check(handle != 0L) { "the core did not open" }
         send(listOf(Events.address("/")))
+        downloads?.let { port ->
+            localIo.execute {
+                port.listen { key, transfer, bytes ->
+                    val said = Event.Transfer.newBuilder().setKey(key).setState(transfer).apply { bytes?.let(::setBytes) }
+                    send(listOf(Event.newBuilder().setTransfer(said).build()))
+                }
+            }
+        }
     }
 
     private fun seed(): String {
@@ -255,6 +261,7 @@ class Host(
         loop.removeCallbacks(wake)
         loop.removeCallbacks(localPlaybackCheck)
         network.close()
+        downloads?.quiet()
         reel.releaseAll()
         player.release()
         localIo.shutdownNow()
@@ -350,49 +357,22 @@ class Host(
         }
     }
 
-    override fun openLocalPlayback(path: String) {
-        if (path.isBlank()) return
+    override fun openDownload(key: String, onError: () -> Unit) {
         val generation = localPlaybackGeneration.incrementAndGet()
         loop.post {
-            savedPlayback = null
-            val current = state.value
-            val play = current.play ?: return@post
-            val scope = current.sessionScope ?: return@post
-            val adapter = downloads ?: return@post
-            val playEp = play.takeIf { it.hasEpisode() }?.episode
+            val port = downloads
+            // Only a row of the profile in use has a key to open, so another's cannot be asked for.
+            val mine = state.value.downloads?.itemsList?.any { it.key == key } == true
+            if (port == null || !mine) { onError(); return@post }
+            val scope = state.value.sessionScope
             localIo.execute {
-                val ready = adapter.ready("${current.server.trimEnd('/')}/$scope", play.title, playEp)
+                val path = port.ready(key)
                 loop.post {
-                    val latest = state.value
-                    val latestEp = latest.play?.takeIf { it.hasEpisode() }?.episode
-                    if (generation != localPlaybackGeneration.get() || ready != path || latest.server != current.server || latest.active != current.active || latest.sessionScope != scope || latest.play?.title != play.title || latestEp != playEp) return@post
-                    loop.removeCallbacks(localPlaybackCheck)
-                    deliver(listOf(Events.action(Actions.pause())))
-                    state.update { it.copy(localPlayback = path) }
-                    loop.postDelayed(localPlaybackCheck, LOCAL_PLAYBACK_CHECK_MS)
-                }
-            }
-        }
-    }
-
-    override fun openSavedDownload(item: SavedDownload, onError: () -> Unit) {
-        val generation = localPlaybackGeneration.incrementAndGet()
-        loop.post {
-            val current = state.value
-            val scope = current.sessionScope
-            val serverNow = current.server.trimEnd('/')
-            if (scope.isNullOrBlank() || serverNow.isBlank() || current.active.isNullOrBlank() || downloads == null) { onError(); return@post }
-            val active = current.active
-            localIo.execute {
-                val path = downloads.ready("$serverNow/$scope", item.title, item.episode)
-                loop.post {
-                    val latest = state.value
                     if (generation != localPlaybackGeneration.get()) return@post
-                    if (path.isNullOrBlank() || latest.server.trimEnd('/') != serverNow || latest.active != active || latest.sessionScope != scope) { onError(); return@post }
+                    if (path.isNullOrBlank() || state.value.sessionScope != scope) { onError(); return@post }
                     loop.removeCallbacks(localPlaybackCheck)
-                    localPlaybackGeneration.incrementAndGet()
                     deliver(listOf(Events.action(Actions.pause())))
-                    savedPlayback = item
+                    openKey = key
                     localPlaybackError = onError
                     state.update { it.copy(localPlayback = path) }
                     loop.postDelayed(localPlaybackCheck, LOCAL_PLAYBACK_CHECK_MS)
@@ -401,36 +381,10 @@ class Host(
         }
     }
 
-    override fun removeSavedDownload(item: SavedDownload, onDone: (Boolean) -> Unit) {
-        loop.post {
-            val current = state.value
-            val scope = current.sessionScope
-            val serverNow = current.server.trimEnd('/')
-            val active = current.active
-            if (scope.isNullOrBlank() || serverNow.isBlank() || active.isNullOrBlank() || downloads == null) {
-                onDone(false)
-                return@post
-            }
-            localIo.execute {
-                val removed = downloads.remove("$serverNow/$scope", item.title, item.episode)
-                loop.post {
-                    val latest = state.value
-                    if (removed && latest.server.trimEnd('/') == serverNow && latest.active == active && latest.sessionScope == scope) {
-                        val playingSame = savedPlayback?.let { it.title == item.title && it.episode == item.episode } == true
-                        if (playingSame) {
-                            closeLocalPlayback()
-                        }
-                    }
-                    onDone(removed)
-                }
-            }
-        }
-    }
-
     override fun closeLocalPlayback() {
         localPlaybackGeneration.incrementAndGet()
         loop.removeCallbacks(localPlaybackCheck)
-        savedPlayback = null
+        openKey = null
         localPlaybackError = null
         state.update { it.copy(localPlayback = null) }
     }
@@ -574,6 +528,20 @@ class Host(
                         notice = notice.text.ifEmpty { now.words[notice.label] },
                         notices = now.notices + 1,
                     )
+                }
+            }
+            Effect.BodyCase.TRANSFER -> {
+                val order = effect.transfer
+                val port = downloads
+                when {
+                    port == null -> queue.addLast(unsupported(effect.id))
+                    order.op == TransferOp.TRANSFER_OP_START -> port.start(order.key, order.file)
+                    order.op == TransferOp.TRANSFER_OP_PAUSE -> port.pause(order.key)
+                    order.op == TransferOp.TRANSFER_OP_REMOVE -> {
+                        if (openKey == order.key) closeLocalPlayback()
+                        port.remove(order.key)
+                    }
+                    else -> queue.addLast(unsupported(effect.id))
                 }
             }
             Effect.BodyCase.OPEN, Effect.BodyCase.LOG -> Unit

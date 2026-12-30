@@ -45,10 +45,10 @@ import streams.shared.says
 import streams.shared.saysItsWords
 
 /** The top bar's height (reference: 51.9 dp) and the chip row's (73.4 dp, chips 49.2 tall). */
-const val TOP_BAR = 52
-const val CHIP_ROW = 73
-private const val CHIP_HIGH = 49
-private const val OUTLINE_HIGH = 43
+val TOP_BAR: Int = PhoneTokens.TOP_BAR_HEIGHT.value.toInt()
+val CHIP_ROW: Int = PhoneTokens.CHIP_ROW_HEIGHT.value.toInt()
+private val CHIP_HIGH = PhoneTokens.CHIP_HEIGHT
+private val OUTLINE_HIGH = PhoneTokens.CHIP_OUTLINE_HEIGHT
 
 /**
  * The top of a main page, pinned: the brand's mark and the page's name on the left, the bell on the
@@ -62,8 +62,9 @@ fun TopBar(
     bell: (() -> Unit)?,
     unreadCount: Int = 0,
     words: Map<String, String> = emptyMap(),
+    downloads: (() -> Unit)? = null,
+    savedCount: Int = 0,
 ) {
-    val layoutDirection = LocalLayoutDirection.current
     Row(
         Modifier.fillMaxWidth().height(TOP_BAR.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -90,48 +91,50 @@ fun TopBar(
         }
         Text(
             name,
-            Modifier.weight(1f).then(if (bell == null) Modifier.padding(end = 8.dp) else Modifier),
+            Modifier.weight(1f).then(if (bell == null && downloads == null) Modifier.padding(end = 8.dp) else Modifier),
             color = Color.White,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (bell != null) {
-            // The bell says how many notices are waiting, because the count is drawn on it.
-            val bellSays = if (unreadCount > 0) {
-                words["say.notifications_unread"].orEmpty().fill("n", unreadCount)
-            } else {
-                words["notifications.title"].orEmpty()
-            }
+        if (downloads != null) HeaderAction(R.drawable.icon_download, words["downloads.title"].orEmpty(), savedCount, downloads)
+        if (bell != null) HeaderAction(R.drawable.icon_bell, bellWords(words, unreadCount), unreadCount, bell)
+        if (bell != null || downloads != null) Spacer(Modifier.width(4.dp))
+    }
+}
+
+/** The bell says how many notices are waiting, because the count is drawn on it. */
+internal fun bellWords(words: Map<String, String>, unread: Int): String =
+    if (unread > 0) words["say.notifications_unread"].orEmpty().fill("n", unread) else words["notifications.title"].orEmpty()
+
+/** One round control at the end of a header, with a count in its corner when there is something to count. */
+@Composable
+internal fun HeaderAction(icon: Int, says: String, count: Int, go: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(Corner.BUTTON.dp)).clickable(onClick = go).says(says),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.White)
+        if (count > 0) {
             Box(
-                Modifier.size(48.dp).clickable(onClick = bell).says(bellSays),
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 8.dp)
+                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                    .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(R.drawable.icon_bell), null, Modifier.size(24.dp), tint = Color.White)
-                if (unreadCount > 0) {
-                    val countText = if (unreadCount > 9) "${number(9)}+" else number(unreadCount)
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 8.dp)
-                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                            .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = countText,
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                Text(
+                    text = if (count > 99) "${number(99)}+" else number(count),
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
             }
-            Spacer(Modifier.width(4.dp))
         }
     }
 }
@@ -154,7 +157,7 @@ fun ChipRow(chips: List<Chip>) {
     val outline = chips.size == 1 && chips[0].drops
     val high = if (outline) OUTLINE_HIGH else CHIP_HIGH
     val inner = Corner.CHIP.dp
-    val outer = minOf(Corner.CHIP_END, high / 2).dp
+    val outer = minOf(Corner.CHIP_END.dp, high / 2)
     LazyRow(
         Modifier.fillMaxWidth().height(CHIP_ROW.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -194,7 +197,7 @@ fun ChipRow(chips: List<Chip>) {
             val ink = if (chip.chosen) Color.Black else ChipInk
             Row(
                 Modifier
-                    .height(high.dp)
+                    .height(high)
                     .clip(shape)
                     .background(fill)
                     .border(1.dp, edge, shape)

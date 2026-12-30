@@ -7,8 +7,9 @@ use contract::account::DevicePoll;
 use contract::client::{CoreMode, DeviceClass, Form, InputKind};
 use contract::command::{FeedbackEvent, Outcome, SettingKey};
 use contract::core_msg::{
-    AccountStep, AccountStepState, BodyTarget, DeviceSignInState, EndReason, HttpClass, HttpMethod,
-    LogLevel, NoAnswerReason, PlayState, SecretOp, SessionState, StoreOp, Target, TimerOp,
+    AccountStep, AccountStepState, BodyTarget, DeviceSignInState, DownloadOp, DownloadState,
+    EndReason, HttpClass, HttpMethod, LogLevel, NoAnswerReason, PlayState, SecretOp, SessionState,
+    StoreOp, Target, TimerOp, TransferOp, TransferState,
 };
 use contract::driver::{ErrorClass, KeySystem};
 use contract::error::{ErrorCode, Notice};
@@ -268,6 +269,58 @@ open_enum!(
     TimerOp,
     Set,
     Clear
+);
+open_enum!(
+    download_op_in,
+    opt_download_op_in,
+    download_op_out,
+    DownloadOp,
+    DownloadOp,
+    Add,
+    Pause,
+    Resume,
+    Remove
+);
+open_enum!(
+    download_state_in,
+    opt_download_state_in,
+    download_state_out,
+    DownloadState,
+    DownloadState,
+    Queued,
+    Running,
+    Paused,
+    WaitingWifi,
+    WaitingConnection,
+    NoRoom,
+    Failed,
+    Done,
+    Expired
+);
+open_enum!(
+    transfer_op_in,
+    opt_transfer_op_in,
+    transfer_op_out,
+    TransferOp,
+    TransferOp,
+    Start,
+    Pause,
+    Remove
+);
+open_enum!(
+    transfer_state_in,
+    opt_transfer_state_in,
+    transfer_state_out,
+    TransferState,
+    TransferState,
+    Running,
+    WaitingWifi,
+    WaitingConnection,
+    Done,
+    Stale,
+    NoRoom,
+    Failed,
+    Gone
 );
 open_enum!(
     log_level_in,

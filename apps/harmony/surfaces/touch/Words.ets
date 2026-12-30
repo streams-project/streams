@@ -21,16 +21,20 @@ export class Speaking {
 
   /** Both, from the words a run has read. The root screen calls this once per change. */
   static read(seen: Seen): void {
-    const digits = seen.words['language.digits'];
+    const digits = seen.words['language.digits'] ?? seen.offlineWords['language.digits'];
     Speaking.digits = digits === undefined || digits.length === 0 ? 'latn' : digits;
-    Speaking.code = seen.language.length === 0 ? 'en' : seen.language;
+    Speaking.code = seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
   }
 }
 
-/** One word of the interface, or nothing. */
+/** One word of the interface, falling back to built-in offline words, or nothing. */
 export function word(seen: Seen, key: string): string {
   const found = seen.words[key];
-  return found === undefined ? '' : found;
+  if (found !== undefined && found.length > 0) {
+    return found;
+  }
+  const builtIn = seen.offlineWords[key];
+  return builtIn === undefined ? '' : builtIn;
 }
 
 /** A number as the interface's language writes it. `Theme.kt:89-97`. */
@@ -50,6 +54,17 @@ export function number(value: number | string): string {
     made += code >= 0x30 && code <= 0x39 ? String.fromCharCode(base + code - 0x30) : plain.charAt(at);
   }
   return made;
+}
+
+/** A day the server sent as `2027-01-14`, as the interface's language writes it: 14 January. */
+export function dayWords(seen: Seen, day: string): string {
+  const parts = day.split('-');
+  if (parts.length !== 3) {
+    return '';
+  }
+  const at = new Date(Date.UTC(Number.parseInt(parts[0]), Number.parseInt(parts[1]) - 1, Number.parseInt(parts[2])));
+  const language = seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
+  return number(new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(at));
 }
 
 /**

@@ -144,6 +144,20 @@ wire! {
         pub expires_at_ms: u64,
     }
 
+    /// `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.
+    pub struct DownloadOffer {
+        /// Absent when this title cannot be downloaded, so no button is drawn.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub total_bytes: Option<u64>,
+    }
+
+    /// Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`.
+    pub struct DownloadAsk {
+        pub title: TitleKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub episode: Option<EpisodeRef>,
+    }
+
     /// One subtitle file of a language, in the order to try.
     pub struct SubtitleFile {
         pub id: String,

@@ -73,7 +73,7 @@ import streams.shared.Accent
 import streams.shared.AgeInk
 import streams.shared.AgeTicket
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.DetailStore
 import streams.shared.Muted
@@ -116,7 +116,6 @@ private val TagColor = Color(0xFFD4D4D1)
 fun NewPopularScreen(
     shell: Shell,
     seen: Seen,
-    openDownloads: (() -> Unit)? = null,
 ) {
     val words = seen.words
     val layoutDirection = LocalLayoutDirection.current
@@ -147,7 +146,7 @@ fun NewPopularScreen(
 
     BackHandler { shell.back() }
 
-    val barItems = phoneBottomBar(shell, seen, activeScreen = "home", openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "home")
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Column(

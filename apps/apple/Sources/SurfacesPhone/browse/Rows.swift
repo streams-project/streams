@@ -8,12 +8,12 @@ public let rowKinds: Set<SectionKind> = [.row, .ranked, .continue, .grid]
 
 /// Tiles on the reference: 119 x 166.6 pt (1 : 1.400), every row the same. The first row is not
 /// taller (phone/00-netflix-phone-measurements.md section 3, 2026-11-11).
-public let tileWide: CGFloat = 119
-public let tileHigh: CGFloat = 166.6
+public let tileWide: CGFloat = PhoneTokens.tileWidth
+public let tileHigh: CGFloat = PhoneTokens.tileHeight
 
 /// Between tiles, and the row's start from the screen's edge (reference: 5.9 and 12.1 pt).
-private let tileGap: CGFloat = 6
-private let rowStart: CGFloat = 12
+private let tileGap: CGFloat = PhoneTokens.tileGap
+private let rowStart: CGFloat = PhoneTokens.rowEdge
 
 /// One row: its name over a sideways list of tiles (reference: the name 34.3 pt high, bold, 18 pt; 4 pt
 /// to the tiles; 12 pt to the next row). A Top 10 row stands a large outlined place beside each tile, and
@@ -95,11 +95,11 @@ public struct SectionRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let seeAll {
                 Button(action: seeAll) {
-                    HStack(spacing: 10) {
-                        Text(words["row.see_all"] ?? "").brand(17, 700).foregroundStyle(.white).lineLimit(1)
-                        Onward(size: 15)
+                    HStack(spacing: PhoneTokens.rowSeeAllGap) {
+                        Text(words["row.see_all"] ?? "").brand(PhoneTokens.rowSeeAllSize, 700).foregroundStyle(.white).lineLimit(1)
+                        Onward(size: PhoneTokens.rowSeeAllIcon)
                     }
-                    .frame(minWidth: 44, minHeight: 34, alignment: .trailing)
+                    .frame(minWidth: 44, minHeight: PhoneTokens.rowTitleHeight, alignment: .trailing)
                 }
                 .buttonStyle(Pressed())
                 .says((words["say.see_all"] ?? "").fill("row", title))
@@ -125,11 +125,11 @@ public struct SectionRow: View {
                 TileCard(pictures: pictures, tile: tile, rank: rank, words: words, square: shareFrom != nil, open: { open(tile) })
                 if let shareFrom {
                     ShareTitle(server: shareFrom, title: tile.title, name: tile.name, says: sayBoth(words["title.share"], tile.name)) {
-                        HStack(spacing: 6) {
-                            Icon("icon_share", 16)
-                            Text(words["title.share"] ?? "").brand(15, 500).foregroundStyle(.white).lineLimit(1)
+                        HStack(spacing: PhoneTokens.likedShareGap) {
+                            Icon("icon_share", PhoneTokens.likedShareIcon)
+                            Text(words["title.share"] ?? "").brand(PhoneTokens.likedShareTextSize, 500).foregroundStyle(.white).lineLimit(1)
                         }
-                        .frame(width: box.width, height: grown(50))
+                        .frame(width: box.width, height: grown(PhoneTokens.likedShareHeight))
                     }
                 }
             }
@@ -228,10 +228,11 @@ struct WatchedLine: View {
 
 /// The white triangle in a ringed disc that says a picture plays.
 struct PlayDisc: View {
-    var size: CGFloat = 40
+    var size: CGFloat = PhoneTokens.continuePlayDisc
+    var iconSize: CGFloat? = nil
 
     var body: some View {
-        Icon("icon_play", size * 0.46)
+        Icon("icon_play", iconSize ?? (size * 0.45))
             .frame(width: size, height: size)
             .background(Color.black.opacity(0.55), in: Circle())
             .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
@@ -267,20 +268,20 @@ struct ContinueCard: View {
             // one thing on this tile a person listening cannot see at all.
             .says(percent > 0 ? (words["say.watched"] ?? "").fill("title", tile.name).fill("percent", percent) : tile.name)
 
-            WatchedLine(percent: percent)
-                .padding(.horizontal, 5)
-                .padding(.top, 5)
+            WatchedLine(percent: percent, high: PhoneTokens.continueProgressHeight)
+                .padding(.horizontal, PhoneTokens.continueProgressPadX)
+                .padding(.top, PhoneTokens.continueProgressPadTop)
                 .decoration()
 
             HStack(spacing: 0) {
                 Button(action: openInfo) {
-                    Icon("icon_info", 28).frame(maxWidth: .infinity, minHeight: 44)
+                    Icon("icon_info", PhoneTokens.continueIconInfo).frame(maxWidth: .infinity, minHeight: PhoneTokens.continueFootHeight)
                 }
                 .buttonStyle(Pressed())
                 .says(sayBoth(words["common.more_info"], tile.name))
-                Rectangle().fill(Color.white.opacity(0.2)).frame(width: 1, height: 22)
+                Rectangle().fill(Color.white.opacity(0.2)).frame(width: PhoneTokens.continueDividerWidth, height: PhoneTokens.continueDividerHeight)
                 Button(action: options) {
-                    Icon("icon_more", 22).rotationEffect(.degrees(90)).frame(maxWidth: .infinity, minHeight: 44)
+                    Icon("icon_more", PhoneTokens.continueIconMore).frame(maxWidth: .infinity, minHeight: PhoneTokens.continueFootHeight)
                 }
                 .buttonStyle(Pressed())
                 .says(sayBoth(words["say.more_options"], tile.name))

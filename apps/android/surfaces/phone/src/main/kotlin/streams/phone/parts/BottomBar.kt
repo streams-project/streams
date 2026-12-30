@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import contract.v1.Profile
 import streams.shared.Accent
 import streams.shared.Art
+import streams.shared.BarChosen
+import streams.shared.BarPlate
 import streams.shared.Corner
 import streams.shared.Face
 import streams.shared.Join
@@ -51,8 +53,8 @@ import streams.shared.saysItsWords
 data class BarItem(val icon: Int, val word: String, val here: Boolean, val face: Profile? = null, val server: String = "", val go: () -> Unit)
 
 /** The bar's plate, the chosen item's plate and the idle words, as the reference's. */
-private val BarFill = Color(0xFF2D2D2D)
-private val ChosenFill = Color(0xFF383838)
+private val BarFill = BarPlate
+private val ChosenFill = BarChosen
 private val IdleInk = Color(0xFFC0C0C0)
 
 /** The bar's 1 dp edge, brighter along the top where the page's light would catch it. */
@@ -82,29 +84,29 @@ fun useNavigationRail(): Boolean {
 fun BottomBar(items: List<BarItem>, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(Corner.BUTTON.dp)
     val roomy = LocalConfiguration.current.screenWidthDp >= 400 && LocalDensity.current.fontScale <= 1.15f
-    val minItemWidth = if (items.size > 4) 58.dp else if (roomy) 78.dp else 66.dp
+    val minItemWidth = if (items.size > 4) 58.dp else if (roomy) PhoneTokens.BAR_ITEM_WIDTH else PhoneTokens.BAR_ITEM_WIDTH_NARROW
 
     Row(
         modifier
-            .defaultMinSize(minHeight = 63.dp)
+            .height(PhoneTokens.BAR_HEIGHT)
             // The page runs on behind the bar, so a tap between two places stops here instead of
             // opening the tile under it.
             .pointerInput(Unit) {}
             .background(BarFill.copy(alpha = 0.94f), shape)
             .border(1.dp, BarRim, shape)
-            .padding(horizontal = 7.dp, vertical = 5.dp),
+            .padding(horizontal = PhoneTokens.BAR_PAD_X),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+        horizontalArrangement = Arrangement.spacedBy(PhoneTokens.BAR_ITEM_GAP, Alignment.CenterHorizontally),
     ) {
         items.forEach { item ->
             NavBarItem(
                 item = item,
                 itemShape = shape,
-                horizontalPad = 6.dp,
-                verticalPad = 4.dp,
+                horizontalPad = 4.dp,
+                verticalPad = 0.dp,
                 modifier = Modifier
-                    .defaultMinSize(minWidth = minItemWidth, minHeight = 48.dp)
-                    .padding(horizontal = 2.dp),
+                    .defaultMinSize(minWidth = minItemWidth)
+                    .height(PhoneTokens.BAR_ITEM_HEIGHT),
             )
         }
     }
@@ -174,7 +176,7 @@ private fun NavBarItem(
             verticalArrangement = Arrangement.Center,
         ) {
             if (item.face != null) {
-                BarFace(item.face, item.server)
+                BarFace(item.face, item.server, item.here)
             } else {
                 Icon(painterResource(item.icon), null, Modifier.size(24.dp), tint = if (item.here) Color.White else IdleInk)
             }
@@ -182,8 +184,8 @@ private fun NavBarItem(
             Text(
                 item.word,
                 color = if (item.here) Color.White else IdleInk,
-                fontSize = 11.sp,
-                fontWeight = if (item.here) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = PhoneTokens.BAR_LABEL_SIZE,
+                fontWeight = if (item.here) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -195,13 +197,14 @@ private fun NavBarItem(
 /** The brand's card corner on a face this small: the same share of it as of a 56 dp face. */
 private val FaceCorner = Corner.CARD.dp * (24f / 56f)
 
-/** The profile's face at the bar's icon size: its picture, or its first letter on its colour. */
+/** The profile's face at the bar's icon size: its picture, or its first letter on its colour, and a
+ * white line round it when its page is the one in view. */
 @Composable
-private fun BarFace(person: Profile, server: String) {
+private fun BarFace(person: Profile, server: String, here: Boolean) {
     Face(
         person = person,
         server = server,
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(24.dp).then(if (here) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(FaceCorner)) else Modifier),
         shape = RoundedCornerShape(FaceCorner),
         fontSize = 13.sp,
     )

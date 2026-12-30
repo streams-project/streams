@@ -160,6 +160,7 @@ struct MacApp: App {
             player: avPlayer,
             reel: AvReel(),
             pictures: UrlPictures(),
+            downloads: nil,
             deviceClass: ThisDevice.deviceClass,
             form: ThisDevice.form,
             version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",

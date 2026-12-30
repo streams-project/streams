@@ -85,6 +85,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import streams.phone.BottomBar
 import streams.phone.NavigationRailBar
+import streams.phone.PhoneTokens
 import streams.phone.TOP_BAR
 import streams.phone.TileGap
 import streams.phone.TileHigh
@@ -99,7 +100,7 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.BrandFont
 import streams.shared.Corner
 import streams.shared.Muted
@@ -122,9 +123,9 @@ private const val OFFERED_LIMIT = 24
 private const val TILE_ASPECT = 119f / 166.6f
 
 /** Reference pre-query recommended row: 140.5 x 79.2 dp 16:9 thumbnail, 87 dp pitch. */
-private val PREQUERY_THUMB_WIDE = 140.5.dp
-private val PREQUERY_THUMB_HIGH = 79.dp
-private val PREQUERY_ROW_GAP = 8.dp
+private val PREQUERY_THUMB_WIDE = PhoneTokens.SEARCH_THUMB_WIDTH
+private val PREQUERY_THUMB_HIGH = PhoneTokens.SEARCH_ROW_HEIGHT
+private val PREQUERY_ROW_GAP = PhoneTokens.SEARCH_ROW_GAP
 
 private val SearchFootFade = Brush.verticalGradient(
     0f to Color.Transparent,
@@ -264,7 +265,6 @@ fun SearchScreen(
     shell: Shell,
     seen: Seen,
     state: SearchState = remember { SearchState() },
-    openDownloads: (() -> Unit)? = null,
 ) {
     val words = seen.words
     val scope = rememberCoroutineScope()
@@ -274,7 +274,7 @@ fun SearchScreen(
     val density = LocalDensity.current
     val compact = widthClass() == WidthClass.COMPACT
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = "search", openDownloads = openDownloads)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "search")
     var footHigh by remember { mutableStateOf(0.dp) }
 
     BackHandler { shell.back() }
@@ -504,19 +504,19 @@ fun SearchScreen(
                     items(state.suggestions, key = { it }) { item ->
                         Box(
                             Modifier
-                                .defaultMinSize(minHeight = 36.dp)
+                                .height(PhoneTokens.SEARCH_CHIP_HEIGHT)
                                 .clip(chipShape)
                                 .background(Color.White.copy(alpha = 0.08f))
                                 .border(1.dp, Color.White.copy(alpha = 0.14f), chipShape)
                                 .clickable { submitQuery(item, updateField = true) }
                                 .saysItsWords()
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                                .padding(horizontal = PhoneTokens.SEARCH_CHIP_PAD_X),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = item,
                                 color = Color.White,
-                                fontSize = 13.sp,
+                                fontSize = PhoneTokens.SEARCH_CHIP_TEXT_SIZE,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 softWrap = false,
@@ -529,15 +529,27 @@ fun SearchScreen(
             if (isBlank && state.offered.isNotEmpty()) {
                 val heading = state.offeredTitle.ifBlank { words["search.recommended"].orEmpty() }
                 if (heading.isNotBlank()) {
-                    Text(
-                        text = heading,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = edge, end = edge, top = 16.dp, bottom = 10.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = edge,
+                                end = edge,
+                                top = PhoneTokens.SEARCH_HEADING_TOP,
+                                bottom = PhoneTokens.SEARCH_HEADING_BOTTOM,
+                            )
+                            .defaultMinSize(minHeight = PhoneTokens.SEARCH_HEADING_HEIGHT),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            text = heading,
+                            color = Color.White,
+                            fontSize = PhoneTokens.SEARCH_HEADING_SIZE,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             } else {
                 Spacer(Modifier.height(8.dp))
@@ -719,7 +731,7 @@ private fun RecommendedSearchRow(
                     )
                 }
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(PhoneTokens.SEARCH_THUMB_GAP))
             Text(
                 text = tile.name,
                 color = Color.White,

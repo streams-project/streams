@@ -32,7 +32,7 @@ import contract.v1.Cue
 import contract.v1.DeviceClass
 import contract.v1.DeviceList
 import contract.v1.DeviceSession
-import contract.v1.DownloadGrant
+import contract.v1.DownloadState
 import contract.v1.Episode
 import contract.v1.EpisodeRef
 import contract.v1.GateLine
@@ -74,7 +74,6 @@ import contract.v1.Suggestions
 import contract.v1.Target
 import contract.v1.Tile
 import contract.v1.TitleDetail
-import contract.v1.TitleKey
 import contract.v1.Track
 import java.io.File
 import java.io.FileOutputStream
@@ -100,7 +99,6 @@ import streams.phone.search.SearchScreen
 import streams.phone.search.SearchState
 import streams.phone.settings.SettingsScreen
 import streams.ports.Downloads
-import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.titleKey
@@ -389,7 +387,7 @@ class Dec29VisualSweepTest {
                     .addTiles(richTile("movie:206", "Keeper's Vault", "vault")),
             )
             .build()
-        show { SearchScreen(shell, seen, state, openDownloads = { }) }
+        show { SearchScreen(shell, seen, state) }
         compose.runOnIdle {
             shell.answerWhere(200, offeredScreen.toByteArray()) { it == "/v1/screens/search" }
             shell.answerWhere(
@@ -622,15 +620,6 @@ class Dec29VisualSweepTest {
         val shell = Showing(seen)
         show { SettingsScreen(shell, seen) }
         compose.runOnIdle {
-            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).addLanguages(Language.newBuilder().setCode("ar").setName("العربية")).build().toByteArray()) { it == "/v1/languages" }
-            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).setAudioLanguage("en").build().toByteArray()) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(
-                200,
-                DeviceList.newBuilder()
-                    .addDevices(DeviceSession.newBuilder().setId("d1").setName("Pixel 8").setClass_(DeviceClass.DEVICE_CLASS_PHONE).setCurrent(true).setLastSeenMs(1_700_000_000_000))
-                    .addDevices(DeviceSession.newBuilder().setId("d2").setName("Living Room TV").setClass_(DeviceClass.DEVICE_CLASS_TV).setCurrent(false).setLastSeenMs(1_700_000_000_000))
-                    .build().toByteArray(),
-            ) { it == "/v1/devices" }
             shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@example.test").setFirstName("Ada").setLastName("Lovelace").build().toByteArray()) { it == "/v1/account" }
         }
         settle()
@@ -729,19 +718,14 @@ class Dec29VisualSweepTest {
 
     @Test
     fun `13 downloads populated and empty on phone`() {
-        val seen = baseSeen()
-        val saved = listOf(
-            SavedDownload(requireNotNull(titleKey("movie:201")), null, "Night Ferry"),
-            SavedDownload(requireNotNull(titleKey("tv:102")), EpisodeRef.newBuilder().setSeason(1).setEpisode(2).build(), "Signal Horizon"),
+        val seen = baseSeen().copy(
+            downloads = list(
+                kept("movie:201", "Night Ferry", DownloadState.DOWNLOAD_STATE_DONE, minutes = 108, bytes = 1_240_000_000, total = 1_240_000_000),
+                kept("tv:102", "Signal Horizon", DownloadState.DOWNLOAD_STATE_RUNNING, 1 to 2, "Low Water", minutes = 46, bytes = 210_000_000, total = 620_000_000),
+            ),
         )
-        val fakeDownloads = object : Downloads {
-            override fun list(scope: String): List<SavedDownload> = saved
-            override fun download(scope: String, grant: DownloadGrant, label: String?): Boolean = false
-            override fun ready(scope: String, title: TitleKey, episode: EpisodeRef?): String? = null
-            override fun remove(scope: String, title: TitleKey, episode: EpisodeRef?): Boolean = true
-        }
         val shell = object : Shell by Showing(seen) {
-            override val downloads: Downloads = fakeDownloads
+            override val downloads: Downloads = Room()
         }
         show { DownloadsScreen(shell, seen, onBack = { }) }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Night Ferry").fetchSemanticsNodes().isNotEmpty() }
@@ -868,7 +852,7 @@ class Dec29VisualSweepTest {
                     .addTiles(richTile("movie:203", "الصدع العميق", "rift")),
             )
             .build()
-        show(rtl = true, fontScale = 1.2f) { SearchScreen(shell, seen, state, openDownloads = { }) }
+        show(rtl = true, fontScale = 1.2f) { SearchScreen(shell, seen, state) }
         compose.runOnIdle {
             shell.answerWhere(200, offeredScreen.toByteArray()) { it == "/v1/screens/search" }
             shell.answerWhere(200, Suggestions.getDefaultInstance().toByteArray()) { it == "/v1/search/suggest?q=" }
@@ -904,7 +888,7 @@ class Dec29VisualSweepTest {
             screen = screen,
         )
         val shell = Showing(seen)
-        show(rtl = true, fontScale = 1.2f) { NewPopularScreen(shell, seen, openDownloads = { }) }
+        show(rtl = true, fontScale = 1.2f) { NewPopularScreen(shell, seen) }
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         compose.runOnIdle {
@@ -966,7 +950,7 @@ class Dec29VisualSweepTest {
             screen = screen,
         )
         val shell = Showing(seen)
-        show { NewPopularScreen(shell, seen, openDownloads = { }) }
+        show { NewPopularScreen(shell, seen) }
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         compose.runOnIdle {
@@ -1004,15 +988,6 @@ class Dec29VisualSweepTest {
         val shell = Showing(seen)
         show { SettingsScreen(shell, seen) }
         compose.runOnIdle {
-            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray()) { it == "/v1/languages" }
-            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).setAudioLanguage("en").build().toByteArray()) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(
-                200,
-                DeviceList.newBuilder()
-                    .addDevices(DeviceSession.newBuilder().setId("d1").setName("Pixel Tablet").setClass_(DeviceClass.DEVICE_CLASS_TABLET).setCurrent(true).setLastSeenMs(1_700_000_000_000))
-                    .addDevices(DeviceSession.newBuilder().setId("d2").setName("Living Room TV").setClass_(DeviceClass.DEVICE_CLASS_TV).setCurrent(false).setLastSeenMs(1_700_000_000_000))
-                    .build().toByteArray(),
-            ) { it == "/v1/devices" }
             shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@example.test").setFirstName("Ada").setLastName("Lovelace").build().toByteArray()) { it == "/v1/account" }
         }
         settle()

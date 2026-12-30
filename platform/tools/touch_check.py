@@ -227,6 +227,14 @@ def suite_numbers() -> None:
         f"read {counted}, which is too few to be the whole file",
     )
     names = {name for _, run in blocks for name, _, _ in run}
+    phone_tokens: dict[str, str] = {}
+    pt_path = TOUCH / "PhoneTokens.ets"
+    if pt_path.is_file():
+        for m in re.finditer(r"^export const (P_[A-Z0-9_]+): number = ([^;]+);", pt_path.read_text(encoding="utf-8"), re.M):
+            phone_tokens[m.group(1)] = m.group(2).strip()
+    def resolve_num(const_name: str, source: str) -> float:
+        raw = re.search(rf"{const_name}: number = ([^;]+)", source).group(1).strip()
+        return float(phone_tokens.get(raw, raw))
     for comment, run in blocks:
         cites = citations_of(comment)
         read: dict[tuple[str, str], str] = {}
@@ -250,6 +258,9 @@ def suite_numbers() -> None:
             read[(named, spans)] = path.read_text(encoding="utf-8")
         whole = "\n".join(read.values())
         for name, value, _ in run:
+            if value in phone_tokens:
+                ok(f"{name} comes from PhoneTokens.ets ({value} = {phone_tokens[value]})", True)
+                continue
             if DERIVED.match(value):
                 wanted = {w for w in re.findall(r"[A-Z][A-Z0-9_]*", value)}
                 ok(
@@ -303,15 +314,15 @@ def suite_numbers() -> None:
     sides = re.search(r"card is ([0-9.]+) x ([0-9.]+) dp on a ([0-9.]+) dp screen", card)
     if ok("Billboard.kt still states where the billboard's share came from", sides is not None):
         high, screen = float(sides.group(2)), float(sides.group(3))
-        share = float(re.search(r"CARD_SHARE: number = ([0-9.]+)", text).group(1))
+        share = resolve_num("CARD_SHARE", text)
         ok(
             f"the billboard's {share} of the screen is {high} over {screen}",
             abs(high / screen - share) < 0.001,
             f"{high} / {screen} = {high / screen:.4f}",
         )
     # The one figure the README states as a ratio rather than a size.
-    wide = float(re.search(r"TILE_WIDE: number = ([0-9.]+)", text).group(1))
-    tall = float(re.search(r"TILE_HIGH: number = ([0-9.]+)", text).group(1))
+    wide = resolve_num("TILE_WIDE", text)
+    tall = resolve_num("TILE_HIGH", text)
     readme = (TOUCH / "README.md").read_text(encoding="utf-8")
     claimed = re.search(r"\| Tile \| ([0-9.]+) x ([0-9.]+) dp, ratio 1 : ([0-9.]+) \|", readme)
     if ok("the touch README still states the tile it draws", claimed is not None):
@@ -332,8 +343,8 @@ def suite_numbers() -> None:
     if ok("Empty.kt still states the phone the reference was measured on", phone is not None) and ok(
         "the touch README still states how many tiles a row shows", across is not None
     ):
-        gap = float(re.search(r"TILE_GAP: number = ([0-9.]+)", text).group(1))
-        start = float(re.search(r"ROW_START: number = ([0-9.]+)", text).group(1))
+        gap = resolve_num("TILE_GAP", text)
+        start = resolve_num("ROW_START", text)
         pitch = wide + gap
         visible = (float(phone.group(1)) - start) / pitch
         ok(
@@ -354,7 +365,10 @@ A_HEX = re.compile(r"'#[0-9a-fA-F]{3,8}'")
 # are roles and this surface's are what the thing is called where it is drawn -- so the pairing is
 # written once, here, and a value that stops matching fails.
 BRAND_COLOURS = {
-    "BACK": "background",
+    "BACK": "background_phone",
+    "BAR_FILL": "bar_phone",
+    "BAR_CHOSEN": "bar_chosen_phone",
+    "SHEET_FILL": "sheet_phone",
     "PLATE": "surface",
     "RAISED": "raised",
     "INK": "text",
@@ -389,6 +403,12 @@ def suite_brand() -> None:
         f"found {sorted(corners)}",
     )
 
+    # The window the system draws before the first page is the page's own ground, in the system's
+    # light setting too: until 2026-12-29 it was white there, and the app opened with a flash.
+    for kept in sorted((HARMONY / "app/entry/src/main/resources").glob("*/element/color.json")):
+        held = {c["name"]: c["value"].lower() for c in json.loads(kept.read_text(encoding="utf-8"))["color"]}
+        same(f"the start window in {kept.parts[-3]} is the phone's ground", brand["colors"]["background_phone"], held.get("start_window_background"))
+
     # One home for each value. A brand colour spelled again anywhere else in this family is the
     # drift `one_name.rs` catches for the brand's name and nothing catches for its look.
     values = set(brand["colors"].values())
@@ -405,7 +425,7 @@ def suite_brand() -> None:
     # And no file but `Theme.ets` carries a colour at all: a grey written at a call site is the
     # same drift one step further from the brand file.
     for path in touch_files():
-        if path.name == "Theme.ets":
+        if path.name in ("Theme.ets", "PhoneTokens.ets"):
             continue
         text = no_comments(path.read_text(encoding="utf-8"))
         ok(
@@ -418,10 +438,10 @@ def suite_brand() -> None:
     for comment, run in blocks_of_theme():
         cites = citations_of(comment)
         for name, value in run:
-            if name in BRAND_COLOURS or value in values:
-                continue
             if name == "BLACK":
                 ok("BLACK is black and cites nothing, because it is not a measurement", value == "#000000")
+                continue
+            if name in BRAND_COLOURS or value in values:
                 continue
             if not cites:
                 ok(f"{name} carries the Kotlin that measured it", False, "no citation over it")
@@ -508,7 +528,9 @@ CHOSEN_ABOVE = {
     "Billboard.ets isSeries(this.tile",
     "Gate.ets key",
     "Notifications.ets kindKey(item.kind",
+    "Title.ets isSeriesKey(data.title",
     "Title.ets key",
+    "TitleMore.ets key",
 }
 
 
@@ -546,7 +568,7 @@ def suite_words() -> None:
         text = no_comments(path.read_text(encoding="utf-8"))
         for found in A_LITERAL_KEY.finditer(text):
             key = found.group(1)
-            if key.startswith("app.media."):
+            if key.startswith("app.media.") or key.endswith(".ttf"):
                 continue
             loose.setdefault(key, f"{path.name}:{line_of(text, found.start())}")
     for key, where in sorted(loose.items()):
@@ -661,14 +683,18 @@ def suite_rings() -> None:
                 found is None,
                 f"line {line_of(text, found.start())} has {found.group(0)!r}" if found else "",
             )
-    # The one call this folder makes that argues with that list, named so it is never silent.
+    # Hero tinting now runs over `Painted.pixels` in pure ArkTS (`Ambient.ets`), matching Android
+    # `Ambient.kt` and iPhone `Ambient.swift`, so no platform colour-picker kit is needed at all.
     pictures = no_comments((TOUCH / "Pictures.ets").read_text(encoding="utf-8"))
     ok(
-        "the colour picker in Pictures.ets is still the one argued exception",
-        pictures.count("effectKit.createColorPicker") == 1,
-        "it reads a colour out of a PixelMap the port already handed over, which is what "
-        "androidx.palette does inside browse/Billboard.kt:134; if it is to be banned the colour "
-        "moves into the Pictures port for both families at once",
+        "Pictures.ets imports no platform colour-picker kit (uses Painted.pixels + Ambient.ets)",
+        pictures.count("effectKit") == 0,
+        "Pictures.ets should delegate hero tinting through Painted.pixels and Ambient.ets",
+    )
+    ambient_src = (TOUCH / "Ambient.ets").read_text(encoding="utf-8")
+    ok(
+        "Ambient.ets implements shared pickHeroRgb and ambientSides",
+        "export function pickHeroRgb(" in ambient_src and "export function ambientSides(" in ambient_src,
     )
     # Addresses are the core's, not a screen's: a path spelled in a surface is a second routing
     # table. `Pick.ets` is where this family keeps the one it has.
@@ -694,30 +720,7 @@ AN_ICON = re.compile(r"^export const (ICON_[A-Z0-9_]*): Resource = \$r\('app\.me
 # Icons this family names and no screen here draws yet, each with the screen that would. The set
 # is exact: an icon that stops being drawn fails this, and writing the screen that draws one fails
 # it too, which is how the list cannot outlive the gap.
-NOT_YET_DRAWN = {
-    # `downloads/Downloads.kt:163`, `mine/Mine.kt:248`, `browse/Home.kt:433`, `app/Root.kt:169`:
-    # offline downloads UI has no HarmonyOS screen yet.
-    "ICON_DOWNLOAD",
-    # `downloads/Downloads.kt:249`: delete saved download control.
-    "ICON_ERASE",
-    # `mine/Mine.kt:565`: language picker row in the profile sheet.
-    "ICON_LANGUAGE",
-    # `mine/Mine.kt:587`: sign-out row in the profile sheet.
-    "ICON_LEAVE",
-    # `profiles/EditProfile.kt:453` draws the open padlock beside the locked one. Editing a
-    # profile is 1,194 lines of Kotlin and has no screen in this folder.
-    "ICON_LOCK_OPEN",
-    # `mine/Mine.kt:553,597`: profile/account rows in the profile sheet.
-    "ICON_PERSON",
-    # `mine/Mine.kt:576`: Get Help row in the profile sheet.
-    "ICON_QUESTION",
-    # `watch/Watch.kt:863`: restart-from-beginning player control.
-    "ICON_RESTART",
-    # `title/Title.kt:587` draws a Share control whose word is typed into the surface in English
-    # and whose click body is empty in both families. `Title.ets` leaves it out rather than
-    # drawing a control that does nothing; the icon stays named for when there is a port for it.
-    "ICON_SHARE",
-}
+NOT_YET_DRAWN: set[str] = set()
 
 
 def suite_icons() -> None:
@@ -780,7 +783,7 @@ def suite_lengths() -> None:
     print()
     print("== every length a screen draws with is a named constant")
     for path in touch_files():
-        if path.name in ("Sizes.ets", "Theme.ets"):
+        if path.name in ("Sizes.ets", "Theme.ets", "PhoneTokens.ets"):
             continue
         text = no_comments(path.read_text(encoding="utf-8"))
         loose: list[str] = []
@@ -845,7 +848,7 @@ def suite_corners() -> None:
     brand = json.loads((ROOT / "brand.json").read_text(encoding="utf-8"))
     corners = {str(value) for value in brand["shape"].values()}
     for path in touch_files():
-        if path.name in ("Sizes.ets", "Theme.ets"):
+        if path.name in ("Sizes.ets", "Theme.ets", "PhoneTokens.ets"):
             continue
         text = no_comments(path.read_text(encoding="utf-8"))
         spelled = [

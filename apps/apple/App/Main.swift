@@ -18,6 +18,7 @@ struct MainApp: App {
             player: AvPlayer(),
             reel: AvReel(),
             pictures: UrlPictures(),
+            downloads: nil,
             deviceClass: ThisDevice.deviceClass,
             form: ThisDevice.form,
             version: ThisDevice.version,

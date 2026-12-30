@@ -45,18 +45,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import contract.v1.AgeMark
 import contract.v1.Image
 import contract.v1.ImageRole
 import contract.v1.Tile
 import streams.shared.Accent
-import streams.shared.AgeInk
-import streams.shared.AgeTicket
 import streams.shared.Art
 import streams.shared.Corner
 import streams.shared.R
@@ -66,8 +62,8 @@ import streams.shared.isSeries
 import streams.shared.tall
 
 /** The card's shape on the reference: 0.712 wide for every 1 high, 19.9 dp in from each side. */
-private const val CARD_RATIO = 0.712f
-const val CARD_SIDE = 20
+private const val CARD_RATIO = PhoneTokens.BILLBOARD_RATIO
+val CARD_SIDE: Int = PhoneTokens.BILLBOARD_SIDE.value.toInt()
 
 /**
  * How much of the screen's height the card takes. On the reference phone the card is
@@ -86,7 +82,7 @@ const val CARD_SIDE = 20
  * The share is the phone's. No Netflix tablet has been measured by this project, and this is the
  * one number here that is carried across rather than read off the reference.
  */
-private const val CARD_SHARE = 0.572f
+private const val CARD_SHARE = PhoneTokens.BILLBOARD_SHARE
 
 /** The tag line's grey, as the reference's. */
 private val TagInk = Color(0xFFD4D4D1)
@@ -137,7 +133,6 @@ fun Billboard(
     list: () -> Unit,
     open: () -> Unit,
     tint: (Color) -> Unit,
-    age: AgeMark? = null,
     overview: String? = null,
 ) {
     val context = LocalContext.current
@@ -198,10 +193,7 @@ fun Billboard(
                             contentScale = ContentScale.Crop,
                             onSuccess = { state ->
                                 artLoaded = true
-                                val bmp = state.result.image.toBitmap()
-                                Palette.from(bmp).generate { found ->
-                                    (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
-                                }
+                                tint(pickHeroColor(state.result.image.toBitmap()))
                             },
                             onError = { artLoaded = false },
                         )
@@ -240,10 +232,10 @@ fun Billboard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        Tags(tile, words, age, TextAlign.Center)
-                        Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Spacer(Modifier.height(PhoneTokens.BILLBOARD_LOGO_GAP))
+                        Tags(tile, words, TextAlign.Center)
+                        Spacer(Modifier.height(PhoneTokens.BILLBOARD_TAGS_GAP))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PhoneTokens.BILLBOARD_BUTTON_GAP)) {
                             Wide(words["common.play"].orEmpty(), R.drawable.icon_play, Color.White, Color.Black, play, Modifier.weight(1f))
                             Wide(
                                 words["list.add"].orEmpty(),
@@ -265,10 +257,7 @@ fun Billboard(
                         Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                         onSuccess = { state ->
-                            val bmp = state.result.image.toBitmap()
-                            Palette.from(bmp).generate { found ->
-                                (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
-                            }
+                            tint(pickHeroColor(state.result.image.toBitmap()))
                         },
                     )
                     val sideStops = if (layoutDirection == LayoutDirection.Rtl) {
@@ -309,7 +298,7 @@ fun Billboard(
                             )
                         }
                         Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
-                        Tags(tile, words, age, TextAlign.Start)
+                        Tags(tile, words, TextAlign.Start)
                         if (!shortHeight && cfg.screenHeightDp >= 600 && !overview.isNullOrBlank()) {
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -392,7 +381,7 @@ fun Billboard(
                                 )
                             }
                             Spacer(Modifier.height(if (shortHeight) 8.dp else 12.dp))
-                            Tags(tile, words, age, TextAlign.Start)
+                            Tags(tile, words, TextAlign.Start)
                             if (!shortHeight && cfg.screenHeightDp >= 600 && !overview.isNullOrBlank()) {
                                 Spacer(Modifier.height(10.dp))
                                 Text(
@@ -442,10 +431,7 @@ fun Billboard(
                                         Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
                                         onSuccess = { state ->
-                                            val bmp = state.result.image.toBitmap()
-                                            Palette.from(bmp).generate { found ->
-                                                (found?.darkMutedSwatch ?: found?.dominantSwatch)?.let { tint(Color(it.rgb)) }
-                                            }
+                                            tint(pickHeroColor(state.result.image.toBitmap()))
                                         },
                                         onError = { posterFailed = true },
                                     )
@@ -463,20 +449,15 @@ fun Billboard(
     }
 }
 
-/**
- * The line of tags: the title's age ticket, its kind in bold, then its tags, each apart by a dot. A
- * tile carries no mark, so [age] comes with the title's own facts, a moment after the page. The
- * line keeps a ticket's height from the start, so nothing moves when it arrives.
- */
+/** The line of tags: the title's kind in bold, then its tags, each apart by a dot (no age ticket on Home). */
 @Composable
-private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlign: TextAlign = TextAlign.Center) {
+private fun Tags(tile: Tile, words: Map<String, String>, textAlign: TextAlign = TextAlign.Center) {
     val kind = words[if (tile.isSeries()) "title.kind.series" else "title.kind.film"].orEmpty()
     Row(
         (if (textAlign == TextAlign.Center) Modifier.padding(horizontal = 8.dp) else Modifier).heightIn(min = 21.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        age?.let { AgeTicket(it.label, AgeInk.of(it), 12.sp) }
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) { append(kind) }
@@ -484,7 +465,7 @@ private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlig
             },
             modifier = Modifier.weight(1f, fill = false),
             color = TagInk,
-            fontSize = 14.sp,
+            fontSize = PhoneTokens.BILLBOARD_TAGS_SIZE,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = textAlign,
@@ -497,7 +478,7 @@ private fun Tags(tile: Tile, words: Map<String, String>, age: AgeMark?, textAlig
 private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Unit, modifier: Modifier) {
     Row(
         modifier
-            .height(48.dp)
+            .height(PhoneTokens.BILLBOARD_BUTTON_HEIGHT)
             .clip(RoundedCornerShape(Corner.BUTTON.dp))
             .background(fill)
             .clickable(onClick = go)
@@ -508,13 +489,13 @@ private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Uni
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = ink)
-        Spacer(Modifier.width(6.dp))
+        Icon(painterResource(icon), null, Modifier.size(PhoneTokens.BILLBOARD_BUTTON_ICON), tint = ink)
+        Spacer(Modifier.width(PhoneTokens.BILLBOARD_BUTTON_ICON_GAP))
         Text(
             word,
             color = ink,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = PhoneTokens.BILLBOARD_BUTTON_TEXT_SIZE,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

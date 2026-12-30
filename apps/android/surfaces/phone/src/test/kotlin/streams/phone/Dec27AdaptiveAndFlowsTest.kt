@@ -24,8 +24,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.sun.net.httpserver.HttpServer
 import contract.v1.DeviceDecision
-import contract.v1.DownloadGrant
-import contract.v1.EpisodeRef
 import contract.v1.ErrorBody
 import contract.v1.ErrorCode
 import contract.v1.GateLine
@@ -47,7 +45,6 @@ import contract.v1.SectionKind
 import contract.v1.SignUp
 import contract.v1.Target
 import contract.v1.Tile
-import contract.v1.TitleKey
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -70,9 +67,9 @@ import streams.ports.ActionSendCode
 import streams.ports.ActionSignIn
 import streams.ports.ActionSignInCode
 import streams.ports.Downloads
-import streams.ports.SavedDownload
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.ports.text
 import streams.ports.titleKey
 import streams.shared.Brand
 import streams.shared.Speaking
@@ -85,7 +82,7 @@ import streams.shared.installLoader
  *    empty artwork fallback, Arabic RTL + 1.3x font scaling, and strict bounds/non-overlap checks.
  * 2. End-to-end SignIn (password, email-code, sign-up, password recovery + back unwind) and
  *    ActivateScreen (`Target.TARGET_ACTIVATE` TV pairing approve/deny/error/done).
- * 3. Honest download grant gating on Watch (never promising downloads without server grant).
+ * 3. No download on Watch: a title and its episodes carry it.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -512,11 +509,13 @@ class Dec27AdaptiveAndFlowsTest {
 
         val rootHeight = compose.onRoot().fetchSemanticsNode().size.height.toFloat()
         val searchNav = compose.onNodeWithText(seen.words.getValue("nav.search")).fetchSemanticsNode().boundsInRoot
-        val downloadsNav = compose.onNodeWithText(seen.words.getValue("downloads.title")).fetchSemanticsNode().boundsInRoot
+        val mineNav = compose.onNodeWithText(seen.nav.first { it.screen.text == "mine" }.label).fetchSemanticsNode().boundsInRoot
+        val downloads = compose.onNodeWithContentDescription(seen.words.getValue("downloads.title")).fetchSemanticsNode().boundsInRoot
         val firstTile = compose.onNodeWithContentDescription("فيلم تجريبي 1").fetchSemanticsNode().boundsInRoot
 
         assertTrue("RTL bottom bar must stay within viewport (${searchNav.bottom} <= $rootHeight)", searchNav.bottom <= rootHeight)
-        assertTrue("Downloads tab stays within viewport (${downloadsNav.bottom} <= $rootHeight)", downloadsNav.bottom <= rootHeight)
+        assertTrue("the personal tab stays within viewport (${mineNav.bottom} <= $rootHeight)", mineNav.bottom <= rootHeight)
+        assertTrue("Downloads is in the header, above the tiles (${downloads.bottom} <= ${firstTile.top})", downloads.bottom <= firstTile.top)
         assertTrue("Tiles sit above dedicated bottom bar (${firstTile.top} < ${searchNav.top})", firstTile.top < searchNav.top)
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
 
@@ -752,28 +751,24 @@ class Dec27AdaptiveAndFlowsTest {
 
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
-    fun `watch hides download action unless server explicitly grants downloadPlayId`() {
-        val noGrantSeen = watchSeen().copy(
+    fun `the player offers no download, whatever the server grants`() {
+        val seen = watchSeen().copy(
             active = "p1",
             sessionScope = "u1/p1",
+            downloads = list(),
             play = PlayView.newBuilder()
                 .setTitle(filmDetail.title)
+                .setDownloadPlayId("play-1")
                 .setState(PlayState.PLAY_STATE_PAUSED)
                 .build(),
         )
-        val noOpDownloads = object : Downloads {
-            override fun download(scope: String, grant: DownloadGrant, label: String?) = false
-            override fun ready(scope: String, title: TitleKey, episode: EpisodeRef?): String? = null
-            override fun remove(scope: String, title: TitleKey, episode: EpisodeRef?) = false
-            override fun list(scope: String): List<SavedDownload> = emptyList()
+        val shell = object : Shell by Showing(seen) {
+            override val downloads: Downloads = Room()
         }
-        val shellNoGrant = object : Shell by Showing(noGrantSeen) {
-            override val downloads: Downloads = noOpDownloads
-        }
-        compose.setContent { Brand { Watch(shellNoGrant, noGrantSeen, tv = false) } }
+        compose.setContent { Brand { Watch(shell, seen, tv = false) } }
         compose.waitForIdle()
         assertFalse(
-            "Download must NOT be promised when server did not issue downloadPlayId",
+            "a title and its episodes carry the download, as the reference's do",
             compose.onAllNodesWithText(words.getValue("player.download")).fetchSemanticsNodes().isNotEmpty(),
         )
     }

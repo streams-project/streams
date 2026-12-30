@@ -4,10 +4,10 @@ import SurfacesShared
 import SwiftUI
 
 /// The top bar's height (reference: 51.9 pt) and the chip row's (73.4 pt, chips 49.2 tall).
-public let topBarHeight: CGFloat = 52
-public let chipRowHeight: CGFloat = 73
-private let chipHigh: CGFloat = 49
-private let outlineHigh: CGFloat = 43
+public let topBarHeight: CGFloat = PhoneTokens.topBarHeight
+public let chipRowHeight: CGFloat = PhoneTokens.chipRowHeight
+private let chipHigh: CGFloat = PhoneTokens.chipHeight
+private let outlineHigh: CGFloat = PhoneTokens.chipOutlineHeight
 
 /// The top of a main page, pinned: the brand's mark and the page's name on the left, the bell on the
 /// right (reference: mark box 48 x 44 at 3.9 pt, name from 51.9 pt, 44 pt buttons). On a page reached
@@ -17,6 +17,9 @@ struct TopBar: View {
     let name: String
     let back: (() -> Void)?
     let bell: (() -> Void)?
+    /// The way to what this device keeps, and how many titles that is.
+    var downloads: (() -> Void)? = nil
+    var savedCount = 0
     var unreadCount: Int = 0
     /// The words this bar's two icon-only controls are heard as. They draw no text of their own, so
     /// unlike every other control here they cannot borrow a label from what they show.
@@ -30,11 +33,11 @@ struct TopBar: View {
             // button that cannot be pressed (measured 2026-11-12).
             Group {
                 if let back {
-                    Button(action: back) { Icon("icon_back", 24, tint: .white).frame(width: 48, height: 44) }
+                    Button(action: back) { Icon("icon_back", PhoneTokens.topBarIcon, tint: .white).frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox) }
                         .buttonStyle(Pressed())
                         .says(words["common.back"] ?? "")
                 } else {
-                    Mark(30).frame(width: 48, height: 44)
+                    Mark(PhoneTokens.topBarMark).frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox)
                 }
             }
             .padding(.leading, 4)
@@ -47,11 +50,13 @@ struct TopBar: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, bell == nil ? 8 : 0)
+                .padding(.trailing, bell == nil && downloads == nil ? 8 : 0)
 
-            if let bell {
-                BellButton(unread: unreadCount, words: words, go: bell).padding(.trailing, 4)
+            HStack(spacing: 0) {
+                if let downloads { HeaderAction(icon: "icon_download", count: savedCount, says: words["downloads.title"] ?? "", go: downloads) }
+                if let bell { BellButton(unread: unreadCount, words: words, go: bell) }
             }
+            .padding(.trailing, bell == nil && downloads == nil ? 0 : 4)
         }
         .frame(height: topBarHeight)
     }
@@ -64,26 +69,42 @@ struct BellButton: View {
     let go: () -> Void
 
     var body: some View {
+        // The bell says how many notices are waiting, because the count is drawn on it. Without
+        // this the whole control was heard as the bare numeral - "3" - because SwiftUI took the
+        // badge's text for the button's name and dropped the bell (measured 2026-11-12).
+        HeaderAction(
+            icon: "icon_bell", count: unread,
+            says: unread > 0 ? (words["say.notifications_unread"] ?? "").fill("n", unread) : (words["notifications.title"] ?? ""), go: go
+        )
+    }
+}
+
+/// One control at the end of a header, with a count in its corner when there is something to count.
+struct HeaderAction: View {
+    let icon: String
+    let count: Int
+    let says: String
+    let go: () -> Void
+
+    var body: some View {
         Button(action: go) {
             ZStack(alignment: .topTrailing) {
-                Icon("icon_bell", 24, tint: .white)
-                    .frame(width: 44, height: 44)
-                if unread > 0 {
-                    Text(unread > 99 ? number(99) + "+" : number(unread))
-                        .brand(capped(11), 600)
+                Icon(icon, PhoneTokens.topBarIcon, tint: .white)
+                    .frame(width: PhoneTokens.topBarBox, height: PhoneTokens.topBarBox)
+                if count > 0 {
+                    Text(count > 99 ? number(99) + "+" : number(count))
+                        .brand(capped(PhoneTokens.topBarBadgeSize), 700)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
-                        .frame(minWidth: 20, minHeight: 20)
+                        .frame(minWidth: PhoneTokens.topBarBadgeMin, minHeight: PhoneTokens.topBarBadgeMin)
                         .background(Accent, in: Capsule())
-                        .offset(x: 2, y: -1)
+                        .padding(.top, 6)
+                        .padding(.trailing, 8)
                 }
             }
         }
         .buttonStyle(Pressed())
-        // The bell says how many notices are waiting, because the count is drawn on it. Without
-        // this the whole control was heard as the bare numeral - "3" - because SwiftUI took the
-        // badge's text for the button's name and dropped the bell (measured 2026-11-12).
-        .says(unread > 0 ? (words["say.notifications_unread"] ?? "").fill("n", unread) : (words["notifications.title"] ?? ""))
+        .says(says)
     }
 }
 

@@ -282,14 +282,15 @@ class Dec27FidelityVerificationTest {
         compose.onNodeWithContentDescription(seeAllMyList).performClick()
         assertEquals(listOf(Address.MY_LIST), shell.went)
 
-        // Open Profile Sheet: verify real avatars, locked profile announcement, and all 4 destinations.
+        // Open Profile Sheet: verify real avatars, locked profile announcement, and all 4 destinations (capture 161809).
         compose.onNodeWithContentDescription("Ibrahim").performClick()
         pumpForArt()
         val lockedSamir = words.getValue("say.profile_locked").fill("name", "Samir")
         compose.onNodeWithContentDescription(lockedSamir).assertIsDisplayed()
         compose.onNodeWithText(words.getValue("profiles.manage")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("menu.settings")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("menu.help")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.title")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.account")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("help.title")).assertIsDisplayed()
         compose.onNodeWithText(words.getValue("menu.sign_out")).assertIsDisplayed()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         savePng("mine-profile-sheet-phone-411x914.png")
@@ -436,7 +437,7 @@ class Dec27FidelityVerificationTest {
 
     @Test
     @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
-    fun `settings hierarchy renders active profile scope card with real avatar and opens edit profile`() {
+    fun `app settings renders device, network, and account cards and opens account page`() {
         val seen = Seen(
             words = words,
             language = "en",
@@ -454,27 +455,20 @@ class Dec27FidelityVerificationTest {
         }
         compose.waitForIdle()
         compose.runOnIdle {
-            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray()) { it == "/v1/languages" }
-            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).setAudioLanguage("en").build().toByteArray()) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(
-                200,
-                DeviceList.newBuilder()
-                    .addDevices(DeviceSession.newBuilder().setId("d1").setName("Pixel 8").setClass_(DeviceClass.DEVICE_CLASS_PHONE).setCurrent(true).setLastSeenMs(1_700_000_000_000))
-                    .build().toByteArray(),
-            ) { it == "/v1/devices" }
             shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@example.test").setFirstName("Ibrahim").setLastName("Ali").build().toByteArray()) { it == "/v1/account" }
         }
         pumpForArt()
 
-        compose.onNodeWithText("Ibrahim").assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("settings.playback")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.about")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("help.check")).assertIsDisplayed()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         savePng("settings-hierarchy-phone-411x914.png")
 
-        // Edit pencil on active profile scope card launches EditProfile inline.
-        compose.onNodeWithContentDescription(words.getValue("profile.edit")).performClick()
+        // Tapping Account opens the Account sub-page showing the account holder and destructive actions.
+        compose.onNodeWithText(words.getValue("settings.account")).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(words.getValue("profile.lock")).assertIsDisplayed()
+        compose.onNodeWithText("viewer@example.test").assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.delete_account")).assertIsDisplayed()
     }
 
     @Test

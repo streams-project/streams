@@ -36,8 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -45,7 +43,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
@@ -66,7 +63,7 @@ import streams.ports.ActionSignOut
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Join
 import streams.shared.Muted
@@ -99,7 +96,6 @@ fun HelpScreen(shell: Shell, seen: Seen) {
     val canOpenSettings = signedIn && person?.kids != true
     val edge = pageEdge().dp
     val expanded = widthClass() == WidthClass.EXPANDED
-    val layoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
 
     var checkResult by remember { mutableStateOf<String?>(null) }
@@ -153,7 +149,6 @@ fun HelpScreen(shell: Shell, seen: Seen) {
     }
 
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
-    val rtl = layoutDirection == LayoutDirection.Rtl
     val hairline = Color.White.copy(alpha = 0.08f)
 
     val actionsColumn: @Composable () -> Unit = {
@@ -219,7 +214,7 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                     } else {
                         allArticles.forEachIndexed { idx, article ->
                             if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
-                            HelpActionRow(article.title, rtl = rtl) {
+                            HelpActionRow(article.title) {
                                 reader = HelpReader.Article(article.slug, article.title)
                             }
                         }
@@ -234,7 +229,7 @@ fun HelpScreen(shell: Shell, seen: Seen) {
                             )
                             policies.forEachIndexed { idx, policy ->
                                 if (idx > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
-                                HelpActionRow(policy.title, rtl = rtl) {
+                                HelpActionRow(policy.title) {
                                     reader = HelpReader.Policy(policy.id, policy.title)
                                 }
                             }
@@ -294,14 +289,14 @@ fun HelpScreen(shell: Shell, seen: Seen) {
             ) {
                 var needsDivider = false
                 if (canOpenSettings) {
-                    HelpActionRow(word("help.settings"), rtl = rtl) { shell.go(Address.SETTINGS) }
+                    HelpActionRow(word("help.settings")) { shell.go(Address.SETTINGS) }
                     needsDivider = true
                 }
                 if (needsDivider) Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
-                HelpActionRow(word("help.reload"), rtl = rtl) { shell.go(Address.START) }
+                HelpActionRow(word("help.reload")) { shell.go(Address.START) }
                 if (signedIn) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(hairline))
-                    HelpActionRow(word("menu.sign_out"), warn = true, rtl = rtl) { askSignOut = true }
+                    HelpActionRow(word("menu.sign_out"), warn = true) { askSignOut = true }
                 }
             }
         }
@@ -534,7 +529,7 @@ private fun HelpInfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun HelpActionRow(label: String, warn: Boolean = false, rtl: Boolean = false, onClick: () -> Unit) {
+private fun HelpActionRow(label: String, warn: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -555,9 +550,9 @@ private fun HelpActionRow(label: String, warn: Boolean = false, rtl: Boolean = f
         )
         Spacer(Modifier.width(12.dp))
         Icon(
-            painterResource(R.drawable.icon_caret_down),
+            painterResource(R.drawable.icon_onward),
             null,
-            Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+            Modifier.size(24.dp),
             tint = if (warn) Join.copy(alpha = 0.8f) else Muted,
         )
     }

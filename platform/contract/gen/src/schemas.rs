@@ -20,13 +20,13 @@ use contract::error::{ErrorBody, ErrorCode, Notice};
 use contract::finder::{FindAnswer, FindRequest, FinderHealth};
 use contract::hello::{Hello, LanguageList, Ready, Strings};
 use contract::help::{HelpArticle, HelpHome, HelpPolicy, HelpResults};
-use contract::kept::{KeptCommand, KeptIndex, KeptSession};
+use contract::kept::{KeptCommand, KeptDownloads, KeptIndex, KeptSession};
 use contract::notification::{
     NoticeItem, NoticeKind, NotificationCount, NotificationRead, Notifications,
 };
 use contract::play::{
-    Attempt, DownloadGrant, DownloadGrantRequest, Marks, MarksRequest, MoreAttempts, PlayAnswer,
-    PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleList,
+    Attempt, DownloadAsk, DownloadGrant, DownloadGrantRequest, DownloadOffer, Marks, MarksRequest,
+    MoreAttempts, PlayAnswer, PlayEvents, PlayRequest, Report, SubtitleBody, SubtitleList,
 };
 use contract::screen::{
     CalendarDay, GateLine, GateTitle, More, Nav, ProfileGate, PublicTitles, Resume, Screen, Season,
@@ -102,8 +102,10 @@ fn collect(kept: bool) -> (BTreeMap<String, Value>, Vec<String>) {
         DeviceTokenAnswer,
         DeviceTokenRequest,
         Done,
+        DownloadAsk,
         DownloadGrant,
         DownloadGrantRequest,
+        DownloadOffer,
         DriverCommand,
         DriverEvent,
         Effect,
@@ -180,7 +182,7 @@ fn collect(kept: bool) -> (BTreeMap<String, Value>, Vec<String>) {
         Notifications,
     );
     if kept {
-        add!(KeptCommand, KeptIndex, KeptSession);
+        add!(KeptCommand, KeptDownloads, KeptIndex, KeptSession);
     }
     let defs: Map<String, Value> = generator.take_definitions(true);
     let defs = defs

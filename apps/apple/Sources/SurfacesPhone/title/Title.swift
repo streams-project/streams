@@ -71,7 +71,7 @@ extension TitleDetail {
 }
 
 /// The side margin of the title page (reference: 10).
-private let titleEdge: CGFloat = 10
+private let titleEdge: CGFloat = PhoneTokens.titleEdge
 
 /// How tall the picture at the head of the page stands: 16 to 9 across a phone, and on a tablet no
 /// more than half the page, so its play button is in view without a scroll.
@@ -93,6 +93,8 @@ public struct Title: View {
     @State private var rating: Rating? = nil
     @State private var rateOpen = false
     @State private var watched: Int? = nil
+    /// Whether the server lets it be kept on this device.
+    @State private var keeps = false
 
     public init(shell: Shell, seen: Seen) {
         self.shell = shell
@@ -119,6 +121,7 @@ public struct Title: View {
                     content(data, page.size)
                         .onAppear { take(data) }
                         .onChange(of: data) { _, now in take(now) }
+                        .task(id: "\(data.path) \(seen.active ?? "") \(seen.downloads == nil)") { keeps = await canSave(shell, seen, data.title) }
                 } else if place?.refused(seen) ?? seen.offline {
                     Problem(
                         title: seen.words[seen.offline ? "problem.offline" : "problem-failed"] ?? "",
@@ -153,27 +156,34 @@ public struct Title: View {
                     .background(Plate)
                     .clipped()
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(data.name)
-                        .brand(26, 700)
+                        .brand(PhoneTokens.titleNameSize, 700)
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     TitleFacts(data: data, words: words)
+                        .padding(.top, PhoneTokens.titleFactsTop)
                     lead(data, words)
-                    if !data.overview.isEmpty { Synopsis(text: data.overview, words: words) }
-                    if !data.genres.isEmpty { genres(data, words) }
-                    actions(data, words).padding(.top, 6)
+                    if !data.overview.isEmpty {
+                        Synopsis(text: data.overview, words: words)
+                            .padding(.top, PhoneTokens.titleSynopsisTop)
+                    }
+                    VStack(alignment: .leading, spacing: PhoneTokens.titleMadeByTop) { credits(data, words) }
+                        .padding(.top, PhoneTokens.titleCreditsTop)
+                    actions(data, words)
+                        .padding(.top, PhoneTokens.titleActionsTop)
+                        .padding(.leading, PhoneTokens.titleActionsStart)
                 }
                 .padding(.horizontal, titleEdge)
-                .padding(.top, 8)
+                .padding(.top, PhoneTokens.titleBodyTop)
                 .frame(maxWidth: 840, alignment: .leading)
 
-                Color.white.opacity(0.15).frame(height: 1).padding(.top, 22)
+                Color.white.opacity(0.15).frame(height: 1).padding(.top, PhoneTokens.titleDividerTop)
                 tabs(data, words)
 
                 if data.isSeries && selectedTab == .episodes {
-                    PhoneEpisodes(shell: shell, seen: seen, data: data).frame(maxWidth: 840, alignment: .leading)
+                    PhoneEpisodes(shell: shell, seen: seen, data: data, keeps: keeps).frame(maxWidth: 840, alignment: .leading)
                 } else {
                     PhoneMoreLike(shell: shell, data: data, pageWide: page.width)
                 }
@@ -186,10 +196,11 @@ public struct Title: View {
     @ViewBuilder
     private func lead(_ data: TitleDetail, _ words: [String: String]) -> some View {
         if data.hasAvailableFrom {
-            let day = dayWords(data.availableFrom, seen.language, "EEEEdMMMM")
-            Text((words[data.seasons.count > 1 ? "gate.seasons_coming" : "gate.coming"] ?? "").fill("date", day))
-                .brand(17, 700)
+            let day = dayWords(data.availableFrom, seen.language, "dMMMM")
+            Text((words["gate.coming"] ?? "").fill("date", day))
+                .brand(15, 600)
                 .foregroundStyle(.white)
+                .padding(.top, PhoneTokens.titleButtonTop)
             WideButton(
                 word: words[reminded ? "remind.set" : "remind.me"] ?? "", icon: reminded ? "icon_check" : "icon_bell",
                 fill: reminded ? .white.opacity(0.16) : .white, ink: reminded ? .white : Back
@@ -197,25 +208,51 @@ public struct Title: View {
                 reminded.toggle()
                 remind(shell, data.title, data.name, data.availableFrom, reminded)
             }
+            .padding(.top, PhoneTokens.titleButtonGap)
         } else {
             let episode = data.hasResume && data.resume.hasEpisode ? data.resume.episode : nil
             let word = episode.map { (words["title.continue_episode"] ?? "").fill("n", $0.episode) }
                 ?? words[watched != nil ? "title.resume" : "common.play"] ?? ""
-            if let watched { WatchedLine(percent: watched).padding(.vertical, 3).decoration() }
+            if let watched { WatchedLine(percent: watched).padding(.top, 8).decoration() }
             WideButton(word: word, icon: "icon_play", fill: .white, ink: Back) { playTitle(shell, data) }
+                .padding(.top, PhoneTokens.titleButtonTop)
+            if keeps { SaveButton(shell: shell, seen: seen, data: data).padding(.top, PhoneTokens.titleButtonGap) }
         }
     }
 
-    /// The title's kinds, with a way to a page that holds the rest of what is known about it.
-    private func genres(_ data: TitleDetail, _ words: [String: String]) -> some View {
-        Button { place?.show { TitleMore(data: data, words: words) } } label: {
-            (Text(data.genres.prefix(3).joined(separator: ", ")).font(BrandFont.of(14, 400)).foregroundColor(Muted)
-                + Text(" " + (words["common.more"] ?? "")).font(BrandFont.of(14, 600)).foregroundColor(.white))
-                .multilineTextAlignment(.leading)
-                .frame(minHeight: 28)
+    /// Who is in it and who made it, with a way to a page that holds the rest of what is known
+    /// about it. A title with no cast sent says its kinds on that line instead.
+    @ViewBuilder
+    private func credits(_ data: TitleDetail, _ words: [String: String]) -> some View {
+        let kinds = data.genres.prefix(3).joined(separator: ", ")
+        let cast = data.cast.prefix(3).joined(separator: ", ")
+        let starring = words["title.starring"] ?? ""
+        let first = cast.isEmpty ? kinds : starring.fill("names", cast)
+        if !first.isEmpty {
+            let moreLabel = (words["common.more"] ?? "").replacingOccurrences(of: " ", with: "\u{00A0}")
+            Button { place?.show { TitleMore(data: data, words: words) } } label: {
+                ((cast.isEmpty ? Text(kinds).font(BrandFont.of(PhoneTokens.titleCreditsSize, 400)) : credit(starring, cast)).foregroundColor(Muted)
+                    + Text(" " + moreLabel).font(BrandFont.of(PhoneTokens.titleCreditsSize, 500)).foregroundColor(.white))
+                    .lineSpacing(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: PhoneTokens.titleCreditsLine, alignment: .leading)
+            }
+            .buttonStyle(Pressed())
+            .says(first, state: words["say.show_more"] ?? "")
         }
-        .buttonStyle(Pressed())
-        .says(data.genres.joined(separator: ", "), state: words["say.show_more"] ?? "")
+        if !data.madeBy.isEmpty {
+            credit(words[data.isSeries ? "title.created_by" : "title.directed_by"] ?? "", data.madeBy.joined(separator: ", "))
+                .foregroundStyle(Muted)
+                .frame(maxWidth: .infinity, minHeight: PhoneTokens.titleCreditsLine, alignment: .leading)
+        }
+    }
+
+    /// A credit's line, "Starring: {names}", with everything but the names bold.
+    private func credit(_ line: String, _ names: String) -> Text {
+        let part = line.components(separatedBy: "{names}")
+        let bold = BrandFont.of(14, 700)
+        return Text(part[0]).font(bold) + Text("\u{2068}\(names)\u{2069}").font(BrandFont.of(14, 400))
+            + Text(part.count > 1 ? part[1] : "").font(bold)
     }
 
     private func actions(_ data: TitleDetail, _ words: [String: String]) -> some View {
@@ -261,7 +298,7 @@ public struct Title: View {
     private func tabs(_ data: TitleDetail, _ words: [String: String]) -> some View {
         HStack(spacing: 0) {
             if data.isSeries {
-                TitleTabButton(word: words["title.episodes_more"] ?? "", chosen: selectedTab == .episodes) { selectedTab = .episodes }
+                TitleTabButton(word: words["title.episodes"] ?? "", chosen: selectedTab == .episodes) { selectedTab = .episodes }
             }
             if !data.moreLikeThis.isEmpty {
                 TitleTabButton(word: words["title.more_like"] ?? "", chosen: selectedTab == .moreLikeThis) { selectedTab = .moreLikeThis }
@@ -286,25 +323,33 @@ public struct Title: View {
     }
 }
 
+/// A length as the phone reference writes it: 1h 58m.
+@MainActor
+func shortLength(_ words: [String: String], _ minutes: Int) -> String {
+    minutes < 60
+        ? (words["title.length.minutes"] ?? "").fill("m", minutes)
+        : (words["title.length.hours"] ?? "").fill("h", minutes / 60).fill("m", minutes % 60)
+}
+
 /// The line of facts under a title's name: its year, its age ticket, how much of it there is.
 struct TitleFacts: View {
     let data: TitleDetail
     let words: [String: String]
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: PhoneTokens.titleFactsGap) {
             if data.hasYear { fact(number(data.year)) }
-            if data.hasAge { AgeTicket(data.age, size: 15) }
+            if data.hasAge { AgeTicket(data.age, size: PhoneTokens.titleAgeSize) }
             if !data.seasons.isEmpty {
                 fact(words.counted("title.season", data.seasons.count))
             } else if data.runtimeMin > 0 {
-                fact(formatLength(words, Int(data.runtimeMin)))
+                fact(shortLength(words, Int(data.runtimeMin)))
             }
         }
     }
 
     private func fact(_ word: String) -> some View {
-        Text(word).brand(15, 400).foregroundStyle(Muted).lineLimit(1)
+        Text(word).brand(PhoneTokens.titleFactsSize, 400).foregroundStyle(Muted).lineLimit(1)
     }
 }
 
@@ -320,10 +365,10 @@ private struct Synopsis: View {
             .brand(16, 400)
             .lineSpacing(1.5)
             .foregroundStyle(.white)
-            .lineLimit(open ? nil : 4)
+            .lineLimit(open ? nil : 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                // Whether four lines hold all of it, asked of the text itself at this size.
+                // Whether three lines hold all of it, asked of the text itself at this size.
                 ViewThatFits(in: .vertical) {
                     Text(text).brand(16, 400).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true).hidden().onAppear { cut = false }
                     Color.clear.onAppear { cut = true }
@@ -342,12 +387,12 @@ private struct TitleAct: View {
     let word: String
 
     var body: some View {
-        VStack(spacing: 7) {
-            Icon(icon, 24, tint: .white)
-            Text(word).brand(12, 400).foregroundStyle(Muted).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+        VStack(spacing: PhoneTokens.titleActionIconGap) {
+            Icon(icon, PhoneTokens.titleActionIcon, tint: .white)
+            Text(word).brand(PhoneTokens.titleActionTextSize, 400).foregroundStyle(Muted).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
         }
-        .frame(width: 96)
-        .frame(minHeight: 52)
+        .frame(width: PhoneTokens.titleActionWidth)
+        .padding(.vertical, 4)
     }
 }
 
@@ -398,8 +443,8 @@ struct TitleTabButton: View {
 }
 
 /// The rest of what is known about a title, on a page of its own (reference: centred lists under
-/// bold headings, a round cross at the top's end). The reference lists the cast and the people who
-/// made it first; the service sends neither yet.
+/// bold headings, a round cross at the top's end). Rows are 39
+/// apart, a heading 57 under the list before it and 48 over its own.
 private struct TitleMore: View {
     let data: TitleDetail
     let words: [String: String]
@@ -408,31 +453,36 @@ private struct TitleMore: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(data.name).brand(17, 700).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 56).accessibilityAddTraits(.isHeader)
+                Text(data.name).brand(20, 700).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 48).accessibilityAddTraits(.isHeader)
                 RoundClose(says: words["say.close"] ?? "") { place?.close() }.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 6)
             .frame(height: grown(56))
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 14) {
-                    TitleFacts(data: data, words: words)
-                    ForEach(data.genres, id: \.self) { genre in
-                        Text(genre).brand(16, 400).foregroundStyle(quietInk).frame(minHeight: 26)
-                    }
-                    if !data.overview.isEmpty {
-                        Text(data.overview)
-                            .brand(16, 400)
-                            .foregroundStyle(quietInk)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 10)
-                    }
+                VStack(spacing: 0) {
+                    if !data.cast.isEmpty { part("title.cast") { names(data.cast) } }
+                    if !data.madeBy.isEmpty { part(data.isSeries ? "title.creator" : "title.director") { names(data.madeBy) } }
+                    if data.hasAge { part("title.age_rating") { AgeTicket(data.age, size: 15).frame(minHeight: grown(39)) } }
+                    if !data.genres.isEmpty { part("title.genres") { names(data.genres) } }
                 }
                 .frame(maxWidth: 560)
-                .padding(24)
+                .padding([.horizontal, .bottom], 24)
                 .frame(maxWidth: .infinity)
             }
         }
         .background(sheetFill.ignoresSafeArea())
+    }
+
+    private func part(_ key: String, @ViewBuilder _ inside: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            Text(words[key] ?? "").brand(20, 700).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                .frame(minHeight: grown(39)).padding(.top, 18).padding(.bottom, 9)
+            inside()
+        }
+    }
+
+    private func names(_ all: [String]) -> some View {
+        ForEach(all, id: \.self) { Text($0).brand(17, 400).foregroundStyle(Muted).multilineTextAlignment(.center).frame(minHeight: grown(39)) }
     }
 }
 
@@ -470,6 +520,7 @@ struct PhoneEpisodes: View {
     let shell: Shell
     let seen: Seen
     let data: TitleDetail
+    var keeps = false
 
     @Environment(Place.self) private var place: Place?
     @State private var chosen: UInt32? = nil
@@ -484,32 +535,39 @@ struct PhoneEpisodes: View {
         let words = seen.words
         let name = (words["title.season.number"] ?? "").fill("n", season)
 
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             if data.seasons.count > 1 {
                 Button {
                     place?.show { SeasonPicker(seasons: data.seasons, chosen: season, words: words) { chosen = $0 } }
                 } label: {
-                    HStack(spacing: 6) {
-                        Text(name).brand(16, 700).foregroundStyle(.white)
-                        Icon("icon_caret_down", 18, tint: .white)
+                    HStack(spacing: PhoneTokens.seasonChipGap) {
+                        Text(name).brand(PhoneTokens.seasonChipTextSize, 700).foregroundStyle(.white)
+                        Icon("icon_caret_down", 16, tint: .white)
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minWidth: 132, minHeight: 36)
-                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.card))
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, PhoneTokens.seasonChipPadX)
+                    .frame(height: grown(PhoneTokens.seasonChipHeight))
+                    .background(Raised, in: RoundedRectangle(cornerRadius: Corner.chip))
                 }
                 .buttonStyle(Pressed())
+                .padding(.vertical, PhoneTokens.seasonChipMarginY)
                 // The caret is the only thing saying there are other seasons to pick from, so the
                 // chip says what it opens.
                 .says(words["say.season_pick"] ?? name, state: name)
             } else {
-                Text(name).brand(16, 700).foregroundStyle(.white).frame(minHeight: 44)
+                Text(name).brand(PhoneTokens.seasonChipTextSize, 700).foregroundStyle(.white)
+                    .padding(.vertical, PhoneTokens.seasonChipMarginY)
             }
 
             if let episodes {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: PhoneTokens.episodeGap) {
                     ForEach(episodes, id: \.number) { episode in
-                        PhoneEpisodeRow(episode: episode, seasonNumber: Int(season), dataPath: data.path, shell: shell)
+                        PhoneEpisodeRow(episode: episode, seasonNumber: Int(season), dataPath: data.path, shell: shell, room: keeps ? 48 : 0)
+                            .overlay(alignment: .topTrailing) {
+                                if keeps {
+                                    // Its own control, beside the row and not inside it: a button in a button is heard as one.
+                                    SaveArrow(shell: shell, seen: seen, data: data, season: season, episode: episode).padding(.top, 16)
+                                }
+                            }
                     }
                 }
             } else if failed {
@@ -529,7 +587,6 @@ struct PhoneEpisodes: View {
             }
         }
         .padding(.horizontal, titleEdge)
-        .padding(.top, 10)
         .task(id: "\(data.path)-\(season)") { await read() }
     }
 
@@ -551,37 +608,41 @@ private struct PhoneEpisodeRow: View {
     let seasonNumber: Int
     let dataPath: String
     let shell: Shell
+    /// What the row leaves free at its end for a control of its own.
+    var room: CGFloat = 0
 
     var body: some View {
         Button {
             shell.go("\(Address.watch)\(dataPath)/\(seasonNumber)/\(episode.number)")
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 12) {
-                    Art(shell.pictures, wide(episode.images), box: CGSize(width: 130, height: 80))
-                        .frame(width: 130, height: 80)
+            VStack(alignment: .leading, spacing: PhoneTokens.episodeOverviewTop) {
+                HStack(alignment: .center, spacing: PhoneTokens.episodeRowGap) {
+                    Art(shell.pictures, wide(episode.images), box: CGSize(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight))
+                        .frame(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight)
                         .background(Plate)
-                        .overlay { PlayDisc(size: 36) }
+                        .overlay { PlayDisc(size: PhoneTokens.episodePlayRing, iconSize: PhoneTokens.episodePlayIcon) }
                         .overlay(alignment: .bottom) {
                             if episode.percent > 0 { WatchedLine(percent: Int(episode.percent)).padding(.horizontal, 4).padding(.bottom, 4) }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Corner.card))
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("\(number(episode.number)). \(episode.name)")
-                            .brand(16, 700)
+                            .brand(PhoneTokens.episodeTitleSize, 700)
                             .foregroundStyle(.white)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         if episode.runtimeMin > 0 {
-                            Text(formatLength(shell.seen.words, Int(episode.runtimeMin))).brand(14, 400).foregroundStyle(Muted)
+                            Text(shortLength(shell.seen.words, Int(episode.runtimeMin))).brand(PhoneTokens.episodeLengthSize, 400).foregroundStyle(Muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, room)
                 }
                 if !episode.overview.isEmpty {
                     Text(episode.overview)
-                        .brand(15, 400)
+                        .brand(PhoneTokens.episodeOverviewSize, 400)
+                        .lineSpacing(1.5)
                         .foregroundStyle(Muted)
                         .lineLimit(4)
                         .multilineTextAlignment(.leading)

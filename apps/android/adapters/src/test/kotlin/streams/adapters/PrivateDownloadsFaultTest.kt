@@ -5,6 +5,8 @@ import com.sun.net.httpserver.HttpServer
 import contract.v1.DownloadGrant
 import contract.v1.EpisodeRef
 import contract.v1.TitleKey
+import contract.v1.TransferFile
+import streams.ports.text
 import streams.ports.titleKey
 import java.io.File
 import java.net.HttpURLConnection
@@ -79,6 +81,29 @@ class PrivateDownloadsFaultTest {
         return raw.removePrefix("bytes=").removeSuffix("-").toInt()
     }
 
+    private data class Saved(val title: TitleKey, val episode: EpisodeRef?)
+
+    private fun name(scope: String, title: TitleKey, episode: EpisodeRef?) =
+        "$scope\n${title.text}\n${episode?.season ?: ""}\n${episode?.episode ?: ""}"
+
+    private fun fileOf(grant: DownloadGrant): TransferFile = TransferFile.newBuilder()
+        .setUrl(grant.url).setTotalBytes(grant.totalBytes).setSha256(grant.sha256).setExpiresAtMs(grant.expiresAtMs)
+        .build()
+
+    private fun PrivateDownloads.download(scope: String, grant: DownloadGrant): Boolean =
+        fetch(name(scope, grant.title, grant.takeIf { it.hasEpisode() }?.episode), fileOf(grant)) == Moved.WHOLE
+
+    private fun PrivateDownloads.ready(scope: String, title: TitleKey, episode: EpisodeRef?) = ready(name(scope, title, episode))
+
+    private fun PrivateDownloads.remove(scope: String, title: TitleKey, episode: EpisodeRef?) = remove(name(scope, title, episode))
+
+    private fun PrivateDownloads.list(scope: String): List<Saved> = whole().keys.map { it.split('\n') }
+        .filter { it[0] == scope }
+        .map { (_, title, season, number) ->
+            val episode = season.toIntOrNull()?.let { EpisodeRef.newBuilder().setSeason(it).setEpisode(number.toInt()).build() }
+            Saved(tk(title), episode)
+        }
+
     private fun tk(raw: String): TitleKey = requireNotNull(titleKey(raw))
 
     private fun grantFor(
@@ -115,8 +140,8 @@ class PrivateDownloadsFaultTest {
             val epTitle = tk("tv:1396")
             val epRef = EpisodeRef.newBuilder().setSeason(1).setEpisode(2).build()
 
-            assertTrue(dl.download("profile-a", grantFor(movieTitle, movieBytes, "/movie.mp4"), label = null))
-            assertTrue(dl.download("profile-a", grantFor(epTitle, epBytes, "/ep.mp4", episode = epRef), label = "Cat's in the Bag"))
+            assertTrue(dl.download("profile-a", grantFor(movieTitle, movieBytes, "/movie.mp4")))
+            assertTrue(dl.download("profile-a", grantFor(epTitle, epBytes, "/ep.mp4", episode = epRef)))
 
             val movieUri = dl.ready("profile-a", movieTitle, null)
             assertNotNull(movieUri)
@@ -128,10 +153,8 @@ class PrivateDownloadsFaultTest {
             assertEquals(2, listed.size)
             val savedMovie = listed.first { it.title == movieTitle }
             assertNull(savedMovie.episode)
-            assertNull(savedMovie.label)
             val savedEp = listed.first { it.title == epTitle }
             assertEquals(epRef, savedEp.episode)
-            assertEquals("Cat's in the Bag", savedEp.label)
 
             // Reject insecure http:// or credentialed URLs even in test wrapper.
             val badHttp = grantFor(movieTitle, movieBytes).toBuilder().setUrl("http://mock.local/movie.mp4").build()
@@ -172,12 +195,12 @@ class PrivateDownloadsFaultTest {
             val title = tk("movie:603")
             val grant = grantFor(title, payload, "/matrix.mp4")
 
-            assertFalse(dl.download("profile-a", grant, "The Matrix"))
+            assertFalse(dl.download("profile-a", grant))
             assertNull(dl.ready("profile-a", title, null))
             assertEquals(1, folder.listFiles().orEmpty().count { it.name.endsWith(".part") })
             assertEquals(1, folder.listFiles().orEmpty().count { it.name.endsWith(".resume") })
 
-            assertTrue(dl.download("profile-a", grant, "The Matrix"))
+            assertTrue(dl.download("profile-a", grant))
             assertEquals(2, requests.size)
             val uri = dl.ready("profile-a", title, null)
             assertNotNull(uri)
@@ -393,8 +416,8 @@ class PrivateDownloadsFaultTest {
 
             // First app process instance.
             val firstInstance = newDownloads(folder, server.address.port)
-            assertTrue(firstInstance.download("profile-a", grantFor(doneTitle, donePayload, "/done.mp4"), "Done Film"))
-            assertFalse(firstInstance.download("profile-a", grantFor(resumeTitle, resumePayload, "/resume.mp4"), "Resume Film"))
+            assertTrue(firstInstance.download("profile-a", grantFor(doneTitle, donePayload, "/done.mp4")))
+            assertFalse(firstInstance.download("profile-a", grantFor(resumeTitle, resumePayload, "/resume.mp4")))
 
             // Simulated cold restart: brand-new PrivateDownloads instance on the same directory.
             val restartedInstance = newDownloads(folder, server.address.port)
@@ -404,7 +427,7 @@ class PrivateDownloadsFaultTest {
             assertNotNull(restartedInstance.ready("profile-a", doneTitle, null))
             assertNull(restartedInstance.ready("profile-a", resumeTitle, null))
 
-            assertTrue(restartedInstance.download("profile-a", grantFor(resumeTitle, resumePayload, "/resume.mp4"), "Resume Film"))
+            assertTrue(restartedInstance.download("profile-a", grantFor(resumeTitle, resumePayload, "/resume.mp4")))
             assertEquals(2, restartedInstance.list("profile-a").size)
             assertNotNull(restartedInstance.ready("profile-a", resumeTitle, null))
             assertTrue(parseRangeStart(requests.last().range) >= 1_048_576)
@@ -445,8 +468,8 @@ class PrivateDownloadsFaultTest {
             val sharedTitle = tk("movie:502")
             val sharedGrant = grantFor(sharedTitle, partPayload, "/shared.mp4")
 
-            assertTrue(dl.download("profile-a", grantFor(completedTitle, donePayload, "/a-done.mp4"), "A Done"))
-            assertFalse(dl.download("profile-a", sharedGrant, "A Partial"))
+            assertTrue(dl.download("profile-a", grantFor(completedTitle, donePayload, "/a-done.mp4")))
+            assertFalse(dl.download("profile-a", sharedGrant))
 
             // Profile B cannot see, play, or resume Profile A's completed or partial downloads.
             assertTrue(dl.list("profile-b").isEmpty())
@@ -454,7 +477,7 @@ class PrivateDownloadsFaultTest {
             assertNull(dl.ready("profile-b", sharedTitle, null))
 
             // Profile B downloading the same grant starts from 0 and leaves Profile A isolated.
-            assertTrue(dl.download("profile-b", sharedGrant, "B Complete"))
+            assertTrue(dl.download("profile-b", sharedGrant))
             assertEquals(1, dl.list("profile-b").size)
             assertNotNull(dl.ready("profile-b", sharedTitle, null))
             assertNull(dl.ready("profile-a", sharedTitle, null))
@@ -501,8 +524,8 @@ class PrivateDownloadsFaultTest {
             val tPart = tk("movie:602")
             val tCorrupt = tk("movie:603")
 
-            assertTrue(dl.download("p1", grantFor(tDone, donePayload, "/done.mp4"), "Done"))
-            assertFalse(dl.download("p1", grantFor(tPart, partPayload, "/part.mp4"), "Part"))
+            assertTrue(dl.download("p1", grantFor(tDone, donePayload, "/done.mp4")))
+            assertFalse(dl.download("p1", grantFor(tPart, partPayload, "/part.mp4")))
 
             // Corrupt SHA-256 download must fail and delete poisoned .part/.resume.
             val corruptGrant = DownloadGrant.newBuilder()
@@ -513,7 +536,7 @@ class PrivateDownloadsFaultTest {
                 .setSha256(badSha)
                 .setExpiresAtMs(System.currentTimeMillis() + 600_000L)
                 .build()
-            assertFalse(dl.download("p1", corruptGrant, "Corrupt"))
+            assertFalse(dl.download("p1", corruptGrant))
 
             assertTrue(dl.remove("p1", tDone, null))
             assertTrue(dl.remove("p1", tPart, null))
@@ -562,9 +585,9 @@ class PrivateDownloadsFaultTest {
             val title = tk("movie:701")
             val grant = grantFor(title, payload, "/short.mp4")
 
-            assertFalse(dl.download("p1", grant, "Short Film"))
+            assertFalse(dl.download("p1", grant))
             assertNull(dl.ready("p1", title, null))
-            assertTrue(dl.download("p1", grant, "Short Film"))
+            assertTrue(dl.download("p1", grant))
             assertEquals(2, requests.size)
             val uri = dl.ready("p1", title, null)
             assertNotNull(uri)

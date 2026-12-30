@@ -15,15 +15,16 @@ import { Art } from './Pictures';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
+  ACCENT, argb, BLACK, brandFont, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
 } from './Theme';
-import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_MORE } from './Icons';
+import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_DOWNLOAD } from './Icons';
 import {
-  BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_FACE, BAR_ICON, BELL_COUNT_END, BELL_COUNT_PAD_SIDE,
-  BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET, CHIP_CARET_GAP, CHIP_EDGE,
-  CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE, KIDS_BADGE_CORNER,
-  KIDS_BADGE_PAD_SIDE, KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, MARK, OUTLINE_HIGH, PAGE_NAME_TYPE,
-  TITLE_FACTS_TYPE, TOP_BAR,
+  BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_ICON, BELL_COUNT_END, BELL_COUNT_MIN,
+  BELL_COUNT_PAD_SIDE, BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET,
+  CHIP_CARET_GAP, CHIP_EDGE, CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE,
+  KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE, KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, MARK,
+  MINE_AVATAR_CORNER, MINE_AVATAR_SIZE, MINE_CARET_GAP, MINE_CARET_SIZE, MINE_HEADER_EDGE,
+  MINE_HEADER_GAP, OUTLINE_HIGH, PAGE_NAME_TYPE, TITLE_FACTS_TYPE, TOP_BAR,
 } from './Sizes';
 
 /**
@@ -43,98 +44,155 @@ export struct TopBar {
   @Param back: boolean = false;
   @Param unread: number = 0;
   @Param hasBell: boolean = true;
-  @Param hasMore: boolean = false;
+  @Param hasDownloads: boolean = false;
+  @Param savedCount: number = 0;
   @Param person: Profile | null = null;
   @Event goPerson: () => void = () => {};
   @Event goBack: () => void = () => {};
+  @Event goDownloads: () => void = () => {};
   @Event goBell: () => void = () => {};
-  @Event goMore: () => void = () => {};
 
   build() {
     Row() {
-      // Either a back arrow, which is a control and needs words, or the brand's mark, which is
-      // decoration: "the page's own name is drawn next to it and says the same thing"
-      // (`browse/Header.kt:70-72`).
-      Stack() {
-        if (this.person !== null) {
-          Face({ person: this.person, server: this.seen.server, pictures: this.pictures, box: BAR_FACE,
-            letterType: TITLE_FACTS_TYPE })
-        } else if (this.back) {
-          Image(ICON_BACK)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-            .accessibilityLevel(SKIP_ALL)
-        } else {
-          // The mark comes from the server, not from resources (`browse/Header.kt:87`), so it is a
-          // picture like any other and goes through the port.
-          Art({
-            url: this.seen.server.length === 0 ? null : this.seen.server + '/mark.svg',
-            wide: MARK,
-            high: MARK,
+      if (this.person !== null) {
+        Row({ space: MINE_HEADER_GAP }) {
+          Face({
+            person: this.person,
+            server: this.seen.server,
             pictures: this.pictures,
+            box: MINE_AVATAR_SIZE,
+            cornerOverride: MINE_AVATAR_CORNER,
+            letterType: TITLE_FACTS_TYPE,
           })
-            .width(MARK)
-            .height(MARK)
+          Row({ space: MINE_CARET_GAP }) {
+            Text(this.name)
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(PAGE_NAME_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1)
+            if (this.person.kids) {
+              Text(word(this.seen, 'profile.badge.kids'))
+                .fontFamily(brandFont(this.seen, 800))
+                .fontSize(KIDS_BADGE_TYPE)
+                .fontWeight(FontWeight.Bolder)
+                .fontColor(INK)
+                .backgroundColor(JOIN)
+                .borderRadius(KIDS_BADGE_CORNER)
+                .padding({
+                  start: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+                  end: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
+                  top: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+                  bottom: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
+                })
+                .accessibilityLevel(SKIP_ALL)
+            }
+            Image(ICON_CARET_DOWN)
+              .width(MINE_CARET_SIZE)
+              .height(MINE_CARET_SIZE)
+              .fillColor(INK)
+              .accessibilityLevel(SKIP_ALL)
+          }
+          .alignItems(VerticalAlign.Center)
+          .flexShrink(1)
         }
-      }
-      .width(BAR_BOX)
-      .height(BAR_BOX)
-      .margin({ start: LengthMetrics.vp(BAR_BOX_EDGE) })
-      .onClick(() => {
-        if (this.back) {
-          this.goBack();
-        } else if (this.person !== null) {
-          this.goPerson();
+        .layoutWeight(1)
+        .padding({ start: LengthMetrics.vp(MINE_HEADER_EDGE) })
+        .alignItems(VerticalAlign.Center)
+        .onClick(() => this.goPerson())
+        .focusable(true)
+        .accessibilityGroup(true)
+        .accessibilityText(this.name + ', ' + word(this.seen, 'menu.switch'))
+      } else {
+        // Either a back arrow, which is a control and needs words, or the brand's mark, which is
+        // decoration: "the page's own name is drawn next to it and says the same thing"
+        // (`browse/Header.kt:70-72`).
+        Stack() {
+          if (this.back) {
+            Image(ICON_BACK)
+              .width(BAR_ICON)
+              .height(BAR_ICON)
+              .fillColor(INK)
+              .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+              .accessibilityLevel(SKIP_ALL)
+          } else {
+            // The mark comes from the server, not from resources (`browse/Header.kt:87`), so it is a
+            // picture like any other and goes through the port.
+            Art({
+              url: this.seen.server.length === 0 ? null : this.seen.server + '/mark.svg',
+              wide: MARK,
+              high: MARK,
+              pictures: this.pictures,
+            })
+              .width(MARK)
+              .height(MARK)
+          }
         }
-      })
-      .focusable(this.back)
-      .accessibilityGroup(this.back)
-      .accessibilityText(this.back ? word(this.seen, 'common.back') : '')
-      .accessibilityLevel(this.back ? 'auto' : SKIP_ALL)
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .margin({ start: LengthMetrics.vp(BAR_BOX_EDGE) })
+        .onClick(() => {
+          if (this.back) {
+            this.goBack();
+          }
+        })
+        .focusable(this.back)
+        .accessibilityGroup(this.back)
+        .accessibilityText(this.back ? word(this.seen, 'common.back') : '')
+        .accessibilityLevel(this.back ? 'auto' : SKIP_ALL)
 
-      Row({ space: CHIP_CARET_GAP }) {
         Text(this.name)
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(PAGE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1)
-        if (this.person !== null && this.person.kids) {
-          Text(word(this.seen, 'profile.badge.kids'))
-            .fontSize(KIDS_BADGE_TYPE)
-            .fontWeight(FontWeight.Bolder)
-            .fontColor(INK)
-            .backgroundColor(JOIN)
-            .borderRadius(KIDS_BADGE_CORNER)
-            .padding({
-              start: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
-              end: LengthMetrics.vp(KIDS_BADGE_PAD_SIDE),
-              top: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
-              bottom: LengthMetrics.vp(KIDS_BADGE_PAD_TOP),
-            })
-            .accessibilityLevel(SKIP_ALL)
-        }
-        if (this.person !== null) {
-          Image(ICON_CARET_DOWN)
-            .width(CHIP_CARET)
-            .height(CHIP_CARET)
+          .layoutWeight(1)
+      }
+
+      if (this.hasDownloads) {
+        Stack() {
+          Image(ICON_DOWNLOAD)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
+
+          if (this.savedCount > 0) {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              Text(this.savedCount > 99 ? number(99) + '+' : number(this.savedCount))
+                .fontFamily(brandFont(this.seen, 700))
+                .fontSize(BELL_COUNT_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(INK)
+                .textAlign(TextAlign.Center)
+                .constraintSize({ minWidth: BELL_COUNT_MIN, minHeight: BELL_COUNT_MIN })
+                .backgroundColor(ACCENT)
+                .borderRadius(round(CORNER_BUTTON, BELL_COUNT_MIN))
+                .padding({
+                  start: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
+                  end: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
+                  top: LengthMetrics.vp(BELL_COUNT_PAD_TOP),
+                  bottom: LengthMetrics.vp(BELL_COUNT_PAD_TOP),
+                })
+                .maxLines(1)
+                .margin({ top: LengthMetrics.vp(BELL_COUNT_TOP), end: LengthMetrics.vp(BELL_COUNT_END) })
+                .accessibilityLevel(SKIP_ALL)
+            }
+            .width('100%')
+            .height('100%')
+            .accessibilityLevel(SKIP_ALL)
+          }
         }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .onClick(() => this.goDownloads())
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'downloads.title'))
       }
-      .layoutWeight(1)
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        if (this.person !== null) {
-          this.goPerson();
-        }
-      })
-      .focusable(this.person !== null)
-      .accessibilityGroup(this.person !== null)
-      .accessibilityText(this.person === null ? '' : this.name + ', ' + word(this.seen, 'menu.switch'))
 
       if (this.hasBell) {
         Stack() {
@@ -147,12 +205,15 @@ export struct TopBar {
           if (this.unread > 0) {
             Stack({ alignContent: Alignment.TopEnd }) {
               // The count is drawn on the bell, so the bell says it (`browse/Header.kt:100-105`).
-              Text(this.unread > 9 ? number(9) + '+' : number(this.unread))
+              Text(this.unread > 99 ? number(99) + '+' : number(this.unread))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(BELL_COUNT_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
+                .textAlign(TextAlign.Center)
+                .constraintSize({ minWidth: BELL_COUNT_MIN, minHeight: BELL_COUNT_MIN })
                 .backgroundColor(ACCENT)
-                .borderRadius(round(CORNER_BUTTON, TITLE_FACTS_TYPE))
+                .borderRadius(round(CORNER_BUTTON, BELL_COUNT_MIN))
                 .padding({
                   start: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
                   end: LengthMetrics.vp(BELL_COUNT_PAD_SIDE),
@@ -175,23 +236,7 @@ export struct TopBar {
         .accessibilityText(this.bellSays())
       }
 
-      if (this.hasMore) {
-        Stack() {
-          Image(ICON_MORE)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .onClick(() => this.goMore())
-        .focusable(true)
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'say.more_options'))
-      }
-
-      if (this.hasBell || this.hasMore) {
+      if (this.hasBell || this.hasDownloads) {
         Stack().width(BAR_BOX_GAP)
       }
     }
@@ -250,8 +295,12 @@ export struct ChipRow {
       Repeat<Chip>(this.chips)
         .each((held: RepeatItem<Chip>) => {
           ListItem() {
-            this.one(held.item, held.index);
+            Stack({ alignContent: Alignment.Center }) {
+              this.one(held.item, held.index);
+            }
+            .height('100%')
           }
+          .height('100%')
         })
         // By place, not by word: "the row always opens at its first chip, however the menu
         // arrives. The word is the key -- two chips of one row never carry the same one"
@@ -260,6 +309,7 @@ export struct ChipRow {
         .virtualScroll()
     }
     .listDirection(Axis.Horizontal)
+    .alignListItem(ListItemAlign.Center)
     .scrollBar(BarState.Off)
     .width('100%')
     .height(CHIP_ROW)
@@ -271,6 +321,7 @@ export struct ChipRow {
   one(chip: Chip, index: number) {
     Row() {
       Text(chip.word)
+        .fontFamily(brandFont(this.seen, 500))
         .fontSize(CHIP_TYPE)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.ink(chip))

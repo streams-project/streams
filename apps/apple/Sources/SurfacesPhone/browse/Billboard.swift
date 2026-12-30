@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 /// The card's distance from each side of the page (reference: 20).
-public let cardSide: CGFloat = 20
+public let cardSide: CGFloat = PhoneTokens.billboardSide
 
 /// The billboard: a tall card of a title's picture with its logo, a line of tags and two buttons
 /// (reference: 381.7 x 536.2 pt, logo about 70 percent wide within 108 pt, tags 14 pt with the kind in
@@ -23,7 +23,7 @@ struct Billboard: View {
     let play: () -> Void
     let list: () -> Void
     let open: () -> Void
-    let tint: (Color) -> Void
+    let tint: (AmbientRgb) -> Void
 
     var body: some View {
         let wide = max(0, page.width - 2 * cardSide)
@@ -41,7 +41,15 @@ struct Billboard: View {
                     .frame(width: wide, height: high)
             }
             LinearGradient(
-                stops: [.init(color: .black.opacity(0), location: 0.45), .init(color: .black.opacity(0.88), location: 1)],
+                stops: [
+                    .init(color: .black.opacity(0), location: 0.36),
+                    .init(color: .black.opacity(0.09), location: 0.48),
+                    .init(color: .black.opacity(0.28), location: 0.58),
+                    .init(color: .black.opacity(0.56), location: 0.69),
+                    .init(color: .black.opacity(0.77), location: 0.80),
+                    .init(color: .black.opacity(0.88), location: 0.90),
+                    .init(color: .black.opacity(0.92), location: 1),
+                ],
                 startPoint: .top, endPoint: .bottom
             )
             if broad {
@@ -63,21 +71,27 @@ struct Billboard: View {
                 } else {
                     Tags(tile: tile, words: words).padding(.top, 16)
                 }
-                HStack(spacing: broad ? 10 : 16) {
+                HStack(spacing: broad ? 10 : PhoneTokens.billboardButtonGap) {
                     WideButton(word: words["common.play"] ?? "", icon: "icon_play", fill: .white, ink: Back, go: play)
-                    WideButton(word: words["list.add"] ?? "", icon: saved ? "icon_check" : "icon_plus", fill: Color.white.opacity(0.18), ink: .white, go: list)
+                    WideButton(
+                        word: words["list.add"] ?? "",
+                        icon: saved ? "icon_check" : "icon_plus",
+                        fill: Color(red: 0x3A / 255.0, green: 0x3F / 255.0, blue: 0x47 / 255.0).opacity(0.9),
+                        ink: .white,
+                        go: list
+                    )
                         .accessibilityAddTraits(saved ? [.isSelected] : [])
                 }
                 .frame(maxWidth: broad ? 320 : .infinity)
-                .padding(.top, 14)
+                .padding(.top, PhoneTokens.billboardTagsGap)
             }
-            .padding(.horizontal, broad ? 28 : 16)
-            .padding(.bottom, broad ? 24 : 14)
+            .padding(.horizontal, broad ? 28 : PhoneTokens.billboardPadX)
+            .padding(.bottom, broad ? 24 : PhoneTokens.billboardPadBottom)
         }
         .frame(width: wide, height: high)
         .background(Plate)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 1))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
         .contentShape(shape)
         .onTapGesture(perform: open)
         // The whole card opens the title as well as its two buttons, and that tap is the one
@@ -92,8 +106,8 @@ struct Billboard: View {
             // pixels. It asks for a small box of its own, because one colour over the whole
             // picture needs no more than this.
             if case .painted(let held) = await shell.pictures.picture(wanted(picture, CGSize(width: 32, height: 48), 1, pixels: true)),
-               let glow = (held as? UIImage)?.cgImage.flatMap(artGlowPixels).flatMap(artGlow) {
-                tint(Color(red: Double(glow.red) / 255, green: Double(glow.green) / 255, blue: Double(glow.blue) / 255))
+               let pixels = (held as? UIImage)?.cgImage.flatMap(artGlowPixels) {
+                tint(pickHeroRgb(pixels))
             }
         }
     }
@@ -125,11 +139,13 @@ private struct Tags: View {
 
     var body: some View {
         let kind = words[tile.isSeries ? "title.kind.series" : "title.kind.film"] ?? ""
-        let extra = tile.tags.prefix(4).map { " \u{2022} " + $0 }.joined()
-        (Text(kind).font(BrandFont.of(14, 700)).foregroundColor(.white)
-            + Text(extra).font(BrandFont.of(14, 400)).foregroundColor(Color.white.opacity(0.83)))
+        let extra = tile.tags.prefix(4).map { "  \u{2022}  " + $0 }.joined()
+        let tagInk = Color(red: 0xD4 / 255.0, green: 0xD4 / 255.0, blue: 0xD1 / 255.0)
+        (Text(kind).font(BrandFont.of(PhoneTokens.billboardTagsSize, 700)).foregroundColor(.white)
+            + Text(extra).font(BrandFont.of(PhoneTokens.billboardTagsSize, 400)).foregroundColor(tagInk))
             .lineLimit(1)
             .truncationMode(.tail)
+            .frame(minHeight: 21)
     }
 }
 

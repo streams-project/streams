@@ -54,7 +54,7 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Muted
 import streams.shared.Plate
@@ -79,7 +79,7 @@ private val SeasonBottomFade = Brush.verticalGradient(
  * episodes with 130 x 80 dp thumbnails, play rings, localized durations, and synopses.
  */
 @Composable
-fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
+fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, savable: Boolean = false) {
     val words = seen.words
     val seasons = data.seasonsList.orEmpty()
     val resumeSeason = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode?.season
@@ -110,7 +110,6 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                     .height(36.dp)
                     .clip(chipShape)
                     .background(Raised)
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), chipShape)
                     .clickable { showSeasonPicker = true }
                     .says(words["say.season_pick"].orEmpty(), words["title.season.number"].orEmpty().fill("n", seasonNumber))
                     .padding(horizontal = 14.dp),
@@ -120,7 +119,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                 Text(
                     text = words["title.season.number"].orEmpty().fill("n", seasonNumber),
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = PhoneTokens.SEASON_CHIP_TEXT_SIZE,
                     fontWeight = FontWeight.Bold,
                 )
                 Icon(
@@ -134,7 +133,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
             Text(
                 text = words["title.season.number"].orEmpty().fill("n", seasonNumber),
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = PhoneTokens.SEASON_CHIP_TEXT_SIZE,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
@@ -151,6 +150,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail) {
                     dataPath = data.title.text.replace(':', '/'),
                     words = words,
                     shell = shell,
+                    save = if (savable) ({ SaveArrow(shell, seen, data, seasonNumber, episode) }) else null,
                 )
             }
         }
@@ -242,6 +242,7 @@ private fun EpisodeRow(
     dataPath: String,
     words: Map<String, String>,
     shell: Shell,
+    save: (@Composable () -> Unit)? = null,
 ) {
     val ringShape = RoundedCornerShape(Corner.BUTTON.dp)
     val thumbShape = RoundedCornerShape(Corner.CARD.dp)
@@ -252,8 +253,7 @@ private fun EpisodeRow(
             .clickable {
                 shell.go("${Address.WATCH}$dataPath/$seasonNumber/${episode.number}")
             }
-            .saysItsWords()
-            .padding(vertical = 4.dp),
+            .saysItsWords(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -308,9 +308,9 @@ private fun EpisodeRow(
                 Text(
                     text = "${number(episode.number)}. ${episode.name}",
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = PhoneTokens.EPISODE_TITLE_SIZE,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 18.sp,
+                    lineHeight = 20.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -321,11 +321,12 @@ private fun EpisodeRow(
                     Text(
                         text = runtimeText,
                         color = Muted,
-                        fontSize = 12.sp,
+                        fontSize = PhoneTokens.EPISODE_LENGTH_SIZE,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
+            save?.invoke()
         }
 
         val overview = episode.overview.orEmpty()
@@ -333,11 +334,11 @@ private fun EpisodeRow(
             Text(
                 text = overview,
                 color = Muted,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = PhoneTokens.EPISODE_OVERVIEW_SIZE,
+                lineHeight = PhoneTokens.EPISODE_OVERVIEW_LINE,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = PhoneTokens.EPISODE_OVERVIEW_TOP),
             )
         }
     }

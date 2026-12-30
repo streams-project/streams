@@ -13,6 +13,32 @@
 // below scales by one factor and this is the one file that changes.
 //
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
+import {
+  P_BAR_HEIGHT, P_BAR_ITEM_GAP, P_BAR_ITEM_HEIGHT, P_BAR_ITEM_WIDTH, P_BAR_ITEM_WIDTH_NARROW,
+  P_BAR_LABEL_SIZE, P_BAR_LIFT, P_BAR_PAD_X, P_BAR_ROOM, P_BILLBOARD_BUTTON_GAP,
+  P_BILLBOARD_BUTTON_HEIGHT, P_BILLBOARD_BUTTON_ICON, P_BILLBOARD_BUTTON_ICON_GAP,
+  P_BILLBOARD_BUTTON_TEXT_SIZE, P_BILLBOARD_RATIO, P_BILLBOARD_SHARE, P_BILLBOARD_SIDE,
+  P_CHIP_HEIGHT, P_CHIP_OUTLINE_HEIGHT, P_CHIP_ROW_HEIGHT, P_CONTINUE_DIVIDER_HEIGHT,
+  P_CONTINUE_DIVIDER_WIDTH, P_CONTINUE_FOOT_HEIGHT, P_CONTINUE_ICON_INFO, P_CONTINUE_ICON_MORE,
+  P_CONTINUE_PLAY_DISC, P_CONTINUE_PLAY_ICON, P_CONTINUE_PROGRESS_PAD_TOP,
+  P_CONTINUE_PROGRESS_PAD_X, P_DOWNLOADS_CARD_EDGE, P_DOWNLOADS_CARD_GAP,
+  P_DOWNLOADS_CARD_GAP_BELOW, P_DOWNLOADS_CARD_HELP_SIZE, P_DOWNLOADS_CARD_ICON,
+  P_DOWNLOADS_CARD_ICON_GAP, P_DOWNLOADS_CARD_PAD_X, P_DOWNLOADS_CARD_PAD_Y,
+  P_DOWNLOADS_CARD_TITLE_SIZE, P_EPISODE_LENGTH_SIZE, P_EPISODE_OVERVIEW_LINE,
+  P_EPISODE_OVERVIEW_SIZE, P_EPISODE_OVERVIEW_TOP, P_EPISODE_TITLE_SIZE, P_LIKED_SHARE_GAP,
+  P_LIKED_SHARE_HEIGHT, P_LIKED_SHARE_ICON, P_LIKED_SHARE_TEXT_SIZE, P_MINE_AVATAR_CORNER,
+  P_MINE_AVATAR_SIZE, P_MINE_CARET_GAP, P_MINE_CARET_SIZE, P_MINE_HEADER_EDGE, P_MINE_HEADER_GAP,
+  P_ROW_EDGE, P_ROW_SEE_ALL_GAP, P_ROW_SEE_ALL_ICON, P_ROW_SEE_ALL_SIZE, P_SEARCH_CHIP_GAP,
+  P_SEARCH_CHIP_HEIGHT, P_SEARCH_CHIP_PAD_X, P_SEARCH_CHIP_TEXT_SIZE, P_SEARCH_FIELD_SIZE,
+  P_SEARCH_HEADING_BOTTOM, P_SEARCH_HEADING_HEIGHT, P_SEARCH_HEADING_TOP, P_SEARCH_ICON_GAP,
+  P_SEARCH_ICON_SIZE, P_SEARCH_PLAY_ICON, P_SEARCH_PLAY_RING, P_SEARCH_PLAY_STROKE,
+  P_SEARCH_ROW_GAP, P_SEARCH_ROW_HEIGHT, P_SEARCH_THUMB_GAP, P_SEARCH_THUMB_WIDTH,
+  P_SEARCH_TITLE_SIZE, P_SEASON_CHIP_TEXT_SIZE, P_TILE_GAP, P_TILE_HEIGHT, P_TILE_WIDTH,
+  P_TITLE_BAR_HEIGHT, P_TITLE_BUTTON_TOP, P_TITLE_CREDITS_LINE, P_TITLE_CREDITS_SIZE,
+  P_TITLE_CREDITS_TOP, P_TITLE_EDGE, P_TITLE_MADE_BY_TOP, P_TITLE_NAME_LINE, P_TITLE_NAME_SIZE,
+  P_TITLE_SYNOPSIS_TOP, P_TITLE_TAB_BAR_HEIGHT, P_TITLE_TAB_HEIGHT, P_TITLE_TAB_PAD_X,
+  P_TITLE_TAB_TEXT_SIZE, P_TOP_BAR_BADGE_MIN, P_TOP_BAR_HEIGHT,
+} from './PhoneTokens';
 
 /**
  * The width a screen has to work with, by class, never by device name: compact phones, medium
@@ -55,22 +81,40 @@ export function pageEdge(wide: number): number {
  * "row 1 reads 305 x 427 px like every row after it: the first row is not taller". 119 x 166.6 is
  * 5 : 7, and it replaced a 184.6 x 369.2 panel the first row used to draw.
  */
-export const TILE_WIDE: number = 119;
-export const TILE_HIGH: number = 166.6;
+export const TILE_WIDE: number = P_TILE_WIDTH;
+export const TILE_HIGH: number = P_TILE_HEIGHT;
 
 /** Between tiles, and the row's start from the screen's edge. `browse/Rows.kt:88-89`. */
-export const TILE_GAP: number = 6;
-export const ROW_START: number = 12;
+export const TILE_GAP: number = P_TILE_GAP;
+export const ROW_START: number = P_ROW_EDGE;
 
 /** The pitch of one tile along a row: the tile and the gap after it. `browse/Empty.kt:79-81`. */
 export const TILE_PITCH: number = TILE_WIDE + TILE_GAP;
 
-/** The picture of a Continue Watching tile, which carries its controls under the art. `browse/Rows.kt:92`. */
-export const CONTINUE_HIGH: number = 138;
+/** The picture of a Continue Watching tile, matching the reference's standard tile height. `browse/Rows.kt:92`. */
+export const CONTINUE_HIGH: number = P_TILE_HEIGHT;
 
-/** The control strip under a Continue tile's art, and one of its two round buttons. `browse/Rows.kt:367,375`. */
-export const CONTINUE_STRIP_HIGH: number = 38;
-export const CONTINUE_BUTTON: number = 34;
+/** The control strip under a Continue tile's art, play disc, divider, and icons. */
+export const CONTINUE_STRIP_HIGH: number = P_CONTINUE_FOOT_HEIGHT;
+export const CONTINUE_PLAY_DISC: number = P_CONTINUE_PLAY_DISC;
+export const CONTINUE_PLAY_ICON: number = P_CONTINUE_PLAY_ICON;
+export const CONTINUE_PROGRESS_PAD_X: number = P_CONTINUE_PROGRESS_PAD_X;
+export const CONTINUE_PROGRESS_PAD_TOP: number = P_CONTINUE_PROGRESS_PAD_TOP;
+export const CONTINUE_ICON_INFO: number = P_CONTINUE_ICON_INFO;
+export const CONTINUE_ICON_MORE: number = P_CONTINUE_ICON_MORE;
+export const CONTINUE_DIVIDER_WIDE: number = P_CONTINUE_DIVIDER_WIDTH;
+export const CONTINUE_DIVIDER_HIGH: number = P_CONTINUE_DIVIDER_HEIGHT;
+
+/** Liked tile Share foot (`mine/Mine.kt`, `browse/Rows.kt`, capture 161208). */
+export const LIKED_SHARE_HIGH: number = P_LIKED_SHARE_HEIGHT;
+export const LIKED_SHARE_ICON: number = P_LIKED_SHARE_ICON;
+export const LIKED_SHARE_GAP: number = P_LIKED_SHARE_GAP;
+export const LIKED_SHARE_TYPE: number = P_LIKED_SHARE_TEXT_SIZE;
+
+/** Trailing "See All >" link on My List row header. */
+export const ROW_SEE_ALL_TYPE: number = P_ROW_SEE_ALL_SIZE;
+export const ROW_SEE_ALL_GAP: number = P_ROW_SEE_ALL_GAP;
+export const ROW_SEE_ALL_ICON: number = P_ROW_SEE_ALL_ICON;
 
 /** A row's name box, and the gap from the name to the tiles and from the tiles to the next row. `browse/Rows.kt:152,186,146`. */
 export const ROW_NAME_HIGH: number = 34;
@@ -97,12 +141,12 @@ export const ROWS_AHEAD: number = 9;
 export const TILES_AHEAD: number = 7;
 
 /** The top bar's height, and the chip row's. `browse/Header.kt:46-47` (reference: 51.9 and 73.4). */
-export const TOP_BAR: number = 52;
-export const CHIP_ROW: number = 73;
+export const TOP_BAR: number = P_TOP_BAR_HEIGHT;
+export const CHIP_ROW: number = P_CHIP_ROW_HEIGHT;
 
 /** A chip, and a chip that stands alone as an outline. `browse/Header.kt:48-49`. */
-export const CHIP_HIGH: number = 49;
-export const OUTLINE_HIGH: number = 43;
+export const CHIP_HIGH: number = P_CHIP_HEIGHT;
+export const OUTLINE_HIGH: number = P_CHIP_OUTLINE_HEIGHT;
 
 /** The chip row: chips 6 apart, 16 in from each end, words 15 medium. `browse/Header.kt:157,159,207-208`. */
 export const CHIP_GAP: number = 6;
@@ -119,8 +163,8 @@ export const PAGE_NAME_TYPE: number = 24;
 export const MARK: number = 30;
 
 /** The billboard card: 0.712 wide for every 1 high, 20 in from each side. `browse/Billboard.kt:55-56`. */
-export const CARD_RATIO: number = 0.712;
-export const CARD_SIDE: number = 20;
+export const CARD_RATIO: number = P_BILLBOARD_RATIO;
+export const CARD_SIDE: number = P_BILLBOARD_SIDE;
 
 /**
  * How much of the screen's height the billboard takes.
@@ -133,7 +177,7 @@ export const CARD_SIDE: number = 20;
  * screen has its height capped at it instead -- measured on a 1280 x 800 tablet, filling the width
  * made the card 218 percent of the screen.
  */
-export const CARD_SHARE: number = 0.572;
+export const CARD_SHARE: number = P_BILLBOARD_SHARE;
 
 /** Inside the billboard: 16 in, 14 up from the bottom, the logo 70 percent wide within 108. `browse/Billboard.kt:141,149`. */
 export const CARD_PAD: number = 16;
@@ -141,11 +185,11 @@ export const CARD_BOTTOM: number = 14;
 export const CARD_LOGO_SHARE: number = 0.7;
 export const CARD_LOGO_HIGH: number = 108;
 
-/** The billboard's two buttons: 48 high, 16 apart, words 15 semibold, icon 22. `browse/Billboard.kt:165,203,215,219-220`. */
-export const WIDE_BUTTON_HIGH: number = 48;
-export const WIDE_BUTTON_GAP: number = 16;
-export const WIDE_BUTTON_TYPE: number = 15;
-export const WIDE_BUTTON_ICON: number = 22;
+/** The billboard's two buttons: 48 high, 16 apart, words 16 bold, icon 22. */
+export const WIDE_BUTTON_HIGH: number = P_BILLBOARD_BUTTON_HEIGHT;
+export const WIDE_BUTTON_GAP: number = P_BILLBOARD_BUTTON_GAP;
+export const WIDE_BUTTON_TYPE: number = P_BILLBOARD_BUTTON_TEXT_SIZE;
+export const WIDE_BUTTON_ICON: number = P_BILLBOARD_BUTTON_ICON;
 
 /** The billboard's name when it has no logo, and its tag line. `browse/Billboard.kt:156,163-164,192`. */
 export const CARD_NAME_TYPE: number = 34;
@@ -154,23 +198,30 @@ export const CARD_TAGS_MOST: number = 4;
 export const CARD_LOGO_GAP: number = 16;
 export const CARD_TAGS_GAP: number = 14;
 
-/** The page's tinted top, behind the header, fading to black. `browse/Home.kt:175`. */
+/** The page's tinted top, behind the header, fading to black. `browse/Home.kt:175` and `browse/Ambient.kt:35-38`. */
 export const TINT_HIGH: number = 640;
+export const HEADER_CLEAR: number = 52;
+export const HEADER_BLACK: number = 200;
+export const COLOUR_WHOLE: number = 120;
+export const COLOUR_GONE: number = 520;
 
-/** The floating bar at the foot of a page. `parts/BottomBar.kt:55-57,61,64,72-73,91,93,97`. */
-export const BAR_HIGH: number = 63;
-export const BAR_PAD: number = 7;
-export const BAR_ITEM_HIGH: number = 48;
-export const BAR_ITEM_WIDE: number = 66;
+/** The floating bar at the foot of a page. `parts/BottomBar.kt`. */
+export const BAR_HIGH: number = P_BAR_HEIGHT;
+export const BAR_PAD: number = P_BAR_PAD_X;
+export const BAR_ITEM_HIGH: number = P_BAR_ITEM_HEIGHT;
+export const BAR_ITEM_WIDE: number = P_BAR_ITEM_WIDTH;
+export const BAR_ITEM_WIDE_NARROW: number = P_BAR_ITEM_WIDTH_NARROW;
+export const BAR_ITEM_GAP: number = P_BAR_ITEM_GAP;
 /** Narrower once the server offers a fifth place. `parts/BottomBar.kt:57`. */
 export const BAR_ITEM_WIDE_FULL: number = 58;
 export const BAR_ITEM_PAD: number = 6;
 export const BAR_FACE: number = 24;
-export const BAR_WORD_TYPE: number = 11;
+export const BAR_WORD_TYPE: number = P_BAR_LABEL_SIZE;
 export const BAR_WORD_GAP: number = 2;
-/** The bar's own lift off the foot of the page, and the room a page leaves for it. `browse/Home.kt:245,177`. */
-export const BAR_LIFT: number = 9;
-export const BAR_ROOM: number = 120;
+/** The bar's own lift off the foot of the page, fade pad above it, and the room a page leaves for it. `browse/Home.kt:245,305,177`. */
+export const BAR_LIFT: number = P_BAR_LIFT;
+export const BAR_FADE_TOP: number = 16;
+export const BAR_ROOM: number = P_BAR_ROOM;
 
 /** Rows a phone screen holds: 936.6 of screen over a 217.0 row pitch is 4.3. `browse/Empty.kt:35-36`. */
 export const WAITING_ROWS: number = 4;
@@ -185,13 +236,13 @@ export const WAITING_ROWS: number = 4;
 export const BAR_PLACEHOLDER_HIGH: number = 30.8;
 
 /** The title page: a 52 bar, 16:9 art, a 10 body margin. `title/Title.kt:138,199,209`. */
-export const TITLE_BAR: number = 52;
+export const TITLE_BAR: number = P_TITLE_BAR_HEIGHT;
 export const TITLE_ART_RATIO: number = 16 / 9;
-export const TITLE_BODY_EDGE: number = 10;
+export const TITLE_BODY_EDGE: number = P_TITLE_EDGE;
 
-/** The title page's name, or its logo at 70 percent wide within 80. `title/Title.kt:220-221,228-231`. */
-export const TITLE_NAME_TYPE: number = 24;
-export const TITLE_NAME_LINE: number = 28;
+/** The title page's name, or its logo at 70 percent wide within 80. `title/Title.kt:263-264`. */
+export const TITLE_NAME_TYPE: number = P_TITLE_NAME_SIZE;
+export const TITLE_NAME_LINE: number = P_TITLE_NAME_LINE;
 export const TITLE_LOGO_SHARE: number = 0.7;
 export const TITLE_LOGO_HIGH: number = 80;
 
@@ -209,23 +260,17 @@ export const TITLE_PLAY_ICON: number = 22;
 export const TITLE_SYNOPSIS_TYPE: number = 16;
 export const TITLE_SYNOPSIS_LINE: number = 21;
 export const TITLE_SYNOPSIS_LINES: number = 3;
-/** Past this many characters the synopsis offers more. `title/Title.kt:403`. */
-export const TITLE_SYNOPSIS_LONG: number = 120;
-export const TITLE_GENRES_TYPE: number = 13;
-export const TITLE_GENRES_LINE: number = 18;
-/** Genres shown before the line offers more. `title/Title.kt:418`. */
-export const TITLE_GENRES_FEW: number = 3;
 export const TITLE_ACTION_WIDE: number = 96;
 export const TITLE_ACTION_GAP: number = 8;
 export const TITLE_ACTION_ICON: number = 24;
 export const TITLE_ACTION_WORD_GAP: number = 6;
 export const TITLE_ACTION_TYPE: number = 12;
 
-/** The title page's tabs: 48 boxes, a 4 accent line, words 14 bold. `title/Title.kt:616,626,635-636,643-644`. */
-export const TITLE_TAB_HIGH: number = 48;
-export const TITLE_TAB_PAD: number = 12;
-export const TITLE_TAB_LINE: number = 4;
-export const TITLE_TAB_TYPE: number = 14;
+/** The title page's tabs: 48 boxes, a 4 accent line, words 15 bold. */
+export const TITLE_TAB_HIGH: number = P_TITLE_TAB_HEIGHT;
+export const TITLE_TAB_PAD: number = P_TITLE_TAB_PAD_X;
+export const TITLE_TAB_LINE: number = P_TITLE_TAB_BAR_HEIGHT;
+export const TITLE_TAB_TYPE: number = P_TITLE_TAB_TEXT_SIZE;
 
 /** The profile gate's tiles: 72 avatars, names 14.8 under them. `profiles/GateGrid.kt:63,141,167,176,225`. */
 export const FACE_BOX: number = 72;
@@ -331,7 +376,7 @@ export const EPISODES_EDGE: number = 10;
 export const SEASON_CHIP_HIGH: number = 36;
 export const SEASON_CHIP_PAD: number = 14;
 export const SEASON_CHIP_GAP: number = 6;
-export const SEASON_CHIP_TYPE: number = 14;
+export const SEASON_CHIP_TYPE: number = P_SEASON_CHIP_TEXT_SIZE;
 export const EPISODE_GAP: number = 16;
 
 /** One episode: a 130 x 80 still, 12 to its words. `title/Episodes.kt:234,238`. */
@@ -343,11 +388,11 @@ export const EPISODE_RING: number = 36;
 export const EPISODE_RING_EDGE: number = 1.5;
 export const EPISODE_RING_ICON: number = 16;
 /** Its name, its length and its description. `title/Episodes.kt:286-288,296-298,306-310`. */
-export const EPISODE_NAME_TYPE: number = 14;
-export const EPISODE_NAME_LINE: number = 18;
-export const EPISODE_LENGTH_TYPE: number = 12;
-export const EPISODE_TEXT_TYPE: number = 13;
-export const EPISODE_TEXT_LINE: number = 18;
+export const EPISODE_NAME_TYPE: number = P_EPISODE_TITLE_SIZE;
+export const EPISODE_NAME_LINE: number = 20;
+export const EPISODE_LENGTH_TYPE: number = P_EPISODE_LENGTH_SIZE;
+export const EPISODE_TEXT_TYPE: number = P_EPISODE_OVERVIEW_SIZE;
+export const EPISODE_TEXT_LINE: number = P_EPISODE_OVERVIEW_LINE;
 export const EPISODE_TEXT_LINES: number = 4;
 
 /** The season sheet: a 248 x 52 row per season, 22 chosen and 18 not. `title/Episodes.kt:172-184`. */
@@ -384,15 +429,44 @@ export const GATE_LINE_GAP: number = 8.2;
  */
 export const HAIRLINE: number = 1;
 
-/** The gap between a wide button's icon and its word. `browse/Billboard.kt:216`. */
-export const WIDE_BUTTON_WORD_GAP: number = 6;
+/** The gap between a wide button's icon and its word. `browse/Billboard.kt`. */
+export const WIDE_BUTTON_WORD_GAP: number = P_BILLBOARD_BUTTON_ICON_GAP;
 
-/** The count drawn on the bell: 10 bold, 4 by 1 inside, 8 down and 6 in. `browse/Header.kt:117-124`. */
+/** The count drawn on the bell: 10 bold, min 18, 4 by 1 inside, 6 down and 8 in. `browse/Header.kt:117-124`. */
+export const BELL_COUNT_MIN: number = P_TOP_BAR_BADGE_MIN;
 export const BELL_COUNT_TYPE: number = 10;
 export const BELL_COUNT_PAD_SIDE: number = 4;
 export const BELL_COUNT_PAD_TOP: number = 1;
-export const BELL_COUNT_TOP: number = 8;
-export const BELL_COUNT_END: number = 6;
+export const BELL_COUNT_TOP: number = 6;
+export const BELL_COUNT_END: number = 8;
+
+/** Personal page (`nav.mine`) header avatar and spacing. */
+export const MINE_AVATAR_SIZE: number = P_MINE_AVATAR_SIZE;
+export const MINE_AVATAR_CORNER: number = P_MINE_AVATAR_CORNER;
+export const MINE_HEADER_EDGE: number = P_MINE_HEADER_EDGE;
+export const MINE_HEADER_GAP: number = P_MINE_HEADER_GAP;
+export const MINE_CARET_SIZE: number = P_MINE_CARET_SIZE;
+export const MINE_CARET_GAP: number = P_MINE_CARET_GAP;
+
+/** Search bar, suggestion chips, heading, and pre-query rows (`PhoneTokens`). */
+export const SEARCH_ICON: number = P_SEARCH_ICON_SIZE;
+export const SEARCH_ICON_GAP: number = P_SEARCH_ICON_GAP;
+export const SEARCH_FIELD_TYPE: number = P_SEARCH_FIELD_SIZE;
+export const SEARCH_HEADING_HIGH: number = P_SEARCH_HEADING_HEIGHT;
+export const SEARCH_HEADING_TOP: number = P_SEARCH_HEADING_TOP;
+export const SEARCH_HEADING_BOTTOM: number = P_SEARCH_HEADING_BOTTOM;
+export const SEARCH_ROW_HIGH: number = P_SEARCH_ROW_HEIGHT;
+export const SEARCH_ROW_GAP: number = P_SEARCH_ROW_GAP;
+export const SEARCH_THUMB_WIDE: number = P_SEARCH_THUMB_WIDTH;
+export const SEARCH_THUMB_GAP: number = P_SEARCH_THUMB_GAP;
+export const SEARCH_TITLE_TYPE: number = P_SEARCH_TITLE_SIZE;
+export const SEARCH_PLAY_RING: number = P_SEARCH_PLAY_RING;
+export const SEARCH_PLAY_ICON: number = P_SEARCH_PLAY_ICON;
+export const SEARCH_PLAY_STROKE: number = P_SEARCH_PLAY_STROKE;
+export const SEARCH_CHIP_HIGH: number = P_SEARCH_CHIP_HEIGHT;
+export const SEARCH_CHIP_GAP: number = P_SEARCH_CHIP_GAP;
+export const SEARCH_CHIP_PAD: number = P_SEARCH_CHIP_PAD_X;
+export const SEARCH_CHIP_TYPE: number = P_SEARCH_CHIP_TEXT_SIZE;
 
 /** After the last box of the top bar, so the row ends on a gap and not on the edge. `browse/Header.kt:130`. */
 export const BAR_BOX_GAP: number = 4;
@@ -462,10 +536,9 @@ export const TITLE_REMIND_TOP: number = 8;
 /** Between a wide title-page button's icon and its word. `title/Title.kt:339`. */
 export const TITLE_BUTTON_WORD_GAP: number = 8;
 
-/** The play button, 10 under the facts; the synopsis 10 under that; the genres 8 under that. `title/Title.kt:310,409,448`. */
-export const TITLE_PLAY_TOP: number = 10;
-export const TITLE_SYNOPSIS_TOP: number = 10;
-export const TITLE_GENRES_TOP: number = 8;
+/** The play button, 10 under the facts; the synopsis 12 under that. */
+export const TITLE_PLAY_TOP: number = P_TITLE_BUTTON_TOP;
+export const TITLE_SYNOPSIS_TOP: number = P_TITLE_SYNOPSIS_TOP;
 
 /** The row of actions: 16 down, 4 in, each 4 deep inside. `title/Title.kt:457,497`. */
 export const TITLE_ACTIONS_TOP: number = 16;
@@ -483,7 +556,7 @@ export const SEASON_CHIP_TOP: number = 12;
 
 /** One episode: its length 2 under its name, its description 8 under that, 4 deep in all. `title/Episodes.kt:223,291,306`. */
 export const EPISODE_LENGTH_TOP: number = 2;
-export const EPISODE_TEXT_TOP: number = 8;
+export const EPISODE_TEXT_TOP: number = P_EPISODE_OVERVIEW_TOP;
 export const EPISODE_PAD_HIGH: number = 4;
 
 /** The season sheet's close, off the foot. `title/Episodes.kt:188`. */
@@ -623,3 +696,160 @@ export const SIGNIN_TITLE_TYPE: number = 32;
 export const SIGNIN_GAP: number = 24;
 export const SIGNIN_FIELD_GAP: number = 12;
 export const SIGNIN_NOTICE_GAP: number = 16;
+
+/** The title page's credits: names shown before the way to the rest, 13 type on 18 lines. `title/More.kt:143`. */
+export const TITLE_GENRES_FEW: number = 3;
+export const TITLE_GENRES_TOP: number = P_TITLE_CREDITS_TOP;
+export const TITLE_CREDITS_TYPE: number = P_TITLE_CREDITS_SIZE;
+export const TITLE_CREDITS_LINE: number = P_TITLE_CREDITS_LINE;
+export const TITLE_MADE_BY_TOP: number = P_TITLE_MADE_BY_TOP;
+
+/** The rest of a title's facts: a 56 bar, rows 39 apart, 20 headings, 17 names, a 28 cross. `title/More.kt:57,61,70,77,93,101,111,116,134`. */
+export const MORE_SHEET_BAR: number = 56;
+export const MORE_SHEET_EDGE: number = 24;
+export const MORE_CLOSE: number = 28;
+export const MORE_CLOSE_EDGE: number = 10;
+export const MORE_CLOSE_GLYPH: number = 20;
+export const MORE_ROW: number = 39;
+export const MORE_HEAD_TOP: number = 18;
+export const MORE_HEAD_GAP: number = 9;
+export const MORE_HEAD_TYPE: number = 20;
+export const MORE_NAME_TYPE: number = 17;
+export const MORE_TICKET_TYPE: number = 15;
+
+/** The age ticket, in shares of its label's type size, and its own crisp corner. `apps/android/surfaces/shared/src/main/kotlin/streams/shared/AgeTicket.kt:93,94,95,96,99`. */
+export const TICKET_HIGH: number = 1.7;
+export const TICKET_LEAST: number = 2.4;
+export const TICKET_BESIDE: number = 0.85;
+export const TICKET_NOTCH: number = 0.28;
+export const TICKET_CORNER: number = 2;
+
+/** A face's corner is the card's on a 56 face and the same share of it on a smaller one; the chosen
+ * one wears a 1.5 line. `parts/BottomBar.kt:196,205`. */
+export const FACE_WHOLE: number = 56;
+export const FACE_RING: number = 1.5;
+
+// ---------------------------------------------------------------------------------------------
+// Profile sheet (`161809`), Edit Profile (`161811`), and App Settings (`161811` row cards).
+
+/** Profile sheet drag handle, header, hero card, other profiles, Manage pill, and 4 action rows.
+ * `mine/Mine.kt:482-732,960-990`. */
+export const SHEET_HANDLE_WIDE: number = 32;
+export const SHEET_HANDLE_HIGH: number = 4;
+export const SHEET_HANDLE_TOP: number = 10;
+export const SHEET_BAR_HIGH: number = 56;
+export const SHEET_BAR_EDGE: number = 10;
+export const SHEET_CLOSE_INNER: number = 34;
+export const SHEET_HERO_FACE: number = 100;
+export const SHEET_HERO_GAP: number = 10;
+export const SHEET_HERO_NAME_TYPE: number = 17;
+export const SHEET_HERO_LETTER_TYPE: number = 40;
+export const SHEET_OTHER_FACE: number = 64;
+export const SHEET_OTHER_COLUMN: number = 72;
+export const SHEET_OTHER_GAP: number = 6;
+export const SHEET_OTHER_NAME_TYPE: number = 15;
+export const SHEET_OTHERS_TOP: number = 24;
+export const SHEET_MANAGE_HIGH: number = 43;
+export const SHEET_MANAGE_PAD: number = 17;
+export const SHEET_MANAGE_V_PAD: number = 28;
+export const SHEET_ROW_HIGH: number = 58;
+export const SHEET_ROW_PAD: number = 14;
+export const SHEET_ROW_TYPE: number = 17;
+export const SHEET_ROW_ICON_GAP: number = 14;
+export const SHEET_CHEVRON: number = 20;
+
+/** Edit Profile avatar badge, name field, and subtitle appearance sub-page.
+ * `profiles/EditProfile.kt:280-360,1560-1695`. */
+export const EDIT_AVATAR_BOX: number = 108;
+export const EDIT_BADGE_BOX: number = 26;
+export const EDIT_BADGE_CORNER: number = 6;
+export const EDIT_BADGE_ICON: number = 16;
+export const EDIT_NAME_MAX: number = 301;
+export const EDIT_NAME_HIGH: number = 56;
+export const EDIT_NAME_TYPE: number = 17;
+export const SUBTITLE_PREVIEW_HIGH: number = 160;
+export const SUBTITLE_CHIP_HIGH: number = 44;
+export const SUBTITLE_SIZE_SMALL: number = 12;
+export const SUBTITLE_SIZE_LARGE: number = 20;
+export const SUBTITLE_TAB_LINE: number = 3;
+
+/** App Settings top bar, section headings, rounded row cards, and network icon.
+ * `settings/Settings.kt:250-560,620-725`. */
+export const SETTINGS_BAR_HIGH: number = 56;
+export const SETTINGS_TITLE_TYPE: number = 20;
+export const SETTINGS_SECTION_TOP: number = 20;
+export const SETTINGS_SECTION_GAP: number = 8;
+export const SETTINGS_ROW_HIGH: number = 64;
+export const SETTINGS_ROW_PAD_X: number = 14;
+export const SETTINGS_ROW_PAD_Y: number = 12;
+export const SETTINGS_SUB_GAP: number = 5;
+export const NETWORK_ICON: number = 64;
+
+// ---------------------------------------------------------------------------------------------
+// Downloads page, personal tab Downloads card, Title SaveButton / SaveArrow, and offline pill.
+
+/** Personal tab Downloads card tokens from `platform/tokens/phone.json` (`mine/Mine.kt:327-395`). */
+export const DOWNLOADS_CARD_EDGE: number = P_DOWNLOADS_CARD_EDGE;
+export const DOWNLOADS_CARD_PAD_X: number = P_DOWNLOADS_CARD_PAD_X;
+export const DOWNLOADS_CARD_PAD_Y: number = P_DOWNLOADS_CARD_PAD_Y;
+export const DOWNLOADS_CARD_GAP: number = P_DOWNLOADS_CARD_GAP;
+export const DOWNLOADS_CARD_ICON: number = P_DOWNLOADS_CARD_ICON;
+export const DOWNLOADS_CARD_ICON_GAP: number = P_DOWNLOADS_CARD_ICON_GAP;
+export const DOWNLOADS_CARD_TITLE_TYPE: number = P_DOWNLOADS_CARD_TITLE_SIZE;
+export const DOWNLOADS_CARD_HELP_TYPE: number = P_DOWNLOADS_CARD_HELP_SIZE;
+export const DOWNLOADS_CARD_GAP_BELOW: number = P_DOWNLOADS_CARD_GAP_BELOW;
+
+/** Downloads count badge and indented help text on personal tab. `mine/Mine.kt:360-395`. */
+export const DOWNLOADS_CARD_HELP_INDENT: number = 34;
+export const DOWNLOADS_CARD_COUNT_PAD_X: number = 8;
+export const DOWNLOADS_CARD_COUNT_PAD_Y: number = 2;
+export const DOWNLOADS_CARD_COUNT_TYPE: number = 12;
+export const MINE_LIST_TOP: number = 10;
+
+/** Downloads screen rows, thumbnails, play disc, checkbox, notices, empty state, and storage bar.
+ * `downloads/Downloads.kt:120-430`. */
+export const DOWNLOAD_ROW_GAP: number = 16;
+export const DOWNLOAD_LIST_TOP: number = 8;
+export const DOWNLOAD_ROW_MAX: number = 760;
+export const DOWNLOAD_THUMB_WIDE: number = 130;
+export const DOWNLOAD_THUMB_HIGH: number = 80;
+export const DOWNLOAD_PLAY_DISC: number = 36;
+export const DOWNLOAD_PLAY_ICON: number = 16;
+export const DOWNLOAD_PLAY_EDGE: number = 1.5;
+export const DOWNLOAD_TEXT_GAP: number = 3;
+export const DOWNLOAD_TITLE_TYPE: number = 14;
+export const DOWNLOAD_TITLE_LINE: number = 18;
+export const DOWNLOAD_META_TYPE: number = 12;
+export const DOWNLOAD_META_LINE: number = 15;
+export const DOWNLOAD_PICK_BOX: number = 24;
+export const DOWNLOAD_PICK_ICON: number = 14;
+export const DOWNLOAD_DELETE_MAX: number = 480;
+export const DOWNLOAD_EMPTY_CIRCLE: number = 120;
+export const DOWNLOAD_EMPTY_ICON: number = 56;
+export const DOWNLOAD_EMPTY_PAD: number = 32;
+export const DOWNLOAD_EMPTY_GAP: number = 24;
+export const DOWNLOAD_EMPTY_TITLE_TYPE: number = 20;
+export const DOWNLOAD_EMPTY_HELP_LINE: number = 21;
+export const DOWNLOAD_NOTICE_PAD_Y: number = 12;
+export const DOWNLOAD_NOTICE_LINE: number = 19;
+export const STORAGE_BAR_HIGH: number = 12;
+export const STORAGE_BAR_CORNER: number = 4;
+export const STORAGE_DOT: number = 8;
+export const STORAGE_DOT_GAP: number = 4;
+export const STORAGE_TEXT_TYPE: number = 13;
+export const STORAGE_CARD_PAD_X: number = 16;
+export const STORAGE_CARD_PAD_Y: number = 14;
+
+/** Download progress ring stroke and icon sizes. `downloads/Parts.kt:115-145`, `title/Save.kt:70-95`. */
+export const DOWNLOAD_RING_STROKE: number = 2;
+export const DOWNLOAD_RING_INNER_SHARE: number = 0.54;
+export const DOWNLOAD_SAVE_ICON: number = 22;
+export const DOWNLOAD_SAVE_TOP: number = 8;
+
+/** Cold-start offline Downloads pill on waiting/door screen. `app/Root.kt:170-190`. */
+export const OFFLINE_PILL_BOTTOM: number = 24;
+export const OFFLINE_PILL_PAD_X: number = 20;
+export const OFFLINE_PILL_PAD_Y: number = 12;
+export const OFFLINE_PILL_GAP: number = 10;
+export const OFFLINE_PILL_ICON: number = 20;
+export const OFFLINE_PILL_TYPE: number = 15;

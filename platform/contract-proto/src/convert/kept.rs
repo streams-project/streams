@@ -1,10 +1,11 @@
 //! `contract.v1` conversions of what a core keeps on its own device (decision 82, D1b).
 
 use contract::command::CommandOp;
-use contract::kept::{KeptCommand, KeptEntry, KeptIndex, KeptSession};
+use contract::core_msg::DownloadView;
+use contract::kept::{KeptCommand, KeptDownload, KeptDownloads, KeptEntry, KeptIndex, KeptSession};
 
 use crate::contract as p;
-use crate::convert::{ConvertError, ProtoWire, req};
+use crate::convert::{ConvertError, ProtoWire, map_slice, map_vec, req};
 use crate::validate as v;
 
 impl ProtoWire for KeptSession {
@@ -120,6 +121,45 @@ impl ProtoWire for KeptCommand {
             boot: req(wire.boot, "KeptCommand.boot")?,
             bytes: 0,
             session_only: false,
+        })
+    }
+}
+
+impl ProtoWire for KeptDownload {
+    type Proto = p::KeptDownload;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::KeptDownload {
+            scope: Some(self.scope.clone()),
+            item: Some(self.item.to_proto()?),
+            sha256: self.sha256.clone(),
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::kept_download(&wire)?;
+        Ok(Self {
+            scope: req(wire.scope, "KeptDownload.scope")?,
+            item: DownloadView::from_proto(req(wire.item, "KeptDownload.item")?)?,
+            sha256: wire.sha256,
+        })
+    }
+}
+
+impl ProtoWire for KeptDownloads {
+    type Proto = p::KeptDownloads;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::KeptDownloads {
+            items: map_slice(&self.items, KeptDownload::to_proto)?,
+            any_network: self.any_network,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        Ok(Self {
+            items: map_vec(wire.items, KeptDownload::from_proto)?,
+            any_network: wire.any_network,
         })
     }
 }

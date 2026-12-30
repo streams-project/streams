@@ -101,6 +101,18 @@ message DownloadGrant {
   optional uint64 expires_at_ms = 7 [(contract.constraints.v1.field) = {required: true}];
 }
 
+// `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode.
+message DownloadOffer {
+  // Absent when this title cannot be downloaded, so no button is drawn.
+  optional uint64 total_bytes = 1;
+}
+
+// Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`.
+message DownloadAsk {
+  TitleKey title = 1 [(contract.constraints.v1.field) = {required: true}];
+  optional EpisodeRef episode = 2;
+}
+
 // One subtitle file of a language, in the order to try.
 message SubtitleFile {
   optional string id = 1 [(contract.constraints.v1.field) = {required: true}];

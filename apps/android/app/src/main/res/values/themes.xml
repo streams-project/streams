@@ -3,6 +3,6 @@
     <!-- The window before the first frame: the brand's background (from brand.json, see
          build.gradle.kts), the same colour the opening starts on, so nothing flashes. -->
     <style name="Launch" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/brand_background</item>
+        <item name="android:windowBackground">@color/window_ground</item>
     </style>
 </resources>

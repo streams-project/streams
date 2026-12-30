@@ -41,14 +41,18 @@ final class NoShell: Shell {
     func go(_ address: String) {}
     func swap(_ address: String) {}
     func back() {}
-    func act(_ action: Action) {}
+    var downloads: Downloads?
+    private(set) var acted: [Action] = []
+    func act(_ action: Action) { acted.append(action) }
+    /// What a path answers, for a page that needs to read something. Every other path is empty.
+    var answers: [String: Data] = [:]
     // Both answer at once with nothing, rather than never answering. A stub that keeps its reply
     // forever leaves `await shell.read(...)` suspended for the life of the test, and a screen whose
     // `.task` never finishes does not commit its accessibility tree: measured on 2026-11-12, a
     // series' title page reached only the three controls pinned outside its scroll view, while the
     // same page for a film - which asks for nothing - reached all of them. An empty answer fails to
     // decode, which is the "gets nothing" this stub is for.
-    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { answers[path].map { reply(200, $0) } ?? reply(0, Data()) }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
@@ -65,6 +69,11 @@ final class NoShell: Shell {
 @MainActor
 let phoneWords: [String: String] = [
     "common.play": "Play",
+    "downloads.find": "Find something to download",
+    "downloads.help": "Films and episodes you download are kept here.",
+    "downloads.title": "Downloads",
+    "downloads.episode": "Download {episode}",
+    "player.download": "Download",
     "common.back": "Back",
     "common.done": "Done",
     "common.more_info": "More Info",
@@ -163,6 +172,7 @@ let phoneWords: [String: String] = [
     "settings.title": "Settings",
     "help.title": "Get Help",
     "menu.sign_out": "Sign Out",
+    "menu.sign_out.ask_here": "Sign out of this device?",
     "title.continue_episode": "Continue Episode {n}",
     "title.rate": "Rate",
     "title.resume": "Resume",
@@ -269,7 +279,7 @@ let phoneWords: [String: String] = [
     "settings.size_medium": "Medium",
     "settings.size_small": "Small",
     "settings.subtitle_background": "Background",
-    "settings.subtitle_color": "Text color",
+    "settings.subtitle_color": "Text colour",
     "settings.subtitle_preview": "Sample subtitle text",
     "settings.subtitle_size": "Text size",
     "settings.subtitles": "Subtitles",

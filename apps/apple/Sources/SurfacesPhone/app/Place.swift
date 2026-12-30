@@ -23,6 +23,12 @@ final class Place {
     /// Whether the way in was asked for by someone new. The core has one address for signing in and
     /// for joining.
     var joining = false
+    /// The page of downloads lies over whatever opened it, and goes when anything else is opened.
+    private(set) var savedOpen = false
+    /// Its rows are being chosen for deleting, and the bar gives way to the button.
+    var choosing = false
+    /// The last file asked for would not play.
+    private(set) var didNotOpen = false
     /// A small word at the foot of the page, said once.
     private(set) var said: String?
     private var saying: Task<Void, Never>?
@@ -68,13 +74,30 @@ final class Place {
         }
     }
 
+    func openSaved() {
+        didNotOpen = false
+        withAnimation(.easeOut(duration: 0.25)) { savedOpen = true }
+    }
+
+    func closeSaved() {
+        withAnimation(.easeOut(duration: 0.22)) { savedOpen = false }
+    }
+
+    /// Plays a file this device keeps.
+    func open(_ shell: Shell, _ item: DownloadView) async {
+        didNotOpen = false
+        didNotOpen = await shell.downloads?.play(item.key) != true
+        if didNotOpen, !savedOpen { openSaved(); didNotOpen = true }
+    }
+
     /// Whether the page in view was refused while nothing of it is there to show.
     func refused(_ seen: Seen) -> Bool { seen.notices > heard || seen.offline }
 
     /// The app has gone to a page: the bar follows it, and a sheet over the old one goes.
-    func follow(_ route: RouteTarget?, _ seen: Seen) {
+    func follow(_ route: RouteTarget?, _ seen: Seen, leaveSaved: Bool = true) {
         heard = seen.notices
         if sheet != nil { close() }
+        if leaveSaved, savedOpen { closeSaved() }
         guard let route else { return }
         if route.target != .screen || route.screen != .settings { enter([]) }
         switch route.target {
@@ -94,7 +117,7 @@ final class Place {
 
 /// The page under a phone's floating bar has to end this far above the foot, so its last line can
 /// be scrolled clear of the bar (reference: a container 84.7 high standing 24 above the foot).
-let barRoom: CGFloat = 96
+let barRoom: CGFloat = PhoneTokens.barRoom
 
 /// A page inside the settings.
 enum SettingsStep: Hashable {

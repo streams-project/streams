@@ -8,6 +8,8 @@ package streams.ports
 
 import contract.v1.Action
 import contract.v1.Command
+import contract.v1.DownloadCard
+import contract.v1.DownloadOp
 import contract.v1.EpisodeRef
 import contract.v1.Rating
 import contract.v1.SettingKey
@@ -52,6 +54,14 @@ fun ActionEnterProfile(profile: String, pin: String? = null): Action =
 
 fun ActionPlay(title: TitleKey, episode: EpisodeRef? = null): Action =
     action { setPlay(Action.Play.newBuilder().setTitle(title).apply { episode?.let(::setEpisode) }) }
+
+/** Something asked of one download. A new one brings the [card] the list draws with no connection. */
+fun ActionDownload(op: DownloadOp, title: TitleKey, episode: EpisodeRef? = null, card: DownloadCard? = null): Action = action {
+    setDownload(Action.Download.newBuilder().setOp(op).setTitle(title).apply { episode?.let(::setEpisode); card?.let(::setCard) })
+}
+
+fun ActionDownloadsWifiOnly(on: Boolean): Action =
+    action { setDownloadsWifiOnly(Action.DownloadsWifiOnly.newBuilder().setOn(on)) }
 
 fun ActionCommand(command: Command): Action = action { setCommand(Action.CommandAction.newBuilder().setCommand(command)) }
 

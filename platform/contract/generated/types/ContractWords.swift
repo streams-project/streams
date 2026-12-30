@@ -274,6 +274,64 @@ extension DeviceSignInState {
     }
 }
 
+extension DownloadOp {
+    /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
+    public var word: String {
+        switch self {
+        case .add: return "add"
+        case .pause: return "pause"
+        case .resume: return "resume"
+        case .remove: return "remove"
+        default: return ""
+        }
+    }
+
+    /// The value a word names, or nil for a word this build does not know.
+    public init?(word: String) {
+        switch word {
+        case "add": self = .add
+        case "pause": self = .pause
+        case "resume": self = .resume
+        case "remove": self = .remove
+        default: return nil
+        }
+    }
+}
+
+extension DownloadState {
+    /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
+    public var word: String {
+        switch self {
+        case .queued: return "queued"
+        case .running: return "running"
+        case .paused: return "paused"
+        case .waitingWifi: return "waiting_wifi"
+        case .waitingConnection: return "waiting_connection"
+        case .failed: return "failed"
+        case .done: return "done"
+        case .expired: return "expired"
+        case .noRoom: return "no_room"
+        default: return ""
+        }
+    }
+
+    /// The value a word names, or nil for a word this build does not know.
+    public init?(word: String) {
+        switch word {
+        case "queued": self = .queued
+        case "running": self = .running
+        case "paused": self = .paused
+        case "waiting_wifi": self = .waitingWifi
+        case "waiting_connection": self = .waitingConnection
+        case "failed": self = .failed
+        case "done": self = .done
+        case "expired": self = .expired
+        case "no_room": self = .noRoom
+        default: return nil
+        }
+    }
+}
+
 extension EndReason {
     /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
     public var word: String {
@@ -1151,6 +1209,60 @@ extension TitleKind {
         switch word {
         case "movie": self = .movie
         case "tv": self = .tv
+        default: return nil
+        }
+    }
+}
+
+extension TransferOp {
+    /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
+    public var word: String {
+        switch self {
+        case .start: return "start"
+        case .pause: return "pause"
+        case .remove: return "remove"
+        default: return ""
+        }
+    }
+
+    /// The value a word names, or nil for a word this build does not know.
+    public init?(word: String) {
+        switch word {
+        case "start": self = .start
+        case "pause": self = .pause
+        case "remove": self = .remove
+        default: return nil
+        }
+    }
+}
+
+extension TransferState {
+    /// The word the JSON contract wrote, for keys and addresses; "" for a value this build does not know.
+    public var word: String {
+        switch self {
+        case .running: return "running"
+        case .waitingWifi: return "waiting_wifi"
+        case .waitingConnection: return "waiting_connection"
+        case .done: return "done"
+        case .noRoom: return "no_room"
+        case .failed: return "failed"
+        case .stale: return "stale"
+        case .gone: return "gone"
+        default: return ""
+        }
+    }
+
+    /// The value a word names, or nil for a word this build does not know.
+    public init?(word: String) {
+        switch word {
+        case "running": self = .running
+        case "waiting_wifi": self = .waitingWifi
+        case "waiting_connection": self = .waitingConnection
+        case "done": self = .done
+        case "no_room": self = .noRoom
+        case "failed": self = .failed
+        case "stale": self = .stale
+        case "gone": self = .gone
         default: return nil
         }
     }

@@ -85,6 +85,8 @@ struct ProfileSheet: View {
                 place?.close()
                 shell.act(.signOut(ActionSignOut(everywhere: false)))
             }
+        } message: {
+            Text(words["menu.sign_out.ask_here"] ?? "")
         }
     }
 

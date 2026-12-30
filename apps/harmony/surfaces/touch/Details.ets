@@ -42,16 +42,34 @@ export class DetailStore {
     }
     this.waiting = setTimeout(() => {
       this.waiting = 0;
-      this.shell.ask('/v1/titles/' + title.replace(':', '/'), (status: number, body: ArrayBuffer): void => {
-        if (!good(status)) {
-          return;
-        }
-        const read = readTitle(body);
-        if (read !== null) {
-          this.kept.set(title, read);
-          arrived(read);
-        }
-      });
+      this.fetch(title, arrived);
     }, SETTLE_MS);
+  }
+
+  /** Reads a title's detail immediately (used for the hero on initial Home render). */
+  immediate(title: TitleKey, arrived: (detail: TitleDetail) => void): void {
+    const already = this.kept.get(title);
+    if (already !== undefined) {
+      arrived(already);
+      return;
+    }
+    if (this.waiting !== 0) {
+      clearTimeout(this.waiting);
+      this.waiting = 0;
+    }
+    this.fetch(title, arrived);
+  }
+
+  private fetch(title: TitleKey, arrived: (detail: TitleDetail) => void): void {
+    this.shell.ask('/v1/titles/' + title.replace(':', '/'), (status: number, body: ArrayBuffer): void => {
+      if (!good(status)) {
+        return;
+      }
+      const read = readTitle(body);
+      if (read !== null) {
+        this.kept.set(title, read);
+        arrived(read);
+      }
+    });
   }
 }

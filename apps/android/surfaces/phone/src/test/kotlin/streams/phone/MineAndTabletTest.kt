@@ -55,8 +55,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.phone.help.HelpScreen
 import streams.phone.mine.MineScreen
+import streams.phone.profiles.EditProfile
 import streams.phone.search.SearchScreen
 import streams.phone.search.SearchState
+import streams.phone.settings.SettingsPage
 import streams.phone.settings.SettingsScreen
 import streams.ports.ActionCommand
 import streams.ports.ActionEnterProfile
@@ -219,17 +221,18 @@ class MineAndTabletTest {
         compose.onAllNodesWithText(words.getValue("downloads.title"))[0].performClick()
         assertTrue(downloadsOpened)
 
-        // Tapping profile header opens the Profile Sheet with quick switcher, Settings, Help, Sign Out.
+        // Tapping profile header opens the Profile Sheet (capture 161809) with quick switcher, Settings, Account, Help, Sign Out.
         compose.onNodeWithContentDescription("Ibrahim").performClick()
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("profiles.manage")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("menu.settings")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("menu.help")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.title")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.account")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("help.title")).assertIsDisplayed()
         compose.onNodeWithText(words.getValue("menu.sign_out")).assertIsDisplayed()
         saveScreenshot("phone-mine-sheet-411x914")
 
-        // Settings navigates cleanly to Address.SETTINGS (separated surface).
-        compose.onNodeWithText(words.getValue("menu.settings")).performClick()
+        // Settings navigates cleanly to Address.SETTINGS (App Settings).
+        compose.onNodeWithText(words.getValue("settings.title")).performClick()
         assertEquals(listOf(Address.SETTINGS), shell.went)
 
         // Re-open Profile Sheet and switch directly into the Kids profile.
@@ -254,6 +257,46 @@ class MineAndTabletTest {
     }
 
     @Test
+    fun `mine screen draws rows in exact server order without local reordering`() {
+        val tiles = homeScreen.sectionsList.flatMap { it.tilesList }.distinctBy { it.title.text }
+        val reversed = Screen.newBuilder()
+            .setName(ScreenName.SCREEN_NAME_MINE)
+            .setTtlS(60)
+            .addSections(
+                Section.newBuilder()
+                    .setId("liked")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle(words.getValue("row.liked"))
+                    .addTiles(tiles[0]),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("my-list")
+                    .setKind(SectionKind.SECTION_KIND_ROW)
+                    .setTitle(words.getValue("row.my_list"))
+                    .addTiles(tiles[1]),
+            )
+            .addSections(
+                Section.newBuilder()
+                    .setId("continue")
+                    .setKind(SectionKind.SECTION_KIND_CONTINUE)
+                    .setTitle(words.getValue("row.continue_watching"))
+                    .addTiles(tiles[2].toBuilder().setPercent(42).build()),
+            )
+            .build()
+        val seen = mineSeen(screen = reversed)
+        val shell = Showing(seen)
+        compose.setContent { Brand { MineScreen(shell, seen, openDownloads = null) } }
+        compose.waitForIdle()
+
+        val likedTop = compose.onNodeWithText(words.getValue("row.liked")).fetchSemanticsNode().boundsInRoot.top
+        val listTop = compose.onNodeWithText(words.getValue("row.my_list")).fetchSemanticsNode().boundsInRoot.top
+        val continueTop = compose.onNodeWithText(words.getValue("row.continue_watching")).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Expected liked ($likedTop) above my-list ($listTop)", likedTop < listTop)
+        assertTrue("Expected my-list ($listTop) above continue ($continueTop)", listTop < continueTop)
+    }
+
+    @Test
     fun `kids profile on mine screen hides notifications bell, edit pencil, and settings`() {
         val seen = mineSeen(activeKids = true)
         val shell = Showing(seen)
@@ -263,35 +306,35 @@ class MineAndTabletTest {
         // Bell is absent on Kids profiles.
         compose.onAllNodesWithText(words.getValue("notifications.title")).assertCountEquals(0)
 
-        // Open Profile Sheet: Switch Profiles, Get Help, Sign Out visible; Settings & Edit hidden.
+        // Open Profile Sheet: Switch Profiles, Get Help, Sign Out visible; Settings, Account & Edit hidden.
         compose.onNodeWithContentDescription("Maya").performClick()
         compose.waitForIdle()
         compose.onNodeWithText(words.getValue("menu.switch")).assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("menu.help")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("help.title")).assertIsDisplayed()
         compose.onNodeWithText(words.getValue("menu.sign_out")).assertIsDisplayed()
-        compose.onAllNodesWithText(words.getValue("menu.settings")).assertCountEquals(0)
+        compose.onAllNodesWithText(words.getValue("settings.title")).assertCountEquals(0)
+        compose.onAllNodesWithText(words.getValue("settings.account")).assertCountEquals(0)
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
 
-        compose.onNodeWithText(words.getValue("menu.help")).performClick()
+        compose.onNodeWithText(words.getValue("help.title")).performClick()
         assertEquals(listOf(Address.HELP), shell.went)
     }
 
     @Test
-    fun `settings screen supports playback, languages, subtitles, history clear, devices, and sign out`() {
-        val seen = mineSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build())
-        val shell = Showing(seen)
-        compose.setContent { Brand { SettingsScreen(shell, seen) } }
+    fun `edit profile holds playback, languages, subtitles, and history clear`() {
+        val seen = mineSeen()
+        val editShell = Showing(seen)
+        compose.setContent { Brand { EditProfile(editShell, seen, start = seen.profiles.first(), leave = {}) } }
         compose.waitForIdle()
-
         compose.runOnIdle {
-            shell.answerWhere(
+            editShell.answerWhere(
                 200,
                 LanguageList.newBuilder()
                     .addLanguages(Language.newBuilder().setCode("en").setName("English"))
                     .addLanguages(Language.newBuilder().setCode("fr").setName("Français"))
                     .build().toByteArray(),
             ) { it == "/v1/languages" }
-            shell.answerWhere(
+            editShell.answerWhere(
                 200,
                 ProfileSettings.newBuilder()
                     .setAutoplayNext(true)
@@ -299,19 +342,47 @@ class MineAndTabletTest {
                     .setAudioLanguage("en")
                     .build().toByteArray(),
             ) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(
-                200,
-                DeviceList.newBuilder()
-                    .addDevices(
-                        DeviceSession.newBuilder()
-                            .setId("d1")
-                            .setName("Pixel 8")
-                            .setClass_(DeviceClass.DEVICE_CLASS_PHONE)
-                            .setCurrent(true)
-                            .setLastSeenMs(1_700_000_000_000),
-                    )
-                    .build().toByteArray(),
-            ) { it == "/v1/devices" }
+        }
+        compose.waitForIdle()
+
+        assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
+        compose.onNodeWithText(words.getValue("player.audio_subtitles")).assertIsDisplayed()
+
+        compose.onNodeWithText(words.getValue("settings.autoplay_next")).performScrollTo().performClick()
+        assertTrue(editShell.acted.contains(ActionCommand(CommandSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, "false"))))
+
+        // Subtitle appearance sub-page changes subtitle text colour.
+        compose.onNodeWithText(words.getValue("settings.subtitles")).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("settings.color_yellow")).performClick()
+        assertTrue(
+            editShell.acted.any {
+                it.hasCommand() && it.command.command.hasSetting() &&
+                    it.command.command.setting.key == SettingKey.SETTING_KEY_SUBTITLE_STYLE &&
+                    it.command.command.setting.value.contains("#ffff00")
+            },
+        )
+        compose.onNodeWithContentDescription(words.getValue("common.back")).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(words.getValue("settings.clear_history")).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("settings.clear_history.ask")).assertIsDisplayed()
+        compose.onAllNodesWithText(words.getValue("settings.clear_history")).let { nodes ->
+            nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
+        }
+        compose.waitForIdle()
+        assertTrue(editShell.acted.contains(ActionCommand(CommandClearHistory)))
+    }
+
+    @Test
+    fun `app settings navigates into account and signs out`() {
+        val seen = mineSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build())
+        val shell = Showing(seen)
+        compose.setContent { Brand { SettingsScreen(shell, seen) } }
+        compose.waitForIdle()
+
+        compose.runOnIdle {
             shell.answerWhere(
                 200,
                 Account.newBuilder()
@@ -325,33 +396,17 @@ class MineAndTabletTest {
         compose.waitForIdle()
 
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
-        compose.onNodeWithText(words.getValue("settings.playback")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("settings.about")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("help.network")).assertIsDisplayed()
         saveScreenshot("phone-settings-411x914")
 
-        compose.onNodeWithText(words.getValue("settings.autoplay_next")).performScrollTo().performClick()
-        assertTrue(shell.acted.contains(ActionCommand(CommandSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, "false"))))
-
-        compose.onNodeWithText(words.getValue("settings.subtitle_color")).performScrollTo().performClick()
-        assertTrue(
-            shell.acted.any {
-                it.hasCommand() && it.command.command.hasSetting() &&
-                    it.command.command.setting.key == SettingKey.SETTING_KEY_SUBTITLE_STYLE &&
-                    it.command.command.setting.value.contains("#ffff00")
-            },
-        )
-
-        compose.onNodeWithText(words.getValue("settings.clear_history")).performScrollTo().performClick()
+        compose.onNodeWithText(words.getValue("settings.account")).performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(words.getValue("settings.clear_history.ask")).assertIsDisplayed()
-        compose.onAllNodesWithText(words.getValue("settings.clear_history")).let { nodes ->
-            nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
-        }
-        compose.waitForIdle()
-        assertTrue(shell.acted.contains(ActionCommand(CommandClearHistory)))
+        compose.onNodeWithText("viewer@streams.local").assertIsDisplayed()
 
         compose.onNodeWithText(words.getValue("menu.sign_out")).performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(words.getValue("menu.sign_out.ask")).assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("menu.sign_out.ask_here")).assertIsDisplayed()
         compose.onAllNodesWithText(words.getValue("menu.sign_out")).let { nodes ->
             nodes[nodes.fetchSemanticsNodes().lastIndex].performClick()
         }
@@ -433,20 +488,17 @@ class MineAndTabletTest {
 
     @Test
     @Config(sdk = [34], qualifiers = "w1280dp-h800dp-xhdpi")
-    fun `tablet expanded layout renders two-column settings screen`() {
+    fun `tablet expanded layout renders centered app settings screen`() {
         val seen = mineSeen().copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_SCREEN).setScreen(ScreenName.SCREEN_NAME_SETTINGS).build())
         val shell = Showing(seen)
         compose.setContent { Brand { SettingsScreen(shell, seen) } }
         compose.waitForIdle()
         compose.runOnIdle {
-            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray()) { it == "/v1/languages" }
-            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(true).build().toByteArray()) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(200, DeviceList.getDefaultInstance().toByteArray()) { it == "/v1/devices" }
             shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@streams.local").setFirstName("Ibrahim").setLastName("Ali").build().toByteArray()) { it == "/v1/account" }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("viewer@streams.local").assertIsDisplayed()
-        compose.onNodeWithText(words.getValue("settings.subtitle_preview")).assertIsDisplayed()
+        compose.onNodeWithText("${words.getValue("settings.account_email")}: viewer@streams.local").assertIsDisplayed()
+        compose.onNodeWithText(words.getValue("help.check")).assertIsDisplayed()
         assertEquals(emptyList<String>(), silentControls(compose.onRoot().fetchSemanticsNode()))
         saveScreenshot("tablet-settings-1280x800")
     }

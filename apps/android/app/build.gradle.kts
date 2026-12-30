@@ -158,23 +158,17 @@ abstract class PrepareOfflineWords : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val localeFiles: ConfigurableFileCollection
 
+    /** Which words those are: one list for every phone app. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val keyFile: RegularFileProperty
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun generate() {
-        val keys = setOf(
-            "downloads.title",
-            "downloads.empty",
-            "downloads.open_error",
-            "common.back",
-            "common.cancel",
-            "player.open_download",
-            "player.delete_download",
-            "say.loading",
-            "say.close",
-            "problem.retry",
-        )
+        val keys = keyFile.get().asFile.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
         val output = outputDir.get().asFile.resolve("offline-words")
         output.mkdirs()
         localeFiles.files.filter { it.isFile && it.extension == "json" }.sortedBy { it.name }.forEach { file ->
@@ -223,7 +217,9 @@ android {
         resValue("string", "app_name", "${brand["name"]}${suffix.orEmpty()}")
         // The window and the system splash before the first frame take the brand's background, so
         // the opening starts on the same colour with no flash (res/values*/themes.xml).
+        // A phone's is black and a television's is not: res/values/colors.xml and res/values-television.
         resValue("color", "brand_background", (brand["colors"] as Map<*, *>)["background"] as String)
+        resValue("color", "brand_background_phone", (brand["colors"] as Map<*, *>)["background_phone"] as String)
     }
     signingConfigs {
         if (!releaseKeystore.isNullOrBlank()) {
@@ -293,6 +289,7 @@ androidComponents {
 
         val wordsTask = tasks.register<PrepareOfflineWords>("prepareOfflineWords${variant.name.replaceFirstChar { it.uppercase() }}") {
             localeFiles.from(rootDir.resolve("../../strings").listFiles { file -> file.isFile && file.extension == "json" })
+            keyFile.set(rootDir.resolve("../../strings/built-in.txt"))
             outputDir.set(layout.buildDirectory.dir("generated/offline-words/${variant.name}"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(wordsTask, PrepareOfflineWords::outputDir)

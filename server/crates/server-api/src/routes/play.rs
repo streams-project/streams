@@ -10,7 +10,8 @@ use contract::account::Done;
 use contract::client::{CapabilityCard, DeviceClass};
 use contract::error::ErrorCode;
 use contract::play::{
-    DownloadGrantRequest, Marks, MarksRequest, PlayEventName, PlayEvents, PlayRequest, Report,
+    DownloadAsk, DownloadGrantRequest, DownloadOffer, Marks, MarksRequest, PlayEventName,
+    PlayEvents, PlayRequest, Report,
 };
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Deserialize;
@@ -135,6 +136,55 @@ pub async fn download(
         &watching.scope,
         &id,
         &request.attempt_id,
+        state.clock.now_ms(),
+    )?;
+    let mut response = send_cleared(&headers, &grant, Keep::Never)?;
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(response)
+}
+
+/// `GET /v1/titles/{kind}/{id}/download`. No playback here means nothing to keep, which is an
+/// answer and not a fault of the page that asks.
+pub async fn download_offer(
+    State(state): State<Shared>,
+    watching: Watching,
+    Path((kind, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let title = TitleKey::parse(&format!("{kind}:{id}")).map_err(|_| ApiError::not_found())?;
+    let offer = match &state.play {
+        Some(play) if state.live.values().playback => play.download_offer(
+            &*data(&state)?,
+            &viewer_of(&watching.scope)?,
+            title,
+            state.clock.now_ms(),
+        )?,
+        _ => DownloadOffer { total_bytes: None },
+    };
+    let mut response = send(&headers, &offer, Keep::Never)?;
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(response)
+}
+
+/// `POST /v1/downloads`: a title or an episode to keep, with no play in progress.
+pub async fn download_ask(
+    State(state): State<Shared>,
+    watching: Watching,
+    headers: HeaderMap,
+    Body(ask): Body<DownloadAsk>,
+) -> ApiResult<Response> {
+    if !state.live.values().playback {
+        return Err(ApiError::off("playback"));
+    }
+    let grant = gate(&state)?.download_ask(
+        &*data(&state)?,
+        &viewer_of(&watching.scope)?,
+        &watching.scope,
+        ask,
         state.clock.now_ms(),
     )?;
     let mut response = send_cleared(&headers, &grant, Keep::Never)?;

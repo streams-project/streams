@@ -5,8 +5,9 @@ use contract::client::CapabilityCard;
 use contract::command::Command;
 use contract::core_msg::{
     AccountStepView, Action, CoreConfig, CoreConfigTag, CoreIn, CoreInTag, CoreOut, CoreOutTag,
-    DeviceSignInView, Effect, EffectBody, Event, EventBody, GateView, HostedStep, LayerConfig,
-    PlayView, RouteTarget, ScreenBody, SessionView, View,
+    DeviceSignInView, DownloadCard, DownloadView, DownloadsView, Effect, EffectBody, Event,
+    EventBody, GateView, HostedStep, LayerConfig, PlayView, RouteTarget, ScreenBody, SessionView,
+    TransferFile, View,
 };
 use contract::driver::{DriverCommand, DriverEvent};
 use contract::error::Notice;
@@ -19,12 +20,13 @@ use crate::contract as p;
 use crate::convert::common::{
     account_step_in, account_step_out, account_step_state_in, account_step_state_out,
     body_target_in, body_target_out, core_mode_in, core_mode_out, device_class_in,
-    device_class_out, device_sign_in_state_in, device_sign_in_state_out, end_reason_out, form_in,
-    form_out, http_class_in, http_class_out, http_method_in, http_method_out, log_level_in,
-    log_level_out, no_answer_reason_in, no_answer_reason_out, opt_end_reason_in,
-    opt_screen_name_in, play_state_in, play_state_out, screen_name_out, secret_op_in,
-    secret_op_out, session_state_in, session_state_out, store_op_in, store_op_out, target_in,
-    target_out, timer_op_in, timer_op_out,
+    device_class_out, device_sign_in_state_in, device_sign_in_state_out, download_op_in,
+    download_op_out, download_state_in, download_state_out, end_reason_out, form_in, form_out,
+    http_class_in, http_class_out, http_method_in, http_method_out, log_level_in, log_level_out,
+    no_answer_reason_in, no_answer_reason_out, opt_end_reason_in, opt_screen_name_in,
+    play_state_in, play_state_out, screen_name_out, secret_op_in, secret_op_out, session_state_in,
+    session_state_out, store_op_in, store_op_out, target_in, target_out, timer_op_in, timer_op_out,
+    transfer_op_in, transfer_op_out, transfer_state_in, transfer_state_out,
 };
 use crate::convert::{ConvertError, ProtoWire, map_opt, map_opt_ref, map_slice, map_vec, req};
 use crate::validate as v;
@@ -72,6 +74,7 @@ impl ProtoWire for LayerConfig {
         Ok(p::LayerConfig {
             boot_id: Some(self.boot_id.clone()),
             storage_bytes: Some(self.storage_bytes),
+            downloads_only: self.downloads_only,
         })
     }
 
@@ -80,6 +83,7 @@ impl ProtoWire for LayerConfig {
         Ok(Self {
             boot_id: req(wire.boot_id, "LayerConfig.boot_id")?,
             storage_bytes: req(wire.storage_bytes, "LayerConfig.storage_bytes")?,
+            downloads_only: wire.downloads_only,
         })
     }
 }
@@ -171,6 +175,20 @@ impl ProtoWire for Action {
                 path: Some(path.clone()),
                 body: body.as_ref().map(|b| b.0.clone()),
             }),
+            Self::Download {
+                op,
+                title,
+                episode,
+                card,
+            } => pa::Action::Download(pa::Download {
+                op: Some(download_op_out(*op)?),
+                title: Some(title.to_proto()?),
+                episode: map_opt_ref(episode.as_ref(), EpisodeRef::to_proto)?,
+                card: map_opt_ref(card.as_ref(), DownloadCard::to_proto)?,
+            }),
+            Self::DownloadsWifiOnly { on } => {
+                pa::Action::DownloadsWifiOnly(pa::DownloadsWifiOnly { on: Some(*on) })
+            }
             _ => return Err(ConvertError::UnknownEnum("Action")),
         };
         Ok(p::Action {
@@ -256,6 +274,15 @@ impl ProtoWire for Action {
                 path: req(m.path, "Action.Request.path")?,
                 body: m.body.map(Body),
             },
+            pa::Action::Download(m) => Self::Download {
+                op: download_op_in(req(m.op, "Action.Download.op")?)?,
+                title: TitleKey::from_proto(req(m.title, "Action.Download.title")?)?,
+                episode: map_opt(m.episode, EpisodeRef::from_proto)?,
+                card: map_opt(m.card, DownloadCard::from_proto)?,
+            },
+            pa::Action::DownloadsWifiOnly(m) => Self::DownloadsWifiOnly {
+                on: req(m.on, "Action.DownloadsWifiOnly.on")?,
+            },
         })
     }
 }
@@ -308,6 +335,11 @@ impl ProtoWire for Event {
                 generation: Some(*generation),
                 event: Some(event.to_proto()?),
             }),
+            EventBody::Transfer { key, state, bytes } => pe::Body::Transfer(pe::Transfer {
+                key: Some(key.clone()),
+                state: Some(transfer_state_out(*state)?),
+                bytes: *bytes,
+            }),
             _ => return Err(ConvertError::UnknownEnum("EventBody")),
         };
         Ok(p::Event {
@@ -358,6 +390,11 @@ impl ProtoWire for Event {
             Some(pe::Body::Driver(m)) => EventBody::Driver {
                 generation: req(m.generation, "Event.Driver.generation")?,
                 event: DriverEvent::from_proto(req(m.event, "Event.Driver.event")?)?,
+            },
+            Some(pe::Body::Transfer(m)) => EventBody::Transfer {
+                key: req(m.key, "Event.Transfer.key")?,
+                state: transfer_state_in(req(m.state, "Event.Transfer.state")?)?,
+                bytes: m.bytes,
             },
         };
         Ok(Self { id: wire.id, body })
@@ -496,6 +533,11 @@ impl ProtoWire for Effect {
                 code: Some(code.clone()),
                 detail: detail.clone(),
             }),
+            EffectBody::Transfer { op, key, file } => pe::Body::Transfer(pe::Transfer {
+                op: Some(transfer_op_out(*op)?),
+                key: Some(key.clone()),
+                file: map_opt_ref(file.as_ref(), TransferFile::to_proto)?,
+            }),
             _ => return Err(ConvertError::UnknownEnum("EffectBody")),
         };
         Ok(p::Effect {
@@ -548,6 +590,11 @@ impl ProtoWire for Effect {
                 level: log_level_in(req(m.level, "Effect.Log.level")?)?,
                 code: req(m.code, "Effect.Log.code")?,
                 detail: m.detail,
+            },
+            Some(pe::Body::Transfer(m)) => EffectBody::Transfer {
+                op: transfer_op_in(req(m.op, "Effect.Transfer.op")?)?,
+                key: req(m.key, "Effect.Transfer.key")?,
+                file: map_opt(m.file, TransferFile::from_proto)?,
             },
         };
         Ok(Self { id, body })
@@ -692,6 +739,104 @@ impl ProtoWire for PlayView {
     }
 }
 
+impl ProtoWire for TransferFile {
+    type Proto = p::TransferFile;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::TransferFile {
+            url: Some(self.url.clone()),
+            total_bytes: Some(self.total_bytes),
+            sha256: Some(self.sha256.clone()),
+            expires_at_ms: Some(self.expires_at_ms),
+            wifi_only: self.wifi_only,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::transfer_file(&wire)?;
+        Ok(Self {
+            url: req(wire.url, "TransferFile.url")?,
+            total_bytes: req(wire.total_bytes, "TransferFile.total_bytes")?,
+            sha256: req(wire.sha256, "TransferFile.sha256")?,
+            expires_at_ms: req(wire.expires_at_ms, "TransferFile.expires_at_ms")?,
+            wifi_only: wire.wifi_only,
+        })
+    }
+}
+
+impl ProtoWire for DownloadCard {
+    type Proto = p::DownloadCard;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::DownloadCard {
+            name: Some(self.name.clone()),
+            episode_name: self.episode_name.clone(),
+            image: self.image.clone(),
+            runtime_min: self.runtime_min,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::download_card(&wire)?;
+        Ok(Self {
+            name: req(wire.name, "DownloadCard.name")?,
+            episode_name: wire.episode_name,
+            image: wire.image,
+            runtime_min: wire.runtime_min,
+        })
+    }
+}
+
+impl ProtoWire for DownloadView {
+    type Proto = p::DownloadView;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::DownloadView {
+            key: Some(self.key.clone()),
+            title: Some(self.title.to_proto()?),
+            episode: map_opt_ref(self.episode.as_ref(), EpisodeRef::to_proto)?,
+            card: Some(self.card.to_proto()?),
+            state: Some(download_state_out(self.state)?),
+            bytes: self.bytes,
+            total_bytes: self.total_bytes,
+            expires_at_ms: self.expires_at_ms,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::download_view(&wire)?;
+        Ok(Self {
+            key: req(wire.key, "DownloadView.key")?,
+            title: TitleKey::from_proto(req(wire.title, "DownloadView.title")?)?,
+            episode: map_opt(wire.episode, EpisodeRef::from_proto)?,
+            card: DownloadCard::from_proto(req(wire.card, "DownloadView.card")?)?,
+            state: download_state_in(req(wire.state, "DownloadView.state")?)?,
+            bytes: wire.bytes,
+            total_bytes: wire.total_bytes,
+            expires_at_ms: wire.expires_at_ms,
+        })
+    }
+}
+
+impl ProtoWire for DownloadsView {
+    type Proto = p::DownloadsView;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::DownloadsView {
+            items: map_slice(&self.items, DownloadView::to_proto)?,
+            wifi_only: self.wifi_only,
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::downloads_view(&wire)?;
+        Ok(Self {
+            items: map_vec(wire.items, DownloadView::from_proto)?,
+            wifi_only: wire.wifi_only,
+        })
+    }
+}
+
 impl ProtoWire for View {
     type Proto = p::View;
 
@@ -705,6 +850,7 @@ impl ProtoWire for View {
             profiles: map_opt_ref(self.profiles.as_ref(), ProfileList::to_proto)?,
             hello: map_opt_ref(self.hello.as_ref(), Hello::to_proto)?,
             account: map_opt_ref(self.account.as_ref(), AccountStepView::to_proto)?,
+            downloads: map_opt_ref(self.downloads.as_ref(), DownloadsView::to_proto)?,
         })
     }
 
@@ -719,6 +865,7 @@ impl ProtoWire for View {
             profiles: map_opt(wire.profiles, ProfileList::from_proto)?,
             hello: map_opt(wire.hello, Hello::from_proto)?,
             account: map_opt(wire.account, AccountStepView::from_proto)?,
+            downloads: map_opt(wire.downloads, DownloadsView::from_proto)?,
         })
     }
 }

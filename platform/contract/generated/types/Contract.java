@@ -825,6 +825,12 @@ public final class Contract {
             if ("request".equals($tag)) {
                 return ActionRequest.read($json);
             }
+            if ("download".equals($tag)) {
+                return ActionDownload.read($json);
+            }
+            if ("downloads_wifi_only".equals($tag)) {
+                return ActionDownloadsWifiOnly.read($json);
+            }
             return ActionUnknown.read($json);
         }
     }
@@ -1717,6 +1723,116 @@ public final class Contract {
             method.write($out);
             $count = Json.key($out, $count, "path");
             Json.text($out, path);
+            $out.append('}');
+        }
+    }
+
+    /** Something asked of one download. `card` comes with an `add`. */
+    public static final class ActionDownload extends Action {
+        private final DownloadCard card;
+        private final EpisodeRef episode;
+        private final DownloadOp op;
+        private final TitleKey title;
+
+        public ActionDownload(DownloadCard card, EpisodeRef episode, DownloadOp op, TitleKey title) {
+            this.card = card;
+            this.episode = episode;
+            this.op = op;
+            this.title = title;
+        }
+
+        public boolean hasCard() {
+            return card != null;
+        }
+
+        public DownloadCard getCard() {
+            return card == null ? null : card;
+        }
+
+        public boolean hasEpisode() {
+            return episode != null;
+        }
+
+        public EpisodeRef getEpisode() {
+            return episode == null ? null : episode;
+        }
+
+        public DownloadOp getOp() {
+            return op;
+        }
+
+        public TitleKey getTitle() {
+            return title;
+        }
+
+        public static ActionDownload read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"download".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionDownload");
+            }
+            Object $raw0 = Json.at($fields, "card");
+            Object $raw1 = Json.at($fields, "episode");
+            Object $raw2 = Json.need($fields, "op", "Action");
+            Object $raw3 = Json.need($fields, "title", "Action");
+            return new ActionDownload(
+                    $raw0 == null ? null : DownloadCard.read($raw0),
+                    $raw1 == null ? null : EpisodeRef.read($raw1),
+                    DownloadOp.read($raw2),
+                    TitleKey.read($raw3));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "download");
+            if (card != null) {
+                $count = Json.key($out, $count, "card");
+                card.write($out);
+            }
+            if (episode != null) {
+                $count = Json.key($out, $count, "episode");
+                episode.write($out);
+            }
+            $count = Json.key($out, $count, "op");
+            op.write($out);
+            $count = Json.key($out, $count, "title");
+            title.write($out);
+            $out.append('}');
+        }
+    }
+
+    /** Whether downloads move over Wi-Fi alone. True until the viewer says otherwise. */
+    public static final class ActionDownloadsWifiOnly extends Action {
+        private final boolean on;
+
+        public ActionDownloadsWifiOnly(boolean on) {
+            this.on = on;
+        }
+
+        public boolean getOn() {
+            return on;
+        }
+
+        public static ActionDownloadsWifiOnly read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"downloads_wifi_only".equals(Json.asText(Json.need($fields, "action", "Action")))) {
+                throw new IllegalArgumentException("not a ActionDownloadsWifiOnly");
+            }
+            Object $raw0 = Json.need($fields, "on", "Action");
+            return new ActionDownloadsWifiOnly(
+                    Json.asBool($raw0));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "action");
+            Json.text($out, "downloads_wifi_only");
+            $count = Json.key($out, $count, "on");
+            $out.append(on);
             $out.append('}');
         }
     }
@@ -6170,6 +6286,129 @@ public final class Contract {
         }
     }
 
+    /** Ask for a title or an episode to keep on this device. The answer is a `DownloadGrant`. */
+    public static final class DownloadAsk implements Wire {
+        private final EpisodeRef episode;
+        private final TitleKey title;
+
+        public DownloadAsk(EpisodeRef episode, TitleKey title) {
+            this.episode = episode;
+            this.title = title;
+        }
+
+        public boolean hasEpisode() {
+            return episode != null;
+        }
+
+        public EpisodeRef getEpisode() {
+            return episode == null ? null : episode;
+        }
+
+        public TitleKey getTitle() {
+            return title;
+        }
+
+        public static DownloadAsk read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "episode");
+            Object $raw1 = Json.need($fields, "title", "DownloadAsk");
+            return new DownloadAsk(
+                    $raw0 == null ? null : EpisodeRef.read($raw0),
+                    TitleKey.read($raw1));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (episode != null) {
+                $count = Json.key($out, $count, "episode");
+                episode.write($out);
+            }
+            $count = Json.key($out, $count, "title");
+            title.write($out);
+            $out.append('}');
+        }
+    }
+
+    /** What a page already shows of a title, kept with its download so the list can be drawn with no connection. */
+    public static final class DownloadCard implements Wire {
+        private final String episodeName;
+        private final String image;
+        private final String name;
+        private final Long runtimeMin;
+
+        public DownloadCard(String episodeName, String image, String name, Long runtimeMin) {
+            this.episodeName = episodeName;
+            this.image = image;
+            this.name = name;
+            this.runtimeMin = runtimeMin;
+        }
+
+        public boolean hasEpisodeName() {
+            return episodeName != null;
+        }
+
+        public String getEpisodeName() {
+            return episodeName == null ? "" : episodeName;
+        }
+
+        /** A picture's address on the server. */
+        public boolean hasImage() {
+            return image != null;
+        }
+
+        public String getImage() {
+            return image == null ? "" : image;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public boolean hasRuntimeMin() {
+            return runtimeMin != null;
+        }
+
+        public long getRuntimeMin() {
+            return runtimeMin == null ? 0L : runtimeMin;
+        }
+
+        public static DownloadCard read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "episode_name");
+            Object $raw1 = Json.at($fields, "image");
+            Object $raw2 = Json.need($fields, "name", "DownloadCard");
+            Object $raw3 = Json.at($fields, "runtime_min");
+            return new DownloadCard(
+                    $raw0 == null ? null : Json.asText($raw0),
+                    $raw1 == null ? null : Json.asText($raw1),
+                    Json.asText($raw2),
+                    $raw3 == null ? null : Long.valueOf(Json.asLong($raw3)));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (episodeName != null) {
+                $count = Json.key($out, $count, "episode_name");
+                Json.text($out, episodeName);
+            }
+            if (image != null) {
+                $count = Json.key($out, $count, "image");
+                Json.text($out, image);
+            }
+            $count = Json.key($out, $count, "name");
+            Json.text($out, name);
+            if (runtimeMin != null) {
+                $count = Json.key($out, $count, "runtime_min");
+                $out.append(runtimeMin);
+            }
+            $out.append('}');
+        }
+    }
+
     /** Exact, profile-bound authorization for one direct media asset. */
     public static final class DownloadGrant implements Wire {
         private final EpisodeRef episode;
@@ -6292,6 +6531,318 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "attempt_id");
             Json.text($out, attemptId);
+            $out.append('}');
+        }
+    }
+
+    /** `/v1/titles/{kind}/{id}/download`. For a series it holds for each episode. */
+    public static final class DownloadOffer implements Wire {
+        private final Long totalBytes;
+
+        public DownloadOffer(Long totalBytes) {
+            this.totalBytes = totalBytes;
+        }
+
+        /** Absent when this title cannot be downloaded, so no button is drawn. */
+        public boolean hasTotalBytes() {
+            return totalBytes != null;
+        }
+
+        public long getTotalBytes() {
+            return totalBytes == null ? 0L : totalBytes;
+        }
+
+        public static DownloadOffer read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "total_bytes");
+            return new DownloadOffer(
+                    $raw0 == null ? null : Long.valueOf(Json.asLong($raw0)));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (totalBytes != null) {
+                $count = Json.key($out, $count, "total_bytes");
+                $out.append(totalBytes);
+            }
+            $out.append('}');
+        }
+    }
+
+    /** What a viewer asks of a download. An add asks again after it failed or ran out. */
+    public static final class DownloadOp implements Wire {
+        public static final DownloadOp ADD = new DownloadOp("add");
+        public static final DownloadOp PAUSE = new DownloadOp("pause");
+        public static final DownloadOp RESUME = new DownloadOp("resume");
+        public static final DownloadOp REMOVE = new DownloadOp("remove");
+
+        private final String value;
+
+        public DownloadOp(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static DownloadOp read(Object $json) {
+            return new DownloadOp(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof DownloadOp && (((DownloadOp) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
+    /** Where a download stands, as a screen draws it. */
+    public static final class DownloadState implements Wire {
+        public static final DownloadState QUEUED = new DownloadState("queued");
+        public static final DownloadState RUNNING = new DownloadState("running");
+        public static final DownloadState PAUSED = new DownloadState("paused");
+        public static final DownloadState WAITING_WIFI = new DownloadState("waiting_wifi");
+        public static final DownloadState WAITING_CONNECTION = new DownloadState("waiting_connection");
+        public static final DownloadState FAILED = new DownloadState("failed");
+        public static final DownloadState DONE = new DownloadState("done");
+        public static final DownloadState EXPIRED = new DownloadState("expired");
+        public static final DownloadState NO_ROOM = new DownloadState("no_room");
+
+        private final String value;
+
+        public DownloadState(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static DownloadState read(Object $json) {
+            return new DownloadState(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof DownloadState && (((DownloadState) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
+    /** One download of the profile in use. */
+    public static final class DownloadView implements Wire {
+        private final Long bytes;
+        private final DownloadCard card;
+        private final EpisodeRef episode;
+        private final Long expiresAtMs;
+        private final String key;
+        private final DownloadState state;
+        private final TitleKey title;
+        private final Long totalBytes;
+
+        public DownloadView(Long bytes, DownloadCard card, EpisodeRef episode, Long expiresAtMs, String key, DownloadState state, TitleKey title, Long totalBytes) {
+            this.bytes = bytes;
+            this.card = card;
+            this.episode = episode;
+            this.expiresAtMs = expiresAtMs;
+            this.key = key;
+            this.state = state;
+            this.title = title;
+            this.totalBytes = totalBytes;
+        }
+
+        public boolean hasBytes() {
+            return bytes != null;
+        }
+
+        public long getBytes() {
+            return bytes == null ? 0L : bytes;
+        }
+
+        public DownloadCard getCard() {
+            return card;
+        }
+
+        public boolean hasEpisode() {
+            return episode != null;
+        }
+
+        public EpisodeRef getEpisode() {
+            return episode == null ? null : episode;
+        }
+
+        public boolean hasExpiresAtMs() {
+            return expiresAtMs != null;
+        }
+
+        public long getExpiresAtMs() {
+            return expiresAtMs == null ? 0L : expiresAtMs;
+        }
+
+        /** Names its file at the host, and nothing else. */
+        public String getKey() {
+            return key;
+        }
+
+        public DownloadState getState() {
+            return state;
+        }
+
+        public TitleKey getTitle() {
+            return title;
+        }
+
+        /** Absent until the server has said how large it is. */
+        public boolean hasTotalBytes() {
+            return totalBytes != null;
+        }
+
+        public long getTotalBytes() {
+            return totalBytes == null ? 0L : totalBytes;
+        }
+
+        public static DownloadView read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "bytes");
+            Object $raw1 = Json.need($fields, "card", "DownloadView");
+            Object $raw2 = Json.at($fields, "episode");
+            Object $raw3 = Json.at($fields, "expires_at_ms");
+            Object $raw4 = Json.need($fields, "key", "DownloadView");
+            Object $raw5 = Json.need($fields, "state", "DownloadView");
+            Object $raw6 = Json.need($fields, "title", "DownloadView");
+            Object $raw7 = Json.at($fields, "total_bytes");
+            return new DownloadView(
+                    $raw0 == null ? null : Long.valueOf(Json.asLong($raw0)),
+                    DownloadCard.read($raw1),
+                    $raw2 == null ? null : EpisodeRef.read($raw2),
+                    $raw3 == null ? null : Long.valueOf(Json.asLong($raw3)),
+                    Json.asText($raw4),
+                    DownloadState.read($raw5),
+                    TitleKey.read($raw6),
+                    $raw7 == null ? null : Long.valueOf(Json.asLong($raw7)));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (bytes != null) {
+                $count = Json.key($out, $count, "bytes");
+                $out.append(bytes);
+            }
+            $count = Json.key($out, $count, "card");
+            card.write($out);
+            if (episode != null) {
+                $count = Json.key($out, $count, "episode");
+                episode.write($out);
+            }
+            if (expiresAtMs != null) {
+                $count = Json.key($out, $count, "expires_at_ms");
+                $out.append(expiresAtMs);
+            }
+            $count = Json.key($out, $count, "key");
+            Json.text($out, key);
+            $count = Json.key($out, $count, "state");
+            state.write($out);
+            $count = Json.key($out, $count, "title");
+            title.write($out);
+            if (totalBytes != null) {
+                $count = Json.key($out, $count, "total_bytes");
+                $out.append(totalBytes);
+            }
+            $out.append('}');
+        }
+    }
+
+    /** The downloads of the profile in use, in the order they were asked for. */
+    public static final class DownloadsView implements Wire {
+        private final List<DownloadView> items;
+        private final Boolean wifiOnly;
+
+        public DownloadsView(List<DownloadView> items, Boolean wifiOnly) {
+            this.items = items;
+            this.wifiOnly = wifiOnly;
+        }
+
+        public List<DownloadView> getItemsList() {
+            return items == null ? Collections.<DownloadView>emptyList() : items;
+        }
+
+        public int getItemsCount() {
+            return items == null ? 0 : items.size();
+        }
+
+        public DownloadView getItems(int $index) {
+            return items.get($index);
+        }
+
+        public boolean hasWifiOnly() {
+            return wifiOnly != null;
+        }
+
+        public boolean getWifiOnly() {
+            return wifiOnly != null && wifiOnly;
+        }
+
+        public static DownloadsView read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.at($fields, "items");
+            Object $raw1 = Json.at($fields, "wifi_only");
+            return new DownloadsView(
+                    $raw0 == null ? null : Json.list($raw0, $x0 -> DownloadView.read($x0)),
+                    $raw1 == null ? null : Boolean.valueOf(Json.asBool($raw1)));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            if (items != null) {
+                $count = Json.key($out, $count, "items");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < items.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    items.get($i0).write($out);
+                }
+                $out.append(']');
+            }
+            if (wifiOnly != null) {
+                $count = Json.key($out, $count, "wifi_only");
+                $out.append(wifiOnly);
+            }
             $out.append('}');
         }
     }
@@ -7061,6 +7612,9 @@ public final class Contract {
             if ("log".equals($tag)) {
                 return EffectLog.read($json);
             }
+            if ("transfer".equals($tag)) {
+                return EffectTransfer.read($json);
+            }
             return EffectUnknown.read($json);
         }
     }
@@ -7636,6 +8190,78 @@ public final class Contract {
         }
     }
 
+    /** Move a file to this device. The host checks the size and the digest before it says done, and keeps the file until it is told to remove it. */
+    public static final class EffectTransfer extends Effect {
+        private final String id;
+        private final TransferFile file;
+        private final String key;
+        private final TransferOp op;
+
+        public EffectTransfer(String id, TransferFile file, String key, TransferOp op) {
+            this.id = id;
+            this.file = file;
+            this.key = key;
+            this.op = op;
+        }
+
+        @Override
+        public String getId() {
+            return id;
+        }
+
+        /** With a start. */
+        public boolean hasFile() {
+            return file != null;
+        }
+
+        public TransferFile getFile() {
+            return file == null ? null : file;
+        }
+
+        public String getKey() {
+            return key;
+        }
+
+        public TransferOp getOp() {
+            return op;
+        }
+
+        public static EffectTransfer read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"transfer".equals(Json.asText(Json.need($fields, "kind", "Effect")))) {
+                throw new IllegalArgumentException("not a EffectTransfer");
+            }
+            Object $raw0 = Json.need($fields, "id", "Effect");
+            Object $raw1 = Json.at($fields, "file");
+            Object $raw2 = Json.need($fields, "key", "Effect");
+            Object $raw3 = Json.need($fields, "op", "Effect");
+            return new EffectTransfer(
+                    Json.asText($raw0),
+                    $raw1 == null ? null : TransferFile.read($raw1),
+                    Json.asText($raw2),
+                    TransferOp.read($raw3));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "kind");
+            Json.text($out, "transfer");
+            $count = Json.key($out, $count, "id");
+            Json.text($out, id);
+            if (file != null) {
+                $count = Json.key($out, $count, "file");
+                file.write($out);
+            }
+            $count = Json.key($out, $count, "key");
+            Json.text($out, key);
+            $count = Json.key($out, $count, "op");
+            op.write($out);
+            $out.append('}');
+        }
+    }
+
     /** A tag this build does not know. */
     public static final class EffectUnknown extends Effect {
         private final String tag;
@@ -8142,6 +8768,9 @@ public final class Contract {
             }
             if ("driver".equals($tag)) {
                 return EventDriver.read($json);
+            }
+            if ("transfer".equals($tag)) {
+                return EventTransfer.read($json);
             }
             return EventUnknown.read($json);
         }
@@ -8985,6 +9614,85 @@ public final class Contract {
             event.write($out);
             $count = Json.key($out, $count, "generation");
             $out.append(generation);
+            $out.append('}');
+        }
+    }
+
+    /** How a file of `EffectBody::Transfer` is doing. About one a second while bytes move, and one for each file the host holds when it starts. */
+    public static final class EventTransfer extends Event {
+        private final String id;
+        private final Long bytes;
+        private final String key;
+        private final TransferState state;
+
+        public EventTransfer(String id, Long bytes, String key, TransferState state) {
+            this.id = id;
+            this.bytes = bytes;
+            this.key = key;
+            this.state = state;
+        }
+
+        @Override
+        public boolean hasId() {
+            return id != null;
+        }
+
+        @Override
+        public String getId() {
+            return id == null ? "" : id;
+        }
+
+        /** Bytes on the device. */
+        public boolean hasBytes() {
+            return bytes != null;
+        }
+
+        public long getBytes() {
+            return bytes == null ? 0L : bytes;
+        }
+
+        public String getKey() {
+            return key;
+        }
+
+        public TransferState getState() {
+            return state;
+        }
+
+        public static EventTransfer read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            if (!"transfer".equals(Json.asText(Json.need($fields, "type", "Event")))) {
+                throw new IllegalArgumentException("not a EventTransfer");
+            }
+            Object $raw0 = Json.at($fields, "id");
+            Object $raw1 = Json.at($fields, "bytes");
+            Object $raw2 = Json.need($fields, "key", "Event");
+            Object $raw3 = Json.need($fields, "state", "Event");
+            return new EventTransfer(
+                    $raw0 == null ? null : Json.asText($raw0),
+                    $raw1 == null ? null : Long.valueOf(Json.asLong($raw1)),
+                    Json.asText($raw2),
+                    TransferState.read($raw3));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "type");
+            Json.text($out, "transfer");
+            if (id != null) {
+                $count = Json.key($out, $count, "id");
+                Json.text($out, id);
+            }
+            if (bytes != null) {
+                $count = Json.key($out, $count, "bytes");
+                $out.append(bytes);
+            }
+            $count = Json.key($out, $count, "key");
+            Json.text($out, key);
+            $count = Json.key($out, $count, "state");
+            state.write($out);
             $out.append('}');
         }
     }
@@ -11493,16 +12201,27 @@ public final class Contract {
     /** Asks `core_open` for the offline layer, as `CoreConfig.layer`. */
     public static final class LayerConfig implements Wire {
         private final String bootId;
+        private final Boolean downloadsOnly;
         private final long storageBytes;
 
-        public LayerConfig(String bootId, long storageBytes) {
+        public LayerConfig(String bootId, Boolean downloadsOnly, long storageBytes) {
             this.bootId = bootId;
+            this.downloadsOnly = downloadsOnly;
             this.storageBytes = storageBytes;
         }
 
         /** Names this boot. It changes when monotonic time restarts. */
         public String getBootId() {
             return bootId;
+        }
+
+        /** True keeps the list of downloads and nothing else: pages and commands go through as they would with no layer. */
+        public boolean hasDownloadsOnly() {
+            return downloadsOnly != null;
+        }
+
+        public boolean getDownloadsOnly() {
+            return downloadsOnly != null && downloadsOnly;
         }
 
         /** The byte cap from the capability card. 0 means nothing is kept across a restart. */
@@ -11513,10 +12232,12 @@ public final class Contract {
         public static LayerConfig read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.need($fields, "boot_id", "LayerConfig");
-            Object $raw1 = Json.need($fields, "storage_bytes", "LayerConfig");
+            Object $raw1 = Json.at($fields, "downloads_only");
+            Object $raw2 = Json.need($fields, "storage_bytes", "LayerConfig");
             return new LayerConfig(
                     Json.asText($raw0),
-                    Json.asLong($raw1));
+                    $raw1 == null ? null : Boolean.valueOf(Json.asBool($raw1)),
+                    Json.asLong($raw2));
         }
 
         @Override
@@ -11525,6 +12246,10 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "boot_id");
             Json.text($out, bootId);
+            if (downloadsOnly != null) {
+                $count = Json.key($out, $count, "downloads_only");
+                $out.append(downloadsOnly);
+            }
             $count = Json.key($out, $count, "storage_bytes");
             $out.append(storageBytes);
             $out.append('}');
@@ -17077,6 +17802,170 @@ public final class Contract {
         }
     }
 
+    /** A file to fetch, from its grant. */
+    public static final class TransferFile implements Wire {
+        private final long expiresAtMs;
+        private final String sha256;
+        private final long totalBytes;
+        private final String url;
+        private final Boolean wifiOnly;
+
+        public TransferFile(long expiresAtMs, String sha256, long totalBytes, String url, Boolean wifiOnly) {
+            this.expiresAtMs = expiresAtMs;
+            this.sha256 = sha256;
+            this.totalBytes = totalBytes;
+            this.url = url;
+            this.wifiOnly = wifiOnly;
+        }
+
+        /** Wall time, ms since 1970, after which the file may not be played. */
+        public long getExpiresAtMs() {
+            return expiresAtMs;
+        }
+
+        /** SHA-256 digest as 64 lowercase hexadecimal characters. */
+        public String getSha256() {
+            return sha256;
+        }
+
+        public long getTotalBytes() {
+            return totalBytes;
+        }
+
+        public String getUrl() {
+            return url;
+        }
+
+        public boolean hasWifiOnly() {
+            return wifiOnly != null;
+        }
+
+        public boolean getWifiOnly() {
+            return wifiOnly != null && wifiOnly;
+        }
+
+        public static TransferFile read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.need($fields, "expires_at_ms", "TransferFile");
+            Object $raw1 = Json.need($fields, "sha256", "TransferFile");
+            Object $raw2 = Json.need($fields, "total_bytes", "TransferFile");
+            Object $raw3 = Json.need($fields, "url", "TransferFile");
+            Object $raw4 = Json.at($fields, "wifi_only");
+            return new TransferFile(
+                    Json.asLong($raw0),
+                    Json.asText($raw1),
+                    Json.asLong($raw2),
+                    Json.asText($raw3),
+                    $raw4 == null ? null : Boolean.valueOf(Json.asBool($raw4)));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "expires_at_ms");
+            $out.append(expiresAtMs);
+            $count = Json.key($out, $count, "sha256");
+            Json.text($out, sha256);
+            $count = Json.key($out, $count, "total_bytes");
+            $out.append(totalBytes);
+            $count = Json.key($out, $count, "url");
+            Json.text($out, url);
+            if (wifiOnly != null) {
+                $count = Json.key($out, $count, "wifi_only");
+                $out.append(wifiOnly);
+            }
+            $out.append('}');
+        }
+    }
+
+    /** Transfer operations for the host. Files are fetched one after another, in the order their starts came. A start for a file that is whole takes its new end date and answers done. A pause keeps what has arrived. */
+    public static final class TransferOp implements Wire {
+        public static final TransferOp START = new TransferOp("start");
+        public static final TransferOp PAUSE = new TransferOp("pause");
+        public static final TransferOp REMOVE = new TransferOp("remove");
+
+        private final String value;
+
+        public TransferOp(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static TransferOp read(Object $json) {
+            return new TransferOp(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof TransferOp && (((TransferOp) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
+    /** What the host says of one transfer. */
+    public static final class TransferState implements Wire {
+        public static final TransferState RUNNING = new TransferState("running");
+        public static final TransferState WAITING_WIFI = new TransferState("waiting_wifi");
+        public static final TransferState WAITING_CONNECTION = new TransferState("waiting_connection");
+        public static final TransferState DONE = new TransferState("done");
+        public static final TransferState NO_ROOM = new TransferState("no_room");
+        public static final TransferState FAILED = new TransferState("failed");
+        public static final TransferState STALE = new TransferState("stale");
+        public static final TransferState GONE = new TransferState("gone");
+
+        private final String value;
+
+        public TransferState(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+
+        public static TransferState read(Object $json) {
+            return new TransferState(Json.asText($json));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            Json.text($out, value);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof TransferState && (((TransferState) other).value).equals(value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
     /** The wire dates a server answers. Never compared for equality. */
     public static final class VersionRange implements Wire {
         private final WireDate max;
@@ -17120,6 +18009,7 @@ public final class Contract {
     public static final class View implements Wire {
         private final AccountStepView account;
         private final DeviceSignInView deviceSignIn;
+        private final DownloadsView downloads;
         private final GateView gate;
         private final Hello hello;
         private final PlayView play;
@@ -17127,9 +18017,10 @@ public final class Contract {
         private final RouteTarget route;
         private final SessionView session;
 
-        public View(AccountStepView account, DeviceSignInView deviceSignIn, GateView gate, Hello hello, PlayView play, ProfileList profiles, RouteTarget route, SessionView session) {
+        public View(AccountStepView account, DeviceSignInView deviceSignIn, DownloadsView downloads, GateView gate, Hello hello, PlayView play, ProfileList profiles, RouteTarget route, SessionView session) {
             this.account = account;
             this.deviceSignIn = deviceSignIn;
+            this.downloads = downloads;
             this.gate = gate;
             this.hello = hello;
             this.play = play;
@@ -17152,6 +18043,14 @@ public final class Contract {
 
         public DeviceSignInView getDeviceSignIn() {
             return deviceSignIn == null ? null : deviceSignIn;
+        }
+
+        public boolean hasDownloads() {
+            return downloads != null;
+        }
+
+        public DownloadsView getDownloads() {
+            return downloads == null ? null : downloads;
         }
 
         public boolean hasGate() {
@@ -17208,21 +18107,23 @@ public final class Contract {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.at($fields, "account");
             Object $raw1 = Json.at($fields, "device_sign_in");
-            Object $raw2 = Json.at($fields, "gate");
-            Object $raw3 = Json.at($fields, "hello");
-            Object $raw4 = Json.at($fields, "play");
-            Object $raw5 = Json.at($fields, "profiles");
-            Object $raw6 = Json.at($fields, "route");
-            Object $raw7 = Json.at($fields, "session");
+            Object $raw2 = Json.at($fields, "downloads");
+            Object $raw3 = Json.at($fields, "gate");
+            Object $raw4 = Json.at($fields, "hello");
+            Object $raw5 = Json.at($fields, "play");
+            Object $raw6 = Json.at($fields, "profiles");
+            Object $raw7 = Json.at($fields, "route");
+            Object $raw8 = Json.at($fields, "session");
             return new View(
                     $raw0 == null ? null : AccountStepView.read($raw0),
                     $raw1 == null ? null : DeviceSignInView.read($raw1),
-                    $raw2 == null ? null : GateView.read($raw2),
-                    $raw3 == null ? null : Hello.read($raw3),
-                    $raw4 == null ? null : PlayView.read($raw4),
-                    $raw5 == null ? null : ProfileList.read($raw5),
-                    $raw6 == null ? null : RouteTarget.read($raw6),
-                    $raw7 == null ? null : SessionView.read($raw7));
+                    $raw2 == null ? null : DownloadsView.read($raw2),
+                    $raw3 == null ? null : GateView.read($raw3),
+                    $raw4 == null ? null : Hello.read($raw4),
+                    $raw5 == null ? null : PlayView.read($raw5),
+                    $raw6 == null ? null : ProfileList.read($raw6),
+                    $raw7 == null ? null : RouteTarget.read($raw7),
+                    $raw8 == null ? null : SessionView.read($raw8));
         }
 
         @Override
@@ -17236,6 +18137,10 @@ public final class Contract {
             if (deviceSignIn != null) {
                 $count = Json.key($out, $count, "device_sign_in");
                 deviceSignIn.write($out);
+            }
+            if (downloads != null) {
+                $count = Json.key($out, $count, "downloads");
+                downloads.write($out);
             }
             if (gate != null) {
                 $count = Json.key($out, $count, "gate");

@@ -10,6 +10,12 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct Colors {
     pub background: String,
+    /// The ground of the phone and tablet apps. The site, the computers and the televisions keep
+    /// `background`; this and the three under it are read by the apps and are not in the site's CSS.
+    pub background_phone: String,
+    pub bar_phone: String,
+    pub bar_chosen_phone: String,
+    pub sheet_phone: String,
     pub surface: String,
     pub raised: String,
     pub text: String,
@@ -100,13 +106,17 @@ fn command_ok(text: &str) -> bool {
 ///
 /// `one_key_of_this_table_is_every_key_of_the_struct` holds this list and the types above together:
 /// a key added or dropped there and not here fails it.
-const KEYS: [(&str, bool); 26] = [
+const KEYS: [(&str, bool); 30] = [
     ("name", true),
     ("command", true),
     ("domain", false),
     ("support_email", false),
     ("assets", true),
     ("colors.background", true),
+    ("colors.background_phone", true),
+    ("colors.bar_phone", true),
+    ("colors.bar_chosen_phone", true),
+    ("colors.sheet_phone", true),
     ("colors.surface", true),
     ("colors.raised", true),
     ("colors.text", true),
@@ -288,6 +298,10 @@ impl Brand {
         let colors = &self.colors;
         for (name, value) in [
             ("background", &colors.background),
+            ("background_phone", &colors.background_phone),
+            ("bar_phone", &colors.bar_phone),
+            ("bar_chosen_phone", &colors.bar_chosen_phone),
+            ("sheet_phone", &colors.sheet_phone),
             ("surface", &colors.surface),
             ("raised", &colors.raised),
             ("text", &colors.text),

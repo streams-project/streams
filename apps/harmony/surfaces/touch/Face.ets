@@ -11,7 +11,8 @@ import { Profile } from '../../contract/contract';
 import { Pictures } from '../../ports/Ports';
 import { Art } from './Pictures';
 import { SKIP_ALL } from './Heard';
-import { ACCENT, CORNER_CARD, INK, JOIN, round } from './Theme';
+import { FACE_RING, FACE_WHOLE } from './Sizes';
+import { ACCENT, CORNER_CARD, INK, JOIN } from './Theme';
 
 @ComponentV2
 export struct Face {
@@ -23,6 +24,10 @@ export struct Face {
   /** The first letter's size when there is no picture. */
   @Param letterType: number = 0;
   @Param says: string = '';
+  /** The place on the bar the viewer is at wears a line round its face. */
+  @Param chosen: boolean = false;
+  /** Optional explicit corner radius override (e.g. Mine header 32x32 avatar with corner 8). */
+  @Param cornerOverride: number = -1;
 
   build() {
     Stack() {
@@ -45,10 +50,19 @@ export struct Face {
     .height(this.box)
     // A kid's profile wears the brand's join colour, everyone else's the accent. `Face.kt:36`.
     .backgroundColor(this.person !== null && this.person.kids ? JOIN : ACCENT)
-    .borderRadius(round(CORNER_CARD, this.box))
+    .borderRadius(this.corner())
     .clip(true)
+    .outline({ width: this.chosen ? FACE_RING : 0, color: INK, radius: this.corner() })
     .accessibilityLevel(this.says.length === 0 ? SKIP_ALL : 'auto')
     .accessibilityText(this.says)
+  }
+
+  /** The brand's card corner, and on a small face the same share of it as of a 56 one. */
+  private corner(): number {
+    if (this.cornerOverride >= 0) {
+      return this.cornerOverride;
+    }
+    return this.box < FACE_WHOLE ? CORNER_CARD * this.box / FACE_WHOLE : CORNER_CARD;
   }
 
   /** `Face.kt:35`: an avatar is only a picture when it is an address. */

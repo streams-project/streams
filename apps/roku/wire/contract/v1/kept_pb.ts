@@ -11,13 +11,15 @@ import { fileDesc, messageDesc } from "../../runtime/codegenv1/index.js";
 import { file_contract_constraints_v1_constraints } from "../constraints/v1/constraints_pb";
 import type { CommandOp } from "./command_pb";
 import { file_contract_v1_command } from "./command_pb";
+import type { DownloadView } from "./core_pb";
+import { file_contract_v1_core } from "./core_pb";
 import type { Message } from "../../runtime/index.js";
 
 /**
  * Describes the file contract/v1/kept.proto.
  */
 export const file_contract_v1_kept: GenFile = /*@__PURE__*/
-  fileDesc("ChZjb250cmFjdC92MS9rZXB0LnByb3RvEgtjb250cmFjdC52MSLlAQoLS2VwdFNlc3Npb24SIgoNcmVmcmVzaF90b2tlbhgBIAEoCUIGirUYAggBSACIAQESHAoHdXNlcl9pZBgCIAEoCUIGirUYAggBSAGIAQESGgoFZW1haWwYAyABKAlCBoq1GAIIAUgCiAEBEhQKB3Byb2ZpbGUYBCABKAlIA4gBARIMCgRraWRzGAUgASgIEhQKB3NlZW5fbXMYBiABKARIBIgBAUIQCg5fcmVmcmVzaF90b2tlbkIKCghfdXNlcl9pZEIICgZfZW1haWxCCgoIX3Byb2ZpbGVCCgoIX3NlZW5fbXMiyAIKCUtlcHRFbnRyeRIeCglzdG9yZV9rZXkYASABKAlCBoq1GAIIAUgAiAEBEhIKBXNjb3BlGAIgASgJSAGIAQESGwoGdHRsX21zGAMgASgEQgaKtRgCCAFIAogBARIgCgtzdG9yZWRfbW9ubxgEIAEoBEIGirUYAggBSAOIAQESGQoEYm9vdBgFIAEoCUIGirUYAggBSASIAQESEQoEZXRhZxgGIAEoCUgFiAEBEhoKBWJ5dGVzGAcgASgEQgaKtRgCCAFIBogBARIYCgNzZXEYCCABKARCBoq1GAIIAUgHiAEBEg0KBXN0YWxlGAkgASgIQgwKCl9zdG9yZV9rZXlCCAoGX3Njb3BlQgkKB190dGxfbXNCDgoMX3N0b3JlZF9tb25vQgcKBV9ib290QgcKBV9ldGFnQggKBl9ieXRlc0IGCgRfc2VxIv0BCglLZXB0SW5kZXgSNAoHZW50cmllcxgBIAMoCzIjLmNvbnRyYWN0LnYxLktlcHRJbmRleC5FbnRyaWVzRW50cnkSNAoHY3Vyc29ycxgCIAMoCzIjLmNvbnRyYWN0LnYxLktlcHRJbmRleC5DdXJzb3JzRW50cnkSDAoEbmV4dBgDIAEoBBpGCgxFbnRyaWVzRW50cnkSCwoDa2V5GAEgASgJEiUKBXZhbHVlGAIgASgLMhYuY29udHJhY3QudjEuS2VwdEVudHJ5OgI4ARouCgxDdXJzb3JzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLHAQoLS2VwdENvbW1hbmQSGAoDc2VxGAEgASgEQgaKtRgCCAFIAIgBARISCgVzY29wZRgCIAEoCUgBiAEBEioKAm9wGAMgASgLMhYuY29udHJhY3QudjEuQ29tbWFuZE9wQgaKtRgCCAESHAoHbW9ub19tcxgEIAEoBEIGirUYAggBSAKIAQESGQoEYm9vdBgFIAEoCUIGirUYAggBSAOIAQFCBgoEX3NlcUIICgZfc2NvcGVCCgoIX21vbm9fbXNCBwoFX2Jvb3RCBVABugIAYgZwcm90bzM", [file_contract_constraints_v1_constraints, file_contract_v1_command]);
+  fileDesc("ChZjb250cmFjdC92MS9rZXB0LnByb3RvEgtjb250cmFjdC52MSLlAQoLS2VwdFNlc3Npb24SIgoNcmVmcmVzaF90b2tlbhgBIAEoCUIGirUYAggBSACIAQESHAoHdXNlcl9pZBgCIAEoCUIGirUYAggBSAGIAQESGgoFZW1haWwYAyABKAlCBoq1GAIIAUgCiAEBEhQKB3Byb2ZpbGUYBCABKAlIA4gBARIMCgRraWRzGAUgASgIEhQKB3NlZW5fbXMYBiABKARIBIgBAUIQCg5fcmVmcmVzaF90b2tlbkIKCghfdXNlcl9pZEIICgZfZW1haWxCCgoIX3Byb2ZpbGVCCgoIX3NlZW5fbXMiyAIKCUtlcHRFbnRyeRIeCglzdG9yZV9rZXkYASABKAlCBoq1GAIIAUgAiAEBEhIKBXNjb3BlGAIgASgJSAGIAQESGwoGdHRsX21zGAMgASgEQgaKtRgCCAFIAogBARIgCgtzdG9yZWRfbW9ubxgEIAEoBEIGirUYAggBSAOIAQESGQoEYm9vdBgFIAEoCUIGirUYAggBSASIAQESEQoEZXRhZxgGIAEoCUgFiAEBEhoKBWJ5dGVzGAcgASgEQgaKtRgCCAFIBogBARIYCgNzZXEYCCABKARCBoq1GAIIAUgHiAEBEg0KBXN0YWxlGAkgASgIQgwKCl9zdG9yZV9rZXlCCAoGX3Njb3BlQgkKB190dGxfbXNCDgoMX3N0b3JlZF9tb25vQgcKBV9ib290QgcKBV9ldGFnQggKBl9ieXRlc0IGCgRfc2VxIv0BCglLZXB0SW5kZXgSNAoHZW50cmllcxgBIAMoCzIjLmNvbnRyYWN0LnYxLktlcHRJbmRleC5FbnRyaWVzRW50cnkSNAoHY3Vyc29ycxgCIAMoCzIjLmNvbnRyYWN0LnYxLktlcHRJbmRleC5DdXJzb3JzRW50cnkSDAoEbmV4dBgDIAEoBBpGCgxFbnRyaWVzRW50cnkSCwoDa2V5GAEgASgJEiUKBXZhbHVlGAIgASgLMhYuY29udHJhY3QudjEuS2VwdEVudHJ5OgI4ARouCgxDdXJzb3JzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLHAQoLS2VwdENvbW1hbmQSGAoDc2VxGAEgASgEQgaKtRgCCAFIAIgBARISCgVzY29wZRgCIAEoCUgBiAEBEioKAm9wGAMgASgLMhYuY29udHJhY3QudjEuQ29tbWFuZE9wQgaKtRgCCAESHAoHbW9ub19tcxgEIAEoBEIGirUYAggBSAKIAQESGQoEYm9vdBgFIAEoCUIGirUYAggBSAOIAQFCBgoEX3NlcUIICgZfc2NvcGVCCgoIX21vbm9fbXNCBwoFX2Jvb3QihQEKDEtlcHREb3dubG9hZBIaCgVzY29wZRgBIAEoCUIGirUYAggBSACIAQESLwoEaXRlbRgCIAEoCzIZLmNvbnRyYWN0LnYxLkRvd25sb2FkVmlld0IGirUYAggBEhMKBnNoYTI1NhgDIAEoCUgBiAEBQggKBl9zY29wZUIJCgdfc2hhMjU2Ik4KDUtlcHREb3dubG9hZHMSKAoFaXRlbXMYASADKAsyGS5jb250cmFjdC52MS5LZXB0RG93bmxvYWQSEwoLYW55X25ldHdvcmsYAiABKAhCBVABugIAYgZwcm90bzM", [file_contract_constraints_v1_constraints, file_contract_v1_command, file_contract_v1_core]);
 
 /**
  * What survives a restart of a session. Only the refresh token: the access
@@ -197,4 +199,59 @@ export type KeptCommand = Message<"contract.v1.KeptCommand"> & {
  */
 export const KeptCommandSchema: GenMessage<KeptCommand> = /*@__PURE__*/
   messageDesc(file_contract_v1_kept, 3);
+
+/**
+ * One download, of any profile that signed in here.
+ *
+ * @generated from message contract.v1.KeptDownload
+ */
+export type KeptDownload = Message<"contract.v1.KeptDownload"> & {
+  /**
+   * @generated from field: optional string scope = 1;
+   */
+  scope?: string;
+
+  /**
+   * @generated from field: contract.v1.DownloadView item = 2;
+   */
+  item?: DownloadView;
+
+  /**
+   * @generated from field: optional string sha256 = 3;
+   */
+  sha256?: string;
+};
+
+/**
+ * Describes the message contract.v1.KeptDownload.
+ * Use `create(KeptDownloadSchema)` to create a new message.
+ */
+export const KeptDownloadSchema: GenMessage<KeptDownload> = /*@__PURE__*/
+  messageDesc(file_contract_v1_kept, 4);
+
+/**
+ * Every download on this device.
+ *
+ * @generated from message contract.v1.KeptDownloads
+ */
+export type KeptDownloads = Message<"contract.v1.KeptDownloads"> & {
+  /**
+   * @generated from field: repeated contract.v1.KeptDownload items = 1;
+   */
+  items: KeptDownload[];
+
+  /**
+   * True once the viewer let downloads use any network.
+   *
+   * @generated from field: bool any_network = 2;
+   */
+  anyNetwork: boolean;
+};
+
+/**
+ * Describes the message contract.v1.KeptDownloads.
+ * Use `create(KeptDownloadsSchema)` to create a new message.
+ */
+export const KeptDownloadsSchema: GenMessage<KeptDownloads> = /*@__PURE__*/
+  messageDesc(file_contract_v1_kept, 5);
 

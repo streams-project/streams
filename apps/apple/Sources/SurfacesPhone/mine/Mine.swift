@@ -14,11 +14,11 @@ struct Mine: View {
     @State private var held: Screen? = nil
     @State private var scrolled = false
 
-    /// The shelves the page always has a place for, in the reference's order.
-    private let shelves: [(id: String, title: String, art: ShelfArt.Subject)] = [
+    /// Empty placeholders shown only when the server returns zero personal rows.
+    private let emptyPlaceholders: [(id: String, title: String, art: ShelfArt.Subject)] = [
         ("continue", "row.continue_watching", .clock),
-        ("liked", "row.liked", .thumb),
         ("my-list", "row.my_list", .chest),
+        ("liked", "row.liked", .thumb),
     ]
 
     var body: some View {
@@ -33,6 +33,7 @@ struct Mine: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: 0) {
                                 Color.clear.frame(height: 10).id("top")
+                                if shell.downloads != nil { SavedCard(count: seen.saved.count, words: words) { place?.openSaved() } }
                                 shelf(screen.sections, words)
                                 Color.clear.frame(height: barRoom)
                             }
@@ -64,20 +65,33 @@ struct Mine: View {
         let person = seen.profiles.first(where: { $0.id == seen.active })
         return HStack(spacing: 0) {
             Button { place?.show { ProfileSheet(shell: shell, seen: seen) } } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: PhoneTokens.mineHeaderGap) {
                     if let person {
-                        ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 32, cornerRadius: Corner.card)
+                        ProfileAvatar(
+                            pictures: shell.pictures,
+                            profile: person,
+                            server: seen.server,
+                            size: PhoneTokens.mineAvatarSize,
+                            cornerRadius: PhoneTokens.mineAvatarCorner
+                        )
                     }
-                    Text(person?.name ?? seen.say("nav.mine")).brand(capped(24), 700).foregroundStyle(.white).lineLimit(1)
-                    Icon("icon_caret_down", 18, tint: .white).padding(.leading, -3)
+                    HStack(spacing: PhoneTokens.mineCaretGap) {
+                        Text(person?.name ?? seen.say("nav.mine")).brand(capped(PhoneTokens.topBarTitleSize), 700).foregroundStyle(.white).lineLimit(1)
+                        Icon("icon_caret_down", PhoneTokens.mineCaretSize, tint: .white)
+                    }
                 }
                 .frame(height: 44)
             }
             .buttonStyle(Pressed())
             .says(sayBoth(person?.name, seen.words["profile.settings"]))
-            .padding(.leading, 12)
+            .padding(.leading, PhoneTokens.mineHeaderEdge)
             Spacer(minLength: 8)
-            if seen.active != nil { Bell(shell: shell, seen: seen).padding(.trailing, 4) }
+            if seen.active != nil {
+                if shell.downloads != nil {
+                    HeaderAction(icon: "icon_download", count: seen.saved.count, says: seen.words["downloads.title"] ?? "") { place?.openSaved() }
+                }
+                Bell(shell: shell, seen: seen).padding(.trailing, 4)
+            }
         }
         .frame(height: topBarHeight)
         .overlay(alignment: .bottom) { hairline.frame(height: 1).opacity(scrolled ? 1 : 0) }
@@ -85,11 +99,9 @@ struct Mine: View {
 
     @ViewBuilder
     private func shelf(_ sections: [Contract.Section], _ words: [String: String]) -> some View {
-        let known = Set(shelves.map(\.id))
-        ForEach(shelves, id: \.id) { shelf in
-            if let row = sections.first(where: { $0.id == shelf.id && !$0.tiles.isEmpty }) {
-                section(row, words)
-            } else {
+        let rows = sections.filter { rowKinds.contains($0.kind) && !$0.tiles.isEmpty }
+        if rows.isEmpty {
+            ForEach(emptyPlaceholders, id: \.id) { shelf in
                 EmptyShelf(
                     art: shelf.art,
                     title: words[shelf.title] ?? "",
@@ -97,8 +109,9 @@ struct Mine: View {
                     action: shelf.id == "my-list" ? words["nav.home"] ?? "" : ""
                 ) { shell.go(Address.home) }
             }
+        } else {
+            ForEach(rows, id: \.id) { section($0, words) }
         }
-        ForEach(sections.filter { !known.contains($0.id) && rowKinds.contains($0.kind) }, id: \.id) { section($0, words) }
     }
 
     private func section(_ row: Contract.Section, _ words: [String: String]) -> some View {
@@ -120,6 +133,41 @@ struct Mine: View {
             shareFrom: row.id == "liked" ? seen.server : nil,
             more: { await shell.read("/v1/more/" + $0, as: More.self) }
         )
+    }
+}
+
+/// The way to what this phone keeps, at the head of the viewer's own page (reference: 397.3 wide,
+/// 114 high, 12.1 from the edge).
+struct SavedCard: View {
+    let count: Int
+    let words: [String: String]
+    let go: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.card)
+        Button(action: go) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    Icon("icon_download", PhoneTokens.downloadsCardIcon, tint: .white)
+                    Text(words["downloads.title"] ?? "").brand(PhoneTokens.downloadsCardTitleSize, 700).foregroundStyle(.white).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if count > 0 {
+                        Text(number(count)).brand(12, 700).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 2).background(Accent, in: Capsule())
+                    }
+                    Onward(size: PhoneTokens.rowSeeAllIcon)
+                }
+                Text(words["downloads.help"] ?? "").brand(PhoneTokens.downloadsCardHelpSize, 400).foregroundStyle(Muted).lineLimit(2).multilineTextAlignment(.leading).padding(.leading, 34)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: 760)
+            .background(Plate, in: shape)
+            .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 1))
+        }
+        .buttonStyle(Pressed())
+        .saysItsWords()
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
     }
 }
 

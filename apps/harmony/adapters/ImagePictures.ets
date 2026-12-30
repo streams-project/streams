@@ -173,11 +173,52 @@ export class ImagePictures implements Pictures {
     const ownedSource = source;
     ownedSource.createPixelMap(opts).then(
       (pixelMap: image.PixelMap) => {
-        ownedSource.release().catch(() => {});
         if (handle.cancelled) {
+          ownedSource.release().catch(() => {});
           pixelMap.release().catch(() => {});
           return;
         }
+        if (want.pixels === true) {
+          const sampleOpts: image.DecodingOptions = {
+            editable: true,
+            desiredSize: { width: 32, height: 18 },
+            desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
+          };
+          ownedSource.createPixelMap(sampleOpts).then(
+            (small: image.PixelMap) => {
+              ownedSource.release().catch(() => {});
+              const raw = new ArrayBuffer(32 * 18 * 4);
+              small.readPixelsToBuffer(raw).then(
+                () => {
+                  small.release().catch(() => {});
+                  if (handle.cancelled) {
+                    pixelMap.release().catch(() => {});
+                    return;
+                  }
+                  done({ kind: 'painted', picture: pixelMap, pixels: new Uint8Array(raw) });
+                },
+                () => {
+                  small.release().catch(() => {});
+                  if (!handle.cancelled) {
+                    done({ kind: 'painted', picture: pixelMap });
+                  } else {
+                    pixelMap.release().catch(() => {});
+                  }
+                },
+              );
+            },
+            () => {
+              ownedSource.release().catch(() => {});
+              if (!handle.cancelled) {
+                done({ kind: 'painted', picture: pixelMap });
+              } else {
+                pixelMap.release().catch(() => {});
+              }
+            },
+          );
+          return;
+        }
+        ownedSource.release().catch(() => {});
         done({ kind: 'painted', picture: pixelMap });
       },
       () => {

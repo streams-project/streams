@@ -206,7 +206,7 @@ private struct NewCard: View {
 
     private var line: String? {
         if let detail, detail.hasAvailableFrom {
-            let day = dayWords(detail.availableFrom, language, "EEEEdMMMM")
+            let day = dayWords(detail.availableFrom, language, "dMMMM")
             return (words[tile.isSeries && detail.seasons.count > 1 ? "gate.seasons_coming" : "gate.coming"] ?? "").fill("date", day)
         }
         return place.map { (words[tile.isSeries ? "gate.ranked.series" : "gate.ranked.films"] ?? "").fill("rank", $0) }
