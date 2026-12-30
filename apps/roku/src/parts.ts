@@ -220,7 +220,6 @@ export const SETTINGS_LAYOUT = {
   rowStep: 78, // `Settings.swift:5`
   rowInsetX: 32,
   valueWide: 380,
-  statusY: 200, // between the intro and the first row, clear of a full list
   rowsShown: 9, // 262 + 9 * 78 = 964: the page ends at 1020 (`Settings.kt`)
 } as const;
 

@@ -567,6 +567,12 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
     if (pending !== null) {
       return confirmPick() === 0 ? confirmYesWord(pending) : say(words(), KEY.cancel);
     }
+    const told = statusMessage();
+    if (told !== null) return sayBoth(told, saysHere());
+    return saysHere();
+  }
+
+  function saysHere(): string {
     if (inPanel()) {
       const row = rightRows()[Math.min(rowAt(), Math.max(0, rightRows().length - 1))];
       return row ? (row.value ? `${row.label}\n${row.value}` : row.label) : "";
@@ -605,9 +611,10 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         font={scaledFont("large", true, scale())}
         color={COLOUR.text}
       />
-      <Show when={say(words(), KEY.settingsIntro) !== ""}>
+      {/* What was asked for and did not happen is said here until the next move on. */}
+      <Show when={(statusMessage() ?? say(words(), KEY.settingsIntro)) !== ""}>
         <label
-          text={say(words(), KEY.settingsIntro)}
+          text={statusMessage() ?? say(words(), KEY.settingsIntro)}
           translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
           width={SCREEN_WIDE - SUB_EDGE * 2}
           horizAlign={lineStart(rtl())}
@@ -787,19 +794,6 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
               />
             </group>
           </group>
-        </Show>
-
-        <Show when={statusMessage()} keyed>
-          {(msg: string) => (
-            <label
-              text={msg}
-              translation={[SETTINGS_LAYOUT.rowInsetX, SETTINGS_LAYOUT.statusY - SETTINGS_LAYOUT.firstLine]}
-              width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
-              horizAlign={lineStart(rtl())}
-              font={scaledFont("small", true, scale())}
-              color={COLOUR.accent}
-            />
-          )}
         </Show>
       </group>
 
