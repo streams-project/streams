@@ -33,10 +33,13 @@ const BRAND_FONT: &[u8] = include_bytes!("../../apple/Sources/SurfacesShared/Res
 
 #[cfg(any(target_os = "macos", test))]
 const MACOS_PAINTER_SWIFT: &str = r##"
+import Accelerate
 import AppKit
 import Foundation
+import ImageIO
+import QuartzCore
 
-struct PartDTO: Decodable, Equatable {
+struct PartDTO: Equatable, Hashable {
     let kind: String
     let x: Double
     let y: Double
@@ -82,7 +85,7 @@ struct PartDTO: Decodable, Equatable {
 }
 
 /// A run of the frame's parts that comes up over the rest of it and goes again.
-struct OverDTO: Decodable {
+struct OverDTO {
     let key: String
     let first: Int
     let count: Int
@@ -100,7 +103,7 @@ struct OverDTO: Decodable {
     var range: Range<Int> { first..<(first + count) }
 }
 
-struct TicketDTO: Decodable, Equatable {
+struct TicketDTO: Equatable, Hashable {
     let label: String
     let fill: String
     let ink: String
@@ -112,7 +115,7 @@ struct TicketDTO: Decodable, Equatable {
     let corner: Double
 }
 
-struct FrameDTO: Decodable {
+struct FrameDTO {
     let lang: String
     let wide: Double
     let high: Double
@@ -133,31 +136,195 @@ struct FrameDTO: Decodable {
     let arrives: String?
 }
 
+@inline(__always) func asDouble(_ v: Any?) -> Double? {
+    if let d = v as? Double { return d }
+    if let n = v as? NSNumber { return n.doubleValue }
+    return nil
+}
+
+@inline(__always) func asInt(_ v: Any?) -> Int? {
+    if let i = v as? Int { return i }
+    if let n = v as? NSNumber { return n.intValue }
+    return nil
+}
+
+@inline(__always) func asDoubleArray(_ v: Any?) -> [Double]? {
+    guard let arr = v as? [Any] else { return nil }
+    var out: [Double] = []
+    out.reserveCapacity(arr.count)
+    for x in arr {
+        if let d = asDouble(x) { out.append(d) }
+    }
+    return out
+}
+
+func parseTicket(_ raw: Any?) -> TicketDTO? {
+    guard let d = raw as? [String: Any],
+          let label = d["label"] as? String,
+          let fill = d["fill"] as? String,
+          let ink = d["ink"] as? String,
+          let size = asDouble(d["size"]),
+          let high = asDouble(d["high"]),
+          let leastWide = asDouble(d["leastWide"]),
+          let beside = asDouble(d["beside"]),
+          let notch = asDouble(d["notch"]),
+          let corner = asDouble(d["corner"]) else { return nil }
+    return TicketDTO(label: label, fill: fill, ink: ink, size: size, high: high, leastWide: leastWide, beside: beside, notch: notch, corner: corner)
+}
+
+func parseFrame(_ data: Data) -> FrameDTO? {
+    guard let obj = try? JSONSerialization.jsonObject(with: data, options: []),
+          let root = obj as? [String: Any],
+          let lang = root["lang"] as? String,
+          let wide = asDouble(root["wide"]),
+          let high = asDouble(root["high"]),
+          let rtl = root["rtl"] as? Bool,
+          let title = root["title"] as? String,
+          let rawParts = root["parts"] as? [[String: Any]] else { return nil }
+    var parts: [PartDTO] = []
+    parts.reserveCapacity(rawParts.count)
+    for d in rawParts {
+        guard let kind = d["kind"] as? String,
+              let x = asDouble(d["x"]),
+              let y = asDouble(d["y"]),
+              let w = asDouble(d["w"]),
+              let h = asDouble(d["h"]),
+              let color = d["color"] as? String,
+              let focusColor = d["focusColor"] as? String else { continue }
+        var marked: [[Int]]? = nil
+        if let rm = d["marked"] as? [[Any]], !rm.isEmpty {
+            marked = rm.map { row in row.compactMap { asInt($0) } }
+        }
+        parts.append(PartDTO(
+            kind: kind,
+            x: x, y: y, w: w, h: h,
+            r: asDouble(d["r"]) ?? 0.0,
+            color: color,
+            alpha: asDouble(d["alpha"]),
+            borderColor: d["borderColor"] as? String,
+            borderAlpha: asDouble(d["borderAlpha"]),
+            borderWidth: asDouble(d["borderWidth"]),
+            scrimDir: d["scrimDir"] as? String,
+            fromAlpha: asDouble(d["fromAlpha"]),
+            toAlpha: asDouble(d["toAlpha"]),
+            straight: d["straight"] as? Bool,
+            glyph: d["glyph"] as? String,
+            drawing: d["drawing"] as? String,
+            name: d["name"] as? String,
+            keeps: asDouble(d["keeps"]),
+            fit: d["fit"] as? Bool,
+            text: d["text"] as? String,
+            url: d["url"] as? String,
+            says: d["says"] as? String,
+            size: asDouble(d["size"]),
+            weight: asInt(d["weight"]),
+            align: d["align"] as? String,
+            field: d["field"] as? Bool,
+            leading: asDouble(d["leading"]),
+            day: d["day"] as? String,
+            ticket: parseTicket(d["ticket"]),
+            loud: d["loud"] as? String,
+            marked: marked,
+            spaced: asDouble(d["spaced"]),
+            turn: asDouble(d["turn"]),
+            across: asInt(d["across"]),
+            dark: d["dark"] as? String,
+            fade: asDoubleArray(d["fade"]),
+            round: d["round"] as? String,
+            still: d["still"] as? Bool,
+            interactive: (d["interactive"] as? Bool) ?? false,
+            focused: (d["focused"] as? Bool) ?? false,
+            focusColor: focusColor
+        ))
+    }
+    var overs: [OverDTO]? = nil
+    if let rawOvers = root["overs"] as? [[String: Any]], !rawOvers.isEmpty {
+        var list: [OverDTO] = []
+        list.reserveCapacity(rawOvers.count)
+        for o in rawOvers {
+            guard let key = o["key"] as? String,
+                  let first = asInt(o["first"]),
+                  let count = asInt(o["count"]),
+                  let about = asDoubleArray(o["about"]),
+                  let from = asDouble(o["from"]),
+                  let moves = asDoubleArray(o["moves"]),
+                  let fades = asDoubleArray(o["fades"]),
+                  let moving = asDoubleArray(o["moving"]),
+                  let fadeIn = asDoubleArray(o["fadeIn"]),
+                  let fadeOut = asDoubleArray(o["fadeOut"]) else { continue }
+            list.append(OverDTO(key: key, first: first, count: count, about: about, from: from, moves: moves, fades: fades, moving: moving, fadeIn: fadeIn, fadeOut: fadeOut, shadow: (o["shadow"] as? Bool) ?? false))
+        }
+        overs = list
+    }
+    return FrameDTO(
+        lang: lang,
+        wide: wide,
+        high: high,
+        rtl: rtl,
+        title: title,
+        bgColor: root["bgColor"] as? String,
+        textColor: root["textColor"] as? String,
+        markUrl: root["markUrl"] as? String,
+        lockupUrl: root["lockupUrl"] as? String,
+        pointer: asDoubleArray(root["pointer"]),
+        pixels: asDouble(root["pixels"]),
+        parts: parts,
+        overs: overs,
+        moment: asDouble(root["moment"]),
+        savePng: root["savePng"] as? String,
+        quitAfterSave: root["quitAfterSave"] as? Bool,
+        arrives: root["arrives"] as? String
+    )
+}
+
 /// How long a page that has just been opened takes to fade in.
 let arrivalSeconds = 0.117
 
 /// A day of the calendar the way this language writes one, or nothing where the day is not one.
 /// Prefix `soon:` omits the year (`14 January`); all other days include day, full month, and year
 /// (`29 December 2026`). Bare `en` formats as `en-GB`.
+let isoDateReader: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "UTC")
+    f.dateFormat = "yyyy-MM-dd"
+    return f
+}()
+var dayFormatters: [String: DateFormatter] = [:]
+var dayWordsCache: [String: String] = [:]
+
 func dayWords(_ day: String, lang: String) -> String? {
+    let cacheKey = "\(day)|\(lang)"
+    if let cached = dayWordsCache[cacheKey] { return cached.isEmpty ? nil : cached }
     let omitYear = day.hasPrefix("soon:")
     let raw = omitYear ? String(day.dropFirst(5)) : day
-    let read = DateFormatter()
-    read.locale = Locale(identifier: "en_US_POSIX")
-    read.timeZone = TimeZone(identifier: "UTC")
-    read.dateFormat = "yyyy-MM-dd"
     // A moment, in milliseconds, is the day it was where the viewer is.
     let moment = omitYear ? nil : Double(raw).map { Date(timeIntervalSince1970: $0 / 1000) }
-    guard let date = moment ?? read.date(from: raw) else { return nil }
-    let write = DateFormatter()
+    guard let date = moment ?? isoDateReader.date(from: raw) else {
+        if dayWordsCache.count >= 512 { dayWordsCache.removeAll(keepingCapacity: true) }
+        dayWordsCache[cacheKey] = ""
+        return nil
+    }
     let trimmed = lang.trimmingCharacters(in: .whitespacesAndNewlines)
     let base = trimmed.isEmpty || trimmed.lowercased() == "en" ? "en-GB" : trimmed
-    let localeId = base.lowercased().hasPrefix("ar") ? "\(base)@numbers=arab" : base
-    write.locale = Locale(identifier: localeId)
-    write.calendar = Calendar(identifier: .gregorian)
-    write.timeZone = moment == nil ? read.timeZone : .current
-    write.setLocalizedDateFormatFromTemplate(omitYear ? "dMMMM" : "dMMMMyyyy")
-    return write.string(from: date)
+    let fmtKey = "\(base)|\(omitYear ? 1 : 0)|\(moment == nil ? 0 : 1)"
+    let write: DateFormatter
+    if let existing = dayFormatters[fmtKey] {
+        write = existing
+    } else {
+        let f = DateFormatter()
+        let localeId = base.lowercased().hasPrefix("ar") ? "\(base)@numbers=arab" : base
+        f.locale = Locale(identifier: localeId)
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = moment == nil ? isoDateReader.timeZone : .current
+        f.setLocalizedDateFormatFromTemplate(omitYear ? "dMMMM" : "dMMMMyyyy")
+        dayFormatters[fmtKey] = f
+        write = f
+    }
+    let out = write.string(from: date)
+    if dayWordsCache.count >= 512 { dayWordsCache.removeAll(keepingCapacity: true) }
+    dayWordsCache[cacheKey] = out
+    return out
 }
 
 func resolveDayText(_ text: String?, day: String?, lang: String) -> String? {
@@ -171,14 +338,27 @@ func resolveDayText(_ text: String?, day: String?, lang: String) -> String? {
     return formatted
 }
 
+var hexRGBCache: [String: (CGFloat, CGFloat, CGFloat)] = [:]
+var opaqueColorCache: [String: NSColor] = [:]
+
 func nsColor(_ hex: String, alpha: CGFloat = 1.0) -> NSColor {
+    let clamped = max(0.0, min(1.0, alpha))
+    if clamped >= 0.9999, let cached = opaqueColorCache[hex] { return cached }
+    if let rgb = hexRGBCache[hex] {
+        let c = NSColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: clamped)
+        if clamped >= 0.9999 { opaqueColorCache[hex] = c }
+        return c
+    }
     var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
     if s.hasPrefix("#") { s.removeFirst() }
-    guard s.count == 6, let val = UInt32(s, radix: 16) else { return .black.withAlphaComponent(alpha) }
+    guard s.count == 6, let val = UInt32(s, radix: 16) else { return .black.withAlphaComponent(clamped) }
     let r = CGFloat((val >> 16) & 0xFF) / 255.0
     let g = CGFloat((val >> 8) & 0xFF) / 255.0
     let b = CGFloat(val & 0xFF) / 255.0
-    return NSColor(srgbRed: r, green: g, blue: b, alpha: max(0.0, min(1.0, alpha)))
+    hexRGBCache[hex] = (r, g, b)
+    let c = NSColor(srgbRed: r, green: g, blue: b, alpha: clamped)
+    if clamped >= 0.9999 { opaqueColorCache[hex] = c }
+    return c
 }
 
 /// The brand's typeface, in the file beside this program: the one the phone, the television and the
@@ -207,27 +387,42 @@ func brandFont(_ size: CGFloat, _ weight: Int, even: Bool = false) -> NSFont {
     return made
 }
 
+var numeralPathCache: [String: (path: CGPath, width: CGFloat)] = [:]
+
 /// A numeral that starts at its box's start and is written on its foot. The line round it is one
 /// colour inside and out, so it is the ground's own with that much ink in it and not seen through.
 func drawNumeral(_ text: String, in box: NSRect, size: CGFloat, line: CGFloat, fade: [Double], color: NSColor, ground: NSColor, rtl: Bool) {
     guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-    let set = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: brandFont(size, 800)]))
-    let left = rtl ? box.maxX - CGFloat(CTLineGetTypographicBounds(set, nil, nil, nil)) : box.minX
-    let digits = CGMutablePath()
-    for run in CTLineGetGlyphRuns(set) as? [CTRun] ?? [] {
-        let count = CTRunGetGlyphCount(run)
-        var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count)
-        CTRunGetGlyphs(run, CFRange(), &glyphs)
-        CTRunGetPositions(run, CFRange(), &places)
-        // The face a run is set in, which is another one for digits this face does not have.
-        guard let face = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
-        for (glyph, place) in zip(glyphs, places) {
-            var to = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: left + place.x, ty: box.maxY - place.y)
-            if let path = CTFontCreatePathForGlyph(face as! CTFont, glyph, &to) { digits.addPath(path) }
+    let key = "\(text)|\(Int((size * 10).rounded()))"
+    let cached: (path: CGPath, width: CGFloat)
+    if let hit = numeralPathCache[key] {
+        cached = hit
+    } else {
+        let set = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: brandFont(size, 800)]))
+        let width = CGFloat(CTLineGetTypographicBounds(set, nil, nil, nil))
+        let digits = CGMutablePath()
+        for run in CTLineGetGlyphRuns(set) as? [CTRun] ?? [] {
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
+            CTRunGetPositions(run, CFRange(), &places)
+            // The face a run is set in, which is another one for digits this face does not have.
+            guard let face = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            for (glyph, place) in zip(glyphs, places) {
+                var to = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: place.x, ty: -place.y)
+                if let path = CTFontCreatePathForGlyph(face as! CTFont, glyph, &to) { digits.addPath(path) }
+            }
         }
+        if numeralPathCache.count >= 128 { numeralPathCache.removeAll(keepingCapacity: true) }
+        let entry = (digits.copy() ?? digits, width)
+        numeralPathCache[key] = entry
+        cached = entry
     }
+    let left = rtl ? box.maxX - cached.width : box.minX
+    var shift = CGAffineTransform(translationX: left, y: box.maxY)
+    guard let placed = cached.path.copy(using: &shift) else { return }
     ctx.saveGState()
-    ctx.addPath(digits)
+    ctx.addPath(placed)
     ctx.saveGState()
     ctx.setLineWidth(line * 2)
     ctx.replacePathWithStrokedPath()
@@ -238,7 +433,7 @@ func drawNumeral(_ text: String, in box: NSRect, size: CGFloat, line: CGFloat, f
         ctx.drawLinearGradient(run, start: CGPoint(x: along[0], y: 0), end: CGPoint(x: along[1], y: 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
     ctx.restoreGState()
-    ctx.addPath(digits)
+    ctx.addPath(placed)
     ctx.setFillColor(ground.cgColor)
     ctx.fillPath()
     ctx.restoreGState()
@@ -261,27 +456,183 @@ func fontWeight(_ w: Int) -> NSFont.Weight {
     }
 }
 
-var imageCache: [String: NSImage] = [:]
-var imageFailed: [String:Date] = [:]
+struct DecodedPicture {
+    let cg: CGImage?
+    let ns: NSImage?
+    let size: NSSize
+    let bytes: Int
+    let bucket: Int
+}
+
+final class PictureCacheEntry {
+    let key: String
+    let url: String
+    let pic: DecodedPicture
+    var tick: UInt64
+    init(key: String, url: String, pic: DecodedPicture, tick: UInt64) {
+        self.key = key
+        self.url = url
+        self.pic = pic
+        self.tick = tick
+    }
+}
+
+let imageDecodeQueue = DispatchQueue(label: "streams.painter.decode", qos: .userInitiated, attributes: .concurrent)
+let imageBuckets = [384, 640, 960, 1440, 2560]
+let maxCachedImages = 256
+let maxCachedImageBytes = 48 * 1024 * 1024
+let targetCachedImageBytes = 36 * 1024 * 1024
+var imageCacheEntries: [String: PictureCacheEntry] = [:]
+var imageUrlBuckets: [String: [Int]] = [:]
+var imageCacheTotalBytes = 0
+var imageCacheTick: UInt64 = 0
+var imageGeneration: UInt64 = 0
+var imageFailed: [String: Date] = [:]
+var imageInFlight: Set<String> = []
+var redrawScheduled = false
+weak var redrawTarget: NSView?
+
+func bucketForPixels(_ maxPx: CGFloat) -> Int {
+    guard maxPx > 0 else { return 0 }
+    let need = Int(ceil(maxPx))
+    for b in imageBuckets where b >= need { return b }
+    return 0
+}
+
 func failedImage(_ url: String) {
-    if imageFailed.count >= maxCachedImages { imageFailed.removeAll() }
+    if imageFailed.count >= maxCachedImages { imageFailed.removeAll(keepingCapacity: true) }
     imageFailed[url] = Date()
 }
-var imageInFlight: Set<String> = []
-let maxCachedImages = 256
 
-func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage? {
-    if let cached = imageCache[urlStr] { return cached }
+func isSvgData(_ data: Data, url: URL) -> Bool {
+    if url.pathExtension.lowercased() == "svg" { return true }
+    let prefix = data.prefix(64)
+    if let head = String(data: prefix, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        return head.hasPrefix("<svg") || head.hasPrefix("<?xml")
+    }
+    return false
+}
+
+/// Decode bitmap off the main thread at the requested max pixel bucket so drawRect never blocks on JPEG/PNG decode
+/// and decoded bitmaps are not kept larger than displayed.
+func decodePictureData(_ data: Data, url: URL, targetBucket: Int) -> DecodedPicture? {
+    if isSvgData(data, url: url) {
+        guard let img = NSImage(data: data), img.size.width > 0, img.size.height > 0 else { return nil }
+        return DecodedPicture(cg: nil, ns: img, size: img.size, bytes: 65536, bucket: 0)
+    }
+    guard let src = CGImageSourceCreateWithData(data as CFData, nil) else {
+        guard let img = NSImage(data: data), img.size.width > 0, img.size.height > 0 else { return nil }
+        return DecodedPicture(cg: nil, ns: img, size: img.size, bytes: Int(img.size.width * img.size.height * 4), bucket: 0)
+    }
+    var nativeW = 0, nativeH = 0
+    if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+        nativeW = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+        nativeH = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+    }
+    let cg: CGImage?
+    let usedBucket: Int
+    if targetBucket > 0 && max(nativeW, nativeH) > targetBucket {
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: targetBucket
+        ]
+        cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+        usedBucket = targetBucket
+    } else {
+        let opts: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
+        cg = CGImageSourceCreateImageAtIndex(src, 0, opts as CFDictionary)
+        usedBucket = 0
+    }
+    guard let made = cg, made.width > 0, made.height > 0 else { return nil }
+    let logical = NSSize(width: nativeW > 0 ? nativeW : made.width, height: nativeH > 0 ? nativeH : made.height)
+    let bytes = made.bytesPerRow * made.height
+    return DecodedPicture(cg: made, ns: nil, size: logical, bytes: bytes, bucket: usedBucket)
+}
+
+func storeCachedPicture(_ urlStr: String, requestedBucket: Int, pic: DecodedPicture) {
+    let key = "\(urlStr)|\(pic.bucket)"
+    imageCacheTick &+= 1
+    if let existing = imageCacheEntries[key] {
+        imageCacheTotalBytes -= existing.pic.bytes
+    }
+    imageCacheEntries[key] = PictureCacheEntry(key: key, url: urlStr, pic: pic, tick: imageCacheTick)
+    imageCacheTotalBytes += pic.bytes
+    var buckets = imageUrlBuckets[urlStr] ?? []
+    if !buckets.contains(pic.bucket) {
+        buckets.append(pic.bucket)
+        imageUrlBuckets[urlStr] = buckets
+    }
+    if requestedBucket != pic.bucket {
+        // Native size satisfied the requested bucket; lookup will find bucket 0 automatically.
+    }
+    if imageCacheTotalBytes > maxCachedImageBytes || imageCacheEntries.count > maxCachedImages {
+        let sorted = imageCacheEntries.values.sorted { $0.tick < $1.tick }
+        for victim in sorted {
+            if imageCacheTotalBytes <= targetCachedImageBytes && imageCacheEntries.count <= (maxCachedImages * 3 / 4) {
+                break
+            }
+            imageCacheEntries.removeValue(forKey: victim.key)
+            imageCacheTotalBytes -= victim.pic.bytes
+            if var list = imageUrlBuckets[victim.url] {
+                list.removeAll { $0 == victim.pic.bucket }
+                if list.isEmpty { imageUrlBuckets.removeValue(forKey: victim.url) } else { imageUrlBuckets[victim.url] = list }
+            }
+        }
+    }
+}
+
+func lookupCachedPicture(_ urlStr: String, targetBucket: Int) -> DecodedPicture? {
+    let exactKey = "\(urlStr)|\(targetBucket)"
+    if let hit = imageCacheEntries[exactKey] {
+        imageCacheTick &+= 1
+        hit.tick = imageCacheTick
+        return hit.pic
+    }
+    guard let buckets = imageUrlBuckets[urlStr] else { return nil }
+    // Prefer full-res (0) or any cached bucket >= targetBucket so we never re-fetch for smaller tiles.
+    var bestBucket: Int? = nil
+    for b in buckets {
+        if b == 0 {
+            bestBucket = 0
+            break
+        }
+        if targetBucket > 0 && b >= targetBucket {
+            if bestBucket == nil || b < bestBucket! { bestBucket = b }
+        }
+    }
+    if let b = bestBucket, let hit = imageCacheEntries["\(urlStr)|\(b)"] {
+        imageCacheTick &+= 1
+        hit.tick = imageCacheTick
+        return hit.pic
+    }
+    return nil
+}
+
+func scheduleCoalescedRedraw(_ canvas: NSView?) {
+    guard let canvas else { return }
+    redrawTarget = canvas
+    if redrawScheduled { return }
+    redrawScheduled = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) {
+        redrawScheduled = false
+        redrawTarget?.needsDisplay = true
+    }
+}
+
+func loadPicture(_ urlStr: String, maxPx: CGFloat, synchronous: Bool, canvas: NSView?) -> DecodedPicture? {
+    let targetBucket = synchronous ? 0 : bucketForPixels(maxPx)
+    if let cached = lookupCachedPicture(urlStr, targetBucket: targetBucket) { return cached }
     if let failed = imageFailed[urlStr], Date().timeIntervalSince(failed) < 15 { return nil }
     guard let url = URL(string: urlStr), ["file", "http", "https"].contains(url.scheme ?? "") else {
         failedImage(urlStr)
         return nil
     }
     if url.isFileURL {
-        if let img = NSImage(contentsOf: url), img.size.width > 0, img.size.height > 0 {
-            if imageCache.count >= maxCachedImages { imageCache.removeAll() }
-            imageCache[urlStr] = img
-            return img
+        if let data = try? Data(contentsOf: url), let pic = decodePictureData(data, url: url, targetBucket: targetBucket) {
+            storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
+            return pic
         }
         failedImage(urlStr)
         return nil
@@ -290,43 +641,129 @@ func loadImage(_ urlStr: String, synchronous: Bool, canvas: NSView?) -> NSImage?
     req.httpMethod = "GET"
     if synchronous {
         let sem = DispatchSemaphore(value: 0)
-        var loaded: NSImage? = nil
+        var loaded: DecodedPicture? = nil
         URLSession.shared.dataTask(with: req) { data, resp, _ in
             if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let data = data, let img = NSImage(data: data) {
-                loaded = img
+               let data = data {
+                loaded = decodePictureData(data, url: url, targetBucket: targetBucket)
             }
             sem.signal()
         }.resume()
         _ = sem.wait(timeout: .now() + 3.5)
-        if let img = loaded {
-            if imageCache.count >= maxCachedImages { imageCache.removeAll() }
-            imageCache[urlStr] = img
+        if let pic = loaded {
+            storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
         } else {
             failedImage(urlStr)
         }
         return loaded
     }
-    if imageInFlight.contains(urlStr) { return nil }
-    imageInFlight.insert(urlStr)
+    let flightKey = "\(urlStr)|\(targetBucket)"
+    if imageInFlight.contains(flightKey) { return nil }
+    imageInFlight.insert(flightKey)
     URLSession.shared.dataTask(with: req) { data, resp, _ in
-        var loaded: NSImage? = nil
-        if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-           let data = data, let img = NSImage(data: data) {
-            loaded = img
-        }
-        DispatchQueue.main.async {
-            imageInFlight.remove(urlStr)
-            if let img = loaded {
-                if imageCache.count >= maxCachedImages { imageCache.removeAll() }
-                imageCache[urlStr] = img
-            } else {
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let data = data else {
+            DispatchQueue.main.async {
+                imageInFlight.remove(flightKey)
                 failedImage(urlStr)
+                scheduleCoalescedRedraw(canvas)
             }
-            canvas?.needsDisplay = true
+            return
+        }
+        imageDecodeQueue.async {
+            let decoded = decodePictureData(data, url: url, targetBucket: targetBucket)
+            DispatchQueue.main.async {
+                imageInFlight.remove(flightKey)
+                if let pic = decoded {
+                    storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
+                    imageGeneration &+= 1
+                } else {
+                    failedImage(urlStr)
+                }
+                scheduleCoalescedRedraw(canvas)
+            }
         }
     }.resume()
     return nil
+}
+
+func isImageLoading(_ urlStr: String, maxPx: CGFloat) -> Bool {
+    let b = bucketForPixels(maxPx)
+    return imageInFlight.contains("\(urlStr)|\(b)") || imageInFlight.contains("\(urlStr)|0")
+}
+
+/// Pre-fetch and decode all visible pictures concurrently before synchronous PNG rendering.
+func prefetchVisiblePictures(_ frame: FrameDTO) {
+    let whole = NSRect(x: 0, y: 0, width: frame.wide, height: frame.high)
+    var seen = Set<String>()
+    var urls: [String] = []
+    func want(_ u: String?) {
+        guard let u = u, !u.isEmpty, seen.insert(u).inserted else { return }
+        if lookupCachedPicture(u, targetBucket: 0) == nil { urls.append(u) }
+    }
+    want(frame.lockupUrl)
+    want(frame.markUrl)
+    for part in frame.parts {
+        let rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
+        if !rect.intersects(whole) { continue }
+        if part.kind == "picture" || part.kind == "glow" || part.kind == "lettering" {
+            want(part.url)
+        }
+    }
+    guard !urls.isEmpty else { return }
+    let group = DispatchGroup()
+    let limit = DispatchSemaphore(value: 8)
+    let lock = NSLock()
+    var results: [(String, DecodedPicture?)] = []
+    for u in urls {
+        guard let url = URL(string: u), ["file", "http", "https"].contains(url.scheme ?? "") else { continue }
+        group.enter()
+        imageDecodeQueue.async {
+            limit.wait()
+            defer { limit.signal(); group.leave() }
+            if url.isFileURL {
+                let pic = (try? Data(contentsOf: url)).flatMap { decodePictureData($0, url: url, targetBucket: 0) }
+                lock.lock(); results.append((u, pic)); lock.unlock()
+                return
+            }
+            var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3.0)
+            req.httpMethod = "GET"
+            let sem = DispatchSemaphore(value: 0)
+            var loaded: DecodedPicture? = nil
+            URLSession.shared.dataTask(with: req) { data, resp, _ in
+                if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data = data {
+                    loaded = decodePictureData(data, url: url, targetBucket: 0)
+                }
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 3.5)
+            lock.lock(); results.append((u, loaded)); lock.unlock()
+        }
+    }
+    group.wait()
+    for (u, pic) in results {
+        if let pic = pic { storeCachedPicture(u, requestedBucket: 0, pic: pic) } else { failedImage(u) }
+    }
+}
+
+/// Draw a decoded picture (preferring pre-decoded CGImage directly) upright in a flipped context.
+func drawPictureUpright(_ pic: DecodedPicture, in rect: NSRect, alpha: CGFloat = 1, mirrored: Bool = false) {
+    guard let ctx = NSGraphicsContext.current else { return }
+    ctx.saveGraphicsState()
+    if let cg = pic.cg {
+        let cgCtx = ctx.cgContext
+        if alpha < 0.999 { cgCtx.setAlpha(alpha) }
+        cgCtx.translateBy(x: mirrored ? rect.maxX : rect.minX, y: rect.maxY)
+        cgCtx.scaleBy(x: mirrored ? -1.0 : 1.0, y: -1.0)
+        cgCtx.draw(cg, in: CGRect(origin: .zero, size: rect.size))
+    } else if let img = pic.ns {
+        var xf = AffineTransform()
+        xf.translate(x: mirrored ? rect.maxX : rect.minX, y: rect.maxY)
+        xf.scale(x: mirrored ? -1.0 : 1.0, y: -1.0)
+        (xf as NSAffineTransform).concat()
+        img.draw(in: NSRect(origin: .zero, size: rect.size), from: .zero, operation: .sourceOver, fraction: alpha)
+    }
+    ctx.restoreGraphicsState()
 }
 
 var drawings: [String: NSImage] = [:]
@@ -663,7 +1100,17 @@ func drawGlyph(_ kind: String, in rect: NSRect, color: NSColor, rtl: Bool) {
     ctx.restoreGraphicsState()
 }
 
-func ticketLabel(_ t: TicketDTO) -> (NSAttributedString, NSFont) {
+struct CachedTicket {
+    let line: CTLine
+    let textWidth: CGFloat
+    let totalWidth: CGFloat
+    let ascender: CGFloat
+    let descender: CGFloat
+}
+var ticketCache: [TicketDTO: CachedTicket] = [:]
+
+func cachedTicket(_ t: TicketDTO) -> CachedTicket {
+    if let hit = ticketCache[t] { return hit }
     let size = CGFloat(t.size)
     let font = brandFont(size, 800, even: true)
     // A label is a mark and not a sentence: `12+` keeps its sign on the right on every page.
@@ -672,19 +1119,25 @@ func ticketLabel(_ t: TicketDTO) -> (NSAttributedString, NSFont) {
     let label = NSAttributedString(string: t.label, attributes: [
         .font: font, NSAttributedString.Key(kCTForegroundColorAttributeName as String): nsColor(t.ink).cgColor, .kern: size * 0.01, .paragraphStyle: para
     ])
-    return (label, font)
+    let line = CTLineCreateWithAttributedString(label)
+    let textW = label.size().width
+    let totalW = max(CGFloat(t.leastWide), textW + 2.0 * CGFloat(t.beside))
+    let made = CachedTicket(line: line, textWidth: textW, totalWidth: totalW, ascender: font.ascender, descender: font.descender)
+    if ticketCache.count >= 128 { ticketCache.removeAll(keepingCapacity: true) }
+    ticketCache[t] = made
+    return made
 }
 
 func ticketWidth(_ t: TicketDTO) -> CGFloat {
-    max(CGFloat(t.leastWide), ticketLabel(t).0.size().width + 2.0 * CGFloat(t.beside))
+    cachedTicket(t).totalWidth
 }
 
 // The notches are cut out of the outline rather than painted over it, so the picture under the
 // ticket shows through them.
 func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     guard let ctx = NSGraphicsContext.current else { return }
-    let (label, font) = ticketLabel(t)
-    let w = ticketWidth(t)
+    let cached = cachedTicket(t)
+    let w = cached.totalWidth
     let h = CGFloat(t.high)
     let px = pixelsToOne()
     let box = onPixels(NSRect(x: x, y: midY - h * 0.5, width: w, height: h), px)
@@ -715,12 +1168,11 @@ func drawTicket(_ t: TicketDTO, x: CGFloat, midY: CGFloat, alpha: CGFloat) {
     nsColor(t.fill).setFill()
     path.fill()
     // Capitals and digits sit in the middle by their own height, not by the line's.
-    let size = label.size()
-    let up = (font.ascender * px).rounded() / px, down = (-font.descender * px).rounded() / px
+    let up = (cached.ascender * px).rounded() / px, down = (-cached.descender * px).rounded() / px
     ctx.cgContext.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
     // One line of its own type size, as the web's is, with the letters in the middle of it.
-    ctx.cgContext.textPosition = CGPoint(x: l + (w - size.width) * 0.5, y: midY - (up + down) * 0.5 + up)
-    CTLineDraw(CTLineCreateWithAttributedString(label), ctx.cgContext)
+    ctx.cgContext.textPosition = CGPoint(x: l + (w - cached.textWidth) * 0.5, y: midY - (up + down) * 0.5 + up)
+    CTLineDraw(cached.line, ctx.cgContext)
     ctx.restoreGraphicsState()
 }
 
@@ -729,93 +1181,178 @@ let washStops: [(at: CGFloat, strength: CGFloat)] = [
     (0, 1), (0.38, 0.476), (0.68, 0.119), (0.88, 0), (1, 0),
 ]
 
+struct TextCacheKey: Hashable {
+    let str: String
+    let sizeQ: Int
+    let weight: Int
+    let colorKey: String
+    let align: String
+    let rtl: Bool
+    let wQ: Int
+    let hQ: Int
+    let leadingQ: Int
+    let loud: String?
+    let loudColorKey: String
+    let marked: [[Int]]
+    let markedColorKey: String
+    let spacedQ: Int
+    let underline: Bool
+    let pxQ: Int
+}
+
+struct ShapedLine {
+    let line: CTLine
+    let xOff: CGFloat
+    let lineTopOffset: CGFloat
+}
+
+final class ShapedTextEntry {
+    let lines: [ShapedLine]
+    let slot: CGFloat
+    let up: CGFloat
+    let down: CGFloat
+    var tick: UInt64
+    init(lines: [ShapedLine], slot: CGFloat, up: CGFloat, down: CGFloat, tick: UInt64) {
+        self.lines = lines
+        self.slot = slot
+        self.up = up
+        self.down = down
+        self.tick = tick
+    }
+}
+
+var textLayoutCache: [TextCacheKey: ShapedTextEntry] = [:]
+var textLayoutTick: UInt64 = 0
+let maxTextLayoutEntries = 512
+
+func colorCacheKey(_ c: NSColor) -> String {
+    guard let s = c.usingColorSpace(.sRGB) else { return "x" }
+    let r = Int((s.redComponent * 255).rounded())
+    let g = Int((s.greenComponent * 255).rounded())
+    let b = Int((s.blueComponent * 255).rounded())
+    let a = Int((s.alphaComponent * 255).rounded())
+    return "\(r),\(g),\(b),\(a)"
+}
+
 func drawText(_ str: String, in rect: NSRect, size: CGFloat, weight: Int, color: NSColor, align: String, rtl: Bool, leading: CGFloat? = nil, loud: String? = nil, loudColor: NSColor = .white, marked: [[Int]] = [], markedColor: NSColor = .white, spaced: CGFloat = 0, underline: Bool = false) {
-    let para = NSMutableParagraphStyle()
-    para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
-    let font = brandFont(size, weight)
-    let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-    var attrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        ink: color.cgColor,
-        .writingDirection: [(rtl ? NSWritingDirection.rightToLeft : .leftToRight).rawValue | NSWritingDirectionFormatType.embedding.rawValue],
-        .paragraphStyle: para
-    ]
-    // On top of the typeface's own pairs. A room of nothing, said out loud, would take those away.
-    if spaced != 0 { attrs[NSAttributedString.Key(kCTTrackingAttributeName as String)] = size * spaced }
-    func written() -> NSAttributedString {
-        let out = NSMutableAttributedString(string: str, attributes: attrs)
-        var whole = NSRange(location: 0, length: out.length)
+    guard let canvas = NSGraphicsContext.current?.cgContext else { return }
+    let px = pixelsToOne()
+    let key = TextCacheKey(
+        str: str,
+        sizeQ: Int((size * 10).rounded()),
+        weight: weight,
+        colorKey: colorCacheKey(color),
+        align: align,
+        rtl: rtl,
+        wQ: Int((rect.width * 2).rounded()),
+        hQ: Int((rect.height * 2).rounded()),
+        leadingQ: leading.map { Int(($0 * 10).rounded()) } ?? -1,
+        loud: loud,
+        loudColorKey: loud == nil ? "" : colorCacheKey(loudColor),
+        marked: marked,
+        markedColorKey: marked.isEmpty ? "" : colorCacheKey(markedColor),
+        spacedQ: Int((spaced * 1000).rounded()),
+        underline: underline,
+        pxQ: Int((px * 10).rounded())
+    )
+    let entry: ShapedTextEntry
+    if let hit = textLayoutCache[key] {
+        textLayoutTick &+= 1
+        hit.tick = textLayoutTick
+        entry = hit
+    } else {
+        let para = NSMutableParagraphStyle()
+        para.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
+        let font = brandFont(size, weight)
+        let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            ink: color.cgColor,
+            .writingDirection: [(rtl ? NSWritingDirection.rightToLeft : .leftToRight).rawValue | NSWritingDirectionFormatType.embedding.rawValue],
+            .paragraphStyle: para
+        ]
+        if spaced != 0 { attrs[NSAttributedString.Key(kCTTrackingAttributeName as String)] = size * spaced }
+        let ready = NSMutableAttributedString(string: str, attributes: attrs)
+        var whole = NSRange(location: 0, length: ready.length)
         if let stretch = loud, !stretch.isEmpty {
             let at = (str as NSString).range(of: stretch, options: .backwards)
             if at.location != NSNotFound {
-                out.addAttributes([.font: brandFont(size, 600), ink: loudColor.cgColor], range: at)
+                ready.addAttributes([.font: brandFont(size, 600), ink: loudColor.cgColor], range: at)
                 whole = at
             }
         }
-        // A place in the words, how many of them, and whether they lead somewhere.
-        for stretch in marked where stretch.count == 3 && stretch[0] + stretch[1] <= out.length {
+        for stretch in marked where stretch.count == 3 && stretch[0] + stretch[1] <= ready.length {
             let at = NSRange(location: stretch[0], length: stretch[1])
             if stretch[2] == 1 {
-                out.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, ink: markedColor.cgColor], range: at)
+                ready.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, ink: markedColor.cgColor], range: at)
             } else if stretch[2] == 2 {
-                out.addAttributes([ink: markedColor.cgColor], range: at)
+                ready.addAttributes([ink: markedColor.cgColor], range: at)
             } else {
-                out.addAttributes([.font: brandFont(size, 600), ink: markedColor.cgColor], range: at)
+                ready.addAttributes([.font: brandFont(size, 600), ink: markedColor.cgColor], range: at)
             }
         }
-        if underline { out.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
-        return out
-    }
-    let whole = written()
-    let natural = whole.size().width
-    // The letters' own height in whole pixels of the screen, which is how a browser counts a line.
-    let px = pixelsToOne()
-    let up = (font.ascender * px).rounded() / px, down = (-font.descender * px).rounded() / px
-    let line = leading ?? (up + down)
-    let wraps = (align != "middle" || leading != nil) && rect.height >= min(size * 2.2, (leading ?? .infinity) * 2) && (str.contains("\n") || natural > rect.width + 2.0)
-    // One line in a box made for more starts at the top, where the first of two would.
-    let slot = wraps ? line : (leading.map { rect.height >= $0 * 1.5 ? $0 : rect.height } ?? rect.height)
-    let ready = NSMutableAttributedString(attributedString: written())
-    var stretches = [NSRange(location: 0, length: ready.length)]
-    if wraps {
-        stretches = []
-        let most = max(1, Int(((rect.height + 1.0) / line).rounded(.down)))
-        let setter = CTTypesetterCreateWithAttributedString(ready)
-        var from = 0
-        while from < ready.length, stretches.count < most {
-            let long = stretches.count == most - 1 ? ready.length - from : max(1, CTTypesetterSuggestLineBreak(setter, from, Double(rect.width)))
-            stretches.append(NSRange(location: from, length: long))
-            from += long
-        }
-    }
-    guard let canvas = NSGraphicsContext.current?.cgContext else { return }
-    var top = rect.minY
-    for stretch in stretches {
-        let part = NSMutableAttributedString(attributedString: ready.attributedSubstring(from: stretch))
-        while let last = part.string.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) {
-            part.deleteCharacters(in: NSRange(location: part.length - 1, length: 1))
-        }
-        let baseline = ((top * px).rounded() + ((slot - up - down) * 0.5 * px).rounded(.down)) / px + up
-        var words = CTLineCreateWithAttributedString(part)
-        var long = CGFloat(CTLineGetTypographicBounds(words, nil, nil, nil))
-        if long > rect.width + 1.0 {
-            let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: part.length > 0 ? part.attributes(at: part.length - 1, effectiveRange: nil) : attrs))
-            if let cut = CTLineCreateTruncatedLine(words, Double(rect.width), .end, dots) {
-                words = cut
-                long = CGFloat(CTLineGetTypographicBounds(cut, nil, nil, nil))
+        if underline { ready.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
+
+        let natural = ready.size().width
+        let up = (font.ascender * px).rounded() / px, down = (-font.descender * px).rounded() / px
+        let line = leading ?? (up + down)
+        let wraps = (align != "middle" || leading != nil) && rect.height >= min(size * 2.2, (leading ?? .infinity) * 2) && (str.contains("\n") || natural > rect.width + 2.0)
+        let slot = wraps ? line : (leading.map { rect.height >= $0 * 1.5 ? $0 : rect.height } ?? rect.height)
+        var stretches = [NSRange(location: 0, length: ready.length)]
+        if wraps {
+            stretches = []
+            let most = max(1, Int(((rect.height + 1.0) / line).rounded(.down)))
+            let setter = CTTypesetterCreateWithAttributedString(ready)
+            var from = 0
+            while from < ready.length, stretches.count < most {
+                let long = stretches.count == most - 1 ? ready.length - from : max(1, CTTypesetterSuggestLineBreak(setter, from, Double(rect.width)))
+                stretches.append(NSRange(location: from, length: long))
+                from += long
             }
         }
-        let room = rect.width - long
-        let ending = (align == "end") != rtl
-        let x = align == "middle" ? rect.minX + room * 0.5 : ending ? rect.minX + room : rect.minX
-        canvas.saveGState()
-        // The canvas counts down and letters are drawn counting up.
-        canvas.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        canvas.textPosition = CGPoint(x: x, y: baseline)
-        CTLineDraw(words, canvas)
-        canvas.restoreGState()
-        top += line
+        var shaped: [ShapedLine] = []
+        shaped.reserveCapacity(stretches.count)
+        var topOff: CGFloat = 0
+        for stretch in stretches {
+            let part = NSMutableAttributedString(attributedString: ready.attributedSubstring(from: stretch))
+            while let last = part.string.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) {
+                part.deleteCharacters(in: NSRange(location: part.length - 1, length: 1))
+            }
+            var words = CTLineCreateWithAttributedString(part)
+            var long = CGFloat(CTLineGetTypographicBounds(words, nil, nil, nil))
+            if long > rect.width + 1.0 {
+                let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: part.length > 0 ? part.attributes(at: part.length - 1, effectiveRange: nil) : attrs))
+                if let cut = CTLineCreateTruncatedLine(words, Double(rect.width), .end, dots) {
+                    words = cut
+                    long = CGFloat(CTLineGetTypographicBounds(cut, nil, nil, nil))
+                }
+            }
+            let room = rect.width - long
+            let ending = (align == "end") != rtl
+            let xOff = align == "middle" ? room * 0.5 : ending ? room : 0
+            shaped.append(ShapedLine(line: words, xOff: xOff, lineTopOffset: topOff))
+            topOff += line
+        }
+        textLayoutTick &+= 1
+        let made = ShapedTextEntry(lines: shaped, slot: slot, up: up, down: down, tick: textLayoutTick)
+        if textLayoutCache.count >= maxTextLayoutEntries {
+            let victims = textLayoutCache.sorted { $0.value.tick < $1.value.tick }.prefix(maxTextLayoutEntries / 4)
+            for (k, _) in victims { textLayoutCache.removeValue(forKey: k) }
+        }
+        textLayoutCache[key] = made
+        entry = made
     }
+    canvas.saveGState()
+    // The canvas counts down and letters are drawn counting up.
+    canvas.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+    let midAdjust = ((entry.slot - entry.up - entry.down) * 0.5 * px).rounded(.down)
+    for item in entry.lines {
+        let top = rect.minY + item.lineTopOffset
+        let baseline = ((top * px).rounded() + midAdjust) / px + entry.up
+        canvas.textPosition = CGPoint(x: rect.minX + item.xOff, y: baseline)
+        CTLineDraw(item.line, canvas)
+    }
+    canvas.restoreGState()
 }
 
 /// How many pixels of the screen one of the window's is.
@@ -962,7 +1499,7 @@ final class FlippedCanvas: NSView {
             let was = hovered
             hovered = under
             pass(from: was, in: frameDTO)
-            for view in overs { view.needsDisplay = true }
+            for view in overs { view.refreshHover() }
             let parts = frameDTO?.parts ?? []
             let behind = under.map { coversWindow(parts[$0], frameDTO) } ?? true
             (behind ? NSCursor.arrow : NSCursor.pointingHand).set()
@@ -1015,22 +1552,28 @@ final class FlippedCanvas: NSView {
 }
 
 /// One thing that has come up over the page, in a view of its own: the page under it is not drawn again
-/// while it moves. Going, it shows what it last showed.
+/// while it moves. Going, it shows what it last showed. Uses a single cached CGImage backing on a
+/// Core Animation layer so enter/exit scale and opacity run on the GPU with zero per-frame repaints.
 final class OverView: NSView {
     private var shown: FrameDTO
     private(set) var over: OverDTO
     private(set) var going = false
-    /// When it was first drawn, coming or going. Nothing of either is lost to a page that is slow to draw.
-    private var began: CFTimeInterval?
-    private var timer: Timer?
+    private var snapshot: CGImage?
+    private var snapshotHovered: Int?
+    private var snapshotImgGen: UInt64 = 0
+    private var snapshotPx: CGFloat = 0
+    private var animGen: UInt64 = 0
     override var isFlipped: Bool { true }
 
     init(_ frame: FrameDTO, _ over: OverDTO) {
         shown = frame
         self.over = over
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
         settle()
-        run()
+        updateContents()
+        animate(entering: true)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -1045,54 +1588,125 @@ final class OverView: NSView {
         for part in shown.parts[over.range] { box = box.union(NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) }
         let small = NSRect(x: over.about[0] + (box.minX - over.about[0]) * over.from, y: over.about[1] + (box.minY - over.about[1]) * over.from,
                            width: box.width * over.from, height: box.height * over.from)
-        frame = box.union(small).insetBy(dx: -40, dy: -40).integral
-        setBoundsOrigin(frame.origin)
+        let targetFrame = box.union(small).insetBy(dx: -40, dy: -40).integral
+        frame = targetFrame
+        setBoundsOrigin(targetFrame.origin)
+        snapshot = nil
     }
 
     func show(_ frame: FrameDTO, _ over: OverDTO) {
         shown = frame
         self.over = over
         settle()
-        needsDisplay = true
+        updateContents()
+    }
+
+    func refreshHover() {
+        if !going { updateContents() }
     }
 
     func leave() {
         going = true
-        run()
+        animate(entering: false)
     }
 
-    private func run() {
-        began = nil
-        timer?.invalidate()
-        let long = max(over.moves[going ? 1 : 0], over.fades[going ? 1 : 0]) / 1000
-        let ticks = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] timer in
-            guard let self else { return timer.invalidate() }
-            self.needsDisplay = true
-            if let began = self.began, CACurrentMediaTime() - began > long {
-                timer.invalidate()
-                if self.going { self.removeFromSuperview() }
+    private func timing(_ curve: [Double]) -> CAMediaTimingFunction {
+        guard curve.count == 4 else { return CAMediaTimingFunction(name: .linear) }
+        return CAMediaTimingFunction(controlPoints: Float(curve[0]), Float(curve[1]), Float(curve[2]), Float(curve[3]))
+    }
+
+    private func scaleTransform(_ s: CGFloat) -> CATransform3D {
+        let ax = CGFloat(over.about[0]) - frame.origin.x
+        let ay = CGFloat(over.about[1]) - frame.origin.y
+        var t = CATransform3DMakeTranslation(ax, ay, 0)
+        t = CATransform3DScale(t, s, s, 1)
+        t = CATransform3DTranslate(t, -ax, -ay, 0)
+        return t
+    }
+
+    private func updateContents() {
+        let curHovered = going ? nil : (superview as? FlippedCanvas)?.hovered
+        let px = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        if let snap = snapshot, snapshotHovered == curHovered, snapshotImgGen == imageGeneration, abs(snapshotPx - px) < 0.01 {
+            layer?.contents = snap
+            return
+        }
+        let w = Int((frame.width * px).rounded()), h = Int((frame.height * px).rounded())
+        guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let off = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        off.translateBy(x: 0, y: CGFloat(h))
+        off.scaleBy(x: px, y: -px)
+        off.translateBy(x: -frame.origin.x, y: -frame.origin.y)
+        let held = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: off, flipped: true)
+        renderScene(shown, synchronousImages: false, canvas: self, hovered: curHovered, over: over)
+        NSGraphicsContext.current = held
+        if let made = off.makeImage() {
+            snapshot = made
+            snapshotHovered = curHovered
+            snapshotImgGen = imageGeneration
+            snapshotPx = px
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.contentsScale = px
+            layer?.contentsGravity = .resize
+            layer?.contents = made
+            CATransaction.commit()
+        }
+    }
+
+    private func animate(entering: Bool) {
+        guard let layer = self.layer else { return }
+        animGen &+= 1
+        let gen = animGen
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let step = entering ? 0 : 1
+        let moveDur = still ? 0.0 : over.moves[step] / 1000.0
+        let fadeDur = over.fades[step] / 1000.0
+        let fromScale: CGFloat = still ? 1.0 : (entering ? CGFloat(over.from) : 1.0)
+        let toScale: CGFloat = still ? 1.0 : (entering ? 1.0 : CGFloat(over.from))
+        let fromAlpha: Float = entering ? 0.0 : 1.0
+        let toAlpha: Float = entering ? 1.0 : 0.0
+
+        layer.removeAllAnimations()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = scaleTransform(toScale)
+        layer.opacity = toAlpha
+        CATransaction.commit()
+
+        if moveDur > 0.001 && !still {
+            let anim = CABasicAnimation(keyPath: "transform")
+            anim.fromValue = NSValue(caTransform3D: scaleTransform(fromScale))
+            anim.toValue = NSValue(caTransform3D: scaleTransform(toScale))
+            anim.duration = moveDur
+            anim.timingFunction = timing(over.moving)
+            layer.add(anim, forKey: "overScale")
+        }
+        if fadeDur > 0.001 {
+            let anim = CABasicAnimation(keyPath: "opacity")
+            anim.fromValue = fromAlpha
+            anim.toValue = toAlpha
+            anim.duration = fadeDur
+            anim.timingFunction = timing(entering ? over.fadeIn : over.fadeOut)
+            layer.add(anim, forKey: "overOpacity")
+        }
+        if !entering {
+            let wait = max(moveDur, fadeDur) + 0.016
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.going, self.animGen == gen else { return }
+                self.removeFromSuperview()
             }
         }
-        RunLoop.main.add(ticks, forMode: .common)
-        timer = ticks
-        needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let now = CACurrentMediaTime()
-        if began == nil { began = now }
-        let (scale, alpha) = overAt(over, (now - (began ?? now)) * 1000, going: going, still: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        guard alpha > 0 else { return }
-        ctx.saveGState()
-        ctx.translateBy(x: over.about[0], y: over.about[1])
-        ctx.scaleBy(x: scale, y: scale)
-        ctx.translateBy(x: -over.about[0], y: -over.about[1])
-        ctx.setAlpha(alpha)
-        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-        renderScene(shown, synchronousImages: false, canvas: self, hovered: going ? nil : (superview as? FlippedCanvas)?.hovered, over: over)
-        ctx.endTransparencyLayer()
-        ctx.restoreGState()
+    override var needsDisplay: Bool {
+        didSet {
+            if needsDisplay {
+                updateContents()
+            }
+        }
     }
 }
 
@@ -1185,11 +1799,12 @@ var fittedCache: [String: CGImage] = [:]
 
 /// This picture filling a box this size, kept at twice the size: a wall of large pictures is drawn
 /// again with every key pressed over it.
-func fitted(_ img: NSImage, _ url: String, _ size: NSSize) -> CGImage? {
+func fitted(_ pic: DecodedPicture, _ url: String, _ size: NSSize) -> CGImage? {
     let wide = Int(size.width * 2), high = Int(size.height * 2)
     let key = "\(url)|\(wide)|\(high)"
     if let kept = fittedCache[key] { return kept }
-    guard let whole = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+    let wholeOpt = pic.cg ?? pic.ns?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    guard let whole = wholeOpt,
           let space = CGColorSpace(name: CGColorSpace.sRGB),
           let ctx = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { return nil }
@@ -1198,7 +1813,7 @@ func fitted(_ img: NSImage, _ url: String, _ size: NSSize) -> CGImage? {
     let w = CGFloat(whole.width) * scale, h = CGFloat(whole.height) * scale
     ctx.draw(whole, in: CGRect(x: (CGFloat(wide) - w) / 2, y: (CGFloat(high) - h) / 2, width: w, height: h))
     guard let made = ctx.makeImage() else { return nil }
-    if fittedCache.count >= maxCachedImages { fittedCache.removeAll() }
+    if fittedCache.count >= maxCachedImages { fittedCache.removeAll(keepingCapacity: true) }
     fittedCache[key] = made
     return made
 }
@@ -1288,11 +1903,12 @@ let artGlowStops: [(at: CGFloat, strength: CGFloat)] = [
 
 var glowCache: [String: (red: Int, green: Int, blue: Int)] = [:]
 
-func glowOf(_ img: NSImage, _ url: String) -> (red: Int, green: Int, blue: Int)? {
+func glowOf(_ pic: DecodedPicture, _ url: String) -> (red: Int, green: Int, blue: Int)? {
     if let kept = glowCache[url] { return kept }
-    guard let whole = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+    let wholeOpt = pic.cg ?? pic.ns?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    guard let whole = wholeOpt,
           let pixels = artGlowPixels(whole), let made = artGlow(pixels) else { return nil }
-    if glowCache.count >= maxCachedImages { glowCache.removeAll() }
+    if glowCache.count >= maxCachedImages { glowCache.removeAll(keepingCapacity: true) }
     glowCache[url] = made
     return made
 }
@@ -1345,29 +1961,131 @@ func drawHover(_ part: PartDTO, rect: NSRect, radius: CGFloat, rtl: Bool) {
 let glassBlur: CGFloat = 14
 let glassContext = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
 
+struct GlassCacheKey: Hashable {
+    let wideQ: Int
+    let highQ: Int
+    let footQ: Int
+    let pxQ: Int
+    let bgColor: String
+    let imageGen: UInt64
+    let stripHash: Int
+}
+var cachedGlassKey: GlassCacheKey?
+var cachedGlassValue: (CGImage, NSRect)?
+
+var glassBufA: [UInt8] = []
+var glassBufB: [UInt8] = []
+
+/// Fast 3-pass vImage box blur (Gaussian approximation) + SIMD color matrix at 0.25x scale with zero GPU readback stall.
+func fastBlurGlass(width: Int, height: Int, radius: CGFloat) -> CGImage? {
+    let rowBytes = width * 4
+    let needed = rowBytes * height
+    if glassBufB.count < needed { glassBufB = [UInt8](repeating: 0, count: needed) }
+    var kernel = UInt32(floor(radius * 3.0 * sqrt(2.0 * .pi) / 4.0 + 0.5))
+    if kernel % 2 == 0 { kernel += 1 }
+    if kernel < 3 { kernel = 3 }
+    let divisor: Int32 = 1024
+    let own = Int16((0.7 * Double(divisor)).rounded())
+    let all = Int16(((0.15 - 0.7) / 3.0 * Double(divisor)).rounded())
+    let diag = own + all
+    let matrix: [Int16] = [
+        diag, all,  all,  0,
+        all,  diag, all,  0,
+        all,  all,  diag, 0,
+        0,    0,    0,    Int16(divisor)
+    ]
+    let lift = Int32((6.6 * Double(divisor)).rounded())
+    let postBias: [Int32] = [lift, lift, lift, 0]
+    glassBufA.withUnsafeMutableBytes { sPtr in
+        glassBufB.withUnsafeMutableBytes { tPtr in
+            var bufA = vImage_Buffer(data: sPtr.baseAddress!, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: rowBytes)
+            var bufB = vImage_Buffer(data: tPtr.baseAddress!, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: rowBytes)
+            vImageBoxConvolve_ARGB8888(&bufA, &bufB, nil, 0, 0, kernel, kernel, nil, vImage_Flags(kvImageEdgeExtend))
+            vImageBoxConvolve_ARGB8888(&bufB, &bufA, nil, 0, 0, kernel, kernel, nil, vImage_Flags(kvImageEdgeExtend))
+            vImageBoxConvolve_ARGB8888(&bufA, &bufB, nil, 0, 0, kernel, kernel, nil, vImage_Flags(kvImageEdgeExtend))
+            vImageMatrixMultiply_ARGB8888(&bufB, &bufA, matrix, divisor, nil, postBias, vImage_Flags(kvImageNoFlags))
+        }
+    }
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let provider = CGDataProvider(data: Data(bytes: glassBufA, count: needed) as CFData) else { return nil }
+    return CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+        space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+    )
+}
+
 /// What is drawn before the first glass of the frame, as that glass shows it, down to the glass's foot.
-func behindGlass(_ frame: FrameDTO, first: Int, synchronousImages: Bool, canvas: NSView?) -> (NSImage, NSRect)? {
-    let foot = (frame.parts.filter { $0.kind == "glass" }.map { $0.y + $0.h }.max() ?? 0) + 3 * Double(glassBlur)
+func behindGlass(_ frame: FrameDTO, first: Int, synchronousImages: Bool, canvas: NSView?) -> (CGImage, NSRect)? {
+    var maxFoot = 0.0
+    for p in frame.parts where p.kind == "glass" {
+        let b = p.y + p.h
+        if b > maxFoot { maxFoot = b }
+    }
+    let foot = maxFoot + 3 * Double(glassBlur)
     let px = pixelsToOne()
+    let blurPx: CGFloat = synchronousImages ? px : 0.25
     let strip = NSRect(x: 0, y: 0, width: frame.wide, height: min(frame.high, foot))
-    let wide = Int((strip.width * px).rounded()), high = Int((strip.height * px).rounded())
-    guard wide > 0, high > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
-          let page = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+    var hasher = Hasher()
+    for i in 0..<min(first, frame.parts.count) {
+        let p = frame.parts[i]
+        if p.y < Double(strip.height) && (p.y + p.h) > 0 {
+            hasher.combine(i)
+            hasher.combine(p)
+        }
+    }
+    let key = GlassCacheKey(
+        wideQ: Int(frame.wide.rounded()),
+        highQ: Int(frame.high.rounded()),
+        footQ: Int(strip.height.rounded()),
+        pxQ: Int((blurPx * 100).rounded()),
+        bgColor: frame.bgColor ?? "#000000",
+        imageGen: imageGeneration,
+        stripHash: hasher.finalize()
+    )
+    if let cachedKey = cachedGlassKey, cachedKey == key, let cached = cachedGlassValue {
+        return cached
+    }
+    let wide = Int((strip.width * blurPx).rounded()), high = Int((strip.height * blurPx).rounded())
+    guard wide > 0, high > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    if !synchronousImages {
+        let needed = wide * high * 4
+        if glassBufA.count < needed { glassBufA = [UInt8](repeating: 0, count: needed) }
+        let ok = glassBufA.withUnsafeMutableBytes { buf -> Bool in
+            guard let page = CGContext(data: buf.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: space,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            page.translateBy(x: 0, y: CGFloat(high))
+            page.scaleBy(x: blurPx, y: -blurPx)
+            page.clip(to: strip)
+            let held = NSGraphicsContext.current
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: page, flipped: true)
+            nsColor(frame.bgColor ?? "#000000").setFill()
+            strip.fill()
+            renderScene(frame, synchronousImages: false, canvas: canvas, upTo: first, within: strip)
+            NSGraphicsContext.current = held
+            return true
+        }
+        guard ok, let glass = fastBlurGlass(width: wide, height: high, radius: glassBlur * blurPx) else { return nil }
+        cachedGlassKey = key
+        cachedGlassValue = (glass, strip)
+        return (glass, strip)
+    }
+    guard let page = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     page.translateBy(x: 0, y: CGFloat(high))
-    page.scaleBy(x: px, y: -px)
+    page.scaleBy(x: blurPx, y: -blurPx)
     page.clip(to: strip)
     let held = NSGraphicsContext.current
     NSGraphicsContext.current = NSGraphicsContext(cgContext: page, flipped: true)
     nsColor(frame.bgColor ?? "#000000").setFill()
     strip.fill()
-    renderScene(frame, synchronousImages: synchronousImages, canvas: canvas, upTo: first)
+    renderScene(frame, synchronousImages: synchronousImages, canvas: canvas, upTo: first, within: strip)
     NSGraphicsContext.current = held
     guard let drawn = page.makeImage() else { return nil }
     let own: CGFloat = 0.7, all: CGFloat = (0.15 - 0.7) / 3, lift: CGFloat = 6.6 / 255
     let seen = CIImage(cgImage: drawn, options: [.colorSpace: NSNull()])
     let made = seen.clampedToExtent()
-        .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": glassBlur * px])
+        .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": glassBlur * blurPx])
         .applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: own + all, y: all, z: all, w: 0),
             "inputGVector": CIVector(x: all, y: own + all, z: all, w: 0),
@@ -1375,12 +2093,14 @@ func behindGlass(_ frame: FrameDTO, first: Int, synchronousImages: Bool, canvas:
             "inputBiasVector": CIVector(x: lift, y: lift, z: lift, w: 0),
         ])
     guard let glass = glassContext.createCGImage(made, from: seen.extent, format: .RGBA8, colorSpace: space) else { return nil }
-    return (NSImage(cgImage: glass, size: strip.size), strip)
+    cachedGlassKey = key
+    cachedGlassValue = (glass, strip)
+    return (glass, strip)
 }
 
 func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, hovered: Int? = nil, upTo: Int? = nil, over: OverDTO? = nil, within: NSRect? = nil) {
     guard let ctx = NSGraphicsContext.current else { return }
-    ctx.imageInterpolation = .high
+    ctx.imageInterpolation = synchronousImages ? .high : .medium
     // The letters as they are drawn, without the weight the system adds to light text.
     ctx.cgContext.setShouldSmoothFonts(false)
     let whole = NSRect(x: 0, y: 0, width: frame.wide, height: frame.high)
@@ -1391,7 +2111,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         let part = frame.parts[at]
         return isCard(part) && part.still != true && !coversWindow(part, frame) ? (at, NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) : nil
     }
-    var glass: (NSImage, NSRect)?
+    var glass: (CGImage, NSRect)?
     for index in over?.range ?? 0..<(upTo ?? frame.parts.count) {
         let part = frame.parts[index]
         var rect = NSRect(x: part.x, y: part.y, width: max(0, part.w), height: max(0, part.h))
@@ -1432,7 +2152,10 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             if let (image, strip) = glass {
                 ctx.saveGraphicsState()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
-                image.draw(in: strip, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+                let cgCtx = ctx.cgContext
+                cgCtx.translateBy(x: strip.minX, y: strip.maxY)
+                cgCtx.scaleBy(x: 1, y: -1)
+                cgCtx.draw(image, in: CGRect(origin: .zero, size: strip.size))
                 ctx.restoreGraphicsState()
             }
             strokeBorder(part, rect: rect, radius: radius)
@@ -1490,7 +2213,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 ctx.restoreGraphicsState()
             }
         case "glow":
-            if let url = part.url, let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), let ink = glowOf(img, url) {
+            if let url = part.url, let pic = loadPicture(url, maxPx: 640, synchronous: synchronousImages, canvas: canvas), let ink = glowOf(pic, url) {
                 let inks = artGlowStops.map { stop in
                     NSColor(srgbRed: CGFloat(ink.red) / 255, green: CGFloat(ink.green) / 255, blue: CGFloat(ink.blue) / 255, alpha: stop.strength)
                 }
@@ -1505,35 +2228,29 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
             }
         case "picture":
-            if let urlStr = part.url, let img = loadImage(urlStr, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
+            let maxPx = max(rect.width, rect.height) * px
+            if let urlStr = part.url, let pic = loadPicture(urlStr, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 ctx.saveGraphicsState()
                 let clip = outline(rect, part, radius, rtl: frame.rtl)
                 clip.addClip()
-                if turn != 0, let fit = fitted(img, urlStr, rect.size) {
+                if turn != 0, let fit = fitted(pic, urlStr, rect.size) {
                     ctx.cgContext.translateBy(x: rect.minX, y: rect.maxY)
                     ctx.cgContext.scaleBy(x: 1, y: -1)
                     ctx.cgContext.draw(fit, in: CGRect(origin: .zero, size: rect.size))
                     ctx.restoreGraphicsState()
                     break
                 }
-                let iw = img.size.width
-                let ih = img.size.height
+                let iw = pic.size.width
+                let ih = pic.size.height
                 let scale = (part.fit == true) ? min(rect.width / iw, rect.height / ih) : max(rect.width / iw, rect.height / ih)
                 let dw = iw * scale
                 let dh = ih * scale
                 let dx = rect.minX + (rect.width - dw) * 0.5
                 let dy = rect.minY + (rect.height - dh) * CGFloat((part.fit == true) ? 0.5 : (part.keeps ?? 0.5))
-                var xf = AffineTransform()
-                xf.translate(x: dx, y: dy + dh)
-                xf.scale(x: 1.0, y: -1.0)
-                (xf as NSAffineTransform).concat()
-                img.draw(in: NSRect(x: 0, y: 0, width: dw, height: dh),
-                         from: NSRect(origin: .zero, size: img.size),
-                         operation: .sourceOver,
-                         fraction: 1.0)
+                drawPictureUpright(pic, in: NSRect(x: dx, y: dy, width: dw, height: dh))
                 ctx.restoreGraphicsState()
                 strokeBorder(part, rect: rect, radius: radius)
-            } else if let fallback = part.says, !fallback.isEmpty, !imageInFlight.contains(part.url ?? "") {
+            } else if let fallback = part.says, !fallback.isEmpty, !isImageLoading(part.url ?? "", maxPx: maxPx) {
                 let inset = rect.insetBy(dx: 10, dy: 8)
                 drawText(fallback, in: inset, size: min(15.0, max(12.0, rect.height * 0.14)), weight: 600, color: nsColor(part.focusColor), align: "middle", rtl: frame.rtl)
             }
@@ -1582,41 +2299,33 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             NSBezierPath(rect: NSRect(x: cx, y: rect.minY, width: 2.0, height: rect.height)).fill()
         case "lettering":
             guard let url = part.url else { break }
-            if let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
+            let maxPx = max(rect.width, rect.height) * px
+            if let pic = loadPicture(url, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 // By its pixels, as a browser counts a picture that says nothing else.
-                let rep = img.representations.first
-                let own = NSSize(width: CGFloat(rep?.pixelsWide ?? Int(img.size.width)), height: CGFloat(rep?.pixelsHigh ?? Int(img.size.height)))
+                let own = pic.size
                 let by = min(1, rect.width / own.width, rect.height / own.height)
                 let w = own.width * by, h = own.height * by
-                drawUpright(img, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.maxY - h, width: w, height: h), alpha: alpha)
+                drawPictureUpright(pic, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.maxY - h, width: w, height: h), alpha: alpha)
             } else if imageFailed[url] != nil, let name = part.name {
                 let high = CGFloat(part.leading ?? 66)
                 drawText(name, in: NSRect(x: 0, y: rect.maxY - high, width: frame.wide, height: high).intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height)), size: CGFloat(part.size ?? 56), weight: part.weight ?? 800, color: color, align: "start", rtl: frame.rtl)
             }
         case "lockup":
-            if let url = frame.lockupUrl, let img = loadImage(url, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
-                let by = min(rect.width / img.size.width, rect.height / img.size.height)
-                let w = img.size.width * by, h = img.size.height * by
-                drawUpright(img, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.midY - h * 0.5, width: w, height: h), alpha: alpha)
+            let maxPx = max(rect.width, rect.height) * px
+            if let url = frame.lockupUrl, let pic = loadPicture(url, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
+                let by = min(rect.width / pic.size.width, rect.height / pic.size.height)
+                let w = pic.size.width * by, h = pic.size.height * by
+                drawPictureUpright(pic, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.midY - h * 0.5, width: w, height: h), alpha: alpha)
                 break
             }
             let sz = min(max(rect.height * 0.78, 17.0), 34.0)
             let wordColor = frame.textColor.map { nsColor($0, alpha: alpha) } ?? color
-            if let mUrl = frame.markUrl, let img = loadImage(mUrl, synchronous: synchronousImages, canvas: canvas), img.size.width > 0, img.size.height > 0 {
+            if let mUrl = frame.markUrl, let pic = loadPicture(mUrl, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 let iconS = min(rect.height, 26.0)
                 let gap: CGFloat = 7.0
                 let iconX = frame.rtl ? (rect.maxX - iconS) : rect.minX
                 let iconY = rect.minY + (rect.height - iconS) * 0.5
-                ctx.saveGraphicsState()
-                var xf = AffineTransform()
-                xf.translate(x: iconX, y: iconY + iconS)
-                xf.scale(x: 1.0, y: -1.0)
-                (xf as NSAffineTransform).concat()
-                img.draw(in: NSRect(x: 0, y: 0, width: iconS, height: iconS),
-                         from: NSRect(origin: .zero, size: img.size),
-                         operation: .sourceOver,
-                         fraction: alpha)
-                ctx.restoreGraphicsState()
+                drawPictureUpright(pic, in: NSRect(x: iconX, y: iconY, width: iconS, height: iconS), alpha: alpha)
                 let textRect = frame.rtl
                     ? NSRect(x: rect.minX, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
                     : NSRect(x: rect.minX + iconS + gap, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
@@ -1656,6 +2365,7 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
         throw NSError(domain: "DesktopPainter", code: 1)
     }
     rep.size = NSSize(width: w, height: h)
+    prefetchVisiblePictures(frame)
     let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: CGFloat(w), height: CGFloat(h)))
     canvas.synchronousImages = true
     canvas.frameDTO = frame
@@ -1671,7 +2381,7 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
 let args = CommandLine.arguments
 if args.contains("--oneshot") {
     let data = FileHandle.standardInput.readDataToEndOfFile()
-    let frame = try JSONDecoder().decode(FrameDTO.self, from: data)
+    guard let frame = parseFrame(data) else { exit(1) }
     if let target = frame.savePng {
         try savePNG(frame, to: target)
     }
@@ -1711,7 +2421,7 @@ var hasSized = false
 DispatchQueue.global(qos: .userInitiated).async {
     while let line = readLine() {
         guard let data = line.data(using: .utf8),
-              let frame = try? JSONDecoder().decode(FrameDTO.self, from: data) else { continue }
+              let frame = parseFrame(data) else { continue }
         DispatchQueue.main.sync {
             if !hasSized {
                 let targetSize = NSSize(width: frame.wide, height: frame.high)
