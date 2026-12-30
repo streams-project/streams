@@ -45,10 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +54,6 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
@@ -204,7 +201,6 @@ fun MineScreen(
         ?: word("nav.mine").ifBlank { seen.brand }
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
     val buttonShape = RoundedCornerShape(Corner.BUTTON.dp)
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val rail = useNavigationRail()
     val barItems = phoneBottomBar(shell, seen, activeScreen = "mine")
 
@@ -337,9 +333,9 @@ fun MineScreen(
                                         }
                                     }
                                     Icon(
-                                        painterResource(R.drawable.icon_caret_down),
+                                        painterResource(R.drawable.icon_onward),
                                         null,
-                                        Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                                        Modifier.size(24.dp),
                                         tint = Color.White,
                                     )
                                 }
@@ -689,7 +685,6 @@ fun MineScreen(
                         SheetRow(
                             icon = R.drawable.icon_person,
                             label = word("menu.switch"),
-                            rtl = rtl,
                             onClick = {
                                 closeProfileSheet()
                                 shell.go(Address.PROFILES)
@@ -703,7 +698,6 @@ fun MineScreen(
                             SheetRow(
                                 icon = R.drawable.icon_language,
                                 label = word("menu.settings"),
-                                rtl = rtl,
                                 onClick = {
                                     closeProfileSheet()
                                     shell.go(Address.SETTINGS)
@@ -714,7 +708,6 @@ fun MineScreen(
                         SheetRow(
                             icon = R.drawable.icon_question,
                             label = word("menu.help"),
-                            rtl = rtl,
                             onClick = {
                                 closeProfileSheet()
                                 shell.go(Address.HELP)
@@ -725,7 +718,6 @@ fun MineScreen(
                             SheetRow(
                                 icon = R.drawable.icon_leave,
                                 label = word("menu.sign_out"),
-                                rtl = rtl,
                                 onClick = {
                                     closeProfileSheet()
                                     askSignOut = true
@@ -735,7 +727,6 @@ fun MineScreen(
                             SheetRow(
                                 icon = R.drawable.icon_person,
                                 label = word("door.sign_in"),
-                                rtl = rtl,
                                 onClick = {
                                     closeProfileSheet()
                                     shell.go(Address.SIGN_IN)
@@ -880,7 +871,6 @@ private fun EmptyShelfCard(
 private fun SheetRow(
     icon: Int,
     label: String,
-    rtl: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -905,9 +895,9 @@ private fun SheetRow(
             overflow = TextOverflow.Ellipsis,
         )
         Icon(
-            painterResource(R.drawable.icon_caret_down),
+            painterResource(R.drawable.icon_onward),
             null,
-            Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+            Modifier.size(24.dp),
             tint = Color.White.copy(alpha = 0.72f),
         )
     }

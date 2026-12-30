@@ -4,7 +4,7 @@ import { enterProfileAction, signOutAction } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
-import { ICON_LOCKED, ICON_PENCIL, ICON_PLUS } from './Icons';
+import { ICON_LOCKED, ICON_ONWARD, ICON_PENCIL, ICON_PLUS } from './Icons';
 import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
 import {
   BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP,
@@ -526,9 +526,11 @@ export struct ProfileMenu {
         .fontWeight(FontWeight.Medium)
         .fontColor(warn ? JOIN : INK)
         .layoutWeight(1)
-      Text('›')
-        .fontSize(ROW_NAME_TYPE)
-        .fontColor(MUTED)
+      Image(ICON_ONWARD)
+        .width(BAR_ICON)
+        .height(BAR_ICON)
+        .fillColor(MUTED)
+        .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
         .accessibilityLevel(SKIP_ALL)
     }
     .width('100%')

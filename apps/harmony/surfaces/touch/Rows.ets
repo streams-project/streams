@@ -21,8 +21,8 @@ import { tall } from './Pick';
 import { warm } from './Pictures';
 import { fill, word } from './Words';
 import { SKIP_ALL } from './Heard';
-import { argb, BACK, CORNER_CARD, INK, RAISED } from './Theme';
-import { ICON_BACK } from './Icons';
+import { BACK, CORNER_CARD, INK, RAISED } from './Theme';
+import { ICON_BACK, ICON_ONWARD } from './Icons';
 import {
   BAR_BOX, BAR_ICON, CONTINUE_HIGH, CONTINUE_STRIP_HIGH, GRID_ACROSS, GRID_BAR, GRID_BAR_GAP,
   GRID_EDGE_HIGH, GRID_TITLE_TYPE, ROW_GAP, ROW_NAME_GAP, ROW_NAME_HIGH, ROW_NAME_TYPE,
@@ -110,12 +110,12 @@ export struct SectionRow {
             .layoutWeight(1)
 
           if (this.hasMore()) {
-            // Not a word: U+203A is Bidi_Mirrored, so ArkUI's Direction.Rtl mirrors it automatically.
-            Text('›')
-              .fontSize(ROW_NAME_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(argb(INK, 0.7))
-              .margin({ start: LengthMetrics.vp(6) })
+            Image(ICON_ONWARD)
+              .width(BAR_ICON)
+              .height(BAR_ICON)
+              .fillColor(INK)
+              .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+              .accessibilityLevel(SKIP_ALL)
           }
         }
         .width('100%')

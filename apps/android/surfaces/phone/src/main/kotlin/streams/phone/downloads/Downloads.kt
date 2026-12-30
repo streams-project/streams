@@ -39,12 +39,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.Address
@@ -266,7 +264,6 @@ private fun DownloadRow(
     open: () -> Unit,
 ) {
     val item = held.first()
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val whole = item.state == DownloadState.DOWNLOAD_STATE_DONE
     val episode = item.takeIf(DownloadView::hasEpisode)?.episode
     val name = when {
@@ -309,7 +306,7 @@ private fun DownloadRow(
         when {
             picked != null -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Pick(picked) }
             isSeries -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.icon_caret_down), null, Modifier.size(20.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f }, tint = Color.White)
+                Icon(painterResource(R.drawable.icon_onward), null, Modifier.size(24.dp), tint = Color.White)
             }
             else -> Box(
                 Modifier.size(48.dp).clickable(onClick = mark).says(words["say.more_options"].orEmpty(), state),

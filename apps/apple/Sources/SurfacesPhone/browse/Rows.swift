@@ -97,7 +97,7 @@ public struct SectionRow: View {
                 Button(action: seeAll) {
                     HStack(spacing: 10) {
                         Text(words["row.see_all"] ?? "").brand(17, 700).foregroundStyle(.white).lineLimit(1)
-                        Onward(size: 15)
+                        Onward()
                     }
                     .frame(minWidth: 44, minHeight: 34, alignment: .trailing)
                 }

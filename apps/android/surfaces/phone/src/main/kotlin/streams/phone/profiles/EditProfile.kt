@@ -59,9 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +69,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import contract.v1.AvatarSets
@@ -138,8 +135,6 @@ fun EditProfile(
 
     val scope = rememberCoroutineScope()
     val words = seen.words
-    val layoutDirection = LocalLayoutDirection.current
-    val rtl = layoutDirection == LayoutDirection.Rtl
     val cardShape = RoundedCornerShape(Corner.CARD.dp)
 
     val hello by produceState<Hello?>(null) {
@@ -453,9 +448,9 @@ fun EditProfile(
                         )
                     }
                     Icon(
-                        painterResource(R.drawable.icon_caret_down),
+                        painterResource(R.drawable.icon_onward),
                         null,
-                        Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                        Modifier.size(24.dp),
                         tint = Muted,
                     )
                 }
@@ -497,9 +492,9 @@ fun EditProfile(
                         )
                     }
                     Icon(
-                        painterResource(R.drawable.icon_caret_down),
+                        painterResource(R.drawable.icon_onward),
                         null,
-                        Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                        Modifier.size(24.dp),
                         tint = Muted,
                     )
                 }

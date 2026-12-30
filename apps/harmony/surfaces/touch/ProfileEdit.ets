@@ -10,7 +10,7 @@ import {
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
-import { ICON_BACK, ICON_CARET_DOWN, ICON_CHECK, ICON_LOCKED, ICON_PENCIL } from './Icons';
+import { ICON_BACK, ICON_CARET_DOWN, ICON_CHECK, ICON_LOCKED, ICON_ONWARD, ICON_PENCIL } from './Icons';
 import { Art } from './Pictures';
 import { fill, word } from './Words';
 import {
@@ -707,9 +707,11 @@ export struct EditProfileScreen {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Text('›')
-                .fontSize(ROW_NAME_TYPE)
-                .fontColor(MUTED)
+              Image(ICON_ONWARD)
+                .width(BAR_ICON)
+                .height(BAR_ICON)
+                .fillColor(MUTED)
+                .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
                 .accessibilityLevel(SKIP_ALL)
             }
             .width('100%')

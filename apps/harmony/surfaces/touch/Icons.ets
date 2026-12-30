@@ -26,6 +26,7 @@ export const ICON_LOVE: Resource = $r('app.media.icon_love');
 export const ICON_LOVE_FILLED: Resource = $r('app.media.icon_love_filled');
 export const ICON_MORE: Resource = $r('app.media.icon_more');
 export const ICON_NEXT: Resource = $r('app.media.icon_next');
+export const ICON_ONWARD: Resource = $r('app.media.icon_onward');
 export const ICON_PAUSE: Resource = $r('app.media.icon_pause');
 export const ICON_PENCIL: Resource = $r('app.media.icon_pencil');
 export const ICON_PERSON: Resource = $r('app.media.icon_person');

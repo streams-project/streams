@@ -45,8 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,7 +52,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,8 +138,6 @@ fun SettingsScreen(
     val canEditSettings = signedIn && person?.kids != true
     val edge = pageEdge().dp
     val expanded = widthClass() == WidthClass.EXPANDED
-    val layoutDirection = LocalLayoutDirection.current
-    val rtl = layoutDirection == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
 
     var autoplayNext by remember { mutableStateOf(true) }
@@ -385,14 +380,12 @@ fun SettingsScreen(
                         SettingsNavRow(
                             label = word("settings.audio_language"),
                             subtitle = languageLabel(audioLang, isSubtitle = false),
-                            rtl = rtl,
                             onClick = { langPicker = LanguageTarget.AUDIO },
                         )
                         SettingsDivider()
                         SettingsNavRow(
                             label = word("settings.subtitle_language"),
                             subtitle = languageLabel(subLang, isSubtitle = true),
-                            rtl = rtl,
                             onClick = { langPicker = LanguageTarget.SUBTITLE },
                         )
                     }
@@ -532,7 +525,6 @@ fun SettingsScreen(
                     SettingsNavRow(
                         label = word("settings.clear_history"),
                         subtitle = if (historyCleared) word("settings.cleared") else "",
-                        rtl = rtl,
                         onClick = { confirm = ConfirmKind.CLEAR_HISTORY },
                     )
                 }
@@ -552,7 +544,6 @@ fun SettingsScreen(
                             subtitle = tag,
                             warn = !dev.current,
                             showChevron = !dev.current,
-                            rtl = rtl,
                             onClick = {
                                 if (!dev.current) {
                                     removeDevice = dev
@@ -567,7 +558,6 @@ fun SettingsScreen(
                             label = word("settings.devices_sign_out_others"),
                             subtitle = "",
                             warn = true,
-                            rtl = rtl,
                             onClick = { confirm = ConfirmKind.SIGN_OUT_OTHERS },
                         )
                     }
@@ -602,7 +592,6 @@ fun SettingsScreen(
                     SettingsNavRow(
                         label = word("settings.pair_tv"),
                         subtitle = "",
-                        rtl = rtl,
                         onClick = { shell.go(Address.ACTIVATE) },
                     )
                     hasInfoAbove = true
@@ -611,7 +600,6 @@ fun SettingsScreen(
                 SettingsNavRow(
                     label = word("menu.help"),
                     subtitle = "",
-                    rtl = rtl,
                     onClick = { shell.go(Address.HELP) },
                 )
                 if (signedIn) {
@@ -619,7 +607,6 @@ fun SettingsScreen(
                     SettingsNavRow(
                         label = word("menu.sign_out"),
                         subtitle = "",
-                        rtl = rtl,
                         onClick = { confirm = ConfirmKind.SIGN_OUT },
                     )
                     if (canEditSettings) {
@@ -628,7 +615,6 @@ fun SettingsScreen(
                             label = word("settings.sign_out_everywhere"),
                             subtitle = "",
                             warn = true,
-                            rtl = rtl,
                             onClick = { confirm = ConfirmKind.SIGN_OUT_EVERYWHERE },
                         )
                     }
@@ -1080,7 +1066,6 @@ private fun SettingsNavRow(
     subtitle: String,
     warn: Boolean = false,
     showChevron: Boolean = true,
-    rtl: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1115,9 +1100,9 @@ private fun SettingsNavRow(
         if (showChevron) {
             Spacer(Modifier.width(12.dp))
             Icon(
-                painterResource(R.drawable.icon_caret_down),
+                painterResource(R.drawable.icon_onward),
                 null,
-                Modifier.size(18.dp).graphicsLayer { rotationZ = if (rtl) 90f else -90f },
+                Modifier.size(24.dp),
                 tint = Muted,
             )
         }

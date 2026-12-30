@@ -19,7 +19,7 @@ import {
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
-import { ICON_BACK, ICON_CHECK, ICON_PENCIL } from './Icons';
+import { ICON_BACK, ICON_CHECK, ICON_ONWARD, ICON_PENCIL } from './Icons';
 import { EditProfileScreen } from './ProfileEdit';
 import { fill, word } from './Words';
 import {
@@ -866,9 +866,11 @@ export struct SettingsScreen {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       if (chevron) {
-        Text('›')
-          .fontSize(ROW_NAME_TYPE)
-          .fontColor(MUTED)
+        Image(ICON_ONWARD)
+          .width(BAR_ICON)
+          .height(BAR_ICON)
+          .fillColor(MUTED)
+          .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
           .accessibilityLevel(SKIP_ALL)
       }
     }
