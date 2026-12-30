@@ -283,6 +283,10 @@ private struct MacPinCard: SwiftUI.View {
     let onDismiss: () -> Void
 
     @State private var pin = ""
+    /// Why the PIN did not open the profile, said in the card it was typed into.
+    @State private var wrong: String?
+    /// The notices said before the PIN was sent, while its answer is on the way.
+    @State private var before: Int?
     @FocusState private var focus: MacEntry?
 
     var body: some SwiftUI.View {
@@ -298,6 +302,7 @@ private struct MacPinCard: SwiftUI.View {
                 .onChange(of: pin) { _, next in
                     if next.count == digits { enter() }
                 }
+            if let wrong { MacTrouble(words: wrong, over: 0) }
             HStack(spacing: 12) {
                 MacWideButton(word: seen.say("common.done"), solid: true, act: enter)
                 MacWideButton(word: seen.say("common.cancel"), act: onDismiss)
@@ -305,15 +310,24 @@ private struct MacPinCard: SwiftUI.View {
             }
         }
         .onAppear { focus = .code }
+        .onChange(of: seen.notices) { _, now in
+            guard let before, now > before else { return }
+            self.before = nil
+            wrong = seen.macNotice ?? seen.say("problem-failed")
+            // Said here, so not over the page as well.
+            seen.notice = nil
+        }
     }
 
+    /// The last digit sends the PIN. The card stays until the profile opens: a refusal is said in
+    /// it, over empty boxes.
     private func enter() {
-        guard pin.count == digits else {
-            focus = .code
-            return
-        }
+        focus = .code
+        guard pin.count == digits else { return }
+        wrong = nil
+        before = seen.notices
         shell.act(.enterProfile(ActionEnterProfile(pin: pin, profile: profile.id)))
-        onDismiss()
+        pin = ""
     }
 }
 

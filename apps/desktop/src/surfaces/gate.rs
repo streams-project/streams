@@ -416,7 +416,16 @@ fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
     let words = surface.text("profile.pin.enter");
     let inside = card_wide(scene, 400.0) - 2.0 * CARD_PAD;
     let words_high = 28.0 * settings::lines(&words, 20.0, 600, inside);
-    let high = words_high + door::BOX_HIGH + 48.0 + 2.0 * gap + 2.0 * CARD_PAD;
+    let wrong = surface.notice.as_ref().map(|notice| surface.said(notice));
+    let wrong_high = wrong
+        .as_ref()
+        .map_or(0.0, |words| wrong_high(words, inside));
+    let more = if wrong.is_some() {
+        wrong_high + gap
+    } else {
+        0.0
+    };
+    let high = words_high + door::BOX_HIGH + 48.0 + 2.0 * gap + 2.0 * CARD_PAD + more;
     let mut at = middle_card(scene, 400.0, high);
     scene.add(
         Part::words(
@@ -439,6 +448,10 @@ fn pin(surface: &Surface, scene: &mut Scene, profile: &str) {
         "say.pin",
     );
     at.y += door::BOX_HIGH + gap;
+    if let Some(words) = wrong {
+        say_wrong(scene, Rect::new(at.x, at.y, at.wide, wrong_high), words);
+        at.y += more;
+    }
     answers(
         surface,
         scene,
@@ -699,16 +712,19 @@ mod tests {
             "nothing asks for a PIN"
         );
         assert!(scene.says(&book["say.pin"]));
-        surface.write(Field::Pin, "1234");
+        assert!(surface.write(Field::Pin, "123").is_empty());
         let scene = surface.draw(window);
         for part in &scene.parts {
             assert!(
-                part.text() != Some("1234"),
+                part.text() != Some("123"),
                 "the PIN is drawn where anyone can read it"
             );
         }
         assert!(scene.says("\u{2022}"));
-        let asks = surface.press(window, &book["common.done"]);
+        // Three digits are no PIN, whichever way they are sent.
+        assert!(surface.press(window, &book["common.done"]).is_empty());
+        assert!(surface.submit().is_empty());
+        let asks = surface.write(Field::Pin, "4");
         assert_eq!(
             asks,
             vec![Ask::Act(Action::EnterProfile {
@@ -718,6 +734,32 @@ mod tests {
         );
         // And it is gone from the surface the moment it was sent.
         assert_eq!(surface.text_in(Field::Pin), "");
+
+        // A refusal is said in the card, and not along the foot of the page as well.
+        let mut turn = crate::host::Turn::default();
+        turn.notices.push(contract::error::Notice {
+            label: "error.pin_wrong".to_owned(),
+            text: String::new(),
+            action_label: None,
+            action_address: None,
+        });
+        surface.apply(&turn);
+        let wrong = &book["error.pin_wrong"];
+        let scene = surface.draw(window);
+        assert!(scene.says(&book["profile.pin.enter"]), "the card went");
+        let said: Vec<_> = scene
+            .parts
+            .iter()
+            .filter(|part| part.text() == Some(wrong))
+            .collect();
+        assert_eq!(said.len(), 1, "said {} times", said.len());
+        assert!(said[0].rect.y < window.high * 0.7);
+        // The next PIN takes it down, and so does putting the card away.
+        assert_eq!(surface.write(Field::Pin, "2468").len(), 1);
+        assert!(!surface.draw(window).says(wrong));
+        surface.apply(&turn);
+        surface.press(window, &book["common.cancel"]);
+        assert!(!surface.draw(window).says(wrong));
     }
 
     /// The server gives a new profile the word `default`, which is no picture's address.

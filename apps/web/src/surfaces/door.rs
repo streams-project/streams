@@ -971,6 +971,8 @@ pub fn Profiles() -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_kids = RwSignal::new(false);
     let trouble = RwSignal::new(None::<&'static str>);
+    // Why the PIN did not open the profile, said in the card it was typed into.
+    let pin_wrong = RwSignal::new(None::<String>);
     let sent_here = match expect_context::<RwSignal<Option<Arrival>>>()
         .try_update_untracked(Option::take)
         .flatten()
@@ -1045,6 +1047,7 @@ pub fn Profiles() -> impl IntoView {
         adding.set(false);
         pin_for.set(None);
         pin.set(String::new());
+        pin_wrong.set(None);
         trouble.set(None);
     };
     super::on_window(leptos::ev::keydown, move |event| {
@@ -1068,18 +1071,41 @@ pub fn Profiles() -> impl IntoView {
             });
         }
     };
-    let submit_pin = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
+    // The last digit sends the PIN. The card stays until the profile opens: a refusal is said in it,
+    // over empty boxes.
+    let send_pin = move || {
+        put_on(PIN);
         if pin.with_untracked(|pin| pin.chars().count()) < pin_digits(shared).get_untracked() {
-            put_on(PIN);
             return;
         }
-        if let Some(profile) = pin_for.get() {
-            host::act(Action::EnterProfile {
-                profile,
-                pin: Some(pin.get()),
-            });
+        if let Some(profile) = pin_for.get_untracked() {
+            pin_wrong.set(None);
+            ask_core(
+                shared,
+                Action::EnterProfile {
+                    profile,
+                    pin: Some(pin.get_untracked()),
+                },
+            );
+            pin.set(String::new());
         }
+    };
+    Effect::new(move |_| {
+        if pin.with(|pin| pin.chars().count()) >= pin_digits(shared).get() {
+            send_pin();
+        }
+    });
+    Effect::new(move |_| {
+        if pin_for.with(Option::is_some)
+            && let Some(words) = notice_words(shared)
+        {
+            shared.notice.set(None);
+            pin_wrong.set(Some(words));
+        }
+    });
+    let submit_pin = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        send_pin();
     };
     let submit_add = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
@@ -1193,6 +1219,12 @@ pub fn Profiles() -> impl IntoView {
                     <form class="pin" on:submit=submit_pin>
                         <h2>{label_text(shared, "profile.pin.enter")}</h2>
                         <CodeBoxes id=PIN label="say.pin" value=pin digits=pin_digits(shared) secret=true/>
+                        {move || pin_wrong.get().map(|words| view! {
+                            <p class="door-trouble" role="alert">
+                                {icons::icon(icons::ALERT)}
+                                <span>{words}</span>
+                            </p>
+                        })}
                         <div class="row-of-buttons">
                             <button class="solid" type="submit">{label_text(shared, "common.done")}</button>
                             <button class="glass" type="button" on:click=move |_| close_card()>
@@ -1237,8 +1269,7 @@ pub fn Profiles() -> impl IntoView {
                         let next = !managing.get_untracked();
                         managing.set(next);
                         adding.set(false);
-                        trouble.set(None);
-                        pin_for.set(None);
+                        close_card();
                     }
                 >
                     {move || (!managing.get()).then(|| icons::icon(icons::EDIT))}

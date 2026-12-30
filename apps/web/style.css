@@ -321,6 +321,7 @@ button { cursor: pointer; border: 0; background: none; }
 .pin { display: grid; justify-items: center; gap: calc(var(--unit) * 5); width: min(400px, 100%); padding: calc(var(--unit) * 8); border-radius: var(--radius-panel); background: var(--surface); border: 1px solid rgb(from var(--text) r g b / 10%);
   & h2 { font-size: 20px; line-height: 28px; font-weight: 600; text-align: center; }
   & .boxes { width: 100%; margin-top: 0; }
+  & .door-trouble { width: 100%; margin: 0; }
   & .row-of-buttons { width: 100%; margin-top: 0; }
   & .row-of-buttons > * { flex: 1; min-height: 48px; }
 }

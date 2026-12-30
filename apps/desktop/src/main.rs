@@ -3253,7 +3253,12 @@ where
                                 continue;
                             }
                         }
-                        surface.typed(ch);
+                        let asks = surface.typed(ch);
+                        if !asks.is_empty()
+                            && let Some(w) = dispatch(host, surface, downloads, asks)
+                        {
+                            next_wake = wake_deadline(Some(w));
+                        }
                     }
                     dirty = true;
                 }
@@ -3684,8 +3689,10 @@ fn main() {
                 pump_network(&mut host, &mut surface, Some(&dl_sink), 450);
             } else if let Some(text) = trimmed.strip_prefix("type ") {
                 for ch in text.chars() {
-                    surface.typed(ch);
+                    let asks = surface.typed(ch);
+                    dispatch(&mut host, &mut surface, Some(&dl_sink), asks);
                 }
+                pump_network(&mut host, &mut surface, Some(&dl_sink), 450);
             } else if let Some(words) = trimmed.strip_prefix("press ") {
                 let asks = press_words(&mut surface, window, words);
                 dispatch(&mut host, &mut surface, Some(&dl_sink), asks);

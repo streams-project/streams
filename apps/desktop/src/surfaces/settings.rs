@@ -304,6 +304,7 @@ impl Surface {
             }
             Arrival::Enter(id) => {
                 self.locked = Some(id);
+                self.notice = None;
                 self.caret = Some(Field::Pin);
                 Vec::new()
             }

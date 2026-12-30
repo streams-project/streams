@@ -962,6 +962,7 @@ impl Surface {
             (Face::SignIn, "Escape") => self.does(Ask::Local(LocalMove::SignInBack)),
             (Face::Gate, "Escape") if self.locked.is_some() => {
                 self.locked = None;
+                self.notice = None;
                 self.caret = None;
                 self.forget_secrets();
                 Vec::new()
@@ -2056,6 +2057,7 @@ impl Surface {
                 if self.profile_is_locked(&profile) =>
             {
                 self.locked = Some(profile);
+                self.notice = None;
                 self.caret = Some(Field::Pin);
                 Vec::new()
             }
@@ -2195,6 +2197,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::CancelPin) => {
                 self.locked = None;
+                self.notice = None;
                 self.caret = None;
                 self.forget_secrets();
                 self.back_from_faces()
@@ -2655,6 +2658,19 @@ impl Surface {
                 self.caret = None;
                 vec![ask]
             }
+            // The card stays until the profile opens: a refusal is said in it, over empty boxes.
+            Ask::Act(Action::EnterProfile { pin: Some(pin), .. })
+                if self.asks_pin() && pin.chars().count() < self.pin_digits() =>
+            {
+                self.caret = Some(Field::Pin);
+                Vec::new()
+            }
+            ask @ Ask::Act(Action::EnterProfile { pin: Some(_), .. }) if self.asks_pin() => {
+                self.forget_secrets();
+                self.notice = None;
+                self.caret = Some(Field::Pin);
+                vec![ask]
+            }
             other => {
                 self.profile_menu_open = false;
                 self.genres_from = None;
@@ -2701,6 +2717,11 @@ impl Surface {
         self.managing = false;
     }
 
+    /// Whether the card for a profile's PIN is up.
+    fn asks_pin(&self) -> bool {
+        self.face() == Face::Gate && self.locked.is_some()
+    }
+
     fn profile_is_locked(&self, id: &str) -> bool {
         self.profiles
             .iter()
@@ -2708,13 +2729,14 @@ impl Surface {
     }
 
     /// One character typed into whichever field the caret is in. A character typed with the caret
-    /// nowhere is dropped rather than going into the last field that had it.
-    pub fn typed(&mut self, mark: char) {
+    /// nowhere is dropped rather than going into the last field that had it. The last digit of a
+    /// profile's PIN sends it.
+    pub fn typed(&mut self, mark: char) -> Vec<Ask> {
         if mark.is_control() {
-            return;
+            return Vec::new();
         }
         let Some(field) = self.caret else {
-            return;
+            return Vec::new();
         };
         // A code and a PIN have a box for each digit and none for anything else.
         let boxes = match field {
@@ -2725,13 +2747,17 @@ impl Surface {
         if let Some(boxes) = boxes {
             let full = self.text_in(field).chars().count() >= boxes;
             if full || !mark.is_numeric() {
-                return;
+                return Vec::new();
             }
         }
         self.typed.entry(field).or_default().push(mark);
         if field == Field::Search {
             self.search_soon();
         }
+        if self.asks_pin() && self.text_in(Field::Pin).chars().count() >= self.pin_digits() {
+            return self.submit();
+        }
+        Vec::new()
     }
 
     /// Backspace.
@@ -2762,6 +2788,10 @@ impl Surface {
                     }
                     _ => None,
                 })
+            }
+            Face::Gate if self.text_in(Field::Pin).chars().count() < self.pin_digits() => {
+                self.caret = self.locked.is_some().then_some(Field::Pin);
+                None
             }
             Face::Gate => self.locked.clone().map(|profile| {
                 Ask::Act(Action::EnterProfile {
@@ -3020,7 +3050,7 @@ impl Surface {
         match self.face() {
             Face::SignIn => self.sign_in_mode != SignInMode::Phone,
             Face::Activate => true,
-            Face::Gate => self.opened.is_some() || self.adding,
+            Face::Gate => self.opened.is_some() || self.adding || self.locked.is_some(),
             // The player's own card gives the reason a title does not play.
             Face::Watch => self
                 .play
@@ -3691,11 +3721,9 @@ mod tests {
 
     impl Surface {
         /// Type into a field, as a viewer does: put the caret in it first.
-        pub fn write(&mut self, field: Field, text: &str) {
+        pub fn write(&mut self, field: Field, text: &str) -> Vec<Ask> {
             self.caret = Some(field);
-            for mark in text.chars() {
-                self.typed(mark);
-            }
+            text.chars().flat_map(|mark| self.typed(mark)).collect()
         }
 
         /// Press the part that can be pressed and that says these words: its own words, or what
