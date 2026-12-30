@@ -26,7 +26,18 @@ import {
 } from "../numbers";
 import { LANGUAGE_GRID, SETTINGS_LAYOUT, black, white } from "../parts";
 import type { Shell } from "../ports";
-import { GRID_LINES, OFF, gridStep, isYellow, nextStyle, pushedUp, styleOf, styleText, type SubtitleStyle } from "../settings";
+import {
+  GRID_LINES,
+  OFF,
+  SUBTITLE_YELLOW,
+  gridStep,
+  isYellow,
+  nextStyle,
+  pushedUp,
+  styleOf,
+  styleText,
+  type SubtitleStyle,
+} from "../settings";
 import { KEY, momentWords, say, sayBoth } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
@@ -50,9 +61,6 @@ type ConfirmKind =
 
 type SettingKey = Extract<Command, { command: "setting" }>["key"];
 type LanguageLine = "audio_language" | "subtitle_language";
-
-/** The yellow of the subtitles themselves, as every app draws it. It is no colour of the page. */
-const SUBTITLE_YELLOW = "0xffff00ff";
 
 const DEFAULT_SETTINGS: ProfileSettings = { autoplay_next: true, autoplay_previews: true };
 

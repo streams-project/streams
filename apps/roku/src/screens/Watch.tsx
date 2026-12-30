@@ -11,12 +11,13 @@
 //     `Subtitles` + sidecar cycling, `Playback speed` `0.5x..2.0x`), `still_asking` prompt, and
 //     `failed` recovery screen.
 
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "@roku-sdk/solid";
 
-import { watchAddress } from "../api";
+import { ROUTE, watchAddress } from "../api";
 import { logo } from "../art";
 import type { Attempt, DriverCommand, Rating, Track } from "../contract";
 import { ICON, RATING_ICONS, icon } from "../icons";
+import { decodeProfileSettings } from "../decode";
 import type { MediaWord, Word } from "../keys";
 import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
 import { PILL, ageMarkOf, black, white } from "../parts";
@@ -37,7 +38,19 @@ import {
   skipWindowTargetMs,
 } from "../playback";
 import type { Shell, VideoSurfacePort } from "../ports";
+import { SUBTITLE_YELLOW, styleOf } from "../settings";
 import { textWide } from "../type";
+import {
+  ENDED_WAIT_MS,
+  PANEL_ROWS,
+  SHOWN_MS,
+  SPEED_WORKS,
+  Waiting,
+  cueLook,
+  panelPushed,
+  seekSeconds,
+  stillYes,
+} from "../watching";
 import { KEY, fill, number as localizedDigits, say } from "../words";
 import { AgeTicket, Pill, ageTicketWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
@@ -83,7 +96,12 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   const [zone, setZone] = createSignal<Reach>("bar");
   const [topAt, setTopAt] = createSignal(0);
   const [rateAt, setRateAt] = createSignal(1);
-  const [rated, setRated] = createSignal<Rating | null>(null);
+  /** The rating given here, or not yet one: then it is the one the title came with. */
+  const [given, setRated] = createSignal<Rating | null | undefined>(undefined);
+  const rated = (): Rating | null => {
+    const now = given();
+    return now === undefined ? (seen().detail?.rating ?? null) : now;
+  };
   const [choiceAt, setChoiceAt] = createSignal(0);
 
   const [panelOpen, setPanelOpen] = createSignal(false);
@@ -109,15 +127,14 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         case "open":
           setActiveGen(cmd.generation);
           setVideoControl("play");
-          if (cmd.start_at_ms > 0) {
-            setVideoSeekS(Math.floor(cmd.start_at_ms / 1000));
-          }
+          // This screen stays when the next episode starts, and so would the last one's seek.
+          setVideoSeekS(cmd.start_at_ms > 0 ? seekSeconds(undefined, cmd.start_at_ms) : undefined);
           break;
         case "pause":
           setVideoControl("pause");
           break;
         case "seek":
-          setVideoSeekS(Math.max(0, Math.floor(cmd.to_ms / 1000)));
+          setVideoSeekS((last) => seekSeconds(last, cmd.to_ms));
           break;
         case "select_audio":
           setSelectedAudioId(cmd.track);
@@ -141,7 +158,10 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   });
 
   const play = () => seen().play;
-  const paused = () => play()?.state === "paused";
+  // Memos, because the position alone changes `seen` once a second, and what waits on these two
+  // must start again only when they change.
+  const paused = createMemo(() => play()?.state === "paused");
+  const over = createMemo(() => play()?.state === "ended" && play()?.still_asking !== true);
   const failed = () => play()?.state === "failed";
   const asking = () => play()?.still_asking === true;
   const buffering = () => {
@@ -153,6 +173,48 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   const digits = (): string => seen().words[KEY.digits] ?? "latn";
   const live = (): boolean => isLiveStream(play(), seen().lengthMs);
   const seekable = (): boolean => canSeekStream(seen().lengthMs);
+
+  const speedOffered = (): boolean => SPEED_WORKS && seekable();
+
+  const wait = (ms: number, run: () => void) => props.shell.after?.(ms, run);
+  const hiding = new Waiting(wait);
+  const leaving = new Waiting(wait);
+  onCleanup(() => {
+    hiding.stop();
+    leaving.stop();
+  });
+
+  /** Show the controls, and count again from now until they go. (`Watch.kt:339-347`) */
+  function wake(): void {
+    setShown(true);
+    if (paused() || panelOpen()) hiding.stop();
+    else
+      hiding.start(SHOWN_MS, () => {
+        setShown(false);
+        setZone("bar");
+      });
+  }
+
+  // A pause, a play and a closed panel each count as a press.
+  createEffect(wake);
+
+  // When the next episode is starting, the state moves on and this never reaches the back.
+  createEffect(() => {
+    if (over()) leaving.start(ENDED_WAIT_MS, () => props.shell.back());
+    else leaving.stop();
+  });
+
+  const [style, setStyle] = createSignal(styleOf(undefined));
+  onMount(() => {
+    props.shell.ask(ROUTE.profileSettings(), (status, body) => {
+      if (status < 200 || status > 299) return;
+      try {
+        setStyle(styleOf(decodeProfileSettings(body).subtitle_style));
+      } catch {
+        // The standard look stays.
+      }
+    });
+  });
 
   createEffect(() => {
     if (!seekable()) {
@@ -223,7 +285,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         ticked: false,
       });
     }
-    if (seekable()) {
+    if (speedOffered()) {
       const ratePct = activeRatePercent(play());
       out.push({
         kind: "speed",
@@ -361,7 +423,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           }
           return true;
         case "right": {
-          const maxCol: 1 | 2 = seekable() ? 2 : 1;
+          const maxCol: 1 | 2 = speedOffered() ? 2 : 1;
           if (col < maxCol) {
             const nextCol = (col + 1) as 0 | 1 | 2;
             const nextItems = panelItemsFor(nextCol);
@@ -404,7 +466,8 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
       else if (word === "right") setStayAt(1);
       else if (word === "ok") {
         if (stayAt() === 0) {
-          props.shell.act({ action: "unpause" });
+          if (stillYes(play()) === "next") goNextEpisode();
+          else props.shell.act({ action: "unpause" });
         } else {
           leave();
         }
@@ -428,6 +491,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
 
     if (word === "back") {
       if (!paused() && shown() && zone() !== "bar") {
+        hiding.stop();
         setShown(false);
         setZone("bar");
         return true;
@@ -437,7 +501,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     }
 
     const wasHidden = !shown();
-    setShown(true);
+    wake();
 
     const win = activeSkipWindow(play(), seen().positionMs, seen().lengthMs);
     if (word === "ok" && wasHidden) {
@@ -538,27 +602,27 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     if (asking() || failed()) return false;
     switch (word) {
       case "play_pause":
-        setShown(true);
+        wake();
         togglePlayPause();
         return true;
       case "play":
-        setShown(true);
+        wake();
         props.shell.act({ action: "unpause" });
         return true;
       case "pause":
-        setShown(true);
+        wake();
         props.shell.act({ action: "pause" });
         return true;
       case "rewind":
-        setShown(true);
+        wake();
         if (seekable()) seekBy(-SEEK_MS);
         return true;
       case "fast_forward":
-        setShown(true);
+        wake();
         if (seekable()) seekBy(SEEK_MS);
         return true;
       case "replay":
-        setShown(true);
+        wake();
         if (seekable()) seekBy(-SEEK_MS);
         return true;
       case "options":
@@ -601,6 +665,10 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   // Player timeline is ALWAYS LTR (`Watch.kt:452`), regardless of interface reading direction.
   const { ref } = screenRemote({ read, rtl: () => false, says, media });
 
+  /** The lines of a column above its top: only the one the remote is on moves. */
+  const pushed = (col: 0 | 1 | 2): number => (panelCol() === col ? panelPushed(panelRow()) : 0);
+
+  const look = () => cueLook(style());
   const cueText = (): string => activeCueAt(seen().cues, seen().positionMs);
   const ageText = (): string => activeAgeCard(play(), seen().positionMs);
   const skipWin = () => activeSkipWindow(play(), seen().positionMs, seen().lengthMs);
@@ -783,9 +851,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           const text = () => cueText();
           const lines = () => text().split("\n");
           const maxLine = () =>
-            lines().reduce((m, line) => Math.max(m, textWide(line, 34)), 160);
-          const boxW = () => Math.min(1440, Math.max(240, maxLine() + 72));
-          const boxH = () => Math.max(66, lines().length * 46 + 24);
+            lines().reduce((m, line) => Math.max(m, textWide(line, 34) * look().grow), 160);
+          const boxW = () => Math.round(Math.min(1440, Math.max(240, maxLine() + 72)));
+          const boxH = () => Math.round(Math.max(66, lines().length * 46 * look().grow + 24));
           const boxY = () => (shown() ? 672 - (boxH() - 66) : 920 - (boxH() - 66));
           const boxX = () => Math.round((SCREEN_WIDE - boxW()) / 2);
           return (
@@ -793,7 +861,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
               <rectangle
                 width={boxW()}
                 height={boxH()}
-                color={black(78)}
+                color={black(look().dark)}
                 effect={<effect borderRadius={ROUND.field} />}
               />
               <label
@@ -805,8 +873,8 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                 vertAlign="center"
                 wrap={true}
                 maxLines={3}
-                font={scaledFont("large", false, scale())}
-                color={COLOUR.text}
+                font={scaledFont(look().font, false, scale())}
+                color={look().yellow ? SUBTITLE_YELLOW : COLOUR.text}
               />
             </group>
           );
@@ -1212,7 +1280,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             />
 
             <For
-              each={seekable() ? [
+              each={speedOffered() ? [
                 { col: 0 as const, x: 56, titleKey: KEY.playerAudio, w: 472 },
                 { col: 1 as const, x: 564, titleKey: KEY.playerSubtitles, w: 512 },
                 { col: 2 as const, x: 1112, titleKey: KEY.playerSpeed, w: 432 },
@@ -1236,9 +1304,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                     color={panelCol() === column.col ? COLOUR.accent : white(14)}
                   />
 
-                  <For each={panelItemsFor(column.col).slice(0, 9)}>
+                  <For each={panelItemsFor(column.col).slice(pushed(column.col), pushed(column.col) + PANEL_ROWS)}>
                     {(item, rIdx: () => number) => {
-                      const focused = () => panelCol() === column.col && panelRow() === rIdx();
+                      const focused = () => panelCol() === column.col && panelRow() === rIdx() + pushed(column.col);
                       return (
                         <group translation={[0, 82 + rIdx() * 72]}>
                           <rectangle

@@ -21,6 +21,9 @@ const YELLOW = "#ffff00";
 /** Every way an app has written yellow. The phones write the second. */
 const YELLOWS: readonly string[] = [YELLOW, "#ffd54f", "yellow"];
 
+/** The yellow of the subtitles themselves, as a Roku writes it. It is no colour of the page. */
+export const SUBTITLE_YELLOW = "0xffff00ff";
+
 /** The saved look, or the look a profile starts with. */
 export function styleOf(saved: Record<string, string> | undefined): SubtitleStyle {
   const size = saved?.["size"] ?? "";
