@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import contract.v1.Profile
 import contract.v1.ProfileUpdate
@@ -62,7 +64,8 @@ class EditProfileSavingTest {
     }
 
     private fun type(name: String) = compose.onNodeWithContentDescription(words.getValue("profile.name")).run {
-        performClick()
+        // Focusing directly avoids triggering the platform magnifier on a second edit.
+        performSemanticsAction(SemanticsActions.RequestFocus)
         performTextReplacement(name)
     }
 
