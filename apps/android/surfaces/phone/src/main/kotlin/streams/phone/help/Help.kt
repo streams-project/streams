@@ -66,7 +66,7 @@ import streams.ports.ActionSignOut
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Accent
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Join
 import streams.shared.Muted

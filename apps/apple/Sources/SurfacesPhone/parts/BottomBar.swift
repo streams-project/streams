@@ -83,7 +83,7 @@ struct BottomBar: View {
                     }
                     .padding(.horizontal, 4)
                     .frame(width: 76, height: 48)
-                    .background(item.here ? chosenFill : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
+                    .background(item.here ? barChosen : .clear, in: RoundedRectangle(cornerRadius: min(Corner.button, 24)))
                     .animation(.easeOut(duration: 0.2), value: item.here)
                 }
                 .buttonStyle(Pressed())
@@ -95,7 +95,7 @@ struct BottomBar: View {
         }
         .padding(.horizontal, 7.5)
         .frame(height: 63)
-        .background(sheetFill.opacity(0.97), in: shape)
+        .background(barFill.opacity(0.97), in: shape)
         .overlay(shape.stroke(hairline, lineWidth: 1))
     }
 }

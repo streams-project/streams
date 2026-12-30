@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import streams.shared.Corner
-import streams.shared.Raised
+import streams.shared.SheetPlate
 import streams.shared.says
 import streams.shared.saysItsWords
 
@@ -62,7 +62,7 @@ internal fun MenuSheet(name: String, closeWord: String, rows: List<MenuRow>, clo
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp))
-                    .background(Raised)
+                    .background(SheetPlate)
                     .clickable(remember { MutableInteractionSource() }, indication = null) {}
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()

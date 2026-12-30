@@ -42,7 +42,7 @@ import streams.shared.AgeInk
 import streams.shared.AgeTicket
 import streams.shared.Corner
 import streams.shared.Muted
-import streams.shared.Raised
+import streams.shared.SheetPlate
 import streams.shared.says
 
 /**
@@ -53,7 +53,7 @@ import streams.shared.says
 @Composable
 internal fun TitleMore(data: TitleDetail, words: Map<String, String>, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Raised).statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().background(SheetPlate).statusBarsPadding()) {
             Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(
                     text = data.name,

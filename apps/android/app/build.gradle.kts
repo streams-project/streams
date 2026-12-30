@@ -253,7 +253,9 @@ android {
         resValue("string", "app_name", "${brand["name"]}${suffix.orEmpty()}")
         // The window and the system splash before the first frame take the brand's background, so
         // the opening starts on the same colour with no flash (res/values*/themes.xml).
+        // A phone's is black and a television's is not: res/values/colors.xml and res/values-television.
         resValue("color", "brand_background", (brand["colors"] as Map<*, *>)["background"] as String)
+        resValue("color", "brand_background_phone", (brand["colors"] as Map<*, *>)["background_phone"] as String)
     }
     signingConfigs {
         if (!releaseKeystore.isNullOrBlank()) {

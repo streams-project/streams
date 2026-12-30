@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 
 // The colour a main page takes from its billboard, and how both it and the pinned header answer the
 // page's scroll. Read off the owner's five frames of the reference on a phone (2026-12-27, 900 px

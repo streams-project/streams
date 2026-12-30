@@ -7,7 +7,7 @@ import { Seen } from '../../ports/Ports';
 import { AgeTicket } from './AgeTicket';
 import { SKIP_ALL } from './Heard';
 import { isSeriesKey } from './Pick';
-import { argb, CORNER_BUTTON, INK, MUTED, RAISED, round } from './Theme';
+import { argb, CORNER_BUTTON, INK, MUTED, round, SHEET_FILL } from './Theme';
 import {
   MORE_CLOSE, MORE_CLOSE_EDGE, MORE_CLOSE_GLYPH, MORE_HEAD_GAP, MORE_HEAD_TOP, MORE_HEAD_TYPE, MORE_NAME_TYPE,
   MORE_ROW, MORE_SHEET_BAR, MORE_SHEET_EDGE, MORE_TICKET_TYPE, BAR_BOX,
@@ -77,7 +77,7 @@ export struct TitleMore {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(RAISED)
+    .backgroundColor(SHEET_FILL)
     .onClick(() => {})
   }
 

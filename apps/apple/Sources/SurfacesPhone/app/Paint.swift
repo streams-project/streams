@@ -5,8 +5,14 @@ import SwiftUI
 
 // The phone's few in-between tones, each made from a brand colour so a new brand.json repaints them.
 
-/// The plate of the floating bar and of a sheet.
-let sheetFill = Raised
+/// The phone's own ground, black as the reference's. Inside this module it stands in for the `Back`
+/// every other app draws on, so no phone screen can take that one by mistake.
+let Back = BrandPhone.background
+/// The plate of the floating bar, and of the place on it in view.
+let barFill = BrandPhone.bar
+let barChosen = BrandPhone.barChosen
+/// The plate of a sheet.
+let sheetFill = BrandPhone.sheet
 /// A line, a chip's edge, a card's edge.
 let hairline = Color.white.opacity(0.10)
 /// The plate under a chosen or pressed part of a dark surface.

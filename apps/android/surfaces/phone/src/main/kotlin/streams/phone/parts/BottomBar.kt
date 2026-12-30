@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import contract.v1.Profile
 import streams.shared.Accent
 import streams.shared.Art
+import streams.shared.BarChosen
+import streams.shared.BarPlate
 import streams.shared.Corner
 import streams.shared.Face
 import streams.shared.Join
@@ -51,8 +53,8 @@ import streams.shared.saysItsWords
 data class BarItem(val icon: Int, val word: String, val here: Boolean, val face: Profile? = null, val server: String = "", val go: () -> Unit)
 
 /** The bar's plate, the chosen item's plate and the idle words, as the reference's. */
-private val BarFill = Color(0xFF2D2D2D)
-private val ChosenFill = Color(0xFF383838)
+private val BarFill = BarPlate
+private val ChosenFill = BarChosen
 private val IdleInk = Color(0xFFC0C0C0)
 
 /** The bar's 1 dp edge, brighter along the top where the page's light would catch it. */

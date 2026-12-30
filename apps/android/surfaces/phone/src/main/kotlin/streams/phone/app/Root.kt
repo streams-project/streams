@@ -40,7 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Brand
 import streams.shared.BrandType
 import streams.shared.PlainType
@@ -81,7 +81,7 @@ fun Root(shell: Shell, tv: Boolean) {
     // The brand's file holds the Western European letters. A language that needs more is drawn whole
     // in the system's face: half a word in each, or an Arabic heading that lost its weight, is worse.
     val held = remember(seen.words) { seen.words.values.all { word -> word.none { it.isLetter() && it.code > 0xFF } } }
-    Brand(if (held) BrandType else PlainType) {
+    Brand(if (held) BrandType else PlainType, Back) {
         CompositionLocalProvider(
             LocalLayoutDirection provides if (seen.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
             LocalDensity provides Density(density.density, density.fontScale * scale),

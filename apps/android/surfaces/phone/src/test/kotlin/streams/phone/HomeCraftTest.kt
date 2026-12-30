@@ -59,7 +59,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
 import streams.ports.titleKey
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Brand
 import streams.shared.Speaking
 import streams.shared.installLoader

@@ -73,7 +73,7 @@ import streams.shared.Accent
 import streams.shared.AgeInk
 import streams.shared.AgeTicket
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.DetailStore
 import streams.shared.Muted

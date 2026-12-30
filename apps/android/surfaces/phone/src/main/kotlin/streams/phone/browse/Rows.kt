@@ -61,7 +61,7 @@ import contract.v1.SectionKind
 import contract.v1.Tile
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.R
 import streams.shared.Raised

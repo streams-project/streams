@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import streams.ports.Seen
 import streams.ports.Shell
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.read
 
 private const val DEFAULT_PROFILES_MAX = 5

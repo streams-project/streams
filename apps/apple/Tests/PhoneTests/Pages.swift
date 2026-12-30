@@ -154,5 +154,58 @@ final class PageTests: XCTestCase {
         let shelf = heard(EmptyShelf(art: .chest, title: "My List", help: "Nothing yet", action: "Home"), size: phone)
         XCTAssertEqual(words(shelf), ["My List", "Nothing yet", "Home"])
     }
+
+    /// The phone stands on black, as the reference's does; the Mac, the television and the site keep
+    /// the other ground. Read from what is drawn: the head of a page, its foot and its middle.
+    func testThePagesStandOnBlack() {
+        XCTAssertEqual(levels(of: UIColor(SurfacesPhone.Back)), [0, 0, 0])
+        XCTAssertEqual(levels(of: UIColor(SurfacesShared.Back)), [0x14, 0x14, 0x14])
+        for screen in [ScreenName.mine, .new, .games, .myList, .settings] {
+            let (shell, seen) = homeSeen()
+            seen.route = RouteTarget(screen: screen, target: .screen)
+            seen.screen = nil
+            let drawn = picture(Phone(shell: shell), phone)
+            // Beside the page's words, where nothing but the ground is drawn.
+            for spot in [CGPoint(x: 200, y: 3), CGPoint(x: 2, y: 400), CGPoint(x: 2, y: 845)] {
+                XCTAssertEqual(level(drawn, spot), [0, 0, 0], "\(screen) at \(spot)")
+            }
+        }
+    }
+
+    private func levels(of colour: UIColor) -> [Int] {
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [r, g, b].map { Int(($0 * 255).rounded()) }
+    }
+
+    private func picture<V: SwiftUI.View>(_ view: V, _ size: CGSize) -> CGImage? {
+        let host = UIHostingController(rootView: view)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        // A ground no page has, so a page that paints none is found out.
+        window.backgroundColor = .magenta
+        host.view.backgroundColor = .clear
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let made = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        window.isHidden = true
+        return made.cgImage
+    }
+
+    private func level(_ image: CGImage?, _ at: CGPoint) -> [Int] {
+        guard let image, let one = image.cropping(to: CGRect(origin: at, size: CGSize(width: 1, height: 1))) else { return [] }
+        var bytes = [UInt8](repeating: 0, count: 4)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ground = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ground?.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return bytes.prefix(3).map(Int.init)
+    }
 }
 #endif

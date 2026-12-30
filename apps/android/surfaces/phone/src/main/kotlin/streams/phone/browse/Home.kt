@@ -77,7 +77,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import streams.ports.Seen
 import streams.ports.Shell
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.R
 import streams.shared.detailOf

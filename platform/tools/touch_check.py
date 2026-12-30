@@ -354,7 +354,10 @@ A_HEX = re.compile(r"'#[0-9a-fA-F]{3,8}'")
 # are roles and this surface's are what the thing is called where it is drawn -- so the pairing is
 # written once, here, and a value that stops matching fails.
 BRAND_COLOURS = {
-    "BACK": "background",
+    "BACK": "background_phone",
+    "BAR_FILL": "bar_phone",
+    "BAR_CHOSEN": "bar_chosen_phone",
+    "SHEET_FILL": "sheet_phone",
     "PLATE": "surface",
     "RAISED": "raised",
     "INK": "text",
@@ -389,6 +392,12 @@ def suite_brand() -> None:
         f"found {sorted(corners)}",
     )
 
+    # The window the system draws before the first page is the page's own ground, in the system's
+    # light setting too: until 2026-12-29 it was white there, and the app opened with a flash.
+    for kept in sorted((HARMONY / "app/entry/src/main/resources").glob("*/element/color.json")):
+        held = {c["name"]: c["value"].lower() for c in json.loads(kept.read_text(encoding="utf-8"))["color"]}
+        same(f"the start window in {kept.parts[-3]} is the phone's ground", brand["colors"]["background_phone"], held.get("start_window_background"))
+
     # One home for each value. A brand colour spelled again anywhere else in this family is the
     # drift `one_name.rs` catches for the brand's name and nothing catches for its look.
     values = set(brand["colors"].values())
@@ -418,10 +427,10 @@ def suite_brand() -> None:
     for comment, run in blocks_of_theme():
         cites = citations_of(comment)
         for name, value in run:
-            if name in BRAND_COLOURS or value in values:
-                continue
             if name == "BLACK":
                 ok("BLACK is black and cites nothing, because it is not a measurement", value == "#000000")
+                continue
+            if name in BRAND_COLOURS or value in values:
                 continue
             if not cites:
                 ok(f"{name} carries the Kotlin that measured it", False, "no citation over it")

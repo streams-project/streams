@@ -6,6 +6,10 @@
   "assets": "brand/streams",
   "colors": {
     "background": "#141414",
+    "background_phone": "#000000",
+    "bar_phone": "#2d2d2d",
+    "bar_chosen_phone": "#383838",
+    "sheet_phone": "#2b2b2b",
     "surface": "#181818",
     "raised": "#262626",
     "text": "#ffffff",

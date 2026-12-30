@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What a television shows before the first frame: the ground its opening starts on. -->
+    <color name="window_ground">@color/brand_background</color>
+</resources>

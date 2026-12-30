@@ -24,16 +24,16 @@ val Accent = Color(Colour.ACCENT)
 val Join = Color(Colour.JOIN)
 
 @Composable
-fun Brand(content: @Composable () -> Unit) = Brand(Typography(), content)
+fun Brand(content: @Composable () -> Unit) = Brand(Typography(), content = content)
 
 /** The same with text styles of the surface's choosing: [BrandType] on a phone. */
 @Composable
-fun Brand(type: Typography, content: @Composable () -> Unit) {
+fun Brand(type: Typography, ground: Color = Back, content: @Composable () -> Unit) {
     MaterialTheme(
         typography = type,
         colorScheme = darkColorScheme(
-            background = Back,
-            surface = Back,
+            background = ground,
+            surface = ground,
             surfaceVariant = Raised,
             primary = Color.White,
             onPrimary = Color.Black,
@@ -187,4 +187,19 @@ object Colour {
     const val MUTED = BuildConfig.MUTED_COLOR
     const val ACCENT = BuildConfig.ACCENT_COLOR
     const val JOIN = BuildConfig.JOIN_COLOR
+    const val BACKGROUND_PHONE = BuildConfig.BACKGROUND_PHONE_COLOR
+    const val BAR_PHONE = BuildConfig.BAR_PHONE_COLOR
+    const val BAR_CHOSEN_PHONE = BuildConfig.BAR_CHOSEN_PHONE_COLOR
+    const val SHEET_PHONE = BuildConfig.SHEET_PHONE_COLOR
 }
+
+/**
+ * The phone and tablet ground: black, as the reference's phone app is, while its site and its
+ * televisions stand on [Back]. A phone screen imports this `as Back`, and `GroundTest` refuses the
+ * other one there.
+ */
+val PhoneBack = Color(Colour.BACKGROUND_PHONE)
+/** The phone's floating bar, the place on it in view, and a sheet that comes up from the foot. */
+val BarPlate = Color(Colour.BAR_PHONE)
+val BarChosen = Color(Colour.BAR_CHOSEN_PHONE)
+val SheetPlate = Color(Colour.SHEET_PHONE)

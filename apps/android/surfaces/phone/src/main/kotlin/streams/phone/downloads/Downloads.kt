@@ -69,7 +69,7 @@ import streams.ports.Storage
 import streams.ports.text
 import streams.shared.Accent
 import streams.shared.Art
-import streams.shared.Back
+import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Muted
 import streams.shared.Plate

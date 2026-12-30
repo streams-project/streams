@@ -17,13 +17,18 @@
  * the same picture and needs no second colour format; the two gradients that need a per-stop alpha
  * use [argb], which is marked ASSUMED below.
  */
-export const BACK: string = '#141414';
+/** The ground of a phone's pages, `background_phone`. The website and the computers keep another. */
+export const BACK: string = '#000000';
 export const PLATE: string = '#181818';
 export const RAISED: string = '#262626';
 export const INK: string = '#ffffff';
 export const MUTED: string = '#a3a3a3';
 export const ACCENT: string = '#2f6bff';
 export const JOIN: string = '#e5352b';
+/** The floating bar's plate, a chosen place on it, and the plate of a sheet. */
+export const BAR_FILL: string = '#2d2d2d';
+export const BAR_CHOSEN: string = '#383838';
+export const SHEET_FILL: string = '#2b2b2b';
 export const BLACK: string = '#000000';
 
 /**
@@ -71,9 +76,7 @@ export const TAG_INK: string = '#d4d4d1';
 export const SECOND_FILL: string = '#3a3f47';
 /** The chip row's words. `browse/Header.kt:137` -- the reference's grey (191, 191, 190). */
 export const CHIP_INK: string = '#bfbfbe';
-/** The floating bar's plate, a chosen place on it, and its idle words. `parts/BottomBar.kt:44-46`. */
-export const BAR_FILL: string = '#2d2d2d';
-export const BAR_CHOSEN: string = '#383838';
+/** The floating bar's idle words. `parts/BottomBar.kt:56`. */
 export const BAR_IDLE_INK: string = '#c0c0c0';
 /**
  * The gate's edit and action tiles, and the same grey the gate wears when no picture has been read

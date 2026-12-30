@@ -291,6 +291,34 @@ write(
     "}\n",
 )
 
+
+def swift_color(value: str) -> str:
+    """`#rgb` or `#rrggbb` as the SwiftUI colour the hand-written ones in Theme.swift are."""
+    digits = value.removeprefix("#")
+    if len(digits) == 3:
+        digits = "".join(c * 2 for c in digits)
+    red, green, blue = (digits[at : at + 2].upper() for at in (0, 2, 4))
+    return f"Color(red: 0x{red} / 255.0, green: 0x{green} / 255.0, blue: 0x{blue} / 255.0)"
+
+
+write(
+    HERE / "Sources/SurfacesShared/BrandPhone.swift",
+    "// Generated from brand.json by write-brand.py. Do not commit.\n"
+    "import SwiftUI\n\n"
+    "/// The colours only the phone and the tablet draw, from brand.json `colors`.\n"
+    "public enum BrandPhone {\n"
+    + "".join(
+        f"    public static let {name} = {swift_color(brand['colors'][role])}\n"
+        for name, role in (
+            ("background", "background_phone"),
+            ("bar", "bar_phone"),
+            ("barChosen", "bar_chosen_phone"),
+            ("sheet", "sheet_phone"),
+        )
+    )
+    + "}\n",
+)
+
 # Copy brand profile avatars (e.g. brand/streams/avatars/*.webp + sets.json) into gitignored
 # SurfacesShared resources so Apple surfaces display the brand's own original avatars.
 avatars_src = ROOT / brand["assets"] / "avatars"
