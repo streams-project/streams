@@ -435,7 +435,7 @@ class PlayerHeardTest {
     @Test
     fun `the episode picker reads the current season and replaces playback with a selected episode`() {
         val title = requireNotNull(titleKey("tv:42"))
-        val base = playing(PlayState.PLAY_STATE_PAUSED, title = title)
+        val base = playing(PlayState.PLAY_STATE_PLAYING, title = title)
         val seen = base.copy(
             play = base.play!!.toBuilder().setEpisode(EpisodeRef.newBuilder().setSeason(1).setEpisode(1)).build(),
             detail = TitleDetail.newBuilder().setTitle(title).setName("Signal Horizon")
@@ -447,15 +447,23 @@ class PlayerHeardTest {
 
         compose.onNodeWithText(words.getValue("title.episodes_more")).performClick()
         assertEquals(listOf("/v1/titles/tv/42/seasons/1"), shell.asks)
-        compose.onNodeWithContentDescription(words.getValue("common.play")).assertDoesNotExist()
+        compose.onNodeWithContentDescription(words.getValue("say.pause")).assertDoesNotExist()
+        assertEquals(listOf(ActionPause), shell.acted)
+        compose.onNodeWithContentDescription(words.getValue("say.close")).performClick()
+        assertEquals(listOf(ActionPause, ActionUnpause), shell.acted)
+
+        compose.onNodeWithText(words.getValue("title.episodes_more")).performClick()
         val season = Season.newBuilder().setNumber(1)
             .addEpisodes(Episode.newBuilder().setNumber(1).setName("Low Water"))
             .addEpisodes(Episode.newBuilder().setNumber(2).setName("First Light")).build()
-        compose.runOnIdle { shell.answer(200, season.toByteArray()) }
+        compose.runOnIdle {
+            shell.answerLatestWhere(200, season.toByteArray()) { it.endsWith("/seasons/1") }
+        }
         compose.onNodeWithText("2. First Light").performClick()
 
         assertEquals(listOf("${Address.WATCH}tv/42/1/2"), shell.went)
         compose.onNodeWithText("2. First Light").assertDoesNotExist()
+        assertEquals(listOf(ActionPause, ActionUnpause, ActionPause), shell.acted)
     }
 
     @Test
