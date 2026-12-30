@@ -10,7 +10,7 @@ pub use downloads::{FileDownloads, SavedDownload, save_file};
 pub use network::HttpNetwork;
 pub use player::{
     NoPlayer, PLAYER_BIN_ENV, PlayerBackend, SubprocessPlayer, parse_ffplay_duration_ms,
-    parse_ffplay_time_ms, parse_ffplay_video_width, parse_mpv_ipc_line,
+    parse_ffplay_time_ms, parse_ffplay_video_width, parse_mpv_ipc_line, pick_hls_variant,
 };
 pub use secrets::FileSecrets;
 pub use store::FileStore;

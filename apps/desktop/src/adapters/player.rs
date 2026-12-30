@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::driver::{DriverCommand, DriverEvent, ErrorClass, Track};
+use tokio::runtime::Handle;
 
 use crate::ports::{DriverReport, Player};
 
@@ -73,6 +74,7 @@ pub struct SubprocessPlayer {
     ipc_stop: Option<Arc<AtomicBool>>,
     first_frame_seen: Arc<AtomicBool>,
     pause_on_first_frame: Arc<AtomicBool>,
+    runtime: Option<Handle>,
     report: Option<Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>>,
     last_launch_args: Option<Vec<String>>,
     last_error: Option<String>,
@@ -102,6 +104,16 @@ impl SubprocessPlayer {
         Self::detect_with(env_bin.as_deref(), std::env::var_os("PATH").as_deref())
     }
 
+    /// Detect `STREAMS_DESKTOP_PLAYER_BIN`, then `mpv`, then `ffplay` in `PATH`, attaching a
+    /// Tokio runtime handle so `ffplay` can select a single variant from multivariant HLS master
+    /// playlists instead of downloading segments from every bitrate variant before Frame #1.
+    #[must_use]
+    pub fn detect_with_runtime(runtime: Handle) -> Self {
+        let mut player = Self::detect();
+        player.runtime = Some(runtime);
+        player
+    }
+
     /// Construct a player from an explicit binary path and backend flavor.
     #[must_use]
     pub fn with_binary(backend: PlayerBackend, program: impl Into<PathBuf>) -> Self {
@@ -113,6 +125,7 @@ impl SubprocessPlayer {
             ipc_stop: None,
             first_frame_seen: Arc::new(AtomicBool::new(false)),
             pause_on_first_frame: Arc::new(AtomicBool::new(false)),
+            runtime: None,
             report: None,
             last_launch_args: None,
             last_error: None,
@@ -157,6 +170,7 @@ impl SubprocessPlayer {
             ipc_stop: None,
             first_frame_seen: Arc::new(AtomicBool::new(false)),
             pause_on_first_frame: Arc::new(AtomicBool::new(false)),
+            runtime: None,
             report: None,
             last_launch_args: None,
             last_error: Some(reason),
@@ -457,11 +471,25 @@ impl Player for SubprocessPlayer {
                 headers,
                 start_at_ms,
                 generation,
+                max_height,
+                max_bitrate,
                 ..
             } => {
+                let effective_url = if self
+                    .backend
+                    .as_ref()
+                    .is_some_and(|(kind, _)| *kind == PlayerBackend::Ffplay)
+                    && let Some(rt) = &self.runtime
+                    && is_http_hls_url(&url)
+                {
+                    resolve_ffplay_hls_variant(rt, &url, &headers, max_height, max_bitrate)
+                        .unwrap_or(url)
+                } else {
+                    url
+                };
                 self.active = Some(ActiveSource {
                     generation,
-                    url,
+                    url: effective_url,
                     headers,
                     position_ms: start_at_ms,
                     paused: false,
@@ -656,6 +684,126 @@ fn is_safe_media_target(raw: &str) -> bool {
     } else {
         true
     }
+}
+
+fn is_http_hls_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return false;
+    }
+    let path = lower.split(['?', '#']).next().unwrap_or("");
+    path.ends_with(".m3u8")
+}
+
+/// Select a single muxed variant playlist URL from an HLS multivariant master manifest so
+/// `ffplay` opens one stream instead of sequentially downloading segments from every variant
+/// during `avformat_find_stream_info` (which otherwise takes 6–16+ s under concurrency and trips
+/// Core's start deadline).
+///
+/// Returns `None` for non-master playlists, playlists with separate `#EXT-X-MEDIA:TYPE=AUDIO`
+/// renditions (which need the master playlist for audio muxing), or unsafe non-HTTP(S) URIs.
+#[must_use]
+pub fn pick_hls_variant(
+    master_url: &str,
+    manifest: &str,
+    max_height: Option<u32>,
+    max_bitrate: Option<u32>,
+) -> Option<String> {
+    let base = reqwest::Url::parse(master_url).ok()?;
+    let mut variants: Vec<(u64, Option<u32>, String)> = Vec::new();
+    let mut pending: Option<(u64, Option<u32>)> = None;
+
+    for raw_line in manifest.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("#EXT-X-MEDIA:") && line.to_ascii_uppercase().contains("TYPE=AUDIO") {
+            return None;
+        }
+        if let Some(attrs) = line.strip_prefix("#EXT-X-STREAM-INF:") {
+            let mut bandwidth = 0_u64;
+            let mut height = None;
+            for part in attrs.split(',') {
+                let part = part.trim();
+                if let Some(val) = part.strip_prefix("BANDWIDTH=") {
+                    if let Ok(bw) = val.trim().parse::<u64>() {
+                        bandwidth = bw;
+                    }
+                } else if let Some(val) = part.strip_prefix("RESOLUTION=")
+                    && let Some((_, h)) = val.trim().split_once(['x', 'X'])
+                    && let Ok(parsed) = h.parse::<u32>()
+                {
+                    height = Some(parsed);
+                }
+            }
+            pending = Some((bandwidth, height));
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some((bandwidth, height)) = pending.take()
+            && let Ok(resolved) = base.join(line)
+            && matches!(resolved.scheme(), "http" | "https")
+        {
+            variants.push((bandwidth, height, resolved.to_string()));
+        }
+    }
+
+    if variants.len() < 2 {
+        return None;
+    }
+
+    let h_cap = max_height.unwrap_or(1080);
+    let bw_cap = max_bitrate.map_or(
+        if max_height.is_some() {
+            u64::MAX
+        } else {
+            4_000_000
+        },
+        u64::from,
+    );
+
+    let best_in_cap = variants
+        .iter()
+        .filter(|(bw, h, _)| h.is_none_or(|px| px <= h_cap) && *bw <= bw_cap)
+        .max_by_key(|(bw, h, _)| (*bw, h.unwrap_or(0)));
+
+    let chosen = best_in_cap.or_else(|| variants.iter().min_by_key(|(bw, _, _)| *bw))?;
+    Some(chosen.2.clone())
+}
+
+fn resolve_ffplay_hls_variant(
+    runtime: &Handle,
+    url: &str,
+    headers: &BTreeMap<String, String>,
+    max_height: Option<u32>,
+    max_bitrate: Option<u32>,
+) -> Option<String> {
+    let url = url.to_owned();
+    let headers = headers.clone();
+    runtime.block_on(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .ok()?;
+        let mut req = client.get(&url);
+        for (k, v) in &headers {
+            req = req.header(k, v);
+        }
+        let resp = req.send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let final_url = resp.url().to_string();
+        let bytes = resp.bytes().await.ok()?;
+        if bytes.len() > 128 * 1024 {
+            return None;
+        }
+        let manifest = std::str::from_utf8(&bytes).ok()?;
+        pick_hls_variant(&final_url, manifest, max_height, max_bitrate)
+    })
 }
 
 fn clean_header_part(raw: &str) -> String {

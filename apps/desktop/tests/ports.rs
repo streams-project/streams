@@ -538,6 +538,76 @@ fn ffplay_retries_http_hls_and_delivers_first_frame_when_paused_while_starting()
 }
 
 #[test]
+fn pick_hls_variant_selects_single_muxed_variant_and_preserves_separate_audio_masters() {
+    let master = "\
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=2149280,RESOLUTION=1280x720
+url_0/hd.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=246440,RESOLUTION=320x184
+url_2/ld.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=6221600,RESOLUTION=1920x1080
+url_8/fhd.m3u8
+";
+    assert_eq!(
+        desktop::pick_hls_variant("https://cdn.example/show/master.m3u8", master, None, None)
+            .as_deref(),
+        Some("https://cdn.example/show/url_0/hd.m3u8")
+    );
+    assert_eq!(
+        desktop::pick_hls_variant(
+            "https://cdn.example/show/master.m3u8",
+            master,
+            Some(1080),
+            None
+        )
+        .as_deref(),
+        Some("https://cdn.example/show/url_8/fhd.m3u8")
+    );
+    assert_eq!(
+        desktop::pick_hls_variant(
+            "https://cdn.example/show/master.m3u8",
+            master,
+            Some(360),
+            None
+        )
+        .as_deref(),
+        Some("https://cdn.example/show/url_2/ld.m3u8")
+    );
+
+    // Separate audio renditions stay on the master playlist so audio is never dropped.
+    let split_audio = "\
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\",URI=\"audio/en.m3u8\"
+#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,AUDIO=\"a\"
+video/720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO=\"a\"
+video/1080.m3u8
+";
+    assert_eq!(
+        desktop::pick_hls_variant(
+            "https://cdn.example/show/master.m3u8",
+            split_audio,
+            None,
+            None
+        ),
+        None
+    );
+
+    // Unsafe non-HTTP(S) URIs inside a playlist are rejected.
+    let hostile = "\
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360
+file:///etc/passwd
+#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720
+file:///etc/hosts
+";
+    assert_eq!(
+        desktop::pick_hls_variant("https://cdn.example/show/master.m3u8", hostile, None, None),
+        None
+    );
+}
+
+#[test]
 fn parse_mpv_ipc_line_decodes_position_tracks_end_and_error_events() {
     use contract::driver::{DriverEvent, ErrorClass};
 
