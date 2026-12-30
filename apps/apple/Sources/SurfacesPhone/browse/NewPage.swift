@@ -192,7 +192,11 @@ private struct NewCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .overlay { Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: CGSize(width: 480, height: 270)) }
+                .overlay {
+                    GeometryReader { art in
+                        Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: art.size)
+                    }
+                }
                 .background(Plate)
                 .clipped()
                 .overlay(alignment: .topTrailing) {
