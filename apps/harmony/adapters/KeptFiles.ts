@@ -368,10 +368,17 @@ export class KeptFiles {
     return total;
   }
 
+  /** `moving` is what the system says it has brought so far. It lands in this folder, so it is not added to the file it is in. */
   async storage(moving: number): Promise<{ used: number; free: number; total: number }> {
     const disk = await this.fs.room(this.folder);
+    let landing = 0;
+    for (const name of this.fs.list(this.folder)) {
+      if (name.endsWith('.part')) {
+        landing += this.fs.stat(`${this.folder}/${name}`)?.size ?? 0;
+      }
+    }
     return {
-      used: this.used() + Math.max(0, moving),
+      used: this.used() - landing + Math.max(landing, moving),
       free: Math.max(0, disk.free),
       total: Math.max(0, disk.total),
     };

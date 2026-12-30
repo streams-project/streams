@@ -228,6 +228,14 @@ try {
     assert.equal(fs.existsSync(partBad), false, 'tampered part is deleted');
     assert.equal(await files.ready('u1/p1\nmovie:1\n0'), null);
 
+    // A file on its way is in the folder already, so what the system says it brought is not added to it.
+    const moving = files.landing('moving');
+    fs.writeFileSync(moving, payload);
+    const rest = files.used() - payload.length;
+    assert.equal((await files.storage(payload.length)).used, rest + payload.length, 'a moving file is counted once');
+    assert.equal((await files.storage(payload.length + 10)).used, rest + payload.length + 10);
+    fs.unlinkSync(moving);
+
     // Exact promised bytes accepted, readable, persisted across reload, counted in storage.
     const partOk = files.landing('u1/p1\nmovie:1\n0');
     fs.writeFileSync(partOk, payload);
