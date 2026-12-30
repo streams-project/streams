@@ -6,13 +6,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use moka::sync::Cache;
+use rusqlite::Connection;
 
 use crate::dataset::DataSet;
 use crate::manifest::role;
 use crate::people::cast_of;
 use crate::seasons::{
-    EpisodeFact, SeasonFact, SeasonStart, episodes_of, seasons_of, seasons_starting,
+    EpisodeFact, SeasonFact, SeasonStart, episode_after, episodes_of, seasons_of, seasons_starting,
 };
+use crate::sqlite::Readers;
 
 /// Titles whose cast and list of seasons are kept.
 const TITLES: u64 = 8192;
@@ -32,6 +34,7 @@ pub(crate) struct Kept {
     seasons: Cache<u32, Arc<[SeasonFact]>>,
     episodes: Cache<(u32, u32), Arc<Season>>,
     starting: Cache<(String, String), Arc<[SeasonStart]>>,
+    file: Readers,
     faults: AtomicU64,
 }
 
@@ -54,6 +57,7 @@ impl Default for Kept {
                 .weigher(|_, season: &Arc<Season>| weigh(season))
                 .build(),
             starting: Cache::new(SPANS),
+            file: Readers::default(),
             faults: AtomicU64::new(0),
         }
     }
@@ -67,6 +71,11 @@ impl DataSet {
         self.kept.faults.load(Ordering::Acquire)
     }
 
+    /// Read the catalogue file.
+    fn read_file<T>(&self, read: impl FnOnce(&Connection) -> Option<T>) -> Option<T> {
+        self.kept.file.read(self.files.get(role::CATALOG)?, read)
+    }
+
     fn failed<T>(&self, nothing: T) -> T {
         self.kept.faults.fetch_add(1, Ordering::AcqRel);
         nothing
@@ -75,7 +84,7 @@ impl DataSet {
     /// The best known of a title's cast in billing order.
     #[must_use]
     pub fn cast_of(&self, key: u32) -> Arc<[String]> {
-        let read = || cast_of(self.files.get(role::CATALOG)?, key).map(Arc::from);
+        let read = || self.read_file(|file| cast_of(file, key)).map(Arc::from);
         let kept = self.kept.cast.optionally_get_with(key, read);
         kept.unwrap_or_else(|| self.failed(Arc::from([])))
     }
@@ -83,7 +92,10 @@ impl DataSet {
     /// The numbered seasons of a series.
     #[must_use]
     pub fn seasons_of(&self, series: u32) -> Arc<[SeasonFact]> {
-        let read = || seasons_of(self.files.get(role::CATALOG)?, series).map(Arc::from);
+        let read = || {
+            self.read_file(|file| seasons_of(file, series))
+                .map(Arc::from)
+        };
         let kept = self.kept.seasons.optionally_get_with(series, read);
         kept.unwrap_or_else(|| self.failed(Arc::from([])))
     }
@@ -91,16 +103,26 @@ impl DataSet {
     /// One season's name and episodes.
     #[must_use]
     pub fn episodes_of(&self, series: u32, season: u32) -> Arc<Season> {
-        let read = || episodes_of(self.files.get(role::CATALOG)?, series, season).map(Arc::new);
+        let read = || {
+            self.read_file(|file| episodes_of(file, series, season))
+                .map(Arc::new)
+        };
         let key = (series, season);
         let kept = self.kept.episodes.optionally_get_with(key, read);
         kept.unwrap_or_else(|| self.failed(Arc::default()))
     }
 
+    /// The episode after this one in the set's order, across seasons, or none after the last.
+    #[must_use]
+    pub fn next_episode(&self, series: u32, season: u32, episode: u32) -> Option<(u32, u32)> {
+        self.read_file(|file| episode_after(file, series, season, episode))
+            .unwrap_or_else(|| self.failed(None))
+    }
+
     /// Seasons after the first that start after `after` and on or before `until`, earliest first.
     #[must_use]
     pub fn seasons_starting(&self, after: String, until: String) -> Arc<[SeasonStart]> {
-        let read = || seasons_starting(self.files.get(role::CATALOG)?, &after, &until);
+        let read = || self.read_file(|file| seasons_starting(file, &after, &until));
         let key = (after.clone(), until.clone());
         let read = || read().map(Arc::from);
         let kept = self.kept.starting.optionally_get_with(key, read);
@@ -124,6 +146,7 @@ mod tests {
             .expect("a catalogue")
             .to_owned();
         let away = file.with_extension("away");
+        let open = Connection::open(&file).expect("the catalogue opens");
         let series: Vec<u32> = set
             .catalog
             .values()
@@ -133,9 +156,9 @@ mod tests {
         let with_seasons = series
             .iter()
             .copied()
-            .find(|id| seasons_of(&file, *id).is_some_and(|found| !found.is_empty()))
+            .find(|id| seasons_of(&open, *id).is_some_and(|found| !found.is_empty()))
             .expect("a series with seasons");
-        let there = seasons_of(&file, with_seasons).expect("seasons");
+        let there = seasons_of(&open, with_seasons).expect("seasons");
         let first = there[0].number;
 
         std::fs::rename(&file, &away).expect("moved away");
@@ -148,7 +171,7 @@ mod tests {
         let season = set.episodes_of(with_seasons, first);
         assert_eq!(
             Some((*season).clone()),
-            episodes_of(&file, with_seasons, first)
+            episodes_of(&open, with_seasons, first)
         );
         assert!(season.is_some());
 

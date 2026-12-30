@@ -11,8 +11,6 @@ use contract::error::ErrorCode;
 use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
-use server_catalog::manifest::role;
-use server_catalog::seasons::next_episode;
 use server_catalog::{DataSet, item_key};
 use server_library::Reached;
 use server_rules::age::{RatingSystem, system_of_country};
@@ -168,11 +166,6 @@ fn detail(
         .ok_or_else(no_longer_available)
 }
 
-/// The catalogue file of a data set.
-fn catalogue(set: &DataSet) -> Option<&std::path::Path> {
-    set.files.get(role::CATALOG)
-}
-
 /// Where a title picks up: the same place, or the next episode of one that finished. A finished
 /// film, or the last episode, starts over from the top.
 fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<Resume> {
@@ -183,7 +176,7 @@ fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<Resume> {
         });
     }
     let now = place.episode?;
-    let (season, episode) = next_episode(catalogue(set)?, key.id(), now.season, now.episode)?;
+    let (season, episode) = set.next_episode(key.id(), now.season, now.episode)?;
     Some(Resume {
         episode: Some(EpisodeRef { season, episode }),
         position_s: 0,
@@ -347,7 +340,7 @@ async fn visitor_title_page(
     if let Some(slice) = cache.get(&cache_key) {
         return Ok(send_cached_slice(headers, &slice, keep));
     }
-    let slice = encode_cleared_precompressed(&page()?).await?;
+    let slice = encode_cleared_precompressed(&page()?)?;
     cache.insert(cache_key, slice.clone());
     Ok(send_cached_slice(headers, &slice, keep))
 }
@@ -418,7 +411,7 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
             Some(page.with_stills(stills))
         })
         .collect();
-    let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles)).await?;
+    let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles))?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -472,7 +465,7 @@ async fn public_title_page(
         ));
     }
     let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?;
-    let slice = encode_cleared_precompressed(&page).await?;
+    let slice = encode_cleared_precompressed(&page)?;
     cache.insert(cache_key, slice.clone());
     Ok(send_cached_slice(
         &headers,
