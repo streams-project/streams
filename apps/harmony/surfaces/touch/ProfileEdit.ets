@@ -16,7 +16,7 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
-  ICON_BACK, ICON_CHECK, ICON_EPISODES, ICON_INFO, ICON_LANGUAGE, ICON_LOCKED, ICON_LOCK_OPEN,
+  ICON_BACK, ICON_CHECK, ICON_FACE, ICON_EPISODES, ICON_INFO, ICON_LANGUAGE, ICON_LOCKED, ICON_LOCK_OPEN,
   ICON_NEXT, ICON_ONWARD, ICON_PENCIL, ICON_PERSON, ICON_PLAY, ICON_RESTART, ICON_SUBTITLES,
 } from './Icons';
 import { Art } from './Pictures';
@@ -765,7 +765,7 @@ export struct EditProfileScreen {
               // Kids switch card (non-main only).
               if (!this.start.main) {
                 this.switchCard(
-                  ICON_PERSON,
+                  ICON_FACE,
                   word(this.seen, 'profile.age.kids'),
                   word(this.seen, 'profile.age.kids.help'),
                   this.kids,

@@ -6,83 +6,15 @@ import { SKIP_ALL } from './Heard';
 import { PILL_ART } from './Sizes';
 import { ACCENT, INK, JOIN } from './Theme';
 
-/** A colour by its red, green and blue, each from 0 to 1. */
-class Tone {
-  readonly red: number;
-  readonly green: number;
-  readonly blue: number;
+import { ink, mix, Rgb, rgbOf, turn } from './Mixing';
 
-  constructor(red: number, green: number, blue: number) {
-    this.red = red;
-    this.green = green;
-    this.blue = blue;
-  }
-}
-
-function toneOf(colour: string): Tone {
-  const at = (from: number): number => Number.parseInt(colour.substring(from, from + 2), 16) / 255;
-  return new Tone(at(1), at(3), at(5));
-}
-
-function painted(of: Tone): string {
-  const part = (value: number): string => Math.round(value * 255).toString();
-  return 'rgb(' + part(of.red) + ',' + part(of.green) + ',' + part(of.blue) + ')';
-}
-
-/** A colour part of the way from one to another. */
-function mix(from: Tone, to: Tone, part: number): Tone {
-  return new Tone(
-    from.red + (to.red - from.red) * part,
-    from.green + (to.green - from.green) * part,
-    from.blue + (to.blue - from.blue) * part,
-  );
-}
-
-/** The hue in turns, the strength and the brightness of a colour. */
-function wheel(of: Tone): number[] {
-  const most = Math.max(of.red, of.green, of.blue);
-  const span = most - Math.min(of.red, of.green, of.blue);
-  let hue = 0;
-  if (span > 0) {
-    if (most === of.red) {
-      hue = (of.green - of.blue) / span / 6;
-    } else if (most === of.green) {
-      hue = ((of.blue - of.red) / span + 2) / 6;
-    } else {
-      hue = ((of.red - of.green) / span + 4) / 6;
-    }
-  }
-  return [hue - Math.floor(hue), most === 0 ? 0 : span / most, most];
-}
-
-/** Part of the way round the colour wheel by its short way, so blue and red pass through violet and pink. */
-function turn(from: Tone, to: Tone, part: number): Tone {
-  const a = wheel(from);
-  const b = wheel(to);
-  let way = b[0] - a[0];
-  if (way > 0.5) {
-    way -= 1;
-  } else if (way < -0.5) {
-    way += 1;
-  }
-  const hue = a[0] + way * part;
-  const strength = a[1] + (b[1] - a[1]) * part;
-  const bright = a[2] + (b[2] - a[2]) * part;
-  const at = (hue - Math.floor(hue)) * 6;
-  const one = (shift: number): number => {
-    const k = (shift + at) % 6;
-    return bright - bright * strength * Math.max(0, Math.min(k, 4 - k, 1));
-  };
-  return new Tone(one(5), one(3), one(1));
-}
-
-const BLUE: Tone = toneOf(ACCENT);
-const RED: Tone = toneOf(JOIN);
-const WHITE: Tone = toneOf(INK);
-const WARM: Tone = mix(turn(BLUE, RED, 0.8), RED, 0.25);
-const HOT: Tone = mix(RED, WHITE, 0.12);
-const PALE: Tone = mix(BLUE, WHITE, 0.55);
-const BLUSH: Tone = mix(turn(BLUE, RED, 0.42), WHITE, 0.18);
+const BLUE: Rgb = rgbOf(ACCENT);
+const RED: Rgb = rgbOf(JOIN);
+const WHITE: Rgb = rgbOf(INK);
+const WARM: Rgb = mix(turn(BLUE, RED, 0.8), RED, 0.25);
+const HOT: Rgb = mix(RED, WHITE, 0.12);
+const PALE: Rgb = mix(BLUE, WHITE, 0.55);
+const BLUSH: Rgb = mix(turn(BLUE, RED, 0.42), WHITE, 0.18);
 
 @ComponentV2
 export struct PillPicture {
@@ -112,9 +44,9 @@ export struct PillPicture {
   }
 
   /** Light from the top left to the foot, the same on every picture so they read as one set. */
-  private fall(pen: CanvasRenderingContext2D, colours: Tone[], left: number, top: number, right: number, foot: number): CanvasGradient {
+  private fall(pen: CanvasRenderingContext2D, colours: Rgb[], left: number, top: number, right: number, foot: number): CanvasGradient {
     const light = pen.createLinearGradient(left, top, right * 0.7 + left * 0.3, foot);
-    colours.forEach((colour: Tone, at: number) => light.addColorStop(at / (colours.length - 1), painted(colour)));
+    colours.forEach((colour: Rgb, at: number) => light.addColorStop(at / (colours.length - 1), ink(colour)));
     return light;
   }
 
@@ -143,7 +75,7 @@ export struct PillPicture {
     pen.closePath();
     pen.fillStyle = this.fall(pen, [BLUSH, WARM], 14, 20, 86, 40);
     pen.fill();
-    pen.fillStyle = painted(mix(BLUE, WHITE, 0.2));
+    pen.fillStyle = ink(mix(BLUE, WHITE, 0.2));
     for (const x of [30, 64]) {
       this.box(pen, x, 11, x + 7, 29, 3.5);
       pen.fill();
@@ -171,7 +103,7 @@ export struct PillPicture {
     pen.fill();
     const light = pen.createLinearGradient(50, 48, 50, 88);
     light.addColorStop(0, INK);
-    light.addColorStop(1, painted(mix(WARM, WHITE, 0.45)));
+    light.addColorStop(1, ink(mix(WARM, WHITE, 0.45)));
     pen.fillStyle = light;
     pen.beginPath();
     pen.moveTo(52, 48);
@@ -193,7 +125,7 @@ export struct PillPicture {
     pen.quadraticCurveTo(40, 50, 44, 10);
     pen.closePath();
     pen.fill();
-    pen.fillStyle = painted(BLUSH);
+    pen.fillStyle = ink(BLUSH);
     pen.beginPath();
     pen.moveTo(78, 6);
     pen.quadraticCurveTo(79, 23, 94, 24);

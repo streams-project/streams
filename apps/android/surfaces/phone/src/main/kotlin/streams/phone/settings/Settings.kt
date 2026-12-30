@@ -858,6 +858,7 @@ private fun SwitchCardRow(
         Switch(
             checked = checked,
             onCheckedChange = null,
+            modifier = Modifier.defaultMinSize(minWidth = 52.dp, minHeight = 32.dp),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = Accent,

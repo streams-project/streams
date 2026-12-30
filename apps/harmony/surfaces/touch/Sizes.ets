@@ -950,13 +950,12 @@ export const FACE_RING: number = 1.5;
 // Profile sheet (`161809`), Edit Profile (`161811`), and App Settings (`161811` row cards).
 
 /** Profile sheet drag handle, header, hero card, other profiles, Manage pill, and 4 action rows.
- * `mine/Mine.kt:482-732,960-990`. */
+ * `mine/Mine.kt:482-732,945-986`. */
 export const SHEET_HANDLE_WIDE: number = 32;
 export const SHEET_HANDLE_HIGH: number = 4;
 export const SHEET_HANDLE_TOP: number = 10;
 export const SHEET_BAR_HIGH: number = 56;
 export const SHEET_BAR_EDGE: number = 10;
-export const SHEET_CLOSE_INNER: number = 34;
 export const SHEET_HERO_FACE: number = 100;
 export const SHEET_HERO_GAP: number = 10;
 export const SHEET_HERO_NAME_TYPE: number = 17;
@@ -992,7 +991,7 @@ export const SUBTITLE_TAB_LINE: number = 3;
 
 /** App Settings top bar, section headings, rounded row cards, and network icon.
  * `settings/Settings.kt:250-560,620-725`. */
-export const SETTINGS_BAR_HIGH: number = 56;
+export const SETTINGS_BAR_HIGH: number = P_TOP_BAR_HEIGHT;
 export const SETTINGS_TITLE_TYPE: number = 20;
 export const SETTINGS_SECTION_TOP: number = 20;
 export const SETTINGS_SECTION_GAP: number = 8;
@@ -1005,7 +1004,7 @@ export const NETWORK_ICON: number = 64;
 // ---------------------------------------------------------------------------------------------
 // The parts the pages of the personal tab share, and New & Popular.
 
-/** The room after a page's name, and how far that name follows the viewer's text size. `parts/PageBar.kt:40-70`. */
+/** The room after a page's name, and how far that name follows the viewer's text size. `parts/PageBar.kt:40-64`. */
 export const PAGE_NAME_END: number = 8;
 export const BAR_TYPE_GROWS: number = 1.15;
 
@@ -1064,7 +1063,7 @@ export const NEW_PRESS_PAD: number = 17;
 export const NEW_PRESS_ICON: number = 22;
 export const NEW_PRESS_ICON_GAP: number = 8;
 export const NEW_PRESS_TYPE: number = 16;
-/** What stands under the picture of a card that has not come yet. `browse/NewPopular.kt:524-544`. */
+/** What stands under the picture of a card that has not come yet. `browse/NewPopular.kt:520-540`. */
 export const NEW_WAIT_HIGH: number = 190;
 
 // ---------------------------------------------------------------------------------------------
