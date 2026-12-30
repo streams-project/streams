@@ -104,7 +104,7 @@ public struct Art: SwiftUI.View {
     /// these views to a second address as the viewer scrolls, and a picture kept without its
     /// address would be drawn under the wrong title until the next read landed.
     @State private var shown: SwiftUI.Image?
-    @State private var shownFor: String?
+    @State private var shownFor: Want?
     /// How many pixels a point is on the screen this is drawn on, so the box reaches the port in
     /// the unit the port asks for. Read from the environment rather than from the screen, because
     /// a view knows which screen it is on and `UIScreen.main` does not.
@@ -127,22 +127,18 @@ public struct Art: SwiftUI.View {
         self.loaded = loaded
     }
 
-    /// What this view asks the port for: the address and the box it will fill.
-    private func want(_ url: String) -> Want {
-        wanted(url, box, scale)
-    }
-
-    /// A picture the port is already holding for this address, or nothing.
-    private func inHand() -> SwiftUI.Image? {
+    private var request: Want? {
         guard let url, !url.isEmpty else { return nil }
-        return drawn(pictures.kept(want(url)))
+        return wanted(url, box, scale)
     }
 
     public var body: some SwiftUI.View {
-        // Asked for in the draw and not in the task below, because a task runs after this view's
-        // first frame is on screen: a row scrolled back over pictures the port is still holding
-        // would blink once per tile if this waited for it.
-        let now = (shownFor == url ? shown : nil) ?? inHand()
+        let request = request
+        // A cached bitmap can draw in the first frame. During a resize, keep the same title's
+        // old bitmap visible until the new one arrives.
+        let now = (shownFor == request ? shown : nil)
+            ?? request.flatMap { drawn(pictures.kept($0)) }
+            ?? (shownFor?.url == request?.url ? shown : nil)
         return Color.clear
             .overlay {
                 if let now {
@@ -164,25 +160,33 @@ public struct Art: SwiftUI.View {
             }
             .clipped()
             .modifier(Says(words: says))
-            .task(id: url) { await read() }
+            .task(id: request) {
+                guard let request else { return }
+                await read(request)
+            }
     }
 
-    private func read() async {
-        guard let url, !url.isEmpty else { return }
-        if shownFor == url, shown != nil {
+    private func read(_ request: Want) async {
+        if shownFor == request, shown != nil {
             loaded?()
             return
         }
-        if let cached = inHand() {
+        if let cached = drawn(pictures.kept(request)) {
             shown = cached
-            shownFor = url
+            shownFor = request
             loaded?()
             return
         }
-        let answer = await pictures.picture(want(url))
+        if shownFor?.url == request.url {
+            // A window drag can change the box every frame. Keep the old frame while it settles.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+        }
+        let answer = await pictures.picture(request)
+        guard !Task.isCancelled else { return }
         if let picture = drawn(answer) {
             shown = picture
-            shownFor = url
+            shownFor = request
         }
         loaded?()
     }

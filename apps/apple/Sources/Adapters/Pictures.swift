@@ -89,17 +89,14 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     ///
     /// Every box a draw site asks for is taken up to the next rung and the picture is held under
     /// that rung, so two tiles eight points apart share one entry instead of holding the same
-    /// poster twice. The steps go up by about a half each time, which is the whole of what the
-    /// ladder costs: a box one pixel over a rung decodes at the next one, which is at most twice
-    /// the pixels it needed. A ladder of doubling steps would have cost four times that.
-    ///
-    /// Above the top rung there is nothing left to sample away, so the picture is kept whole.
-    static let rungs = [128, 180, 256, 360, 512, 720, 1024, 1440, 2048]
+    /// poster twice. Extra rungs from 480 pixels up keep wide tiles and heroes closer to their
+    /// drawn size. A display box above the last rung still limits the decoded bitmap.
+    static let rungs = [128, 180, 256, 360, 480, 512, 640, 720, 960, 1024, 1280, 1440, 1920, 2048]
 
     /// The rung a box is held at. 0 is the picture's own size, and it stays its own largest entry.
     static func rung(_ box: Int) -> Int {
         guard box > 0 else { return 0 }
-        return rungs.first { box <= $0 } ?? 0
+        return rungs.first { box <= $0 } ?? box
     }
 
     /// The one want a picture is filed under.
