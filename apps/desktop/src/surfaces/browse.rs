@@ -1254,7 +1254,16 @@ fn my_streams(surface: &Surface) -> Option<ScreenName> {
 }
 
 fn my_streams_waiting(surface: &Surface) -> bool {
-    my_streams(surface).is_some_and(|name| {
+    let wanted = surface
+        .page_behind()
+        .and_then(|route| route.screen)
+        .filter(|name| {
+            matches!(
+                name,
+                ScreenName::Mine | ScreenName::MyList | ScreenName::Games
+            )
+        });
+    wanted.is_some_and(|name| {
         !surface
             .screen
             .as_ref()
@@ -2151,6 +2160,60 @@ mod tests {
 
         let asks = surface.press(Window::new(1440.0, 900.0), "Play Paddle");
         assert_eq!(asks, vec![Ask::Go(paddle_addr)]);
+    }
+
+    #[test]
+    fn navigating_to_games_fetches_and_renders_games_screen() {
+        let mut surface = browsing();
+        let mut nav_turn = Turn::default();
+        nav_turn.views.push(contract::core_msg::View {
+            route: Some(contract::core_msg::RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Games),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..contract::core_msg::View::default()
+        });
+        let asks = surface.apply(&nav_turn);
+        assert!(
+            asks.iter()
+                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/screens/games")),
+            "expected /v1/screens/games fetch, got {asks:?}"
+        );
+        // Stale Home rows must not bleed onto Games while the request is in flight.
+        let loading_scene = surface.draw(Window::new(1440.0, 900.0));
+        assert!(!loading_scene.says("New Releases"));
+
+        let req_id = asks
+            .into_iter()
+            .find_map(|a| match a {
+                Ask::Read { id, path } if path == "/v1/screens/games" => Some(id),
+                _ => None,
+            })
+            .expect("games read id");
+        let mut reply_turn = Turn::default();
+        reply_turn.replies.push(crate::host::Reply {
+            request: req_id,
+            status: 200,
+            elapsed_ms: 0,
+            body: on_the_wire::<Screen>(
+                r#"{
+                    "name":"games",
+                    "ttl_s":30,
+                    "sections":[
+                        {"id":"game.paddle","kind":"notice","notice":{"label":"games.paddle","text":"Paddle","action_label":"Play","action_address":"/games/paddle"}}
+                    ]
+                }"#,
+            ),
+        });
+        surface.apply(&reply_turn);
+        let loaded = surface.draw(Window::new(1440.0, 900.0));
+        assert!(loaded.says("Paddle"));
+        assert!(loaded.says("Play"));
     }
 
     #[test]

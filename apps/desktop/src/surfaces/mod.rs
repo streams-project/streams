@@ -100,6 +100,7 @@ const NOTIFICATIONS_MORE_PREFIX: &str = "surface.notifications.more:";
 const NOTIFICATIONS_COUNT_PREFIX: &str = "surface.notifications.count:";
 const NOTIFICATIONS_READ_ID: &str = "surface.notifications.read";
 const HELP_HOME_ID: &str = "surface.help.home";
+const GAMES_SCREEN_ID: &str = "surface.games";
 const HELP_ARTICLE_ID: &str = "surface.help.article";
 const HELP_POLICY_ID: &str = "surface.help.policy";
 const HELP_SEARCH_ID: &str = "surface.help.search";
@@ -373,6 +374,8 @@ pub struct Surface {
     help_home: Option<HelpHome>,
     help_loaded: bool,
     help_unavailable: bool,
+    games_asking: bool,
+    games_failed: bool,
     help_article: Option<HelpArticle>,
     help_policy: Option<HelpPolicy>,
     help_results: Option<HelpResults>,
@@ -509,6 +512,8 @@ impl Surface {
             help_home: None,
             help_loaded: false,
             help_unavailable: false,
+            games_asking: false,
+            games_failed: false,
             help_article: None,
             help_policy: None,
             help_results: None,
@@ -1277,6 +1282,25 @@ impl Surface {
                         path: "/v1/notifications/count".to_owned(),
                     });
                 }
+            } else if reply.request == GAMES_SCREEN_ID {
+                self.games_asking = false;
+                if self.route.as_ref().and_then(|r| r.screen) == Some(ScreenName::Games) {
+                    if (200..300).contains(&reply.status)
+                        && let Some(screen) = WIRE.read::<Screen>(&reply.body)
+                    {
+                        self.screen = Some(screen);
+                        self.games_failed = false;
+                    } else {
+                        self.games_failed = true;
+                        self.screen = Some(Screen {
+                            name: ScreenName::Games,
+                            sections: Vec::new(),
+                            ttl_s: 0,
+                            refresh_on: Vec::new(),
+                            cursor: None,
+                        });
+                    }
+                }
             } else if reply.request == HELP_HOME_ID {
                 self.help_loaded = true;
                 if (200..300).contains(&reply.status)
@@ -1500,6 +1524,20 @@ impl Surface {
         if active_screen == Some(ScreenName::Search) {
             out_asks.extend(self.offer_titles());
         }
+        if active_screen == Some(ScreenName::Games)
+            && !self.games_asking
+            && !self.games_failed
+            && self
+                .screen
+                .as_ref()
+                .is_none_or(|screen| screen.name != ScreenName::Games)
+        {
+            self.games_asking = true;
+            out_asks.push(Ask::Read {
+                id: GAMES_SCREEN_ID.to_owned(),
+                path: "/v1/screens/games".to_owned(),
+            });
+        }
         if active_screen == Some(ScreenName::Help) && !self.help_loaded {
             self.help_loaded = true;
             out_asks.push(Ask::Read {
@@ -1633,6 +1671,10 @@ impl Surface {
                 self.notifications_loaded = false;
                 self.notifications_asking = false;
                 self.notifications_error = None;
+            }
+            if route.screen != Some(ScreenName::Games) {
+                self.games_asking = false;
+                self.games_failed = false;
             }
             if route.screen != Some(ScreenName::Help) {
                 self.help_article = None;

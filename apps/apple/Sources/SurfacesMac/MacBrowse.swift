@@ -80,15 +80,23 @@ struct MacBrowseView: SwiftUI.View {
     @State private var pagedScreenKey: String = ""
     /// A tile lacks the year, duration and age mark. Fetch them once per featured title.
     @State private var heroDetail: TitleDetail?
+    /// Core skips `ScreenName::Games`; this view fetches `/v1/screens/games` directly.
+    @State private var gamesScreen: Screen?
+    @State private var gamesFailed = false
+    @State private var gamesRetry = 0
 
     var body: some SwiftUI.View {
-        let screenMatches = macScreenHere(seen)
-        let baseSections = screenMatches ? (seen.screen?.sections ?? []) : []
+        let isGames = seen.route?.screen == .games
+        let activeScreen: Screen? = isGames ? gamesScreen : (macScreenHere(seen) ? seen.screen : nil)
+        let screenMatches = activeScreen != nil || (isGames && gamesFailed)
+        let baseSections = activeScreen?.sections ?? []
         let allSections = baseSections + extraSections
         let hero = allSections.first(where: { $0.kind == .hero })?.tiles.first
-        let rows = allSections.filter { $0.kind != .hero && !$0.tiles.isEmpty }
+        let rows = allSections.filter {
+            $0.kind != .hero && (!$0.tiles.isEmpty || ($0.kind == .notice && $0.hasNotice))
+        }
         let isMine = seen.route?.screen == .mine || seen.route?.screen == .myList
-        let routeKey = "\(seen.route?.target.word ?? "")-\(seen.route?.screen.word ?? "")-\(seen.route?.genre ?? "")-\(seen.screen?.name.word ?? "")"
+        let routeKey = "\(seen.route?.target.word ?? "")-\(seen.route?.screen.word ?? "")-\(seen.route?.genre ?? "")-\(activeScreen?.name.word ?? "")"
 
         Group {
             if !screenMatches {
@@ -102,7 +110,13 @@ struct MacBrowseView: SwiftUI.View {
                                 .frame(maxWidth: 437)
                             Button {
                                 timedOut = false
-                                shell.retry()
+                                if isGames {
+                                    gamesFailed = false
+                                    gamesScreen = nil
+                                    gamesRetry += 1
+                                } else {
+                                    shell.retry()
+                                }
                             } label: {
                                 Text(macFallbackWord(seen, "problem.retry", "Try Again"))
                                     .brand(15, 500)
@@ -118,7 +132,7 @@ struct MacBrowseView: SwiftUI.View {
                         .padding(.top, 208)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     } else {
-                        MacWaitingBrowse(withHero: !isMine)
+                        MacWaitingBrowse(withHero: !isMine && !isGames)
                             .accessibilityLabel(macFallbackWord(seen, "say.loading", "Loading"))
                     }
                 }
@@ -144,7 +158,13 @@ struct MacBrowseView: SwiftUI.View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 437)
                     Button {
-                        shell.retry()
+                        if isGames {
+                            gamesFailed = false
+                            gamesScreen = nil
+                            gamesRetry += 1
+                        } else {
+                            shell.retry()
+                        }
                     } label: {
                         Text(macFallbackWord(seen, "problem.retry", "Try Again"))
                             .brand(15, 500)
@@ -172,12 +192,16 @@ struct MacBrowseView: SwiftUI.View {
                                     .task(id: hero.title.rawValue) { await readHero(hero.title) }
                             }
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
-                                MacRow(shell: shell, seen: seen, section: section, layout: layout)
-                                    .onAppear {
-                                        if index >= rows.count - 2 {
-                                            Task { await loadMore() }
+                                if section.kind == .notice && section.hasNotice {
+                                    noticeCard(section.notice, layout: layout)
+                                } else {
+                                    MacRow(shell: shell, seen: seen, section: section, layout: layout)
+                                        .onAppear {
+                                            if index >= rows.count - 2 {
+                                                Task { await loadMore() }
+                                            }
                                         }
-                                    }
+                                }
                             }
                             if loadingMore {
                                 ProgressView()
@@ -213,8 +237,55 @@ struct MacBrowseView: SwiftUI.View {
             pagedScreenKey = key
             extraSections = []
             loadingMore = false
-            nextCursor = (screenMatches && seen.screen?.hasCursor == true) ? seen.screen?.cursor : nil
+            nextCursor = (activeScreen?.hasCursor == true) ? activeScreen?.cursor : nil
         }
+        .task(id: "\(isGames)-\(seen.active ?? "")-\(gamesRetry)") {
+            guard isGames else {
+                gamesScreen = nil
+                gamesFailed = false
+                return
+            }
+            gamesFailed = false
+            if let raw = await shell.read("/v1/screens/games"),
+               let decoded = try? Screen(serializedBytes: raw) {
+                guard !Task.isCancelled else { return }
+                gamesScreen = decoded
+            } else if !Task.isCancelled {
+                gamesScreen = nil
+                gamesFailed = true
+            }
+        }
+    }
+
+    private func noticeCard(_ notice: Notice, layout: MacBrowseLayout) -> some SwiftUI.View {
+        let cardWidth = max(0, layout.page.width - 2 * layout.margin)
+        let inner = max(0, cardWidth - 2 * layout.heroInset)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(notice.text)
+                .line(layout.rowName.size, 500, high: layout.rowName.high)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            if notice.hasActionAddress, !notice.actionAddress.isEmpty {
+                let label = notice.hasActionLabel && !notice.actionLabel.isEmpty
+                    ? notice.actionLabel
+                    : macFallbackWord(seen, "common.play", "Play")
+                Button { shell.go(notice.actionAddress) } label: {
+                    Text(label)
+                        .brand(17, 500)
+                        .foregroundStyle(.white)
+                        .frame(width: min(inner, 691.2), height: 48)
+                        .background(Accent, in: MacRounded(Corner.button))
+                }
+                .buttonStyle(.plain)
+                .saysItsWords()
+            }
+        }
+        .padding(layout.heroInset)
+        .frame(width: cardWidth, alignment: .leading)
+        .background(Plate, in: MacRounded(Corner.panel))
+        .padding(.horizontal, layout.margin)
+        .padding(.vertical, 8)
     }
 
     private func readHero(_ title: TitleKey) async {

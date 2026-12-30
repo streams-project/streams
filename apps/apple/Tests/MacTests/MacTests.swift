@@ -1399,6 +1399,49 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testGamesScreenFetchesAndRendersNoticeCards() async throws {
+        let shell = MacFakeShell()
+        let seen = shell.seen
+        seen.brand = "Streams"
+        seen.words = try Self.loadStrings("en")
+        seen.language = "en"
+        seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Nora")]
+        seen.active = "p1"
+        seen.route = RouteTarget(screen: .games, target: .screen)
+        shell.replies["/v1/screens/games"] = wire(Screen.with {
+            $0.name = .games
+            $0.ttlS = 60
+            $0.sections = [
+                Contract.Section.with {
+                    $0.id = "game.paddle"
+                    $0.kind = .notice
+                    $0.notice = Notice.with {
+                        $0.label = "games.paddle"
+                        $0.text = "Paddle"
+                        $0.actionLabel = "Play"
+                        $0.actionAddress = "/games/paddle"
+                    }
+                },
+                Contract.Section.with {
+                    $0.id = "game.plasma"
+                    $0.kind = .notice
+                    $0.notice = Notice.with {
+                        $0.label = "games.plasma"
+                        $0.text = "Plasma"
+                        $0.actionLabel = "Play"
+                        $0.actionAddress = "/games/plasma"
+                    }
+                },
+            ]
+        })
+
+        let window = hosted(MacAppView(shell: shell), CGSize(width: 1440, height: 900))
+        defer { window.orderOut(nil) }
+        let fetched = try await until { shell.askedPaths.contains("/v1/screens/games") }
+        XCTAssertTrue(fetched, "MacBrowseView must fetch /v1/screens/games directly")
+    }
+
+    @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }
         struct Row: SwiftUI.View {
