@@ -34,6 +34,8 @@
   "include": [
     "types/*.d.ts",
     "src/*.ts",
+    "src/screens/saved.ts",
+    "src/screens/watching.ts",
     "src/tests/*.ts",
     "roku-config.ts",
     "wire/contract/**/*.ts",

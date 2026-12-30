@@ -71,7 +71,15 @@ SUITES = ROKU / "src" / "tests"
 # The patterns `tsconfig.check.json` type-checks, repeated here so this file can say which source
 # files fall outside them. test_check_roku.py fails if the two ever disagree, and fails again if a
 # file that does not import the Roku SDK is outside both.
-INCLUDE = ("types/*.d.ts", "src/*.ts", "src/tests/*.ts", "roku-config.ts", "wire/contract/**/*.ts")
+INCLUDE = (
+    "types/*.d.ts",
+    "src/*.ts",
+    "src/screens/saved.ts",
+    "src/screens/watching.ts",
+    "src/tests/*.ts",
+    "roku-config.ts",
+    "wire/contract/**/*.ts",
+)
 
 # `--test-reporter=junit` arrived in node 20.12. Below that the run would be unreadable rather than
 # absent, which is the worse failure: it would pass. 22.12 because the emitted CommonJS `require`s the
