@@ -114,6 +114,7 @@ final class RowsView {
         private ValueAnimator sliding;
         private Feed.Row row;
         private int at;
+        private String lastTitle = "";
 
         Open(Context context, Art.Source pictures) {
             super(context);
@@ -178,25 +179,31 @@ final class RowsView {
             int aheadX = ranked ? TOP10_AHEAD_X : AHEAD_X;
             int behindX = ranked ? TOP10_BEHIND_X : BEHIND_X;
 
-            title.setText(row == null ? "" : row.title);
-            Says.onto(title, Says.means(row == null ? "" : row.title));
-            moveX(card, cardX);
-            moveX(story, cardX);
+            boolean layoutChanged = false;
+            String nextTitle = row == null ? "" : row.title;
+            if (!nextTitle.equals(lastTitle)) {
+                lastTitle = nextTitle;
+                title.setText(nextTitle);
+                Says.onto(title, Says.means(nextTitle));
+                layoutChanged = true;
+            }
+            layoutChanged |= moveX(card, cardX);
+            layoutChanged |= moveX(story, cardX);
             if (facts != null) {
-                moveX(facts, cardX);
+                layoutChanged |= moveX(facts, cardX);
             }
             card.show(row == null ? null : row.at(at), slide, SLIDE_MS, focused);
 
-            openRank.setVisibility(ranked && row.at(at) != null ? VISIBLE : GONE);
+            layoutChanged |= setVis(openRank, ranked && row.at(at) != null ? VISIBLE : GONE);
             if (ranked) {
                 openRank.show(at + 1);
             }
 
             boolean hasBehind = at > 0 && row != null;
-            behind.setVisibility(hasBehind ? VISIBLE : GONE);
-            behindRank.setVisibility(hasBehind && ranked ? VISIBLE : GONE);
+            layoutChanged |= setVis(behind, hasBehind ? VISIBLE : GONE);
+            layoutChanged |= setVis(behindRank, hasBehind && ranked ? VISIBLE : GONE);
             if (hasBehind) {
-                moveX(behind, behindX);
+                layoutChanged |= moveX(behind, behindX);
                 behind.show(row.at(at - 1));
                 if (ranked) {
                     behindRank.show(at);
@@ -207,10 +214,10 @@ final class RowsView {
             for (int slot = 0; slot < AHEAD; slot++) {
                 int index = at + 1 + slot;
                 boolean has = row != null && index <= Math.min(at + AHEAD, last);
-                ahead[slot].setVisibility(has ? VISIBLE : GONE);
-                aheadRank[slot].setVisibility(has && ranked ? VISIBLE : GONE);
+                layoutChanged |= setVis(ahead[slot], has ? VISIBLE : GONE);
+                layoutChanged |= setVis(aheadRank[slot], has && ranked ? VISIBLE : GONE);
                 if (has) {
-                    moveX(ahead[slot], aheadX);
+                    layoutChanged |= moveX(ahead[slot], aheadX);
                     ahead[slot].show(row.at(index));
                     if (ranked) {
                         aheadRank[slot].show(index + 1);
@@ -225,7 +232,9 @@ final class RowsView {
                 moved = at;
                 place();
             }
-            requestLayout();
+            if (layoutChanged) {
+                requestLayout();
+            }
         }
 
         /** What is known about the open title, faded in as {@code Rows.kt:124} and {@code :142} do. */
@@ -298,11 +307,21 @@ final class RowsView {
             }
         }
 
-        private static void moveX(View child, int refX) {
+        private static boolean moveX(View child, int refX) {
             RefLayout.Params spot = (RefLayout.Params) child.getLayoutParams();
             if (spot.refX != refX) {
                 spot.refX = refX;
+                return true;
             }
+            return false;
+        }
+
+        private static boolean setVis(View child, int visibility) {
+            if (child.getVisibility() != visibility) {
+                child.setVisibility(visibility);
+                return true;
+            }
+            return false;
         }
 
         /** Both halves of what is told, moved together, which is {@code Rows.kt:142}'s one alpha. */
@@ -404,6 +423,10 @@ final class RowsView {
         private final Cards.Poster behind;
         private final Cards.Rank[] ranks = new Cards.Rank[NEXT_POSTERS];
         private final Cards.Poster[] posters = new Cards.Poster[NEXT_POSTERS];
+        private Feed.Row lastRow;
+        private boolean lastHigh;
+        private int lastAt = -1;
+        private boolean lastShown;
 
         Next(Context context, Art.Source pictures) {
             super(context);
@@ -432,10 +455,23 @@ final class RowsView {
 
         void show(Feed.Row row, boolean high, int at) {
             if (row == null) {
-                setVisibility(GONE);
+                if (lastShown || getVisibility() != GONE) {
+                    setVisibility(GONE);
+                }
+                lastRow = null;
+                lastShown = false;
                 return;
             }
-            setVisibility(VISIBLE);
+            if (lastShown && row == lastRow && high == lastHigh && at == lastAt) {
+                return;
+            }
+            lastRow = row;
+            lastHigh = high;
+            lastAt = at;
+            lastShown = true;
+            if (getVisibility() != VISIBLE) {
+                setVisibility(VISIBLE);
+            }
             boolean ranked = row.isRanked();
             title.setText(row.title);
             Says.onto(title, Says.means(row.title));

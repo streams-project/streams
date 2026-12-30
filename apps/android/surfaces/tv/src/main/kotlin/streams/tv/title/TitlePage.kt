@@ -77,7 +77,8 @@ private fun TitleDetail.path() = title.text.replace(':', '/')
  */
 @Composable
 fun TitleBackdrop(data: TitleDetail) {
-    Art(wide(data.imagesList), Modifier.fillMaxSize().decoration(), 1920.ref, 1080.ref)
+    val widePx = with(androidx.compose.ui.platform.LocalDensity.current) { 1920.ref.roundToPx() }
+    Art(wide(data.imagesList, widePx), Modifier.fillMaxSize().decoration(), 1920.ref, 1080.ref)
     Box(Modifier.fillMaxSize().background(fromStart(*Side)).decoration())
     Box(Modifier.fillMaxSize().background(Foot).decoration())
 }

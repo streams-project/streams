@@ -238,7 +238,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                     )
                                     .background(Plate),
                             ) {
-                                Art(wide(data.imagesList), Modifier.fillMaxSize(), fallbackTitle = data.name, fallbackTextSize = 20.sp)
+                                Art(wide(data.imagesList, with(LocalDensity.current) { minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp, if (expanded) 1120.dp else 720.dp).roundToPx() }), Modifier.fillMaxSize(), fallbackTitle = data.name, fallbackTextSize = 20.sp)
                             }
                         }
 

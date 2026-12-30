@@ -1,5 +1,7 @@
 package streams.phone
 
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -48,7 +53,11 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.size.Precision
 import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import contract.v1.Image
 import contract.v1.ImageRole
 import contract.v1.Tile
@@ -107,12 +116,12 @@ private val Fade = Brush.verticalGradient(
 private val WideBottomFade = Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))
 private val SplitSurface = Brush.verticalGradient(0f to Color(0xFF1D2436), 1f to Color(0xFF11141E))
 
-private fun landscapeArt(images: List<Image>?): String? =
-    images?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_BACKDROP }?.url?.takeIf { it.isNotBlank() }
-        ?: images?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_STILL }?.url?.takeIf { it.isNotBlank() }
+private fun landscapeArt(images: List<Image>?, widthPx: Int = 0): String? =
+    streams.shared.findArt(images, ImageRole.IMAGE_ROLE_BACKDROP, widthPx)
+        ?: streams.shared.findArt(images, ImageRole.IMAGE_ROLE_STILL, widthPx)
 
-private fun portraitArt(images: List<Image>?): String? =
-    images?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_POSTER }?.url?.takeIf { it.isNotBlank() }
+private fun portraitArt(images: List<Image>?, widthPx: Int = 0): String? =
+    streams.shared.findArt(images, ImageRole.IMAGE_ROLE_POSTER, widthPx)
 
 /**
  * The billboard:
@@ -136,6 +145,8 @@ fun Billboard(
     overview: String? = null,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val cfg = LocalConfiguration.current
     val layoutDirection = LocalLayoutDirection.current
     val shape = RoundedCornerShape(Corner.PANEL.dp)
@@ -144,8 +155,22 @@ fun Billboard(
 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPad)) {
         val filled = maxWidth
-        val wideUrl = landscapeArt(tile.imagesList)
-        val posterUrl = portraitArt(tile.imagesList)
+        val compactHigh = minOf(filled / CARD_RATIO, cfg.screenHeightDp.coerceAtLeast(360).dp * CARD_SHARE)
+        val compactWide = minOf(filled, compactHigh * CARD_RATIO)
+        val wideCardWide = minOf(filled, 1160.dp)
+        val wideTargetHigh = minOf(wideCardWide * 9f / 16f, (cfg.screenHeightDp * 0.50f).dp)
+            .coerceIn(200.dp, 440.dp)
+        val posterHigh = (cfg.screenHeightDp * 0.40f).dp.coerceIn(176.dp, 320.dp)
+        val wideUrl = landscapeArt(tile.imagesList, with(density) { wideCardWide.roundToPx() })
+        val posterUrl = portraitArt(tile.imagesList, with(density) { (posterHigh * CARD_RATIO).roundToPx() })
+        val compactPicture = tall(tile.imagesList, with(density) { compactWide.roundToPx() })
+        val activeArtUrl = when {
+            !useWideHero -> compactPicture
+            wideUrl != null -> wideUrl
+            else -> posterUrl
+        }
+        val latestArtUrl by rememberUpdatedState(activeArtUrl)
+        val latestTint by rememberUpdatedState(tint)
         val logo = tile.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url?.takeIf { it.isNotBlank() }
         var logoFailed by remember(logo) { mutableStateOf(false) }
 
@@ -153,20 +178,13 @@ fun Billboard(
             !useWideHero -> {
                 // The whole screen, as the share was measured: the bar floats over the page and
                 // takes no height from it.
-                val viewportHigh = cfg.screenHeightDp.coerceAtLeast(360).dp
-                val high = minOf(filled / CARD_RATIO, viewportHigh * CARD_SHARE)
-                val wide = minOf(filled, high * CARD_RATIO)
-                Modifier.align(Alignment.TopCenter).width(wide).height(high)
+                Modifier.align(Alignment.TopCenter).width(compactWide).height(compactHigh)
             }
             wideUrl != null -> {
-                val cardWide = minOf(filled, 1160.dp)
-                val targetHigh = minOf(cardWide * 9f / 16f, (cfg.screenHeightDp * 0.50f).dp)
-                    .coerceIn(200.dp, 440.dp)
-                Modifier.align(Alignment.TopCenter).width(cardWide).height(targetHigh)
+                Modifier.align(Alignment.TopCenter).width(wideCardWide).height(wideTargetHigh)
             }
             else -> {
-                val cardWide = minOf(filled, 1160.dp)
-                Modifier.align(Alignment.TopCenter).width(cardWide)
+                Modifier.align(Alignment.TopCenter).width(wideCardWide)
             }
         }
 
@@ -183,17 +201,35 @@ fun Billboard(
         ) {
             when {
                 !useWideHero -> {
-                    val picture = tall(tile.imagesList)
+                    val picture = compactPicture
                     var artLoaded by remember(picture) { mutableStateOf(false) }
                     if (picture != null) {
+                        val widePx = with(density) { compactWide.roundToPx() }
+                        val highPx = with(density) { compactHigh.roundToPx() }
+                        val request = remember(context, picture, widePx, highPx) {
+                            billboardArtRequest(context, picture, widePx, highPx)
+                        }
                         AsyncImage(
-                            ImageRequest.Builder(context).data(picture).allowHardware(false).build(),
+                            request,
                             null,
                             Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
                             onSuccess = { state ->
                                 artLoaded = true
-                                tint(pickHeroColor(state.result.image.toBitmap()))
+                                val cached = cachedHeroColor(picture)
+                                if (cached != null) {
+                                    if (latestArtUrl == picture) latestTint(cached)
+                                } else {
+                                    val bitmap = state.result.image.toBitmap()
+                                    scope.launch {
+                                        applyHeroColorIfCurrent(
+                                            url = picture,
+                                            bitmap = bitmap,
+                                            currentUrl = { latestArtUrl },
+                                            tint = { latestTint(it) },
+                                        )
+                                    }
+                                }
                             },
                             onError = { artLoaded = false },
                         )
@@ -251,13 +287,31 @@ fun Billboard(
 
                 wideUrl != null -> {
                     val shortHeight = cfg.screenHeightDp < 500
+                    val widePx = with(density) { wideCardWide.roundToPx() }
+                    val highPx = with(density) { wideTargetHigh.roundToPx() }
+                    val request = remember(context, wideUrl, widePx, highPx) {
+                        billboardArtRequest(context, wideUrl, widePx, highPx)
+                    }
                     AsyncImage(
-                        ImageRequest.Builder(context).data(wideUrl).allowHardware(false).build(),
+                        request,
                         null,
                         Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                         onSuccess = { state ->
-                            tint(pickHeroColor(state.result.image.toBitmap()))
+                            val cached = cachedHeroColor(wideUrl)
+                            if (cached != null) {
+                                if (latestArtUrl == wideUrl) latestTint(cached)
+                            } else {
+                                val bitmap = state.result.image.toBitmap()
+                                scope.launch {
+                                    applyHeroColorIfCurrent(
+                                        url = wideUrl,
+                                        bitmap = bitmap,
+                                        currentUrl = { latestArtUrl },
+                                        tint = { latestTint(it) },
+                                    )
+                                }
+                            }
                         },
                     )
                     val sideStops = if (layoutDirection == LayoutDirection.Rtl) {
@@ -425,13 +479,31 @@ fun Billboard(
                             if (posterUrl != null) {
                                 var posterFailed by remember(posterUrl) { mutableStateOf(false) }
                                 if (!posterFailed) {
+                                    val widePx = with(density) { posterWide.roundToPx() }
+                                    val highPx = with(density) { posterHigh.roundToPx() }
+                                    val request = remember(context, posterUrl, widePx, highPx) {
+                                        billboardArtRequest(context, posterUrl, widePx, highPx)
+                                    }
                                     AsyncImage(
-                                        ImageRequest.Builder(context).data(posterUrl).allowHardware(false).build(),
+                                        request,
                                         null,
                                         Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop,
                                         onSuccess = { state ->
-                                            tint(pickHeroColor(state.result.image.toBitmap()))
+                                            val cached = cachedHeroColor(posterUrl)
+                                            if (cached != null) {
+                                                if (latestArtUrl == posterUrl) latestTint(cached)
+                                            } else {
+                                                val bitmap = state.result.image.toBitmap()
+                                                scope.launch {
+                                                    applyHeroColorIfCurrent(
+                                                        url = posterUrl,
+                                                        bitmap = bitmap,
+                                                        currentUrl = { latestArtUrl },
+                                                        tint = { latestTint(it) },
+                                                    )
+                                                }
+                                            }
                                         },
                                         onError = { posterFailed = true },
                                     )
@@ -500,4 +572,62 @@ private fun Wide(word: String, icon: Int, fill: Color, ink: Color, go: () -> Uni
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private const val HERO_TINT_CACHE_MAX = 32
+private val heroTintLock = Any()
+private val heroTintCache = object : LinkedHashMap<String, Color>(HERO_TINT_CACHE_MAX, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Color>?): Boolean =
+        size > HERO_TINT_CACHE_MAX
+}
+
+internal fun cachedHeroColor(url: String): Color? = synchronized(heroTintLock) { heroTintCache[url] }
+
+internal fun clearHeroColorCache() {
+    synchronized(heroTintLock) { heroTintCache.clear() }
+}
+
+/**
+ * Requests billboard artwork decoded to the rendered box size with [Precision.INEXACT] instead of
+ * decoding full-resolution source images into software bitmaps.
+ */
+internal fun billboardArtRequest(context: Context, url: String, widePx: Int, highPx: Int): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(url)
+        .size(widePx.coerceAtLeast(1), highPx.coerceAtLeast(1))
+        .precision(Precision.INEXACT)
+        .allowHardware(false)
+        .build()
+
+/** Extracts dominant hero colour off the UI thread and caches it per URL. */
+internal suspend fun extractHeroColorOffMain(
+    url: String,
+    bitmap: Bitmap,
+    onThread: ((String) -> Unit)? = null,
+): Color {
+    cachedHeroColor(url)?.let { return it }
+    val color = withContext(Dispatchers.Default) {
+        onThread?.invoke(Thread.currentThread().name)
+        pickHeroColor(bitmap)
+    }
+    synchronized(heroTintLock) { heroTintCache[url] = color }
+    return color
+}
+
+/**
+ * Extracts hero tint off the UI thread and delivers it only if [currentUrl] still matches [url]
+ * when extraction finishes, so a slow extraction for an earlier title never overwrites the current
+ * title's tint.
+ */
+internal suspend fun applyHeroColorIfCurrent(
+    url: String,
+    bitmap: Bitmap,
+    currentUrl: () -> String?,
+    tint: (Color) -> Unit,
+    extract: suspend (String, Bitmap) -> Color = { u, b -> extractHeroColorOffMain(u, b) },
+): Boolean {
+    val color = extract(url, bitmap)
+    if (currentUrl() != url) return false
+    tint(color)
+    return true
 }

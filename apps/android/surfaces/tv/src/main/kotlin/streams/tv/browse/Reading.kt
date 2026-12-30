@@ -42,12 +42,12 @@ internal class ShellArt(private val shell: Shell) : Art.Source {
     }
 }
 
-/** The picture for a tall place and for a wide one, as `shared/Art.kt:19-22` chooses them. */
-private fun cardOf(tile: Tile, words: Map<String, String>): Feed.Card = Feed.Card(
+/** The picture for a tall place and for a wide one, as `shared/Art.kt` chooses them. */
+private fun cardOf(tile: Tile, words: Map<String, String>, tallWidthPx: Int = 0, wideWidthPx: Int = 0): Feed.Card = Feed.Card(
     tile.title.text,
     tile.name,
-    tall(tile.imagesList).orEmpty(),
-    wide(tile.imagesList).orEmpty(),
+    tall(tile.imagesList, tallWidthPx).orEmpty(),
+    wide(tile.imagesList, wideWidthPx).orEmpty(),
     tile.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url.orEmpty(),
     tile.badgesList.map { badgeLabel(it, words) }.filter { it.isNotEmpty() }.toTypedArray(),
     if (tile.hasPercent()) tile.percent else 0,
@@ -61,11 +61,11 @@ private fun rowKindOf(kind: SectionKind): Feed.Row.Kind = when (kind) {
     else -> Feed.Row.Kind.STANDARD
 }
 
-private fun rowOf(section: Section, words: Map<String, String>): Feed.Row = Feed.Row(
+private fun rowOf(section: Section, words: Map<String, String>, tallWidthPx: Int, wideWidthPx: Int): Feed.Row = Feed.Row(
     section.id,
     section.title.orEmpty(),
     rowKindOf(section.kind),
-    section.tilesList.map { cardOf(it, words) },
+    section.tilesList.map { cardOf(it, words, tallWidthPx, wideWidthPx) },
 )
 
 /**
@@ -83,6 +83,9 @@ internal fun feedOf(
     words: Map<String, String>,
     empty: String,
     unread: Int,
+    tallWidthPx: Int = 0,
+    wideWidthPx: Int = 0,
+    heroWidthPx: Int = 0,
 ): Feed = Feed(
     tabs.map { Feed.Tab(it.label, it.screen.text) },
     active,
@@ -103,8 +106,8 @@ internal fun feedOf(
         )
     },
     server,
-    rows.map { rowOf(it, words) },
-    lead?.let { cardOf(it, words) },
+    rows.map { rowOf(it, words, tallWidthPx, wideWidthPx) },
+    lead?.let { cardOf(it, words, tallWidthPx, if (heroWidthPx > 0) heroWidthPx else wideWidthPx) },
     empty,
     // The bell's count, as the server gave it. `core/Host.kt:278-283` fills `unreadNotifications`
     // from `GET /v1/notifications/count`; nothing on this surface counts it.

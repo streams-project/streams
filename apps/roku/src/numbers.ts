@@ -318,6 +318,7 @@ export function openRowPlaces(
   at: number,
   rtl: boolean,
   ranked = false,
+  aheadLimit = AHEAD,
 ): OpenRowPlaces {
   const open = Math.max(0, Math.min(at, count - 1));
   const lead = ranked ? RANKED_LEAD : CARD_X;
@@ -328,7 +329,8 @@ export function openRowPlaces(
     across(rawTileX - RANK_GAP - RANK_ROOM, RANK_ROOM, rtl);
 
   const ahead: Placed[] = [];
-  for (let index = open + 1; index < count; index++) {
+  const aheadEnd = Math.min(count, open + 1 + aheadLimit);
+  for (let index = open + 1; index < aheadEnd; index++) {
     const rawX = aheadStart + (index - 1 - open) * pitch;
     const item: Placed = { index, x: across(rawX, TILE_WIDE, rtl) };
     if (ranked) item.rankX = rankOfX(rawX);

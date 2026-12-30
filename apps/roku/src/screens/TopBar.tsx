@@ -16,7 +16,7 @@
 // The search glyph is not a server address: it is a name from the shared icon set, through
 // `src/icons.ts`. Nothing produces the file yet - see that file.
 
-import { For, Show } from "@roku-sdk/solid";
+import { For, Show, createMemo } from "@roku-sdk/solid";
 
 import type { NavItem, Profile } from "../contract";
 import {
@@ -115,7 +115,7 @@ export function TopBar(props: {
   const unreadWide = (): number =>
     Math.max(BAR_COUNT_HIGH, textWide(unreadLabel(), 20) + 16);
   const tabLimitX = (): number => (props.showBell === true ? BELL_X : MARK_X) - TAB_GAP;
-  const places = (): { item: NavItem; x: number; wide: number; at: number }[] => {
+  const places = createMemo((): { x: number; wide: number }[] => {
     const count = props.tabs.length;
     if (count === 0) return [];
     const available = Math.max(200, tabLimitX() - TABS_X);
@@ -125,13 +125,13 @@ export function TopBar(props: {
     // Shrink pill horizontal inset only when localized/scaled labels would otherwise collide with the Bell/Mark.
     const ratio = sum > available ? (available - gapTotal) / Math.max(1, sum - gapTotal) : 1;
     let x = TABS_X;
-    return props.tabs.map((item, at) => {
+    return props.tabs.map((_item, at) => {
       const wide = Math.max(64, Math.floor(natural[at]! * ratio));
-      const place = { item, x: across(x, wide, rtl()), wide, at };
+      const place = { x: across(x, wide, rtl()), wide };
       x += wide + TAB_GAP;
       return place;
     });
-  };
+  });
   const searchBack = (): string => {
     if (props.focus === SEARCH_TAB) return COLOUR.focus;
     if (props.active === SEARCH_TAB) return COLOUR.tabHere;
@@ -184,6 +184,8 @@ export function TopBar(props: {
                 <poster
                   width={FACE}
                   height={FACE}
+                  loadWidth={FACE}
+                  loadHeight={FACE}
                   translation={[FOCUS_RING, FOCUS_RING]}
                   audioGuideText={person.name}
                   blendColor={COLOUR.text}
@@ -222,17 +224,20 @@ export function TopBar(props: {
           uri={icon(ICON.search)}
         />
       </group>
-      <For each={places()}>
-        {(place: { item: NavItem; x: number; wide: number; at: number }) => (
-          <Tab
-            item={place.item}
-            active={place.at === props.active}
-            on={place.at === props.focus}
-            x={place.x}
-            wide={place.wide}
-            scale={scale()}
-          />
-        )}
+      <For each={props.tabs}>
+        {(item: NavItem, index: () => number) => {
+          const place = (): { x: number; wide: number } => places()[index()] ?? { x: TABS_X, wide: 64 };
+          return (
+            <Tab
+              item={item}
+              active={index() === props.active}
+              on={index() === props.focus}
+              x={place().x}
+              wide={place().wide}
+              scale={scale()}
+            />
+          );
+        }}
       </For>
       {/* Notifications bell beside the mark when signed in (`BarView.java:144-150`). */}
       <Show when={props.showBell === true}>
@@ -282,6 +287,8 @@ export function TopBar(props: {
         uri={`${props.server}/mark.png`}
         width={BAR_HIGH}
         height={BAR_HIGH}
+        loadWidth={BAR_HIGH}
+        loadHeight={BAR_HIGH}
         translation={[across(MARK_X, BAR_HIGH, rtl()), BAR_MID - BAR_HIGH / 2]}
       />
     </group>

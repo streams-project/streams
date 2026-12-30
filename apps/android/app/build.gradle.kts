@@ -277,6 +277,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 androidComponents {
@@ -299,7 +305,7 @@ androidComponents {
 tasks.matching { task ->
     val name = task.name
     name.startsWith("assemble") ||
-        name.startsWith("bundle") ||
+        (name.startsWith("bundle") && !name.contains("ClassesTo")) ||
         name.startsWith("install") ||
         (name.startsWith("package") && !name.endsWith("Resources") && !name.endsWith("Assets") && !name.contains("UnitTest")) ||
         (wantsAppPackage && name.startsWith("pre") && name.endsWith("Build"))
@@ -335,4 +341,9 @@ dependencies {
     // handed to people directly. Worth 46 to 65 ms of cold start on a Pixel 8 and nothing on a
     // Google TV Streamer, where compiling more makes it slower.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation(bom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

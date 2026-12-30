@@ -183,26 +183,31 @@ final class Cards {
             addView(progressFill, RefLayout.at(0, HIGH - PROGRESS_HIGH, 0, PROGRESS_HIGH));
         }
 
+        private String lastName = "";
+
         private void updateFallbackVisibility() {
             boolean showFallback = !hasPicture && fallbackName.getText().length() > 0;
             int vis = showFallback ? VISIBLE : GONE;
-            fallbackWash.setVisibility(vis);
-            fallbackAccent.setVisibility(vis);
-            fallbackName.setVisibility(vis);
+            if (fallbackWash.getVisibility() != vis) fallbackWash.setVisibility(vis);
+            if (fallbackAccent.getVisibility() != vis) fallbackAccent.setVisibility(vis);
+            if (fallbackName.getVisibility() != vis) fallbackName.setVisibility(vis);
         }
 
         /** Points this tile at a title. Nothing is read twice, so a redraw is not a re-read. */
         void show(Feed.Card card) {
             String title = card == null ? "" : card.name;
-            fallbackName.setText(title);
+            if (!title.equals(lastName)) {
+                lastName = title;
+                fallbackName.setText(title);
+                Says.onto(this, Says.says(title));
+            }
             art.show(card == null ? "" : card.tall, WIDE, HIGH);
             updateFallbackVisibility();
-            Says.onto(this, Says.says(title));
 
             int percent = card == null ? 0 : Math.max(0, Math.min(100, card.percent));
             if (percent > 0) {
-                progressTrack.setVisibility(VISIBLE);
-                progressFill.setVisibility(VISIBLE);
+                if (progressTrack.getVisibility() != VISIBLE) progressTrack.setVisibility(VISIBLE);
+                if (progressFill.getVisibility() != VISIBLE) progressFill.setVisibility(VISIBLE);
                 RefLayout.Params fillParams = (RefLayout.Params) progressFill.getLayoutParams();
                 int nextW = Math.max(12, Math.round(WIDE * percent / 100f));
                 if (fillParams.refW != nextW) {
@@ -210,8 +215,8 @@ final class Cards {
                     progressFill.setLayoutParams(fillParams);
                 }
             } else {
-                progressTrack.setVisibility(GONE);
-                progressFill.setVisibility(GONE);
+                if (progressTrack.getVisibility() != GONE) progressTrack.setVisibility(GONE);
+                if (progressFill.getVisibility() != GONE) progressFill.setVisibility(GONE);
             }
 
             String[] nextBadges = card == null ? null : card.badges;
@@ -395,9 +400,14 @@ final class Cards {
         }
 
         private void setFocusRing(boolean focused) {
-            edge.setVisibility(focused ? VISIBLE : GONE);
+            int vis = focused ? VISIBLE : GONE;
+            if (edge.getVisibility() != vis) {
+                edge.setVisibility(vis);
+            }
             Says.onto(this, Says.saysItsWords(focused));
         }
+
+        private String lastOpenName = "";
 
         void show(Feed.Card card, boolean fade, int slideMs) {
             show(card, fade, slideMs, true);
@@ -415,7 +425,11 @@ final class Cards {
         void show(Feed.Card card, boolean fade, int slideMs, boolean focused) {
             setFocusRing(focused);
             String wanted = card == null ? "" : card.wide;
-            name.setText(card == null ? "" : card.name);
+            String nextName = card == null ? "" : card.name;
+            if (!nextName.equals(lastOpenName)) {
+                lastOpenName = nextName;
+                name.setText(nextName);
+            }
 
             String wantedLogo = card == null ? "" : card.logo;
             if (!wantedLogo.equals(logoUrl)) {

@@ -1,5 +1,7 @@
 // Host-side tests for the device adapters.
-import { GivenLaunch, NoLaunch, NoPlayer, ServerPictures, StandingStore } from "../adapters";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { GivenLaunch, NoLaunch, NoPlayer, RegistryStore, ServerPictures, StandingStore } from "../adapters";
 import { serverFrom } from "../door";
 import { RokuNetwork } from "../adapters-network";
 import type { BinaryRequest, ReadFetch, StartBinaryTask } from "../adapters-network";
@@ -270,6 +272,39 @@ describe("what this app keeps", () => {
     expect(store.get("toString")).toBeNull();
     expect(serverFrom({}, store.get("toString")).from).toBe("none");
   });
+
+  it("skips redundant firmware registry writes and flushes when the stored value is unchanged", () => {
+    const backing: Record<string, string> = { "app:server": "https://streams.example" };
+    let writes = 0;
+    let flushes = 0;
+    const store = new RegistryStore({
+      create: () => ({
+        read: (key) => backing[key] ?? null,
+        write: (key, value) => {
+          writes += 1;
+          backing[key] = value;
+          return true;
+        },
+        delete: (key) => {
+          delete backing[key];
+          return true;
+        },
+      }),
+      flush: () => {
+        flushes += 1;
+        return true;
+      },
+    });
+    store.put("app:server", "https://streams.example");
+    expect(writes).toBe(0);
+    expect(flushes).toBe(0);
+    store.put("app:server", "https://other.example");
+    expect(writes).toBe(1);
+    expect(flushes).toBe(1);
+    store.put("app:server", "https://other.example");
+    expect(writes).toBe(1);
+    expect(flushes).toBe(1);
+  });
 });
 
 describe("where a screen's pictures come from", () => {
@@ -309,5 +344,17 @@ describe("the ports nobody has plugged anything into", () => {
     expect(new GivenLaunch({ server: "https://one.example" }).parameters()).toEqual({
       server: "https://one.example",
     });
+  });
+
+  it("enables gzip decompression on the binary roUrlTransfer worker before sending", () => {
+    const brs = readFileSync(
+      join("apps", "roku", "pkg", "components", "ChannelBinaryRequest.brs"),
+      "utf8",
+    );
+    const enableAt = brs.indexOf("transfer.EnableEncodings(true)");
+    const sendAt = brs.indexOf("transfer.AsyncPostFromFileToFile(");
+    expect(enableAt).toBeGreaterThan(-1);
+    expect(sendAt).toBeGreaterThan(enableAt);
+    expect(brs.toLowerCase()).not.toContain("accept-encoding");
   });
 });

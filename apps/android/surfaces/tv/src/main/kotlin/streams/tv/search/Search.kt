@@ -449,7 +449,7 @@ fun Search(shell: Shell, seen: Seen, state: SearchState) {
                 modifier = Modifier.offset(566.ref, 212.ref).width(1280.ref),
                 horizontalArrangement = Arrangement.spacedBy(12.ref),
             ) {
-                itemsIndexed(state.suggestions) { index, item ->
+                itemsIndexed(state.suggestions, key = { index, item -> "$index:$item" }) { index, item ->
                     val on = state.zone == Zone.SUGGESTIONS && index == state.suggestion
                     Box(
                         Modifier

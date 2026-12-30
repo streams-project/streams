@@ -38,6 +38,7 @@ export struct NewPills {
           }
         })
         .key((section: Section) => section.id)
+        .virtualScroll()
     }
     .listDirection(Axis.Horizontal)
     .alignListItem(ListItemAlign.Center)

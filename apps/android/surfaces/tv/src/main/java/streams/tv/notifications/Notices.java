@@ -147,6 +147,11 @@ public final class Notices {
      * turn a server that sent one bad field into a television with no way back.
      */
     public static Notices read(byte[] body) {
+        return read(body, 0);
+    }
+
+    /** Same as {@link #read(byte[])}, choosing each still for {@code stillWidthPx} rendered pixels. */
+    public static Notices read(byte[] body, int stillWidthPx) {
         if (body == null || body.length == 0) {
             return NOTHING;
         }
@@ -172,7 +177,7 @@ public final class Notices {
                     item.getId(),
                     WireKt.getText(tile.getTitle()),
                     tile.getName(),
-                    ArtKt.wide(tile.getImagesList()),
+                    ArtKt.wide(tile.getImagesList(), stillWidthPx),
                     kindKey(item.getKind()),
                     WireKt.getText(item.getDate()),
                     item.getUnread()));

@@ -81,7 +81,8 @@ private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: Str
     Box(modifier.fillMaxWidth().height(CARD_HIGH.ref).saysItsWords(on)) {
         Box(Modifier.offset(CARD_X.ref, 0.ref).size(CARD_WIDE.ref, CARD_HIGH.ref).clip(shape).background(Raised)) {
             // The still is the episode that is named and described beside it.
-            Art(wide(episode.imagesList), Modifier.fillMaxSize().decoration(), CARD_WIDE.ref, CARD_HIGH.ref)
+            val cardWidePx = with(LocalDensity.current) { CARD_WIDE.ref.roundToPx() }
+            Art(wide(episode.imagesList, cardWidePx), Modifier.fillMaxSize().decoration(), CARD_WIDE.ref, CARD_HIGH.ref)
             Box(Modifier.fillMaxSize().background(CardFoot).decoration())
             Text(
                 label,
@@ -318,7 +319,8 @@ internal fun Episodes(
 
     Box(Modifier.fillMaxSize().background(Back).remote(here.orEmpty(), @DontMemoize { press(it) })) {
         // Subtle atmospheric wash from the title backdrop behind the two columns (05-episodes-screen).
-        wide(data.imagesList)?.let { backdrop ->
+        val screenWidePx = with(LocalDensity.current) { 1920.ref.roundToPx() }
+        wide(data.imagesList, screenWidePx)?.let { backdrop ->
             Art(backdrop, Modifier.fillMaxSize(), 1920.ref, 1080.ref)
             Box(Modifier.fillMaxSize().background(Back.copy(alpha = 0.86f)))
         }

@@ -84,7 +84,7 @@ fun Gate(shell: Shell, seen: Seen) {
         value = shell.read("/v1/hello", Hello::parseFrom)
     }
     val gate by produceState<ProfileGate?>(null) {
-        value = shell.read("/v1/profiles/gate")?.let { ProfileGate.parseFrom(it) }
+        value = shell.read("/v1/profiles/gate", ProfileGate::parseFrom)
     }
 
     val profilesMax = hello?.takeIf { it.hasLimits() }?.limits
@@ -99,7 +99,8 @@ fun Gate(shell: Shell, seen: Seen) {
 
     val titlesCount = gate?.titlesList?.size ?: 0
     val activeTitle = if (titlesCount > 0) gate?.titlesList?.getOrNull(currentIndex % titlesCount) else null
-    val artUrl = remember(activeTitle) { gateArtUrl(activeTitle?.tile) }
+    val gateWidthPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val artUrl = remember(activeTitle, gateWidthPx) { gateArtUrl(activeTitle?.tile, gateWidthPx) }
 
     // Ken Burns zoom and Carousel timer
     LaunchedEffect(titlesCount) {

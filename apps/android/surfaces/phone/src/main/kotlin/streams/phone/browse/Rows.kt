@@ -145,7 +145,7 @@ fun SectionRow(
     LaunchedEffect(section.id, tiles.size, reached) {
         depth.reach(section, tiles.size, reached)
         for (place in reached + 1..reached + WARM_AHEAD) {
-            warm(context, tall(tiles.getOrNull(place)?.imagesList), tileBox.first, tileBox.second)
+            warm(context, tall(tiles.getOrNull(place)?.imagesList, tileBox.first), tileBox.first, tileBox.second)
         }
     }
 
@@ -386,7 +386,7 @@ private fun ContinueCard(
                     },
                 ),
         ) {
-            Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, ContinueHigh, fallbackTitle = tile.name)
+            Art(tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }), Modifier.fillMaxSize(), TileWide, ContinueHigh, fallbackTitle = tile.name)
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -567,7 +567,7 @@ private fun TileCard(
         Modifier.size(TileWide, TileHigh).clip(shape).background(Raised)
             .clickable(onClick = open).says(says),
     ) {
-        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
+        Art(tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
 
         if (rank != null) {
             Text(
@@ -694,7 +694,7 @@ private fun FullPageGrid(
                             }
                             .says(tile.name),
                     ) {
-                        Art(tall(tile.imagesList), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
+                        Art(tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
                     }
                 }
             }

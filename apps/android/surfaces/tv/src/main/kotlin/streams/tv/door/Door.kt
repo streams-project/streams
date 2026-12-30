@@ -1,6 +1,7 @@
 package streams.tv
 
 import streams.shared.Art
+import streams.shared.allDistinct
 import streams.shared.wide
 import android.view.View
 import androidx.compose.animation.core.Animatable
@@ -136,9 +137,10 @@ private const val SLIDE_FADE_MS = 700
 private val TitleSide = arrayOf(0f to Color.Black.copy(alpha = 0.8f), 0.62f to Color.Transparent)
 private val TitleFoot = Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))
 
-/** The pictures of a title card in turn: its backdrop, then its episodes. */
-private fun slidesOf(title: TitleDetail): List<String> =
-    listOfNotNull(wide(title.imagesList)) + title.imagesList.filter { it.role == ImageRole.IMAGE_ROLE_STILL }.map { it.url }
+/** The pictures of a title card in turn: its backdrop, then one right-sized copy per distinct still. */
+internal fun slidesOf(title: TitleDetail, widthPx: Int = 0): List<String> =
+    (listOfNotNull(wide(title.imagesList, widthPx)) +
+        allDistinct(title.imagesList, ImageRole.IMAGE_ROLE_STILL, widthPx)).distinct()
 
 /** One title's pictures in turn while its card is the one in view, each fading into the next. */
 @Composable
@@ -159,8 +161,9 @@ private fun Slideshow(slides: List<String>, running: Boolean) {
 @Composable
 private fun TitleCard(title: TitleDetail, words: Map<String, String>, current: Boolean, on: Boolean) {
     val shape = shapeOf(Round.panel)
+    val cardWidePx = with(LocalDensity.current) { 1542.ref.roundToPx() }
     Box(Modifier.size(1542.ref, 864.ref).border(3.ref, CardEdge, shape).clip(shape).background(Raised)) {
-        Slideshow(slidesOf(title), current)
+        Slideshow(slidesOf(title, cardWidePx), current)
         Box(Modifier.fillMaxSize().background(fromStart(*TitleSide)))
         Box(Modifier.fillMaxSize().background(TitleFoot))
         val logo = title.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
@@ -197,7 +200,12 @@ private fun TitleCard(title: TitleDetail, words: Map<String, String>, current: B
 /** Fetches a picture ahead, so a card already has it when it comes into view. */
 private fun fetchAhead(context: Context, url: String, done: () -> Unit = {}) {
     SingletonImageLoader.get(context).enqueue(
-        ImageRequest.Builder(context).data(url).listener(onSuccess = { _, _ -> done() }, onError = { _, _ -> done() }).build(),
+        ImageRequest.Builder(context)
+            .data(url)
+            .size(1920, 1080)
+            .precision(coil3.size.Precision.INEXACT)
+            .listener(onSuccess = { _, _ -> done() }, onError = { _, _ -> done() })
+            .build(),
     )
 }
 
@@ -263,7 +271,9 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
     val width = with(LocalDensity.current) { STAGE.ref.toPx() }
     // In a right to left language the cards run leftwards: every move along them turns.
     val way = along()
-    val step = with(LocalDensity.current) { CARD_STEP.ref.toPx() } * way
+    val density = LocalDensity.current
+    val step = with(density) { CARD_STEP.ref.toPx() } * way
+    val cardWidePx = with(density) { 1542.ref.roundToPx() }
     val moved by animateFloatAsState(page.toFloat(), tween(CARD_MOVE_MS, easing = Glide), label = "cards")
 
     // The titles and all their pictures load at once, under the opening when there is one, so every
@@ -273,12 +283,12 @@ private fun Landing(shell: Shell, seen: Seen, opening: Boolean, roll: Boolean, r
             ?.let { runCatching { PublicTitles.parseFrom(it).titlesList }.getOrNull() }
             .orEmpty()
         list.forEachIndexed { index, title ->
-            slidesOf(title).forEachIndexed { which, url ->
+            slidesOf(title, cardWidePx).forEachIndexed { which, url ->
                 fetchAhead(context, url) { if (index == 0 && which == 0) peekReady = true }
             }
             title.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.let { fetchAhead(context, it.url) }
         }
-        if (list.firstOrNull()?.let(::slidesOf).isNullOrEmpty()) peekReady = true
+        if (list.firstOrNull()?.let { slidesOf(it, cardWidePx) }.isNullOrEmpty()) peekReady = true
         cards = list
     }
     LaunchedEffect(filmReady, cards, peekReady) {

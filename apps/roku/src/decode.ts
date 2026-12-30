@@ -24,7 +24,7 @@
 
 import rules from "../../../platform/contract-proto/generated/rules.json";
 import { WORDS } from "../../../platform/contract/generated/types/ContractWords";
-import { fromBinary, type DescField, type DescMessage } from "../wire/runtime/index.js";
+import { fromBinary, type DescMessage } from "../wire/runtime/index.js";
 import {
   MoreSchema,
   NavSchema,
@@ -128,10 +128,6 @@ const MAX_ID = 2147483647;
 
 type Plain = { [key: string]: unknown };
 
-function has(name: string, field: string, rule: string): boolean {
-  return (RULES[`${name}.${field}`] ?? []).indexOf(rule) >= 0;
-}
-
 function pad(value: number, width: number): string {
   let text = String(value);
   while (text.length < width) text = "0" + text;
@@ -160,95 +156,171 @@ function number(value: unknown): number {
 
 // INT64, UINT64, FIXED64, SFIXED64, SINT64: the scalar types the runtime hands over as `bigint`, or,
 // on a runtime with no `BigInt`, as a decimal string.
-const WIDE = [3, 4, 6, 16, 18];
+const WIDE_SCALARS = new Set([3, 4, 6, 16, 18]);
 
-function scalar(field: DescField, value: unknown): unknown {
-  // 64-bit values become numbers: every one in this contract is a count of milliseconds, seconds,
-  // bytes or a packed date, far inside 2^53. Both forms the runtime may give are taken, and a test
-  // runs the whole suite with `BUF_BIGINT_DISABLE=1` to hold the second.
+type SpecialKind = 0 | 1 | 2 | 3; // 0=none, 1=mapWrapper, 2=titleKey, 3=day
+type ValueKind = 0 | 1 | 2; // 0=scalar, 1=enum, 2=message
+
+interface CompiledField {
+  key: string;
+  localName: string;
+  fieldKind: "list" | "map" | "scalar" | "enum" | "message";
+  valueKind: ValueKind;
+  required: boolean;
+  presenceLost: boolean;
+  hasUnsupportedOneof: boolean;
+  isWideScalar: boolean;
+  fullName: string;
+  innerMessage: DescMessage | null;
+  enumMap: Map<number, string> | null;
+}
+
+interface CompiledMessage {
+  typeName: string;
+  specialKind: SpecialKind;
+  fields: CompiledField[];
+  defaults: [string, unknown][] | null;
+}
+
+const compiledCache = new WeakMap<DescMessage, CompiledMessage>();
+
+function compileMessage(desc: DescMessage): CompiledMessage {
+  const cached = compiledCache.get(desc);
+  if (cached !== undefined) return cached;
+
+  let specialKind: SpecialKind = 0;
+  switch (desc.typeName) {
+    case "contract.v1.Headers":
+    case "contract.v1.TextMap":
+      specialKind = 1;
+      break;
+    case "contract.v1.TitleKey":
+      specialKind = 2;
+      break;
+    case "contract.v1.CalendarDay":
+    case "contract.v1.ContractDate":
+      specialKind = 3;
+      break;
+  }
+
+  const fields: CompiledField[] = [];
+  if (specialKind === 0) {
+    for (const field of desc.fields) {
+      const key = field.name;
+      const ruleList = RULES[`${desc.typeName}.${key}`];
+      const kind = field.fieldKind === "list" ? field.listKind : field.fieldKind === "map" ? field.mapKind : field.fieldKind;
+      let valueKind: ValueKind = 0;
+      let innerMessage: DescMessage | null = null;
+      let enumMap: Map<number, string> | null = null;
+      if (kind === "message") {
+        valueKind = 2;
+        innerMessage = (field as { message: DescMessage }).message;
+      } else if (kind === "enum") {
+        valueKind = 1;
+        enumMap = new Map<number, string>();
+        if (field.enum !== undefined) {
+          const table = WORDS[field.enum.typeName];
+          for (const one of field.enum.values) {
+            enumMap.set(one.number, table?.[one.name] ?? "");
+          }
+        }
+      }
+      fields.push({
+        key,
+        localName: field.localName,
+        fieldKind: field.fieldKind,
+        valueKind,
+        required: ruleList !== undefined && ruleList.indexOf("required") >= 0,
+        presenceLost: ruleList !== undefined && ruleList.indexOf("presence_lost") >= 0,
+        hasUnsupportedOneof: field.oneof !== undefined && field.proto.proto3Optional !== true,
+        isWideScalar: field.scalar !== undefined && WIDE_SCALARS.has(field.scalar),
+        fullName: `${desc.typeName}.${key}`,
+        innerMessage,
+        enumMap,
+      });
+    }
+  }
+
+  const fallback = DEFAULTS[desc.typeName];
+  const defaults = fallback !== undefined ? Object.entries(fallback) : null;
+  const plan: CompiledMessage = { typeName: desc.typeName, specialKind, fields, defaults };
+  compiledCache.set(desc, plan);
+  return plan;
+}
+
+function convertItem(field: CompiledField, value: unknown): unknown {
+  if (field.valueKind === 2) {
+    return message(field.innerMessage!, value as Plain);
+  }
+  if (field.valueKind === 1) {
+    return field.enumMap?.get(value as number) ?? "";
+  }
   if (typeof value === "bigint") return number(value);
-  if (typeof value === "string" && field.scalar !== undefined && WIDE.indexOf(field.scalar) >= 0) return number(value);
-  if (value instanceof Uint8Array) throw new Unsupported(`${field.parent.typeName}.${field.name} is bytes`);
+  if (typeof value === "string" && field.isWideScalar) return number(value);
+  if (value instanceof Uint8Array) throw new Unsupported(`${field.fullName} is bytes`);
   return value;
 }
 
-function enumWord(field: DescField, value: unknown): string {
-  if (field.enum === undefined) return "";
-  const found = field.enum.values.find((one) => one.number === value);
-  if (found === undefined) return "";
-  return WORDS[field.enum.typeName]?.[found.name] ?? "";
-}
-
-/** A message this surface says as one value, with `done` false when it is an ordinary one. */
-function special(desc: DescMessage, msg: Plain): { done: boolean; value?: unknown } {
-  switch (desc.typeName) {
-    // `Headers` and `TextMap` carry one map and nothing else; in this surface they are the map.
-    case "contract.v1.Headers":
-    case "contract.v1.TextMap":
-      return { done: true, value: { ...(msg["values"] as Plain) } };
-    case "contract.v1.TitleKey": {
+function message(desc: DescMessage, msg: Plain): unknown {
+  const plan = compileMessage(desc);
+  if (plan.specialKind !== 0) {
+    if (plan.specialKind === 1) return { ...(msg["values"] as Plain) };
+    if (plan.specialKind === 2) {
       const kind = msg["kind"] as number;
       const id = msg["id"] === undefined ? undefined : number(msg["id"]);
       // `kind` is a closed enum: 0 and any number the schema does not declare are refused.
       const word = kind === 1 ? "movie" : kind === 2 ? "tv" : "";
-      if (word === "" || id === undefined || id > MAX_ID) throw new Refused(`a title key of kind ${String(kind)} and id ${String(id)}`);
-      return { done: true, value: `${word}:${id}` };
+      if (word === "" || id === undefined || id > MAX_ID) {
+        throw new Refused(`a title key of kind ${String(kind)} and id ${String(id)}`);
+      }
+      return `${word}:${id}`;
     }
-    case "contract.v1.CalendarDay":
-    case "contract.v1.ContractDate":
-      return { done: true, value: day(desc.typeName, msg["ymd"] === undefined ? undefined : number(msg["ymd"])) };
-    default:
-      return { done: false };
+    return day(plan.typeName, msg["ymd"] === undefined ? undefined : number(msg["ymd"]));
   }
-}
 
-function message(desc: DescMessage, msg: Plain): unknown {
-  const one = special(desc, msg);
-  if (one.done) return one.value;
   const out: Plain = {};
-  for (const field of desc.fields) {
-    if (field.oneof !== undefined && field.proto.proto3Optional !== true) {
-      throw new Unsupported(`${desc.typeName} has a oneof`);
+  const fields = plan.fields;
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]!;
+    if (field.hasUnsupportedOneof) {
+      throw new Unsupported(`${plan.typeName} has a oneof`);
     }
-    const key = field.name;
     const given = msg[field.localName];
-    const need = has(desc.typeName, key, "required");
     if (field.fieldKind === "list") {
-      const list = (given ?? []) as unknown[];
-      if (list.length === 0) {
-        if (has(desc.typeName, key, "presence_lost")) out[key] = [];
+      const list = given as unknown[] | undefined;
+      if (list === undefined || list.length === 0) {
+        if (field.presenceLost) out[field.key] = [];
         continue;
       }
-      out[key] = list.map((one) => item(field, one));
+      const mapped = new Array<unknown>(list.length);
+      for (let j = 0; j < list.length; j++) {
+        mapped[j] = convertItem(field, list[j]);
+      }
+      out[field.key] = mapped;
     } else if (field.fieldKind === "map") {
-      const entries = Object.keys((given ?? {}) as Plain);
+      const src = given as Plain | undefined;
+      if (src === undefined) continue;
+      const entries = Object.keys(src);
       if (entries.length === 0) continue;
       const map: Plain = {};
-      for (const name of entries) map[name] = item(field, ((given ?? {}) as Plain)[name]);
-      out[key] = map;
+      for (let j = 0; j < entries.length; j++) {
+        const name = entries[j]!;
+        map[name] = convertItem(field, src[name]);
+      }
+      out[field.key] = map;
     } else if (given === undefined) {
-      if (need) throw new Refused(`${desc.typeName}.${key} is missing`);
+      if (field.required) throw new Refused(`${field.fullName} is missing`);
     } else {
-      out[key] = item(field, given);
+      out[field.key] = convertItem(field, given);
     }
   }
-  const fallback = DEFAULTS[desc.typeName];
-  if (fallback !== undefined) {
-    for (const key of Object.keys(fallback)) {
-      if (out[key] === undefined) out[key] = fallback[key];
+  if (plan.defaults !== null) {
+    for (let i = 0; i < plan.defaults.length; i++) {
+      const [key, val] = plan.defaults[i]!;
+      if (out[key] === undefined) out[key] = val;
     }
   }
   return out;
-}
-
-function item(field: DescField, value: unknown): unknown {
-  const kind = field.fieldKind === "list" ? field.listKind : field.fieldKind === "map" ? field.mapKind : field.fieldKind;
-  if (kind === "message") {
-    const inner = (field as { message: DescMessage }).message;
-    return message(inner, value as Plain);
-  }
-  if (kind === "enum") return enumWord(field, value);
-  return scalar(field, value);
 }
 
 /** Decode `bytes` as `desc` and say it in this surface's types. Throws `Refused` or `Unsupported`. */

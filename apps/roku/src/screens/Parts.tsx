@@ -18,7 +18,7 @@
 //     line starts is an estimate from `src/type.ts`, in one place, named as one.
 
 import { Tween } from "@roku-sdk/components";
-import { For, Show, untrack, type JSX } from "@roku-sdk/solid";
+import { For, Show, createMemo, untrack, type JSX } from "@roku-sdk/solid";
 
 import type { AgeMark, Badge, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
@@ -193,7 +193,7 @@ export function FactsLine(props: {
   const lineHigh = (): number => Math.round(AGE_TICKET.high * scaleFactor());
   const rtl = (): boolean => props.rtl === true;
 
-  const layout = () => {
+  const layout = createMemo(() => {
     const words = said();
     const ticket = age();
     // Bold system font runs ~12% wider than regular `textWide` estimates.
@@ -224,7 +224,7 @@ export function FactsLine(props: {
     });
     const ticketX = ticket !== null ? across(ticketRawX, ticketW, rtl(), total) : 0;
     return { total, items, ticket, ticketX };
-  };
+  });
 
   return (
     <Show when={layout().total > 0}>
@@ -382,52 +382,52 @@ export function TileBadges(props: {
     props.stripRanked === true
       ? (props.badges ?? []).filter((badge) => badge.kind !== "ranked")
       : props.badges;
-  const plateWide = (word: string): number =>
-    badgePlateWide(word, props.words[KEY.textScale] ?? "1");
   const plateHigh = (): number => Math.round(badgeHigh() * scaleFactor());
-  const lineWide = (): number => {
+  const badgeLayout = createMemo(() => {
+    const scaleStr = props.words[KEY.textScale] ?? "1";
     const said = badgeWords(filtered(), props.words);
-    if (said.length === 0) return 0;
-    return said.reduce((sum, word) => sum + plateWide(word), 0) + BADGE.gap * (said.length - 1);
-  };
-  const places = (): { word: string; x: number }[] => {
-    const said = badgeWords(filtered(), props.words);
-    const wides = said.map(plateWide);
+    if (said.length === 0) return { lineWide: 0, words: [] as string[], xs: [] as number[], wides: [] as number[] };
+    const wides = said.map((word) => badgePlateWide(word, scaleStr));
     const at: number[] = [];
     let cursor = 0;
     for (const w of wides) {
       at.push(cursor);
       cursor += w + BADGE.gap;
     }
-    const xs = alongLine(at, wides, lineWide(), props.rtl === true);
-    return said.map((word, index) => ({ word, x: xs[index] ?? 0 }));
-  };
+    const lineWide = cursor - BADGE.gap;
+    const xs = alongLine(at, wides, lineWide, props.rtl === true);
+    return { lineWide, words: said, xs, wides };
+  });
   const placeMirror = (): boolean => (props.end === true ? props.rtl !== true : props.rtl === true);
   return (
-    <Show when={places().length > 0}>
-      <group translation={[across(props.x, lineWide(), placeMirror(), props.frame), props.y]}>
-        <For each={places()}>
-          {(place: { word: string; x: number }) => (
-            <group translation={[place.x, 0]}>
-              <rectangle
-                width={plateWide(place.word)}
-                height={plateHigh()}
-                color={black(BADGE.plate)}
-                effect={<effect borderRadius={ROUND.chip} />}
-              />
-              <label
-                text={place.word}
-                translation={[0, 0]}
-                width={plateWide(place.word)}
-                height={plateHigh()}
-                horizAlign="center"
-                vertAlign="center"
-                maxLines={1}
-                font={scaledFont("small", true, props.words[KEY.textScale])}
-                color={COLOUR.text}
-              />
-            </group>
-          )}
+    <Show when={badgeLayout().words.length > 0}>
+      <group translation={[across(props.x, badgeLayout().lineWide, placeMirror(), props.frame), props.y]}>
+        <For each={badgeLayout().words}>
+          {(word: string, index: () => number) => {
+            const x = (): number => badgeLayout().xs[index()] ?? 0;
+            const w = (): number => badgeLayout().wides[index()] ?? 0;
+            return (
+              <group translation={[x(), 0]}>
+                <rectangle
+                  width={w()}
+                  height={plateHigh()}
+                  color={black(BADGE.plate)}
+                  effect={<effect borderRadius={ROUND.chip} />}
+                />
+                <label
+                  text={word}
+                  translation={[0, 0]}
+                  width={w()}
+                  height={plateHigh()}
+                  horizAlign="center"
+                  vertAlign="center"
+                  maxLines={1}
+                  font={scaledFont("small", true, props.words[KEY.textScale])}
+                  color={COLOUR.text}
+                />
+              </group>
+            );
+          }}
         </For>
       </group>
     </Show>

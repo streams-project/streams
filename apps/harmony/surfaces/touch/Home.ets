@@ -43,7 +43,7 @@ import {
   MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {
-  AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CHIP_ROW, CHIPS_MS,
+  AT_TOP_WITHIN, BAR_ROOM, BILLBOARD_GAP, CARD_PAD, CHIP_ROW, CHIPS_MS, COLOUR_GONE,
   DOWNLOAD_ROW_MAX, DOWNLOADS_CARD_COUNT_PAD_X, DOWNLOADS_CARD_COUNT_PAD_Y,
   DOWNLOADS_CARD_COUNT_TYPE, DOWNLOADS_CARD_EDGE, DOWNLOADS_CARD_GAP, DOWNLOADS_CARD_GAP_BELOW,
   DOWNLOADS_CARD_HELP_INDENT, DOWNLOADS_CARD_HELP_TYPE, DOWNLOADS_CARD_ICON,
@@ -83,7 +83,10 @@ export struct Home {
   @Local rowList: Section[] = [];
   /** The billboard's colour behind the top of the page. */
   @Local tintRgb: Rgb = parseHexRgb(FIRST_TINT);
+  @Local ambientStart: string = ambientSides(parseHexRgb(FIRST_TINT))[0];
+  @Local ambientEnd: string = ambientSides(parseHexRgb(FIRST_TINT))[1];
   @Local scrollY: number = 0;
+  @Local washGone: number = 0;
   @Local chipsHidden: boolean = false;
   @Local atTop: boolean = true;
   @Local categories: boolean = false;
@@ -187,14 +190,14 @@ export struct Home {
     Stack({ alignContent: Alignment.Top }) {
       // The billboard's colour behind the top of the page, held to the shared Android/iPhone
       // ambient wash: horizontal (start, end) + vertical fade to pure black + scroll fade-out.
-      if (!this.onMine() && !this.onPopular() && colourGone(this.scrollY) < 1) {
+      if (!this.onMine() && !this.onPopular() && this.washGone < 1) {
         Stack() {
           Stack()
             .width('100%')
             .height('100%')
             .linearGradient({
               angle: this.seen.rtl ? 270 : 90,
-              colors: [[ambientSides(this.tintRgb)[0], 0], [ambientSides(this.tintRgb)[1], 1]],
+              colors: [[this.ambientStart, 0], [this.ambientEnd, 1]],
             })
             .animation({ duration: TINT_MS })
           Stack()
@@ -213,7 +216,7 @@ export struct Home {
         }
         .width('100%')
         .height(this.topInset + TINT_HIGH)
-        .opacity(1 - colourGone(this.scrollY))
+        .opacity(1 - this.washGone)
         .hitTestBehavior(HitTestMode.None)
         .accessibilityLevel(SKIP_ALL)
       }
@@ -252,7 +255,11 @@ export struct Home {
               list: () => this.listLead(),
               open: () => this.open(this.lead),
               tint: (sample: Uint8Array) => {
-                this.tintRgb = pickHeroRgb(sample);
+                const rgb = pickHeroRgb(sample);
+                this.tintRgb = rgb;
+                const sides = ambientSides(rgb);
+                this.ambientStart = sides[0];
+                this.ambientEnd = sides[1];
               },
             })
           }
@@ -882,8 +889,18 @@ export struct Home {
     // reads it defensively rather than trusting the declared type.
     const now = this.scroller.currentOffset();
     const offset = now === undefined ? 0 : (now.yOffset < 0 ? 0 : now.yOffset);
-    this.scrollY = offset;
-    this.atTop = offset < AT_TOP_WITHIN;
+    // Scroll only drives headerAlpha (0..HEADER_BLACK) and colourGone (0..COLOUR_GONE).
+    // Clamping here stops `@Local scrollY` from re-evaluating `Home.build()` on every frame
+    // once the viewer has scrolled below the billboard.
+    const clamped = offset > COLOUR_GONE ? COLOUR_GONE : offset;
+    if (clamped !== this.scrollY) {
+      this.scrollY = clamped;
+      this.washGone = colourGone(clamped);
+    }
+    const nextTop = offset < AT_TOP_WITHIN;
+    if (nextTop !== this.atTop) {
+      this.atTop = nextTop;
+    }
   }
 
   // --- the chips and the bar --------------------------------------------------------------------

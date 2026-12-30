@@ -33,15 +33,69 @@ import coil3.compose.AsyncImage
 import contract.v1.Image
 import contract.v1.ImageRole
 
-private fun find(images: List<Image>?, role: ImageRole): String? =
-    images?.firstOrNull { it.role == role }?.url
+/**
+ * Selects the URL of the narrowest image with [role] whose width is at least [widthPx] pixels.
+ * Falls back to the widest image of that role if none is wide enough (never upscaling below the
+ * widest available), or the first matching image when no widths are given or [widthPx] <= 0.
+ */
+@JvmOverloads
+fun findArt(images: List<Image>?, role: ImageRole, widthPx: Int = 0): String? {
+    if (images.isNullOrEmpty()) return null
+    var first: String? = null
+    var bestFit: Image? = null
+    var widest: Image? = null
+    for (image in images) {
+        if (image.role != role || image.url.isBlank()) continue
+        if (first == null) first = image.url
+        if (image.hasWidth() && image.width > 0) {
+            val w = image.width
+            if (widest == null || w > widest.width) widest = image
+            if (widthPx > 0 && w >= widthPx && (bestFit == null || w < bestFit.width)) {
+                bestFit = image
+            }
+        }
+    }
+    if (widthPx <= 0 || widest == null) return first
+    return (bestFit ?: widest).url
+}
 
-/** The picture for a wide place. */
-fun wide(images: List<Image>?): String? =
-    find(images, ImageRole.IMAGE_ROLE_BACKDROP) ?: find(images, ImageRole.IMAGE_ROLE_STILL) ?: find(images, ImageRole.IMAGE_ROLE_POSTER)
+/** The picture for a wide place, sized for [widthPx] rendered pixels. */
+@JvmOverloads
+fun wide(images: List<Image>?, widthPx: Int = 0): String? =
+    findArt(images, ImageRole.IMAGE_ROLE_BACKDROP, widthPx)
+        ?: findArt(images, ImageRole.IMAGE_ROLE_STILL, widthPx)
+        ?: findArt(images, ImageRole.IMAGE_ROLE_POSTER, widthPx)
 
-/** The picture for a tall place. */
-fun tall(images: List<Image>?): String? = find(images, ImageRole.IMAGE_ROLE_POSTER) ?: wide(images)
+/** The picture for a tall place, sized for [widthPx] rendered pixels. */
+@JvmOverloads
+fun tall(images: List<Image>?, widthPx: Int = 0): String? =
+    findArt(images, ImageRole.IMAGE_ROLE_POSTER, widthPx) ?: wide(images, widthPx)
+
+/**
+ * Selects one right-sized URL per distinct image of [role], collapsing multi-width variants
+ * (e.g. descending 1280/780/500 ladders) so a slideshow never repeats the same picture.
+ */
+fun allDistinct(images: List<Image>?, role: ImageRole, widthPx: Int = 0): List<String> {
+    if (images.isNullOrEmpty()) return emptyList()
+    val matching = images.filter { it.role == role && it.url.isNotBlank() }
+    if (matching.isEmpty()) return emptyList()
+    val groups = ArrayList<MutableList<Image>>()
+    var current = mutableListOf(matching[0])
+    groups.add(current)
+    for (i in 1 until matching.size) {
+        val prev = matching[i - 1]
+        val item = matching[i]
+        val prevW = if (prev.hasWidth() && prev.width > 0) prev.width else 0
+        val itemW = if (item.hasWidth() && item.width > 0) item.width else 0
+        if (prevW > 0 && itemW > 0 && itemW < prevW) {
+            current.add(item)
+        } else {
+            current = mutableListOf(item)
+            groups.add(current)
+        }
+    }
+    return groups.mapNotNull { group -> findArt(group, role, widthPx) }.distinct()
+}
 
 private val FallbackTones = listOf(
     Color(0xFF1A233A) to Color(0xFF111521),

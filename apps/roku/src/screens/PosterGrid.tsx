@@ -1,6 +1,6 @@
 // Four-across portrait poster grid shared by Search and More Like This (`PosterGrid.kt`).
 
-import { For, Show } from "@roku-sdk/solid";
+import { For, Show, createMemo } from "@roku-sdk/solid";
 
 import { tall } from "../art";
 import type { Tile } from "../contract";
@@ -29,30 +29,25 @@ export function PosterGrid(props: {
 }) {
   const stepX = POSTER_GRID_WIDE + POSTER_GRID_GAP;
   const stepY = POSTER_GRID_HIGH + POSTER_GRID_GAP;
-  const activeRow = (): number => Math.trunc(Math.max(props.focus, 0) / POSTERS_ACROSS);
-  const visible = (): { index: number; tile: Tile; row: number; col: number }[] => {
-    const line = activeRow();
-    const out: { index: number; tile: Tile; row: number; col: number }[] = [];
-    for (let index = 0; index < props.tiles.length; index++) {
-      const row = Math.trunc(index / POSTERS_ACROSS);
-      if (row >= line - 1 && row <= line + 2) {
-        out.push({ index, tile: props.tiles[index]!, row, col: index % POSTERS_ACROSS });
-      }
-    }
-    return out;
-  };
+  const activeRow = createMemo(() => Math.trunc(Math.max(props.focus, 0) / POSTERS_ACROSS));
+  const windowStart = createMemo(() => Math.max(0, (activeRow() - 1) * POSTERS_ACROSS));
+  const windowEnd = createMemo(() => Math.min(props.tiles.length, (activeRow() + 3) * POSTERS_ACROSS));
+  const visibleTiles = createMemo(() => props.tiles.slice(windowStart(), windowEnd()));
   const cellX = (col: number): number =>
     across(props.left + col * stepX, POSTER_GRID_WIDE, props.rtl, SCREEN_WIDE);
 
   return (
     <group clippingRect={[0, props.top - 8, SCREEN_WIDE, SCREEN_HIGH - props.top + 8]}>
       <SlideGroup x={0} y={props.top - activeRow() * stepY} ms={SLIDE_MS}>
-        <For each={visible()}>
-          {(entry: { index: number; tile: Tile; row: number; col: number }) => {
-            const focused = (): boolean => entry.index === props.focus;
-            const art = (): string | null => tall(entry.tile.images);
+        <For each={visibleTiles()}>
+          {(tile: Tile, localIndex: () => number) => {
+            const index = (): number => windowStart() + localIndex();
+            const row = (): number => Math.trunc(index() / POSTERS_ACROSS);
+            const col = (): number => index() % POSTERS_ACROSS;
+            const focused = (): boolean => index() === props.focus;
+            const art = (): string | null => tall(tile.images, POSTER_GRID_WIDE);
             return (
-              <group translation={[cellX(entry.col), entry.row * stepY]}>
+              <group translation={[cellX(col()), row() * stepY]}>
                 <rectangle
                   width={POSTER_GRID_WIDE}
                   height={POSTER_GRID_HIGH}
@@ -64,7 +59,7 @@ export function PosterGrid(props: {
                   keyed
                   fallback={
                     <label
-                      text={entry.tile.name}
+                      text={tile.name}
                       translation={[TILE_BADGE_INSET, POSTER_GRID_HIGH - 96]}
                       width={POSTER_GRID_WIDE - TILE_BADGE_INSET * 2}
                       horizAlign={lineStart(props.rtl)}
@@ -79,8 +74,10 @@ export function PosterGrid(props: {
                     <poster
                       width={POSTER_GRID_WIDE}
                       height={POSTER_GRID_HIGH}
+                      loadWidth={POSTER_GRID_WIDE}
+                      loadHeight={POSTER_GRID_HIGH}
                       loadDisplayMode="scaleToZoom"
-                      audioGuideText={entry.tile.name}
+                      audioGuideText={tile.name}
                       shaderCompatible={true}
                       effect={<effect borderRadius={ROUND.card} />}
                       uri={url}
@@ -88,7 +85,7 @@ export function PosterGrid(props: {
                   )}
                 </Show>
                 <TileBadges
-                  badges={entry.tile.badges}
+                  badges={tile.badges}
                   words={props.words}
                   x={TILE_BADGE_INSET}
                   y={POSTER_GRID_HIGH - TILE_BADGE_INSET - badgeHigh()}
