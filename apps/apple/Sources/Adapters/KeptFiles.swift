@@ -59,9 +59,15 @@ final class KeptFiles: @unchecked Sendable {
     }
 
     private static func room(_ folder: URL) -> (free: Int64, total: Int64) {
+        #if os(tvOS)
+        // A television has no reading of the room that could be cleared for something important.
+        let found = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey])
+        return (Int64(found?.volumeAvailableCapacity ?? 0), Int64(found?.volumeTotalCapacity ?? 0))
+        #else
         let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
         let found = try? folder.resourceValues(forKeys: keys)
         return (found?.volumeAvailableCapacityForImportantUsage ?? 0, Int64(found?.volumeTotalCapacity ?? 0))
+        #endif
     }
 
     /// Whether an order is one this device can take at all: `nil` when it is.
