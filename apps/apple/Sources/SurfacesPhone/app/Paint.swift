@@ -39,17 +39,19 @@ func comes(from edge: Edge, _ still: Bool) -> AnyTransition {
 }
 
 /// A day in the viewer's own month names and digits: `12 Jan`, or with its weekday.
-func dayWords(_ day: CalendarDay, _ language: String, _ template: String = "dMMM") -> String {
+func dayWords(_ day: CalendarDay, _ language: String, _ template: String = "dMMM", today: Date = Date()) -> String {
     let parts = day.rawValue.split(separator: "-").compactMap { Int($0) }
     guard parts.count == 3 else { return "" }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "UTC")!
     guard let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "" }
+    guard calendar.component(.month, from: date) == parts[1], calendar.component(.day, from: date) == parts[2] else { return "" }
+    let limit = calendar.date(byAdding: .month, value: 11, to: calendar.startOfDay(for: today)) ?? today
     let words = DateFormatter()
     words.calendar = calendar
     words.timeZone = calendar.timeZone
     words.locale = Locale(identifier: "\(language.isEmpty || language == "en" ? "en_GB" : language)@numbers=\(Speaking.digits)")
-    words.setLocalizedDateFormatFromTemplate(template)
+    words.setLocalizedDateFormatFromTemplate(template == "dMMMM" && date > limit ? "dMMMMy" : template)
     return words.string(from: date)
 }
 

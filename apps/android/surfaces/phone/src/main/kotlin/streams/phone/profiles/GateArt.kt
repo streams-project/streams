@@ -39,10 +39,6 @@ import streams.shared.fill
 import streams.shared.number
 import streams.shared.tall
 import streams.shared.wide
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import android.text.format.DateFormat
-import java.util.Locale
 
 fun gateArtUrl(tile: Tile?): String? {
     if (tile == null) return null
@@ -55,19 +51,6 @@ fun gateLogoUrl(tile: Tile?): String? {
     return tile?.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url
 }
 
-/** A day as the interface's language orders it: 14 January, 1月14日. Our English is British. */
-fun formatGateDate(dateStr: String?, lang: String): String {
-    if (dateStr.isNullOrEmpty()) return ""
-    return try {
-        val date = LocalDate.parse(dateStr)
-        val locale = Locale.forLanguageTag(if (lang == "en") "en-GB" else lang)
-        val formatter = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "dMMMM"), locale)
-        number(date.format(formatter))
-    } catch (_: Exception) {
-        dateStr
-    }
-}
-
 fun makeGateLine(line: GateLine?, seen: Seen): String? {
     if (line == null) return null
     val words = seen.words
@@ -75,12 +58,14 @@ fun makeGateLine(line: GateLine?, seen: Seen): String? {
         GateLineKind.GATE_LINE_KIND_COMING -> {
             val day = line.takeIf { it.hasDate() }?.date?.text ?: return null
             val dateText = formatGateDate(day, seen.language.ifEmpty { "en" })
+            if (dateText.isEmpty()) return null
             val pattern = words["gate.coming"] ?: "Coming on {date}"
             pattern.fill("date", dateText)
         }
         GateLineKind.GATE_LINE_KIND_SEASONS_COMING -> {
             val day = line.takeIf { it.hasDate() }?.date?.text ?: return null
             val dateText = formatGateDate(day, seen.language.ifEmpty { "en" })
+            if (dateText.isEmpty()) return null
             val pattern = words["gate.seasons_coming"] ?: "Seasons coming on {date}"
             pattern.fill("date", dateText)
         }

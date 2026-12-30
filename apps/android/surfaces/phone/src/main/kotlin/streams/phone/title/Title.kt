@@ -318,10 +318,10 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                 val hasResume = resume != null && resume.positionS > 0
 
                                 if (availableFrom != null) {
-                                    val availableDate = availableFrom.text
+                                    val availableDate = formatGateDate(availableFrom.text, seen.language.ifEmpty { "en" })
                                     val comingLabel = words["gate.coming"].orEmpty()
-                                        .fill("date", formatGateDate(availableDate, seen.language.ifEmpty { "en" }))
-                                    Text(
+                                        .fill("date", availableDate)
+                                    if (availableDate.isNotEmpty()) Text(
                                         text = comingLabel,
                                         color = Color.White,
                                         fontSize = 15.sp,

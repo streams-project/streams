@@ -554,7 +554,8 @@ export struct Gate {
         return '';
       }
       const key = line.kind === 'coming' ? 'gate.coming' : 'gate.seasons_coming';
-      return fill(word(this.seen, key), 'date', dayWords(this.seen, day));
+      const date = dayWords(this.seen, day);
+      return date.length === 0 ? '' : fill(word(this.seen, key), 'date', date);
     }
     if (line.kind === 'ranked') {
       const rank = line.rank;

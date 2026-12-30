@@ -197,10 +197,12 @@ public struct Title: View {
     private func lead(_ data: TitleDetail, _ words: [String: String]) -> some View {
         if data.hasAvailableFrom {
             let day = dayWords(data.availableFrom, seen.language, "dMMMM")
-            Text((words["gate.coming"] ?? "").fill("date", day))
-                .brand(15, 600)
-                .foregroundStyle(.white)
-                .padding(.top, PhoneTokens.titleButtonTop)
+            if !day.isEmpty {
+                Text((words["gate.coming"] ?? "").fill("date", day))
+                    .brand(15, 600)
+                    .foregroundStyle(.white)
+                    .padding(.top, PhoneTokens.titleButtonTop)
+            }
             WideButton(
                 word: words[reminded ? "remind.set" : "remind.me"] ?? "", icon: reminded ? "icon_check" : "icon_bell",
                 fill: reminded ? .white.opacity(0.16) : .white, ink: reminded ? .white : Back

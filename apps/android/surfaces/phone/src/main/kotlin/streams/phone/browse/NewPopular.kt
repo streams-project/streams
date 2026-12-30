@@ -383,16 +383,18 @@ private fun NewPopularCard(
     val inList = savedOverride ?: detail?.inList ?: false
     val reminded = remindOverride ?: detail?.reminderSet ?: false
 
-    val availableFrom = detail?.takeIf { it.hasAvailableFrom() }?.availableFrom?.text?.takeIf { it.isNotBlank() }
+    val availableFrom = detail?.takeIf { it.hasAvailableFrom() }?.availableFrom?.text
     val artUrl = wide(tile.imagesList) ?: tall(tile.imagesList)
     val logoUrl = (detail?.imagesList ?: tile.imagesList)
         .firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url?.takeIf { it.isNotBlank() }
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     val ageMark = detail?.takeIf { it.hasAge() }?.age
 
+    val release = formatGateDate(availableFrom, seen.language.ifEmpty { "en" })
     val line = when {
+        availableFrom != null && release.isEmpty() -> null
         availableFrom != null -> words[if (tile.isSeries() && (detail?.seasonsCount ?: 0) > 1) "gate.seasons_coming" else "gate.coming"]
-            ?.fill("date", formatGateDate(availableFrom, seen.language.ifEmpty { "en" }))
+            ?.fill("date", release)
         place != null -> words[if (tile.isSeries()) "gate.ranked.series" else "gate.ranked.films"]?.fill("rank", number(place))
         else -> null
     }

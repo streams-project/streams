@@ -1,3 +1,4 @@
+import { dayOf, needsYear } from './ReleaseDays';
 // The words of the interface. A port of
 // `apps/android/surfaces/shared/src/main/kotlin/streams/shared/Theme.kt:62-134`.
 //
@@ -68,17 +69,6 @@ export function number(value: number | string): string {
   return made;
 }
 
-/** The day a server means by `2027-01-14`, or null for one the calendar does not hold. */
-function dayOf(day: string): Date | null {
-  const parts = day.split('-');
-  if (parts.length !== 3) {
-    return null;
-  }
-  const month = Number.parseInt(parts[1]) - 1;
-  const at = new Date(Date.UTC(Number.parseInt(parts[0]), month, Number.parseInt(parts[2])));
-  return Number.isNaN(at.getTime()) || at.getUTCMonth() !== month ? null : at;
-}
-
 function dayLanguage(seen: Seen): string {
   return seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
 }
@@ -86,6 +76,9 @@ function dayLanguage(seen: Seen): string {
 /** A day the server sent as `2027-01-14`, as the interface's language writes it: 14 January. */
 export function dayWords(seen: Seen, day: string): string {
   const at = dayOf(day);
+  if (at !== null && needsYear(at, new Date())) {
+    return dayInFull(seen, day);
+  }
   return at === null
     ? ''
     : number(new Intl.DateTimeFormat(dayLanguage(seen), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(at));

@@ -13,6 +13,13 @@ import XCTest
 /// New & Popular: one list, the pill of the section in view, and what a title still to come offers.
 @MainActor
 final class NewPageTests: XCTestCase {
+    func testComingDateClampsAtTheEndOfFebruary() throws {
+        let today = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-03-31T12:00:00Z"))
+        XCTAssertEqual(dayWords(try CalendarDay("2027-02-29"), "en", "dMMMM", today: today), "")
+        XCTAssertEqual(dayWords(try CalendarDay("2027-02-28"), "en", "dMMMM", today: today), "28 February")
+        XCTAssertEqual(dayWords(try CalendarDay("2027-03-01"), "en", "dMMMM", today: today), "1 March 2027")
+    }
+
     private let phone = CGSize(width: 393, height: 852)
 
     private var sections: [Contract.Section] {

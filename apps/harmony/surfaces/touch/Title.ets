@@ -412,12 +412,14 @@ export struct Title {
   /** A title that has not arrived yet, with a reminder. `title/Title.kt:301-349`. */
   @Builder
   coming(data: TitleDetail) {
-    Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, data.available_from!)))
-      .fontFamily(brandFont(this.seen, 500))
-      .fontSize(TITLE_COMING_TYPE)
-      .fontWeight(FontWeight.Medium)
-      .fontColor(INK)
-      .margin({ top: TITLE_COMING_TOP })
+    if (dayWords(this.seen, data.available_from!).length > 0) {
+      Text(fill(word(this.seen, 'gate.coming'), 'date', dayWords(this.seen, data.available_from!)))
+        .fontFamily(brandFont(this.seen, 500))
+        .fontSize(TITLE_COMING_TYPE)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(INK)
+        .margin({ top: TITLE_COMING_TOP })
+    }
 
     Row() {
       Image(this.reminded ? ICON_CHECK : ICON_BELL)

@@ -9,9 +9,18 @@ const out = mkdtempSync(join(tmpdir(), 'harmony-new-'));
 try {
   execFileSync('tsc', [
     '--strict', '--target', 'ES2017', '--module', 'CommonJS', '--outDir', out,
+    fileURLToPath(new URL('../ReleaseDays.ts', import.meta.url)),
     fileURLToPath(new URL('../NewLines.ts', import.meta.url)),
   ], { stdio: 'inherit' });
   const { newLines, litPart, pillArt } = await import(pathToFileURL(join(out, 'NewLines.js')).href);
+
+  const { dayOf, needsYear } = await import(pathToFileURL(join(out, 'ReleaseDays.js')).href);
+  const today = dayOf('2026-03-31');
+  assert.equal(needsYear(dayOf('2027-02-28'), today), false);
+  assert.equal(needsYear(dayOf('2027-03-01'), today), true);
+  assert.equal(needsYear(dayOf('2028-02-29'), dayOf('2027-03-31')), false);
+  assert.equal(dayOf('2027-02-29'), null);
+  assert.equal(dayOf('2026-12-24junk'), null);
 
   const parts = [
     { id: 'coming', titles: ['movie:1', 'tv:2', 'movie:1'] },

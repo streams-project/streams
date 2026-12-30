@@ -127,22 +127,6 @@ private func extractTintFromImage(_ image: UIImage) -> GateTint? {
     return GateTint(h: h, s: max(s, 0.20))
 }
 
-// MARK: - Date Formatting Helper
-
-private func formatGateDate(_ dateStr: String?, _ lang: String) -> String {
-    guard let dateStr, !dateStr.isEmpty else { return "" }
-    let parser = DateFormatter()
-    parser.dateFormat = "yyyy-MM-dd"
-    parser.timeZone = TimeZone(secondsFromGMT: 0)
-    guard let date = parser.date(from: dateStr) else { return dateStr }
-
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: lang)
-    formatter.setLocalizedDateFormatFromTemplate("dMMMM")
-    let formatted = formatter.string(from: date)
-    return number(formatted)
-}
-
 // MARK: - Gate View
 
 /// From a face to its name: 14.8 to the top of the letters, which stand 3.4 down in their line.
@@ -618,13 +602,15 @@ private func gateLogoUrl(_ tile: Tile) -> String? {
 private func makeLineText(_ line: GateLine, _ seen: Seen) -> String? {
     switch line.kind {
     case .coming:
-        guard let day = (line.hasDate ? line.date : nil)?.rawValue else { return nil }
-        let dateText = formatGateDate(day, Speaking.code)
+        guard line.hasDate else { return nil }
+        let dateText = dayWords(line.date, Speaking.code, "dMMMM")
+        guard !dateText.isEmpty else { return nil }
         let pattern = seen.say("gate.coming")
         return pattern.isEmpty ? nil : pattern.fill("date", dateText)
     case .seasonsComing:
-        guard let day = (line.hasDate ? line.date : nil)?.rawValue else { return nil }
-        let dateText = formatGateDate(day, Speaking.code)
+        guard line.hasDate else { return nil }
+        let dateText = dayWords(line.date, Speaking.code, "dMMMM")
+        guard !dateText.isEmpty else { return nil }
         let pattern = seen.say("gate.seasons_coming")
         return pattern.isEmpty ? nil : pattern.fill("date", dateText)
     case .ranked:

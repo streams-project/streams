@@ -108,7 +108,8 @@ export struct PopularCard {
     if (day !== undefined) {
       const seasons = isSeries(this.tile) && (this.detail?.seasons?.length ?? 0) > 1;
       const coming = seasons ? word(this.seen, 'gate.seasons_coming') : word(this.seen, 'gate.coming');
-      return fill(coming, 'date', dayWords(this.seen, day));
+      const date = dayWords(this.seen, day);
+      return date.length === 0 ? '' : fill(coming, 'date', date);
     }
     if (this.place > 0) {
       const chart = isSeries(this.tile) ? word(this.seen, 'gate.ranked.series') : word(this.seen, 'gate.ranked.films');

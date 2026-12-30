@@ -35,6 +35,14 @@ import streams.shared.Brand
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
 class NewPopularTest {
+    @Test fun releaseDatesUseCalendarMonthsAndRejectImpossibleDays() {
+        val today = java.time.LocalDate.of(2026, 3, 31)
+        assertEquals("28 February", formatGateDate("2027-02-28", "en", today))
+        assertEquals("1 March 2027", formatGateDate("2027-03-01", "en", today))
+        assertEquals("", formatGateDate("2027-02-29", "en", today))
+        assertEquals("", formatGateDate("bad", "en", today))
+    }
+
     @get:Rule val compose = createComposeRule()
 
     private fun section(id: String, titles: IntRange, kind: SectionKind = SectionKind.SECTION_KIND_ROW) = Section.newBuilder()
