@@ -57,10 +57,14 @@ export struct HelpScreen {
   private waiting: number = -1;
   /** Which search was asked for last. Only its answer is shown. */
   private turn: number = 0;
+  private standing: boolean = true;
 
   aboutToAppear(): void {
     this.read();
     this.shell.ask('/v1/hello', (status: number, body: ArrayBuffer): void => {
+      if (!this.standing) {
+        return;
+      }
       this.mail = good(status) ? readHello(body)?.brand.support_email ?? '' : '';
     });
     this.shell.holdBack?.(() => {
@@ -73,6 +77,7 @@ export struct HelpScreen {
   }
 
   aboutToDisappear(): void {
+    this.standing = false;
     clearTimeout(this.waiting);
     this.shell.holdBack?.(null);
   }
@@ -86,7 +91,11 @@ export struct HelpScreen {
 
   private read(): void {
     this.language = this.seen.language;
+    this.refused = false;
     this.shell.ask(inLanguage('/v1/help', this.seen.language), (status: number, body: ArrayBuffer): void => {
+      if (!this.standing) {
+        return;
+      }
       this.home = good(status) ? readHelpHome(body) : null;
       this.refused = this.home === null;
     });
@@ -105,7 +114,7 @@ export struct HelpScreen {
     this.waiting = setTimeout(() => {
       const path = inLanguage('/v1/help/search?q=' + encodeURIComponent(typed.trim()), this.seen.language);
       this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
-        if (turn === this.turn) {
+        if (this.standing && turn === this.turn) {
           this.found = good(status) ? readHelpResults(body)?.articles ?? [] : [];
         }
       });
@@ -148,6 +157,8 @@ export struct HelpScreen {
         }
         .width('100%')
         .height('100%')
+        // What lies under this page is not reached through it.
+        .onClick(() => {})
         .accessibilityLevel(at === this.reading.length - 1 ? 'auto' : SKIP_ALL)
         .transition(TransitionEffect.asymmetric(
           TransitionEffect.translate({ x: this.seen.rtl ? '-100%' : '100%' })

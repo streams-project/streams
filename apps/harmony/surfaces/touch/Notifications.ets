@@ -34,7 +34,7 @@ enum Feed {
  * What each kind of notice is called. A kind this app does not know has no name to say, so the
  * answer is the key of nothing.
  */
-function kindKey(kind: string): string {
+export function kindKey(kind: string): string {
   if (kind === 'coming') {
     return 'notification.coming';
   }
@@ -73,9 +73,14 @@ export struct NotificationsScreen {
   /** The cursor of the page after the one held, and whether one is in flight. */
   private cursor: string = '';
   private reading: boolean = false;
+  private standing: boolean = true;
 
   aboutToAppear(): void {
     this.readPage('');
+  }
+
+  aboutToDisappear(): void {
+    this.standing = false;
   }
 
   private readPage(cursor: string): void {
@@ -89,6 +94,9 @@ export struct NotificationsScreen {
     }
     const path = first ? '/v1/notifications' : '/v1/notifications?cursor=' + encodeURIComponent(cursor);
     this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
+      if (!this.standing) {
+        return;
+      }
       this.reading = false;
       const page: Notifications | null = good(status) ? readNotifications(body) : null;
       if (page !== null) {

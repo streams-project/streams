@@ -31,14 +31,25 @@ export struct Reach {
   @Local dim: number = 1;
   /** How high the page under the bar is, or 0 before it has been measured. */
   @Local high: number = 0;
+  private standing: boolean = true;
+
+  aboutToDisappear(): void {
+    this.standing = false;
+  }
 
   private look(): void {
+    if (this.found === Found.LOOKING) {
+      return;
+    }
     this.found = Found.LOOKING;
     const from = Date.now();
     this.getUIContext().animateTo({ duration: NET_PULSE_MS, iterations: -1, playMode: PlayMode.Alternate }, () => {
       this.dim = 0.45;
     });
     this.shell.ask('/v1/ready', (status: number, _body: ArrayBuffer): void => {
+      if (!this.standing) {
+        return;
+      }
       this.took = Math.max(1, Date.now() - from);
       this.found = good(status) ? Found.ANSWERED : Found.SILENT;
       this.getUIContext().animateTo({ duration: 0 }, () => {

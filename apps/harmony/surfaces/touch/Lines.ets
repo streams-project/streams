@@ -24,6 +24,7 @@ export struct GroupName {
     Row() {
       Say({ seen: this.seen, words: this.words, type: GROUP_TYPE, weight: 700 })
     }
+    .width('100%')
     .padding({
       start: LengthMetrics.vp(GROUP_SIDE),
       end: LengthMetrics.vp(GROUP_SIDE),
