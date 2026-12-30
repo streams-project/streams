@@ -54,12 +54,20 @@ if command -v node >/dev/null 2>&1; then
     node apps/harmony/contract/test/wire_test.mjs
 
     echo
+    echo "== the Harmony downloads list and storage rules"
+    node apps/harmony/contract/test/downloads_test.mjs
+
+    echo
     echo "== the phone search request lifetime"
     node apps/harmony/surfaces/touch/test/search_requests_test.mjs
 
     echo
     echo "== the lines and pills of New & Popular"
     node apps/harmony/surfaces/touch/test/new_lines_test.mjs
+
+    echo
+    echo "== the Edit Profile save-on-change and serialization rules"
+    node apps/harmony/surfaces/touch/test/profile_edit_test.mjs
 fi
 
 echo
