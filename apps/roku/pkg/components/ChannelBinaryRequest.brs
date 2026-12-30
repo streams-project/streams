@@ -116,6 +116,7 @@ sub startRequest(request as Object, port as Object, active as Object, byRequestI
     end if
     transfer.SetUrl(request.url)
     transfer.SetRequest(request.method)
+    transfer.EnableEncodings(true)
     transfer.SetMessagePort(port)
     transfer.RetainBodyOnError(true)
 

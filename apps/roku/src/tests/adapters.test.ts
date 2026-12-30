@@ -1,4 +1,6 @@
 // Host-side tests for the device adapters.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { GivenLaunch, NoLaunch, NoPlayer, RegistryStore, ServerPictures, StandingStore } from "../adapters";
 import { serverFrom } from "../door";
 import { RokuNetwork } from "../adapters-network";
@@ -342,5 +344,17 @@ describe("the ports nobody has plugged anything into", () => {
     expect(new GivenLaunch({ server: "https://one.example" }).parameters()).toEqual({
       server: "https://one.example",
     });
+  });
+
+  it("enables gzip decompression on the binary roUrlTransfer worker before sending", () => {
+    const brs = readFileSync(
+      join("apps", "roku", "pkg", "components", "ChannelBinaryRequest.brs"),
+      "utf8",
+    );
+    const enableAt = brs.indexOf("transfer.EnableEncodings(true)");
+    const sendAt = brs.indexOf("transfer.AsyncPostFromFileToFile(");
+    expect(enableAt).toBeGreaterThan(-1);
+    expect(sendAt).toBeGreaterThan(enableAt);
+    expect(brs.toLowerCase()).not.toContain("accept-encoding");
   });
 });

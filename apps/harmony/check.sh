@@ -54,6 +54,10 @@ if command -v node >/dev/null 2>&1; then
     node apps/harmony/contract/test/wire_test.mjs
 
     echo
+    echo "== the Harmony HTTP gzip negotiation and stream inflation"
+    node apps/harmony/contract/test/http_gzip_test.mjs
+
+    echo
     echo "== the Harmony downloads list and storage rules"
     node apps/harmony/contract/test/downloads_test.mjs
 
