@@ -62,7 +62,6 @@ final class HeroView extends RefLayout implements Words.Bound {
     private final Parts.RtlRow buttons;
     private final Parts.Pill play;
     private final Parts.Pill more;
-    private final View edge;
     private View facts;
     private View chips;
     private String[] lastBadges;
@@ -78,8 +77,9 @@ final class HeroView extends RefLayout implements Words.Bound {
         setClipChildren(true);
         setClipToOutline(true);
         // `HeroCard.kt:56`: the rounded plate establishes the outline for clipping; the 2 px border
-        // is drawn in `edge` on top of the art and shades below so artwork never covers it.
+        // sits on the foreground so art and shades underneath never cover it.
         setBackground(Round.plate(context, Round.PANEL, Ink.PLATE));
+        setForeground(Round.edged(context, Round.PANEL, Color.TRANSPARENT, 2, Ink.white(28)));
 
         art = new Art(context, pictures, null);
         addView(art, RefLayout.at(0, 0, Ref.W - 2 * Round.PAGE_EDGE, HIGH));
@@ -135,13 +135,6 @@ final class HeroView extends RefLayout implements Words.Bound {
         column.addView(buttons, gap(context, 30));
 
         addView(column, RefLayout.at(INSET, 0, COLUMN, RefLayout.WRAP));
-
-        // `HeroCard.kt:57`: thin light outline drawn on top of the hero art and gradients, matching
-        // `Cards.Open`'s foreground `edge` view so artwork never hides the border on TV.
-        edge = new View(context);
-        edge.setBackground(Round.edged(context, Round.PANEL, Color.TRANSPARENT, 2, Ink.white(28)));
-        Says.onto(edge, Says.decoration());
-        addView(edge, RefLayout.at(0, 0, Ref.W - 2 * Round.PAGE_EDGE, HIGH));
     }
 
     /** A child with a measured gap above it: {@code Spacer(Modifier.height(n.ref))}. */
@@ -244,12 +237,7 @@ final class HeroView extends RefLayout implements Words.Bound {
         }
         if (lastBadges != null && lastBadges.length > 0) {
             chips = Parts.badges(getContext(), lastBadges, isMirrored());
-            int beforeEdge = indexOfChild(edge);
-            if (beforeEdge >= 0) {
-                addView(chips, beforeEdge, RefLayout.at(INSET, 0));
-            } else {
-                addView(chips, RefLayout.at(INSET, 0));
-            }
+            addView(chips, RefLayout.at(INSET, 0));
         }
     }
 

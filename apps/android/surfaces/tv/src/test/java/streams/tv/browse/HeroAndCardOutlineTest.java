@@ -2,6 +2,7 @@ package streams.tv.browse;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -71,9 +72,8 @@ public final class HeroAndCardOutlineTest {
         assertTrue(outline.getRect(rect));
         assertEquals(Ref.px(ctx, Round.PANEL), outline.getRadius(), 0.5f);
 
-        // Foreground outline view must stay the last child even after chips are rebuilt.
-        View top = hero.getChildAt(hero.getChildCount() - 1);
-        assertEquals(w, top.getWidth());
+        // Outline sits on the View foreground so art, shades, and rebuilt chips stay beneath it.
+        assertNotNull("hero must carry a foreground outline drawable", hero.getForeground());
 
         // Top-left corner (0, 0) lies outside the 36 ref-px rounded corner and must remain unclipped background (MAGENTA).
         assertEquals("corner pixel must be clipped outside the rounded outline", Color.MAGENTA, drawn.getPixel(0, 0));
