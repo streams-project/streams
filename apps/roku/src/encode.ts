@@ -20,7 +20,6 @@ import {
   DeviceTokenRequestSchema,
   PasswordSignInSchema,
   ProfileEnterSchema,
-  ProfileSettingsSchema,
   RefreshRequestSchema,
   SignOutSchema,
 } from "../wire/contract/v1/account_pb";
@@ -43,7 +42,6 @@ import type {
   PlayEvents,
   PlayRequest,
   ProfileEnter,
-  ProfileSettings,
   RefreshRequest,
   SignOut,
 } from "./contract";
@@ -179,5 +177,3 @@ export const encodeNotificationRead = (req: NotificationRead): Uint8Array =>
   encode(NotificationReadSchema, req);
 export const encodeConfirm = (req: Confirm): Uint8Array =>
   encode(ConfirmSchema, req);
-export const encodeProfileSettings = (req: ProfileSettings): Uint8Array =>
-  encode(ProfileSettingsSchema, req);

@@ -1556,6 +1556,9 @@ export class Host implements Shell {
             cmd = { ...cmd, watch_session_id: ws };
           }
         }
+        // The next film starts in the languages just chosen, and not in the ones read at the start.
+        if (cmd.command === "setting" && cmd.key === "audio_language") this.profileAudioDefault = cmd.value;
+        if (cmd.command === "setting" && cmd.key === "subtitle_language") this.profileSubtitleDefault = cmd.value;
         const op = toCommandOp(opId, cmd, 0);
         this.pendingCommands.push({ op, ageMs: 0, attempts: 0 });
         this.flushCommands();

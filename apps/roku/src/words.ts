@@ -147,6 +147,7 @@ export const KEY = {
   profileEditHelp: "profile.edit.help",
   profileName: "profile.name",
   profileLanguage: "profile.language",
+  profileLanguageHelp: "profile.language.help",
   profileLock: "profile.lock",
   profileDelete: "profile.delete",
   profileDeleteAsk: "profile.delete.ask",
