@@ -986,6 +986,10 @@ button { cursor: pointer; border: 0; background: none; }
 
 /* A row's name, when the row holds more than it shows. */
 .see-all { display: inline-flex; align-items: center; gap: var(--unit); padding: 0; font: inherit; color: inherit; }
+@media (min-width: 600px) {
+  .see-all > span { opacity: 0; transition: opacity 160ms ease-out; }
+  .see-all:hover > span, .see-all:focus-visible > span { opacity: 1; }
+}
 
 /* An age mark, painted from the tone the server picked. The eight tones are written out flat, one
    class each: native nesting joins a parent to a descendant and not to the tail of a name, so a

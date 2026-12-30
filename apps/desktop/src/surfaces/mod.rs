@@ -30,6 +30,7 @@ mod downloads;
 mod gate;
 mod help;
 mod letters;
+mod more;
 mod notifications;
 mod peek;
 mod profile;
@@ -435,6 +436,8 @@ pub struct Surface {
     returning: Option<f64>,
     /// Scroll motion and position by section id.
     paged: BTreeMap<String, browse::RowPaging>,
+    /// The parts of this page and of its rows that were asked for, by cursor.
+    more_asked: BTreeSet<String>,
     reduce_motion: bool,
     /// What the pointer has brought up over the page.
     peek: peek::Peek,
@@ -559,6 +562,7 @@ impl Surface {
             trail: Vec::new(),
             returning: None,
             paged: BTreeMap::new(),
+            more_asked: BTreeSet::new(),
             reduce_motion: false,
             peek: peek::Peek::default(),
         }
@@ -1081,7 +1085,7 @@ impl Surface {
         }
         for page in &turn.pages {
             if let Some(screen) = WIRE.read::<Screen>(page.body.as_bytes()) {
-                self.screen = Some(screen);
+                self.turn_page(screen);
                 self.down = 0.0;
                 self.paged.clear();
                 self.forget_unanswered_facts();
@@ -1090,6 +1094,9 @@ impl Surface {
             }
         }
         for reply in &turn.replies {
+            if self.more_answered(reply) {
+                continue;
+            }
             if let Some(asks) = self
                 .profile_answered(reply)
                 .or_else(|| self.settings_answered(reply))
@@ -1306,7 +1313,7 @@ impl Surface {
                     if (200..300).contains(&reply.status)
                         && let Some(screen) = WIRE.read::<Screen>(&reply.body)
                     {
-                        self.screen = Some(screen);
+                        self.turn_page(screen);
                         self.games_failed = false;
                     } else {
                         self.games_failed = true;
@@ -2043,12 +2050,10 @@ impl Surface {
                 {
                     let across = sizes::across(self.last_window.get().wide) as usize;
                     let last = found.tiles.len().saturating_sub(across);
-                    self.paged.entry(section).or_default().step(
-                        on,
-                        across,
-                        last,
-                        self.reduce_motion,
-                    );
+                    let page = self.paged.entry(section.clone()).or_default();
+                    page.step(on, across, last, self.reduce_motion);
+                    let first = page.goes_to();
+                    return self.more_titles(&section, first, across);
                 }
                 Vec::new()
             }
@@ -2953,6 +2958,7 @@ impl Surface {
             page.advance(now);
         }
         let mut asks = self.peek_tick(now);
+        asks.extend(self.more_rows());
         let busy = self.tracks_panel_open || self.speed_panel_open || self.report.is_some();
         self.pause.tick(busy, now);
         if self.search.due().is_some_and(|at| at <= now) {

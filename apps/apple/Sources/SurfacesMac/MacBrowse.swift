@@ -191,23 +191,12 @@ struct MacBrowseView: SwiftUI.View {
                                     .padding(.bottom, layout.heroFoot)
                                     .task(id: hero.title.rawValue) { await readHero(hero.title) }
                             }
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { _, section in
                                 if section.kind == .notice && section.hasNotice {
                                     noticeCard(section.notice, layout: layout)
                                 } else {
                                     MacRow(shell: shell, seen: seen, section: section, layout: layout)
-                                        .onAppear {
-                                            if index >= rows.count - 2 {
-                                                Task { await loadMore() }
-                                            }
-                                        }
                                 }
-                            }
-                            if loadingMore {
-                                ProgressView()
-                                    .tint(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
                             }
                         }
                         .padding(.top, macChromeHeight + (hero == nil ? MacBrowseLayout.rowGap : layout.heroTop))
@@ -221,7 +210,21 @@ struct MacBrowseView: SwiftUI.View {
                         }
                         .background {
                             GeometryReader { inner in
-                                Color.clear.preference(key: MacScrolled.self, value: inner.frame(in: .named(Self.page)).minY < -8)
+                                let minY = inner.frame(in: .named(Self.page)).minY
+                                let down = max(0, -minY)
+                                let needMore = macShouldLoadMoreRows(
+                                    contentHeight: inner.size.height,
+                                    scrolledDown: down,
+                                    viewportHeight: geo.size.height
+                                )
+                                Color.clear
+                                    .preference(key: MacScrolled.self, value: minY < -8)
+                                    .onChange(of: needMore, initial: true) { _, near in
+                                        if near { Task { await loadMore(activeScreen: activeScreen) } }
+                                    }
+                                    .onChange(of: nextCursor) { _, _ in
+                                        if needMore { Task { await loadMore(activeScreen: activeScreen) } }
+                                    }
                             }
                         }
                     }
@@ -232,12 +235,14 @@ struct MacBrowseView: SwiftUI.View {
                 }
             }
         }
-        .onChange(of: routeKey, initial: true) { _, key in
+        .onChange(of: "\(routeKey)|\(activeScreen?.cursor ?? "")", initial: true) { _, key in
             guard pagedScreenKey != key else { return }
             pagedScreenKey = key
             extraSections = []
             loadingMore = false
-            nextCursor = (activeScreen?.hasCursor == true) ? activeScreen?.cursor : nil
+            nextCursor = (activeScreen?.hasCursor == true && !(activeScreen?.cursor.isEmpty ?? true))
+                ? activeScreen?.cursor
+                : nil
         }
         .task(id: "\(isGames)-\(seen.active ?? "")-\(gamesRetry)") {
             guard isGames else {
@@ -296,17 +301,21 @@ struct MacBrowseView: SwiftUI.View {
         heroDetail = detail
     }
 
-    private func loadMore() async {
+    private func loadMore(activeScreen: Screen?) async {
         guard !loadingMore, let cursor = nextCursor, !cursor.isEmpty else { return }
         let startKey = pagedScreenKey
         loadingMore = true
         if let raw = await shell.read("/v1/more/\(cursor)"),
            let page = try? More(serializedBytes: raw),
            pagedScreenKey == startKey {
-            let existingIds = Set((seen.screen?.sections ?? []).map(\.id) + extraSections.map(\.id))
-            let fresh = page.sections.filter { $0.kind != .hero && !$0.tiles.isEmpty && !existingIds.contains($0.id) }
+            let existingIds = Set((activeScreen?.sections ?? []).map(\.id) + extraSections.map(\.id))
+            let fresh = page.sections.filter {
+                $0.kind != .hero
+                    && (!$0.tiles.isEmpty || ($0.kind == .notice && $0.hasNotice))
+                    && !existingIds.contains($0.id)
+            }
             extraSections.append(contentsOf: fresh)
-            nextCursor = page.hasCursor ? page.cursor : nil
+            nextCursor = page.hasCursor && !page.cursor.isEmpty ? page.cursor : nil
         } else if pagedScreenKey == startKey {
             nextCursor = nil
         }
@@ -477,6 +486,23 @@ func macPosterOnly(_ tile: Tile) -> String? {
     tile.images.contains { $0.role == .backdrop || $0.role == .still } ? nil : tall(tile.images)
 }
 
+/// The same two-window prefetch rule as Web (`browse.rs`) and Desktop (`more.rs`):
+/// read the next page of rows once the viewer is within two viewports of the foot.
+func macShouldLoadMoreRows(contentHeight: CGFloat, scrolledDown: CGFloat, viewportHeight: CGFloat) -> Bool {
+    viewportHeight > 0 && contentHeight - (scrolledDown + viewportHeight) <= 2 * viewportHeight
+}
+
+/// Read the next tiles of a row once at most two full pages of tiles remain ahead.
+func macShouldLoadMoreTiles(total: Int, first: Int, across: Int) -> Bool {
+    max(0, total - (first + across)) <= 2 * across
+}
+
+/// Append only tiles not already present in `existing`, preserving order.
+func macMergeUniqueTiles(_ existing: [Tile], with incoming: [Tile]) -> [Tile] {
+    var seenIds = Set(existing.map(\.title.rawValue))
+    return incoming.filter { seenIds.insert($0.title.rawValue).inserted }
+}
+
 /// A row of titles: its name, its tiles on the page's own margins, and over each margin a way to turn
 /// a whole page of them.
 struct MacRow: SwiftUI.View {
@@ -490,13 +516,56 @@ struct MacRow: SwiftUI.View {
     @State private var hovered: String?
     /// What was taken out of this row here, before the server has heard it.
     @State private var gone: Set<String> = []
+    /// Additional tiles loaded through `GET /v1/more/{cursor}` as the viewer pages along the row.
+    @State private var extraTiles: [Tile] = []
+    @State private var rowCursor: String?
+    @State private var rowSeed: String = ""
+    @State private var loadingTiles = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some SwiftUI.View {
-        let tiles = section.tiles.filter { !gone.contains($0.title.rawValue) }
+        let combined = section.tiles + extraTiles
+        let tiles = combined.filter { !gone.contains($0.title.rawValue) }
         let at = first.flatMap { id in tiles.firstIndex { $0.title.rawValue == id } } ?? 0
         let last = max(0, tiles.count - layout.across)
-        if !tiles.isEmpty { row(tiles, at: at, last: last).onChange(of: section.tiles.count) { gone = [] } }
+        let seed = "\(section.id)|\(section.hasCursor ? section.cursor : "")|\(section.tiles.count)"
+        if !tiles.isEmpty {
+            row(tiles, at: at, last: last)
+                .onChange(of: seed, initial: true) { _, next in
+                    guard rowSeed != next else { return }
+                    rowSeed = next
+                    gone = []
+                    extraTiles = []
+                    loadingTiles = false
+                    rowCursor = section.hasCursor && !section.cursor.isEmpty ? section.cursor : nil
+                    if macShouldLoadMoreTiles(total: section.tiles.count, first: 0, across: layout.across) {
+                        Task { await loadMoreTiles() }
+                    }
+                }
+                .onChange(of: first) { _, _ in
+                    if macShouldLoadMoreTiles(total: tiles.count, first: at, across: layout.across) {
+                        Task { await loadMoreTiles() }
+                    }
+                }
+        }
+    }
+
+    private func loadMoreTiles() async {
+        guard !loadingTiles, let cursor = rowCursor, !cursor.isEmpty else { return }
+        let startSeed = rowSeed
+        loadingTiles = true
+        if let raw = await shell.read("/v1/more/\(cursor)"),
+           let more = try? More(serializedBytes: raw),
+           rowSeed == startSeed {
+            let fresh = macMergeUniqueTiles(section.tiles + extraTiles, with: more.tiles)
+            extraTiles.append(contentsOf: fresh)
+            rowCursor = more.hasCursor && !more.cursor.isEmpty ? more.cursor : nil
+        } else if rowSeed == startSeed {
+            rowCursor = nil
+        }
+        if rowSeed == startSeed {
+            loadingTiles = false
+        }
     }
 
     private func remove(_ tile: Tile) {
@@ -548,6 +617,9 @@ struct MacRow: SwiftUI.View {
         Button {
             withAnimation(still ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.75)) {
                 first = tiles[place].title.rawValue
+            }
+            if macShouldLoadMoreTiles(total: tiles.count, first: place, across: layout.across) {
+                Task { await loadMoreTiles() }
             }
         } label: {
             Text(arrow)

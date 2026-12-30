@@ -1088,6 +1088,11 @@ impl RowPaging {
     pub(super) fn moving(&self) -> bool {
         self.started.is_some()
     }
+
+    /// The first tile in view once this row stands still.
+    pub(super) const fn goes_to(&self) -> usize {
+        self.target
+    }
 }
 
 /// Solve the time coordinate of the paging curve before reading its distance coordinate.
@@ -1329,6 +1334,24 @@ fn notice_card(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) 
     }
 
     pitch
+}
+
+/// True where the page in view is one the server built out of rows, and it is here.
+pub(super) fn shows_rows(surface: &Surface) -> bool {
+    let own = matches!(
+        surface.page_behind().and_then(|route| route.screen),
+        Some(
+            ScreenName::Settings
+                | ScreenName::Notifications
+                | ScreenName::Help
+                | ScreenName::Search
+        )
+    );
+    surface.face() == super::Face::Browse
+        && !surface.downloads_open
+        && !surface.on_a_title()
+        && !own
+        && !my_streams_waiting(surface)
 }
 
 /// How tall the whole page is, which is what a window may be scrolled over.

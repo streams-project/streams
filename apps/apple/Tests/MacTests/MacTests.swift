@@ -1495,6 +1495,54 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testRowAndPageLoadMoreThresholdsAndDeduplication() async throws {
+        // Two-window prefetch rule for vertical page scroll.
+        XCTAssertFalse(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 0, viewportHeight: 900))
+        XCTAssertTrue(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 2300, viewportHeight: 900))
+        XCTAssertTrue(macShouldLoadMoreRows(contentHeight: 1500, scrolledDown: 0, viewportHeight: 900))
+
+        // Two-window prefetch rule for horizontal row paging (across = 5 -> <= 10 left triggers).
+        XCTAssertFalse(macShouldLoadMoreTiles(total: 16, first: 0, across: 5))
+        XCTAssertTrue(macShouldLoadMoreTiles(total: 15, first: 0, across: 5))
+        XCTAssertTrue(macShouldLoadMoreTiles(total: 20, first: 5, across: 5))
+
+        // Deduplication preserves existing order and drops duplicate titles.
+        let existing = (1...3).map { id in
+            Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "M\(id)" }
+        }
+        let incoming = (2...5).map { id in
+            Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "M\(id)" }
+        }
+        let unique = macMergeUniqueTiles(existing, with: incoming)
+        XCTAssertEqual(unique.map(\.title.id), [4, 5])
+
+        // MacRow requests /v1/more/{cursor} when near the tail of a row.
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        let initialTiles = (1...12).map { id in
+            Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "Film \(id)" }
+        }
+        let section = Contract.Section.with {
+            $0.id = "new_here"
+            $0.kind = .row
+            $0.title = "New Here"
+            $0.tiles = initialTiles
+            $0.cursor = "row_tail_1"
+        }
+        shell.replies["/v1/more/row_tail_1"] = try More.with {
+            $0.tiles = (11...16).map { id in
+                Tile.with { $0.title = TitleKey(kind: .movie, id: UInt64(id)); $0.name = "Film \(id)" }
+            }
+        }.serializedData()
+
+        let layout = MacBrowseLayout(page: CGSize(width: 1440, height: 900))
+        let window = hosted(MacRow(shell: shell, seen: shell.seen, section: section, layout: layout), CGSize(width: 1440, height: 240))
+        defer { window.orderOut(nil) }
+        let fetched = try await until { shell.askedPaths.contains("/v1/more/row_tail_1") }
+        XCTAssertTrue(fetched, "MacRow must fetch /v1/more/{cursor} when within 2 pages of row end")
+    }
+
+    @MainActor
     func testASwitchTurnsWhenItIsClicked() async throws {
         final class Held: ObservableObject { @Published var on = false }
         struct Row: SwiftUI.View {
