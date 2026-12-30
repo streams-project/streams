@@ -47,6 +47,7 @@ impl<'a> PageContext<'a> {
             if chosen_centred
                 .iter()
                 .any(|c| cosine_sim(c, &e.centered) > 0.85)
+                || rows.iter().any(|r| r.title.eq_ignore_ascii_case(&e.title))
             {
                 continue;
             }

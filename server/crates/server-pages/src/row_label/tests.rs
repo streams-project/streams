@@ -276,3 +276,22 @@ mod name_fit_tests {
         assert!(name_fits("Korean Thrillers", &n));
     }
 }
+
+#[test]
+fn row_names_are_british() {
+    let named = |genre: &str, word: &str| {
+        let items: Vec<CatalogItem> = (0..10)
+            .map(|i| item(&[genre], &["JP"], &[word], 2010 + i))
+            .collect();
+        candidates(&items.iter().collect::<Vec<_>>())
+    };
+    let family = named("Family", "friendship").join(" | ");
+    assert!(family.contains("Family Favourites"), "{family}");
+    let sport = named("Drama", "football (soccer)").join(" | ");
+    assert!(sport.contains("Football"), "{sport}");
+    for names in [family, sport] {
+        for word in ["Favorite", "Soccer", "Movie"] {
+            assert!(!names.contains(word), "{names}");
+        }
+    }
+}

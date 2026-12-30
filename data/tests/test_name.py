@@ -1,6 +1,7 @@
 """Name stage on small generated data. A fake text model answers; nothing reaches a network."""
 
 import json
+import re
 import sqlite3
 import struct
 from dataclasses import replace
@@ -14,6 +15,8 @@ from databuild.errors import FeatureOff, StageFailed
 from databuild.group.run import group
 from databuild.name.events import build_events
 from databuild.name.groups import (
+    RULES,
+    SEASON_RULES,
     clean_name,
     decade_label,
     fallback_name,
@@ -414,3 +417,36 @@ def test_a_missing_setting_for_the_http_embedder_stops_the_name_stage_with_its_n
 
     with pytest.raises(FeatureOff, match=r"embed\.endpoint"):
         make_embedder(ctx)
+
+
+AMERICAN = re.compile(
+    r"\b(movies?|flicks?|favorites?|soccer|fall|mom|moms|cozy|color|"
+    r"humor|theater|neighbor\w*|center|freshman|vacations?|math)\b",
+    re.IGNORECASE,
+)
+
+
+def names_in(vocabulary):
+    """Every word of a vocabulary a viewer can read: titles, names and labels, never a query."""
+    if isinstance(vocabulary, dict):
+        for key, value in vocabulary.items():
+            if key in ("title", "name", "adjective") and isinstance(value, str):
+                yield value
+            elif key in ("labels", "event_labels") and isinstance(value, dict):
+                yield from (v for v in value.values() if isinstance(v, str))
+            else:
+                yield from names_in(value)
+    elif isinstance(vocabulary, list):
+        for value in vocabulary:
+            yield from names_in(value)
+
+
+def test_names_a_viewer_reads_are_british_and_say_film():
+    held = [
+        n for v in ("calendar", "kids", "moods", "categories", "events") for n in names_in(load(v))
+    ]
+    rows = load("rows")
+    held += [*rows["themes"], *names_in(rows), *rows["kids"]["phrases"], *rows["nouns"]]
+    assert len(held) > 600
+    assert [n for n in held if AMERICAN.search(n)] == []
+    assert "British" in RULES and "British" in SEASON_RULES
