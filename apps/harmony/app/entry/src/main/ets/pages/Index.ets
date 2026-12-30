@@ -1,4 +1,6 @@
 import { common } from '@kit.AbilityKit';
+import { AppStorageV2 } from '@kit.ArkUI';
+import { Edges } from '../entryability/Edges';
 import { BUILT_IN_WORDS } from '../core/BuiltInWords';
 import { Host } from '../core/Host';
 import { Root } from '../surfaces/touch/Root';
@@ -16,6 +18,7 @@ import { SERVER_URL } from '../ServerConfig';
 @Entry
 @ComponentV2
 struct Index {
+  @Local edges: Edges = AppStorageV2.connect(Edges, () => new Edges()) ?? new Edges();
   private readonly filesDir: string = AppStorage.get<string>('filesDir') ?? '/data/storage/el2/base/haps/entry/files';
   private readonly host: Host = new Host(
     new HttpNetwork(),
@@ -57,8 +60,8 @@ struct Index {
     Stack() {
       Root({
         shell: this.host,
-        topInset: AppStorage.get<number>('topInsetVp') ?? 0,
-        bottomInset: AppStorage.get<number>('bottomInsetVp') ?? 0,
+        topInset: this.edges.top,
+        bottomInset: this.edges.bottom,
       })
     }
     .width('100%')

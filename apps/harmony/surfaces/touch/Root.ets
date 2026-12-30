@@ -100,7 +100,15 @@ export struct Root {
             },
           })
         } else {
-          this.screen()
+          Stack({ alignContent: Alignment.TopStart }) {
+            this.screen()
+          }
+          .width('100%')
+          .height('100%')
+          .padding({
+            top: LengthMetrics.vp(this.goesUnderBars() ? 0 : this.topInset),
+            bottom: LengthMetrics.vp(this.goesUnderBars() ? 0 : this.bottomInset),
+          })
           if (this.canBrowseDownloads() && this.isOfflineDoor()) {
             Stack({ alignContent: Alignment.Bottom }) {
               Row({ space: OFFLINE_PILL_GAP }) {
@@ -262,6 +270,11 @@ export struct Root {
         act: () => this.shell.go(ADDRESS.HOME),
       })
     }
+  }
+
+  /** The pages that draw under the status bar and the gesture bar and keep their own room there. */
+  private goesUnderBars(): boolean {
+    return this.target() === 'profiles' || this.target() === 'title' || this.isSettings() || this.isSearch() || this.isBrowse();
   }
 
   private canBrowseDownloads(): boolean {

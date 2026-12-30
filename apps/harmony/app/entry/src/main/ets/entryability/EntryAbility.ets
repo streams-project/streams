@@ -1,6 +1,7 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window } from '@kit.ArkUI';
+import { AppStorageV2, window } from '@kit.ArkUI';
+import { Edges } from './Edges';
 
 const DOMAIN = 0x0000;
 
@@ -28,17 +29,34 @@ export default class EntryAbility extends UIAbility {
         hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
         return;
       }
-      try {
-        const win = windowStage.getMainWindowSync();
-        const sys = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-        const nav = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
-        const ui = win.getUIContext();
-        AppStorage.setOrCreate('topInsetVp', ui.px2vp(sys.topRect.height));
-        AppStorage.setOrCreate('bottomInsetVp', ui.px2vp(nav.bottomRect.height));
-      } catch (_ignored) {
-      }
+      this.drawUnderBars(windowStage);
       hilog.info(DOMAIN, 'testTag', 'Succeeded in loading the content.');
     });
+  }
+
+  /** The page fills the window and is told how much of it the bars cover, now and after every change. */
+  private drawUnderBars(windowStage: window.WindowStage): void {
+    try {
+      const win = windowStage.getMainWindowSync();
+      const edges = AppStorageV2.connect(Edges, () => new Edges());
+      if (edges === undefined) {
+        return;
+      }
+      const measure = (): void => {
+        const ui = win.getUIContext();
+        edges.top = ui.px2vp(win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM).topRect.height);
+        edges.bottom = ui.px2vp(win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR).bottomRect.height);
+      };
+      win.setWindowLayoutFullScreen(true).then(() => {
+        measure();
+        win.on('avoidAreaChange', measure);
+        return win.setWindowSystemBarProperties({ statusBarContentColor: '#FFFFFF' });
+      }).catch((err: Error) => {
+        hilog.error(DOMAIN, 'testTag', 'The page could not be drawn under the bars. Cause: %{public}s', err.message);
+      });
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'The window could not be read. Cause: %{public}s', JSON.stringify(err));
+    }
   }
 
   onWindowStageDestroy(): void {
