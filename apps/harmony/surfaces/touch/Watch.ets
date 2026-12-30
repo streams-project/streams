@@ -7,6 +7,7 @@
 // `player.skip_intro`, `player.skip_recap`, or `player.next`, seeking to `seek_to_ms` (or `end_ms`
 // when absent) or swapping to `next_episode`.
 //
+import { accessibility } from '@kit.AccessibilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
 import { Cue, Episode, PlayView, SeasonSummary, SubtitleLanguage, TimeWindow, TitleDetail, Track } from '../../contract/contract';
 import {
@@ -317,6 +318,11 @@ export struct Watch {
   private seasonRequest: number = 0;
   private wasPlaying: boolean = false;
   private resumeAfterEpisodes: boolean = false;
+  private exploring: boolean = false;
+  private readonly touchGuideChanged: (enabled: boolean) => void = (enabled: boolean): void => {
+    this.exploring = enabled;
+    this.wake();
+  };
   @Local scrubbing: boolean = false;
   @Local scrubMs: number = 0;
   @Local pendingSeekMs: number = -1;
@@ -328,12 +334,23 @@ export struct Watch {
 
   aboutToAppear(): void {
     this.wasPlaying = this.seen.play?.state === 'playing';
+    try {
+      this.exploring = accessibility.isOpenTouchGuideSync();
+      accessibility.on('touchGuideStateChange', this.touchGuideChanged);
+    } catch {
+      // The preview runtime does not provide the system accessibility service.
+    }
     this.wake();
     this.syncTitle();
     this.syncSidecarCues();
   }
 
   aboutToDisappear(): void {
+    try {
+      accessibility.off('touchGuideStateChange', this.touchGuideChanged);
+    } catch {
+      // The preview runtime may have no listener to remove.
+    }
     this.clearHide();
     this.requestedTitle = '';
     this.subtitleRequest += 1;
@@ -475,7 +492,7 @@ export struct Watch {
     }
     this.shown = true;
     this.clearHide();
-    if (!this.panelOpen() && !this.scrubbing && this.seen.play?.state === 'playing') {
+    if (!this.panelOpen() && !this.scrubbing && !this.exploring && this.seen.play?.state === 'playing') {
       this.hideTimer = setTimeout(() => {
         this.hideTimer = 0;
         this.shown = false;

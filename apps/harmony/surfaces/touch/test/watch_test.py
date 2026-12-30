@@ -194,12 +194,21 @@ def suite_runtime() -> None:
         )
     )
 
+    request_methods = []
+    for name in ("readEpisodes", "syncSidecarCues"):
+        method = re.search(rf"^  private {name}\([^\n]*\): void \{{.*?^  \}}", watch_src, flags=re.M | re.S)
+        assert method is not None, name
+        source = method.group().replace("private ", "").replace("): void", ")")
+        source = re.sub(r": (?:number|ArrayBuffer)\b", "", source)
+        request_methods.append(source)
+
     harness = (
         strip_types_for_node(words_src)
         + "\n"
         + strip_types_for_node(watch_pure)
         + "\n"
         + strip_types_for_node(effects_pure)
+        + "\nclass Requests {\n" + "\n".join(request_methods) + "\n}\n"
         + r"""
 const results = [];
 function check(what, cond) {
@@ -310,6 +319,38 @@ check('isBufferingState detects resolving, starting, stalled, and switching',
   && isBufferingState({ state: 'switching', title: 'tv:1' }) === true
   && isBufferingState({ state: 'playing', title: 'tv:1' }) === false
   && isBufferingState(null) === false);
+
+const pending = [];
+function good(status) { return status >= 200 && status <= 299; }
+function readSeason(body) { return body; }
+function readSubtitleBody(body) { return body; }
+const requests = Object.assign(new Requests(), {
+  seen: { play: { active_subtitle_file: 'a' } }, detail: { title: 'tv:42' },
+  shell: { ask: (path, reply) => pending.push({ path, reply }) },
+  requestedSubtitleFile: '', subtitleRequest: 0, seasonRequest: 0,
+});
+requests.syncSidecarCues();
+pending[0].reply(200, { cues: [{ text: 'First' }] });
+requests.seen.play.active_subtitle_file = 'b';
+requests.syncSidecarCues();
+check('changing the sidecar clears the previous caption while the new file loads',
+  requests.sidecarCues.length === 0);
+delete requests.seen.play.active_subtitle_file;
+requests.syncSidecarCues();
+requests.seen.play.active_subtitle_file = 'b';
+requests.syncSidecarCues();
+pending[1].reply(200, { cues: [{ text: 'Superseded reply' }] });
+check('switching off and back on invalidates the previous request for the same file',
+  requests.sidecarCues.length === 0 && pending[2].path === '/v1/subtitles/b');
+pending[2].reply(200, { cues: [{ text: 'Current reply' }] });
+check('the latest subtitle response supplies the current cues', requests.sidecarCues[0].text === 'Current reply');
+
+requests.readEpisodes(1);
+requests.readEpisodes(2);
+pending[4].reply(200, { episodes: [{ number: 4 }] });
+pending[3].reply(200, { episodes: [{ number: 1 }] });
+check('a late season response cannot replace the selected season', pending[4].path === '/v1/titles/tv/42/seasons/2'
+  && requests.season === 2 && requests.episodes[0].number === 4 && !requests.seasonLoading);
 
 console.log(JSON.stringify(results));
 """

@@ -663,10 +663,12 @@ final class SpeechTests: XCTestCase {
         XCTAssertTrue(activateElement(in: host.view, label: phoneWords["say.close"]!))
 
         XCTAssertTrue(activateElement(in: host.view, label: phoneWords["title.episodes_more"]!))
+        XCTAssertEqual(shell.acted.last, .pause(ActionPause()))
         let episodes = heard(in: host.view)
         XCTAssertEqual(silent(episodes), [])
         XCTAssertNil(saying(episodes, phoneWords["say.pause"]!), "the controls under the episodes are still reached")
         XCTAssertTrue(activateElement(in: host.view, label: phoneWords["say.close"]!))
+        XCTAssertEqual(shell.acted.last, .unpause(ActionUnpause()))
 
         XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.next"]!))
         XCTAssertEqual(shell.swapped, ["/watch/tv/42/1/3"])
