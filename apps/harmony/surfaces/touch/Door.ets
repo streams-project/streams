@@ -21,7 +21,7 @@ import {
 import { bare, logo, tall, wide } from './Pick';
 import { Art } from './Pictures';
 import { Typed } from './Typed';
-import { fill, number, word } from './Words';
+import { fill, number, word, wordFor } from './Words';
 import { ACCENT, argb, BACK, CORNER_CARD, INK, JOIN, RAISED } from './Theme';
 import {
   FIRST_BAR_SIDE, FIRST_BAR_TOP, FIRST_DOT, FIRST_DOTS_FOOT, FIRST_DOTS_TOP, FIRST_FOOT,
@@ -93,7 +93,7 @@ struct DoorPicture {
 
   private url(): string | null {
     const images = this.title.images;
-    return this.wide > this.high ? wide(images) : bare(images) ?? tall(images);
+    return this.wide > this.high ? wide(images) : bare(images) ?? tall(images) ?? wide(images);
   }
 
   build() {
@@ -122,8 +122,8 @@ struct DoorTitle {
 
   @Local lettering: PixelMap | null = null;
   /** The size it is drawn at: as large as its box holds, and standing on the foot of it. */
-  @Local letteringWide: number = 0;
-  @Local letteringHigh: number = 0;
+  @Local letteringWide: number = FIRST_LOGO_WIDE;
+  @Local letteringHigh: number = FIRST_LOGO_HIGH;
   private reading: Stop | null = null;
 
   aboutToAppear(): void {
@@ -207,9 +207,13 @@ export struct DoorScreen {
   @Local titles: TitleDetail[] = [];
   @Local at: number = 0;
   private turning: number = -1;
+  private standing: boolean = true;
 
   aboutToAppear(): void {
     this.shell.ask('/v1/public/trending', (status: number, body: ArrayBuffer): void => {
+      if (!this.standing) {
+        return;
+      }
       const found = good(status) ? readPublicTitles(body)?.titles ?? [] : [];
       this.titles = found
         .filter((one: TitleDetail) => wide(one.images) !== null || tall(one.images) !== null)
@@ -223,6 +227,7 @@ export struct DoorScreen {
   }
 
   aboutToDisappear(): void {
+    this.standing = false;
     clearInterval(this.turning);
   }
 
@@ -439,8 +444,9 @@ export struct SignInScreen {
       }
     }
     if (this.before >= 0 && this.seen.notices > this.before) {
-      const notice = this.seen.notice;
-      this.wrong = notice !== null && notice.length > 0 ? notice : word(this.seen, 'error.try_again');
+      const notice = this.seen.notice ?? '';
+      const said = notice.length > 0 ? wordFor(this.seen, notice) : '';
+      this.wrong = said.length > 0 ? said : (notice.length > 0 ? notice : word(this.seen, 'error.try_again'));
       this.before = -1;
     }
   }
@@ -522,6 +528,7 @@ export struct SignInScreen {
   private post(path: string, body: ArrayBuffer, done: () => void): void {
     this.working = true;
     this.wrong = '';
+    this.done = '';
     this.shell.send('POST', path, body, (status: number, reply: ArrayBuffer): void => {
       if (!this.standing) {
         return;
@@ -853,14 +860,25 @@ export struct ActivateScreen {
   @Local no: boolean = false;
   @Local done: boolean = false;
   @Local wrong: string = '';
+  private given: string = '';
   private standing: boolean = true;
 
   aboutToAppear(): void {
-    this.code = (this.seen.route?.code ?? '').toUpperCase();
+    this.given = (this.seen.route?.code ?? '').toUpperCase();
+    this.code = this.given;
   }
 
   aboutToDisappear(): void {
     this.standing = false;
+  }
+
+  @Monitor('seen')
+  routeChanged(): void {
+    const next = (this.seen.route?.code ?? '').toUpperCase();
+    if (next !== this.given) {
+      this.given = next;
+      this.code = next;
+    }
   }
 
   private typed(): string {

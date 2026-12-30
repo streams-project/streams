@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Harmony touch door (`Door.ets`) and route switch (`Root.ets`)."""
+"""Unit tests for the Harmony touch door, sign-in, help, notifications, and route switch."""
 
 from __future__ import annotations
 
@@ -32,16 +32,97 @@ def ok(what: str, good: bool, why: str = "") -> bool:
 
 
 def no_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
-    return re.sub(r"//[^\n]*", "", text)
+    def keep_or_blank(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token[0] in ("'", '"'):
+            return token
+        return re.sub(r"[^\n]", " ", token)
+
+    return re.sub(
+        r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|/\*.*?\*/|//[^\n]*",
+        keep_or_blank,
+        text,
+        flags=re.S,
+    )
+
+
+def extract_fn(source: str, name: str) -> str:
+    """Extract a top-level function declaration by balanced braces from stripped source."""
+    match = re.search(rf"(?:export\s+)?function\s+{re.escape(name)}\s*\(", source)
+    if match is None:
+        raise ValueError(f"function {name} not found")
+    start = match.start()
+    brace = source.index("{", match.end())
+    depth = 0
+    for idx in range(brace, len(source)):
+        ch = source[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start : idx + 1]
+    raise ValueError(f"unterminated function {name}")
+
+
+def strip_types_for_node(ts_code: str) -> str:
+    code = no_comments(ts_code)
+    code = re.sub(r"^import\s+[\s\S]*?;\s*$", "", code, flags=re.M)
+    code = re.sub(r"\bexport\s+(?=function\b|class\b|const\b|let\b)", "", code)
+    # Remove simple typed variable declarations (`const x: Type =`).
+    code = re.sub(
+        r"\b(const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=;\n]+=",
+        r"\1 \2 =",
+        code,
+    )
+    # Remove `static field: Type =` in classes.
+    code = re.sub(
+        r"\b(static\s+[A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=;\n]+=",
+        r"\1 =",
+        code,
+    )
+    # Remove typed arrow parameters like `(group: HelpGroup) =>`.
+    code = re.sub(
+        r"\(([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^,)]+(?:,\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^,)]+)*\)\s*=>",
+        lambda m: "(" + ", ".join(p.split(":")[0].strip() for p in m.group(0)[1 : m.group(0).rindex(")")].split(",")) + ") =>",
+        code,
+    )
+
+    def strip_sig(match: re.Match[str]) -> str:
+        prefix = match.group(1)
+        params = re.sub(r"\??\s*:\s*[^,)=]+", "", match.group(2))
+        return f"{prefix}({params}) {{"
+
+    code = re.sub(
+        r"(\b(?:function\s*[A-Za-z0-9_]*|static\s+[A-Za-z0-9_]+))\s*\(([^)]*)\)\s*(?::\s*[^{]+)?\{",
+        strip_sig,
+        code,
+    )
+    return code
 
 
 def suite_wiring() -> None:
-    print("== the door and sign-in screens and route switch in the touch surface")
+    print("== the door, sign-in, help, notifications, and route switch in the touch surface")
     root_text = no_comments((TOUCH / "Root.ets").read_text(encoding="utf-8"))
     door_text = no_comments((TOUCH / "Door.ets").read_text(encoding="utf-8"))
+    help_text = no_comments((TOUCH / "Help.ets").read_text(encoding="utf-8"))
+    reading_text = no_comments((TOUCH / "Reading.ets").read_text(encoding="utf-8"))
+    reach_text = no_comments((TOUCH / "Reach.ets").read_text(encoding="utf-8"))
+    notif_text = no_comments((TOUCH / "Notifications.ets").read_text(encoding="utf-8"))
+    typed_text = no_comments((TOUCH / "Typed.ets").read_text(encoding="utf-8"))
+    problem_text = no_comments((TOUCH / "Problem.ets").read_text(encoding="utf-8"))
+    lines_text = no_comments((TOUCH / "Lines.ets").read_text(encoding="utf-8"))
+    page_text = no_comments((TOUCH / "Page.ets").read_text(encoding="utf-8"))
     sizes_text = no_comments((TOUCH / "Sizes.ets").read_text(encoding="utf-8"))
+    settings_text = no_comments((TOUCH / "Settings.ets").read_text(encoding="utf-8"))
+    profile_edit_text = no_comments((TOUCH / "ProfileEdit.ets").read_text(encoding="utf-8"))
+    profile_menu_text = no_comments((TOUCH / "ProfileMenu.ets").read_text(encoding="utf-8"))
+    header_text = no_comments((TOUCH / "Header.ets").read_text(encoding="utf-8"))
+    popular_text = no_comments((TOUCH / "PopularCard.ets").read_text(encoding="utf-8"))
+    title_text = no_comments((TOUCH / "Title.ets").read_text(encoding="utf-8"))
+    bottom_bar_text = no_comments((TOUCH / "BottomBar.ets").read_text(encoding="utf-8"))
     effects_text = no_comments((HARMONY / "contract/effects.ts").read_text(encoding="utf-8"))
+    read_text = no_comments((HARMONY / "contract/read.ts").read_text(encoding="utf-8"))
 
     ok(
         "Root.ets imports ActivateScreen, DoorScreen and SignInScreen from ./Door",
@@ -76,17 +157,29 @@ def suite_wiring() -> None:
         and "SettingsScreen({" in root_text,
     )
 
-    help_text = no_comments((TOUCH / "Help.ets").read_text(encoding="utf-8"))
-    settings_text = no_comments((TOUCH / "Settings.ets").read_text(encoding="utf-8"))
-    read_text = no_comments((HARMONY / "contract/read.ts").read_text(encoding="utf-8"))
     ok(
-        "Help.ets loads /v1/help articles/policies, runs /v1/ready check, and links to ADDRESS.SETTINGS",
+        "Help.ets, Reading.ets, and Reach.ets wire /v1/help, search, articles/policies, /v1/ready, and ProfileMenu links Settings",
         "'/v1/help'" in help_text
-        and "'/v1/ready'" in help_text
+        and "'/v1/help/search?q='" in help_text
+        and "'/v1/hello'" in help_text
         and "readHelpHome(" in help_text
-        and "readHelpArticle(" in help_text
-        and "readHelpPolicy(" in help_text
-        and "ADDRESS.SETTINGS" in help_text,
+        and "readHelpResults(" in help_text
+        and "Reading({" in help_text
+        and "Reach({" in help_text
+        and "this.shell.holdBack?.(" in help_text
+        and "readHelpArticle(" in reading_text
+        and "readHelpPolicy(" in reading_text
+        and "word(this.seen, 'error.no_server')" in reading_text
+        and "'/v1/ready'" in reach_text
+        and "word(this.seen, 'help.check.ok')" in reach_text
+        and "word(this.seen, 'help.check.fail')" in reach_text
+        and "ADDRESS.SETTINGS" in profile_menu_text,
+    )
+    ok(
+        "Help.ets mirrors stacked transitions for RTL and blocks click-through on stacked overlays",
+        "this.seen.rtl ? '-100%' : '100%'" in help_text
+        and ".onClick(() => {})" in help_text
+        and "this.reading.length === 0 ? 'auto' : SKIP_ALL" in help_text,
     )
     ok(
         "Settings.ets gates account deletion to non-Kids accounts and calls DELETE /v1/account after confirmation",
@@ -100,13 +193,13 @@ def suite_wiring() -> None:
         and "encode('contract.v1.Confirm', { password })" in read_text,
     )
     ok(
-        "Settings.ets loads playback settings, languages, devices, and links to ADDRESS.ACTIVATE",
-        "'/v1/profiles/me/settings'" in settings_text
-        and "'/v1/languages'" in settings_text
-        and "'/v1/devices'" in settings_text
-        and "clearHistoryCommand()" in settings_text
-        and "settingCommand(" in settings_text
-        and "ADDRESS.ACTIVATE" in settings_text,
+        "Settings.ets loads devices and links ADDRESS.ACTIVATE; ProfileEdit.ets loads playback settings and languages",
+        "'/v1/devices'" in settings_text
+        and "ADDRESS.ACTIVATE" in settings_text
+        and "'/v1/profiles/me/settings'" in profile_edit_text
+        and "'/v1/languages'" in profile_edit_text
+        and "clearHistoryCommand()" in profile_edit_text
+        and "settingCommand(" in profile_edit_text,
     )
     ok(
         "Door.ets wires Sign Up, password recovery, and TV activation endpoints",
@@ -116,10 +209,6 @@ def suite_wiring() -> None:
         and "'/v1/auth/device/approve'" in door_text
         and "'/v1/auth/device/deny'" in door_text,
     )
-    profile_edit_text = no_comments((TOUCH / "ProfileEdit.ets").read_text(encoding="utf-8"))
-    header_text = no_comments((TOUCH / "Header.ets").read_text(encoding="utf-8"))
-    popular_text = no_comments((TOUCH / "PopularCard.ets").read_text(encoding="utf-8"))
-    title_text = no_comments((TOUCH / "Title.ets").read_text(encoding="utf-8"))
     ok(
         "ProfileEdit.ets uses PUT PinSet for setting/removing PINs and AvatarSet.name",
         "this.shell.send('PUT', '/v1/profiles/' + encodeURIComponent(this.start.id) + '/pin', encodePinSet(undefined)"
@@ -142,12 +231,15 @@ def suite_wiring() -> None:
         and "list.added" in popular_text,
     )
     ok(
-        "Title.ets wires Resume CTA, Rate label, more expander, and floating BottomBar",
+        "Title.ets wires Resume CTA, Rate label, more expander, and floating BarAtFoot/BottomBar",
         "'title.resume'" in title_text
         and "word(this.seen, 'title.continue_episode')" in title_text
         and "word(this.seen, 'title.rate')" in title_text
         and "word(this.seen, 'common.more')" in title_text
-        and "BottomBar({" in title_text,
+        and "BarAtFoot({" in title_text
+        and "phoneBar(" in title_text
+        and "export struct BarAtFoot" in bottom_bar_text
+        and "BottomBar({" in bottom_bar_text,
     )
     ok(
         "contract/read.ts exports readAccount, readHelpHome, readHelpArticle, and readHelpPolicy",
@@ -158,8 +250,11 @@ def suite_wiring() -> None:
     )
 
     ok(
-        "DoorScreen displays seen.brand and carries no guest accountsRequired/HOME button (96fbcb2a)",
-        "Text(this.seen.brand)" in door_text
+        "DoorScreen displays brand mark with seen.brand label, portrait wide fallback, and no guest HOME button",
+        "DoorMark({" in door_text
+        and "says: this.seen.brand" in door_text
+        and "/mark.svg" in door_text
+        and "bare(images) ?? tall(images) ?? wide(images)" in door_text
         and "accountsRequired" not in door_text
         and "ADDRESS.HOME" not in door_text,
     )
@@ -171,36 +266,79 @@ def suite_wiring() -> None:
         and "word(this.seen, 'door.help')" in door_text,
     )
     ok(
-        "SignInScreen renders email, password, and verification code TextInput fields with accessible labels",
-        "InputType.Email" in door_text
-        and "InputType.Password" in door_text
-        and "accessibilityText(word(this.seen, 'signin.email'))" in door_text
-        and "accessibilityText(word(this.seen, 'signin.password'))" in door_text
-        and "accessibilityText(word(this.seen, 'signin.code'))" in door_text,
+        "SignInScreen and Typed.ets render email, password, and verification code fields with accessible labels and RTL start alignment",
+        "kind: InputType.Email" in door_text
+        and "kind: InputType.Number" in door_text
+        and "name: word(this.seen, 'signin.email')" in door_text
+        and "name: word(this.seen, 'signin.password')" in door_text
+        and "name: word(this.seen, 'signin.code')" in door_text
+        and "name: word(this.seen, 'signin.new_password')" in door_text
+        and "InputType.Password" in typed_text
+        and ".textAlign(TextAlign.Start)" in typed_text
+        and ".accessibilityText(this.name)" in typed_text
+        and ".accessibilityDescription(this.wrong)" in typed_text,
     )
     ok(
-        "SignInScreen dispatches signInAction, sendCodeAction, and signInCodeAction through shell.act",
-        "this.shell.act(signInAction(this.email, this.password))" in door_text
-        and "this.shell.act(sendCodeAction(" in door_text
-        and "this.shell.act(signInCodeAction(" in door_text,
+        "SignInScreen dispatches trimmed signInAction, sendCodeAction, and signInCodeAction through shell.act",
+        "this.shell.act(signInAction(this.address(), this.password))" in door_text
+        and "this.shell.act(sendCodeAction(this.address()))" in door_text
+        and "this.shell.act(signInCodeAction(this.address(), this.code.trim()))" in door_text,
     )
     ok(
-        "SignInScreen renders seen.notice in JOIN color when present",
-        "this.seen.notice !== null && this.seen.notice.length > 0" in door_text
-        and ".fontColor(JOIN)" in door_text,
+        "SignInScreen surfaces seen.notice and refusal errors via Wrong and Typed in JOIN color",
+        "this.seen.notices > this.before" in door_text
+        and "this.seen.notice" in door_text
+        and "refusal(this.seen, reply)" in door_text
+        and "Wrong({ seen: this.seen, words: this.wrong })" in door_text
+        and "ink: JOIN" in page_text
+        and "return JOIN;" in typed_text,
     )
     ok(
-        "Door.ets uses LengthMetrics start/end padding for RTL mirroring",
-        "LengthMetrics.vp(" in door_text and "start:" in door_text and "end:" in door_text,
+        "Door, Help, Notifications, Reach, Reading, Typed, and Lines use LengthMetrics start/end and RTL mirroring",
+        all(
+            "LengthMetrics.vp(" in src and "start:" in src and "end:" in src
+            for src in (door_text, help_text, notif_text, reach_text, typed_text, lines_text)
+        )
+        and "scale(this.seen.rtl ? { x: -1 } : { x: 1 })" in lines_text
+        and "scale(this.seen.rtl ? { x: -1 } : { x: 1 })" in page_text,
     )
     ok(
-        "Door.ets enforces 48 vp minimum touch targets via DOOR_BUTTON_HIGH",
-        "export const DOOR_BUTTON_HIGH: number = 48;" in sizes_text
-        and "minHeight: DOOR_BUTTON_HIGH" in door_text,
+        "Door and shared buttons enforce >=48 vp primary touch targets via FIRST_PRESS_HIGH, PRESS_HIGH, and BAR_BOX",
+        "export const FIRST_PRESS_HIGH: number = 52;" in sizes_text
+        and "export const PRESS_HIGH: number = 48;" in sizes_text
+        and "export const BAR_BOX: number = 48;" in sizes_text
+        and "high: FIRST_PRESS_HIGH" in door_text
+        and "minHeight: PRESS_HIGH" in page_text
+        and "minHeight: this.high" in page_text
+        and ".height(BAR_BOX)" in page_text,
     )
     ok(
-        "Door.ets sets accessibilityGroup and accessibilityText on interactive controls",
-        ".accessibilityGroup(true)" in door_text and ".accessibilityText(this.label)" in door_text,
+        "Interactive controls across Door, Page, Lines, and Typed set accessibilityGroup and accessibilityText",
+        ".accessibilityGroup(true)" in door_text
+        and ".accessibilityGroup(true)" in page_text
+        and ".accessibilityText(this.label)" in page_text
+        and ".accessibilityGroup(true)" in lines_text
+        and ".accessibilityText(this.help.length > 0 ? this.name + ', ' + this.help : this.name)" in lines_text
+        and ".accessibilityGroup(true)" in typed_text
+        and ".accessibilityText(this.open ? this.hide : this.show)" in typed_text,
+    )
+    ok(
+        "Notifications.ets handles loading, empty/401/403, offline (status 0), server error, retry, full dates, and read-on-tap",
+        "status === 401 || status === 403" in notif_text
+        and "status === 0 ? Feed.OFFLINE : Feed.REFUSED" in notif_text
+        and "word(this.seen, 'problem.offline')" in notif_text
+        and "wordFor(this.seen, 'problem-failed')" in notif_text
+        and "word(this.seen, 'notifications.empty')" in notif_text
+        and "dayInFull(this.seen, item.date)" in notif_text
+        and "this.shell.send('POST', '/v1/notifications/read'" in notif_text
+        and "this.shell.go(titleAddress(item.tile.title))" in notif_text,
+    )
+    ok(
+        "Problem.ets wires WaitingScreen offline fallback to ProblemScreen and shell.retry()",
+        "this.seen.offline" in problem_text
+        and "word(this.seen, 'problem.offline')" in problem_text
+        and "word(this.seen, 'problem.retry')" in problem_text
+        and "this.shell.retry()" in problem_text,
     )
     ok(
         "contract/effects.ts builds signInAction, sendCodeAction, and signInCodeAction",
@@ -209,7 +347,18 @@ def suite_wiring() -> None:
         and "export function signInCodeAction(email: string, code: string): Action" in effects_text,
     )
 
-    keys = ("door.sign_in", "door.help", "signin.email", "signin.password", "signin.code", "signin.code.send")
+    keys = (
+        "door.sign_in",
+        "door.help",
+        "signin.email",
+        "signin.password",
+        "signin.code",
+        "signin.code.send",
+        "help.check.ok",
+        "help.check.fail",
+        "problem.offline",
+        "notifications.empty",
+    )
     locales = sorted(STRINGS.glob("*.json"))
     ok("all 18 locale files are present", len(locales) == 18, f"found {len(locales)}")
     for key in keys:
@@ -225,60 +374,17 @@ def suite_wiring() -> None:
         )
 
 
-def strip_types_for_node(ts_code: str) -> str:
-    code = no_comments(ts_code)
-    code = re.sub(r"^import\s+[\s\S]*?;\s*$", "", code, flags=re.M)
-    code = re.sub(r"\bexport\s+function\b", "function", code)
-
-    def strip_sig(match: re.Match[str]) -> str:
-        prefix = match.group(1)
-        params = re.sub(r"\??\s*:\s*[^,)]+", "", match.group(2))
-        return f"{prefix}({params}) {{"
-
-    code = re.sub(
-        r"(\bfunction\s*[A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?::\s*[^\{]+)?\{",
-        strip_sig,
-        code,
-    )
-    return code
-
-
 def suite_runtime() -> None:
     print()
-    print("== signInAction and Root.isBrowse() behavioral checks")
+    print("== runtime behavioral checks for sign-in actions, help, reading, notifications, dates, and settings")
     root_text = no_comments((TOUCH / "Root.ets").read_text(encoding="utf-8"))
-    effects_src = (HARMONY / "contract/effects.ts").read_text(encoding="utf-8")
-    signin_match = re.search(
-        r"export function signInAction\b.*?\n\}",
-        effects_src,
-        flags=re.S,
-    )
-    if ok("signInAction implementation is present in effects.ts", signin_match is not None):
-        node = shutil.which("node")
-        if node is not None:
-            harness = (
-                strip_types_for_node(signin_match.group(0))
-                + r"""
-const act = signInAction('viewer@example.org', 'secret123');
-console.log(JSON.stringify(act));
-"""
-            )
-            with tempfile.TemporaryDirectory() as tmp:
-                script = Path(tmp) / "door_check.js"
-                script.write_text(harness, encoding="utf-8")
-                proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=True)
-                act = json.loads(proc.stdout)
-                ok(
-                    "signInAction returns contract sign_in action payload",
-                    act == {"action": "sign_in", "email": "viewer@example.org", "password": "secret123"},
-                    f"got {act!r}",
-                )
-        else:
-            body = signin_match.group(0)
-            ok(
-                "signInAction returns { action: 'sign_in', email, password }",
-                "return { action: 'sign_in', email, password };" in body,
-            )
+    effects_src = no_comments((HARMONY / "contract/effects.ts").read_text(encoding="utf-8"))
+    help_src = no_comments((TOUCH / "Help.ets").read_text(encoding="utf-8"))
+    reading_src = no_comments((TOUCH / "Reading.ets").read_text(encoding="utf-8"))
+    notif_src = no_comments((TOUCH / "Notifications.ets").read_text(encoding="utf-8"))
+    page_src = no_comments((TOUCH / "Page.ets").read_text(encoding="utf-8"))
+    settings_src = no_comments((TOUCH / "Settings.ets").read_text(encoding="utf-8"))
+    words_src = no_comments((TOUCH / "Words.ets").read_text(encoding="utf-8"))
 
     def py_is_browse(target: str, screen: str | None = None) -> bool:
         if target in ("home", "kids_home"):
@@ -301,45 +407,125 @@ console.log(JSON.stringify(act));
     )
 
     node = shutil.which("node")
-    if node is not None:
-        help_src = (TOUCH / "Help.ets").read_text(encoding="utf-8").split("@ComponentV2")[0]
-        settings_src = (TOUCH / "Settings.ets").read_text(encoding="utf-8").split("@ComponentV2")[0]
-        help_clean = re.sub(r"\bexport\s+interface\s+[A-Za-z_][A-Za-z0-9_]*\s*\{[\s\S]*?\n\}", "", help_src)
-        help_clean = re.sub(r"\b(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", lambda m: m.group(0).split(":")[0] + " =", help_clean)
-        settings_clean = re.sub(r"\b(?:const|let)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^=]+=", lambda m: m.group(0).split(":")[0] + " =", settings_src)
-        harness = (
-            strip_types_for_node(help_clean)
-            + "\n"
-            + strip_types_for_node(settings_clean)
-            + r"""
+    if not ok("node is available for runtime checks", node is not None):
+        return
+
+    pieces = [
+        extract_fn(effects_src, "signInAction"),
+        extract_fn(effects_src, "sendCodeAction"),
+        extract_fn(effects_src, "signInCodeAction"),
+        extract_fn(help_src, "answersOf"),
+        extract_fn(reading_src, "inLanguage"),
+        extract_fn(reading_src, "wayOut"),
+        extract_fn(notif_src, "kindKey"),
+        extract_fn(page_src, "together"),
+        extract_fn(page_src, "lineOf"),
+        extract_fn(settings_src, "canManageAccount"),
+        words_src,
+    ]
+    harness = (
+        "\n\n".join(strip_types_for_node(piece) for piece in pieces)
+        + r"""
 const results = [];
-const check = (what, cond) => results.push({ what, ok: Boolean(cond) });
-const entries = helpEntries({
-  popular: [{ slug: 'start', title: 'Getting Started' }],
-  topics: [{ title: 'Account', groups: [{ articles: [{ slug: 'start', title: 'Getting Started' }, { slug: 'pin', title: 'Profile PIN' }] }] }],
-  policies: [{ id: 'privacy', title: 'Privacy Policy' }],
+const check = (what, cond, why = '') => results.push({ what, ok: Boolean(cond), why });
+
+const signIn = signInAction('viewer@example.org', 'secret123');
+check('signInAction returns contract sign_in action payload',
+  JSON.stringify(signIn) === JSON.stringify({ action: 'sign_in', email: 'viewer@example.org', password: 'secret123' }),
+  JSON.stringify(signIn));
+
+const sendCode = sendCodeAction('viewer@example.org');
+check('sendCodeAction returns contract send_code action payload',
+  JSON.stringify(sendCode) === JSON.stringify({ action: 'send_code', email: 'viewer@example.org' }),
+  JSON.stringify(sendCode));
+
+const signInCode = signInCodeAction('viewer@example.org', '123456');
+check('signInCodeAction returns contract sign_in_code action payload',
+  signInCode.action === 'sign_in_code'
+  && signInCode.email === 'viewer@example.org'
+  && signInCode.code === '123456'
+  && Object.keys(signInCode).length === 3,
+  JSON.stringify(signInCode));
+
+const topicAnswers = answersOf({
+  id: 'watching',
+  title: 'Watching',
+  groups: [
+    { id: 'g1', articles: [{ slug: 'start', title: 'Start' }] },
+    { id: 'g2', articles: [] },
+    { id: 'g3', articles: [{ slug: 'subs', title: 'Subtitles' }, { slug: 'audio', title: 'Audio' }] },
+  ],
 });
-check('helpEntries deduplicates popular and topic articles and appends policies',
-  entries.length === 3 && entries[0].slugOrId === 'start' && entries[1].slugOrId === 'pin' && entries[2].kind === 'policy');
-const lines = flattenHelpSections([
-  { title: 'Overview', blocks: [{ kind: 'steps', lines: [{ runs: [{ text: 'Open Settings' }] }, { runs: [{ text: 'Confirm' }] }] }] },
-]);
-check('flattenHelpSections formats headings and numbered steps cleanly',
-  lines.length === 3 && lines[0] === 'Overview' && lines[1] === '1. Open Settings' && lines[2] === '2. Confirm');
+check('answersOf flattens topic groups in order',
+  topicAnswers.map((a) => a.slug).join(',') === 'start,subs,audio',
+  JSON.stringify(topicAnswers));
+
+check('inLanguage appends lang query parameter with ? or & and skips empty',
+  inLanguage('/v1/help', '') === '/v1/help'
+  && inLanguage('/v1/help', 'ar') === '/v1/help?lang=ar'
+  && inLanguage('/v1/help/search?q=sub', 'zh-Hans') === '/v1/help/search?q=sub&lang=zh-Hans');
+
+check('wayOut allows only https:// and mailto: links',
+  wayOut('https://example.org/help') === 'https://example.org/help'
+  && wayOut('mailto:help@example.org') === 'mailto:help@example.org'
+  && wayOut('http://example.org') === ''
+  && wayOut('javascript:alert(1)') === ''
+  && wayOut('/v1/help/articles/start') === ''
+  && wayOut(undefined) === '');
+
+check('kindKey maps all five notification kinds and blanks unknown kinds',
+  kindKey('coming') === 'notification.coming'
+  && kindKey('reminder_live') === 'notification.reminder_live'
+  && kindKey('new_arrival') === 'notification.new_arrival'
+  && kindKey('new_season') === 'notification.new_season'
+  && kindKey('new_episode') === 'notification.new_episode'
+  && kindKey('unknown_kind') === '');
+
+check('together joins last two words with NBSP only for four or more words',
+  together('Short three words') === 'Short three words'
+  && together('Find answers about your account.') === 'Find answers about your\u00a0account.');
+
+check('lineOf computes Inter line height matching Android Page.kt',
+  lineOf(16) === Math.round(16 * 0.969) + Math.round(16 * 0.241));
+
 check('canManageAccount allows adult profiles and blocks guests and Kids profiles',
   canManageAccount({ profiles: [{ id: 'p1', kids: false }], active: 'p1' }) === true
   && canManageAccount({ profiles: [{ id: 'p2', kids: true }], active: 'p2' }) === false
   && canManageAccount({ profiles: [{ id: 'p1', kids: false }], active: null }) === false
   && canManageAccount({ profiles: [], active: null }) === false);
+
+const enSeen = { language: 'en', words: { 'language.digits': 'latn' }, offlineWords: {} };
+Speaking.read(enSeen);
+check('dayInFull formats British dates for English and returns blank for invalid dates',
+  dayInFull(enSeen, '2026-12-29') === '29 December 2026'
+  && dayInFull(enSeen, '2026-02-31') === ''
+  && dayInFull(enSeen, 'not-a-date') === '',
+  dayInFull(enSeen, '2026-12-29'));
+
+const arSeen = { language: 'ar', words: { 'language.digits': 'arab' }, offlineWords: {} };
+Speaking.read(arSeen);
+const arDate = dayInFull(arSeen, '2026-12-29');
+check('dayInFull formats Arabic dates with Arabic-Indic digits and no raw ISO fallback',
+  arDate.includes('٢٩') && arDate.includes('٢٠٢٦') && !arDate.includes('2026'),
+  arDate);
+
+const filled = fill('Code {n} expires in {minutes} min ({n})', 'n', 6);
+check('fill replaces every placeholder with bidi-isolated localized digits',
+  filled === 'Code \u2068٦\u2069 expires in {minutes} min (\u2068٦\u2069)',
+  filled);
+
 console.log(JSON.stringify(results));
 """
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            script = Path(tmp) / "help_settings_check.js"
-            script.write_text(harness, encoding="utf-8")
-            proc = subprocess.run([node, str(script)], capture_output=True, text=True, check=True)
-            for item in json.loads(proc.stdout):
-                ok(item["what"], item["ok"])
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "door_runtime_check.js"
+        script.write_text(harness, encoding="utf-8")
+        proc = subprocess.run([node, str(script)], capture_output=True, text=True)
+        if proc.returncode != 0:
+            ok("runtime harness executed cleanly", False, proc.stderr.strip()[:400])
+            return
+        for item in json.loads(proc.stdout):
+            ok(item["what"], item["ok"], item.get("why", ""))
 
 
 def main() -> int:

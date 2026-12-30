@@ -67,6 +67,7 @@ export struct Typed {
           .width('100%')
           .height('100%')
           .padding(0)
+          .textAlign(TextAlign.Start)
           .backgroundColor(argb(INK, 0))
           .translate({ y: this.raised() ? TYPED_SINK : 0 })
           .onFocus(() => {

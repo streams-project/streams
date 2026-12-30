@@ -64,6 +64,7 @@ struct Words {
     .fontColor(argb(INK, this.bold ? 1 : 0.88))
     .lineHeight(lineOf(sized(this.seen, this.type)) + READ_LINE_GAP)
     .margin({ top: -READ_LINE_GAP / 2, bottom: -READ_LINE_GAP / 2 })
+    .width('100%')
     .textAlign(TextAlign.Start)
   }
 }
@@ -148,6 +149,7 @@ struct Part {
           }
           .width('100%')
           .alignItems(VerticalAlign.Top)
+          .accessibilityGroup(true)
         }, (line: HelpLine, at: number) => at.toString())
       }
       .width('100%')
@@ -184,14 +186,35 @@ export struct Reading {
   @Local sections: HelpSection[] | null = null;
   @Local related: HelpLink[] = [];
   @Local refused: boolean = false;
+  private loadedAddress: string = '';
+  private loadedLanguage: string = '';
+  private standing: boolean = true;
 
   aboutToAppear(): void {
     this.read();
   }
 
+  aboutToDisappear(): void {
+    this.standing = false;
+  }
+
+  @Monitor('address', 'seen')
+  changed(): void {
+    if (this.address !== this.loadedAddress || this.seen.language !== this.loadedLanguage) {
+      this.sections = null;
+      this.related = [];
+      this.read();
+    }
+  }
+
   private read(): void {
+    this.loadedAddress = this.address;
+    this.loadedLanguage = this.seen.language;
     this.refused = false;
     this.shell.ask(inLanguage(this.address, this.seen.language), (status: number, body: ArrayBuffer): void => {
+      if (!this.standing) {
+        return;
+      }
       if (!good(status)) {
         this.refused = true;
         return;
