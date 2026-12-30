@@ -152,7 +152,7 @@ fn h106_the_core_never_knows_the_offline_layer_exists() {
 #[test]
 fn the_feature_reader_finds_what_a_manifest_declares() {
     assert_eq!(features("core"), Vec::<String>::new());
-    assert_eq!(features("offline"), ["chunk-integrity"]);
+    assert_eq!(features("offline"), ["saved", "chunk-integrity"]);
 }
 
 #[test]

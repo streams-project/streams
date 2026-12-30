@@ -1417,7 +1417,7 @@ final class MacTests: XCTestCase {
     func testGamesScreenFetchesAndRendersNoticeCards() async throws {
         let shell = MacFakeShell()
         let seen = shell.seen
-        seen.brand = "Streams"
+        seen.brand = "Bramble"
         seen.words = try Self.loadStrings("en")
         seen.language = "en"
         seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Nora")]

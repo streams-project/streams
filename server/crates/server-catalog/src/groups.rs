@@ -141,15 +141,15 @@ pub fn vibe_members(groups: &GroupMap) -> HashMap<i32, Vec<u32>> {
 mod tests {
     use super::*;
 
-    /// A set as `databuild` writes it: `titles` holds `tmdb_id`, and only the view adds `title_id`.
+    /// A set as `databuild` writes it: `titles` holds its external id column, and only the view adds `title_id`.
     fn built(name: &str, columns: &str, values: &str) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("groups_{name}_{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(&format!(
-            "CREATE TABLE titles (media_type TEXT, tmdb_id INTEGER, shown INTEGER{columns});
+            "CREATE TABLE titles (media_type TEXT, source_id INTEGER, shown INTEGER{columns});
              INSERT INTO titles VALUES ('movie', 7, 1{values}), ('tv', 7, 1{values}), ('movie', 8, 0{values});
-             CREATE VIEW catalog AS SELECT *, tmdb_id AS title_id FROM titles WHERE shown = 1;"
+             CREATE VIEW catalog AS SELECT *, source_id AS title_id FROM titles WHERE shown = 1;"
         ))
         .unwrap();
         path

@@ -293,11 +293,11 @@ fn shelved(name: &str) -> CatalogMap {
     let c = Connection::open(&path).unwrap();
     let story = "a".repeat(70);
     c.execute_batch(
-        "CREATE TABLE titles (id INTEGER PRIMARY KEY, tmdb_id INTEGER, media_type TEXT, title TEXT, release_year TEXT,
+        "CREATE TABLE titles (id INTEGER PRIMARY KEY, source_id INTEGER, media_type TEXT, title TEXT, release_year TEXT,
          genres TEXT, overview TEXT, poster_path TEXT, backdrop_path TEXT, vote_average REAL, popularity REAL,
          is_anime INTEGER, tagline TEXT, director TEXT, vote_count INTEGER, adult INTEGER, shelf TEXT, proof REAL);
-         CREATE VIEW catalog AS SELECT *, tmdb_id AS title_id FROM titles WHERE shelf = 'browse';
-         CREATE VIEW catalog_search AS SELECT *, tmdb_id AS title_id FROM titles WHERE shelf IN ('soon', 'search');",
+         CREATE VIEW catalog AS SELECT *, source_id AS title_id FROM titles WHERE shelf = 'browse';
+         CREATE VIEW catalog_search AS SELECT *, source_id AS title_id FROM titles WHERE shelf IN ('soon', 'search');",
     )
     .unwrap();
     // id, rating, popularity, votes, adult, shelf, proof

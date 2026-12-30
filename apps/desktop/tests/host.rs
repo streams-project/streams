@@ -183,8 +183,13 @@ fn a_run_begins_with_the_layers_own_files_then_what_was_kept_then_hello() {
     let seen = Seen::default();
     let mut host = host(scripted(Vec::new(), &seen), &seen, true);
     host.step(Vec::new());
+    let all = seen.all();
+    // Workspace builds unify `offline/saved` from `bridge-c`, which reads `saved.pb` first.
+    let rest = all
+        .strip_prefix(&[String::from("store get saved.pb")])
+        .unwrap_or(&all);
     assert_eq!(
-        seen.all()[..6],
+        rest[..6],
         [
             // The layer loads before the core runs at all: its waiting commands, then its index.
             "store list qp/",

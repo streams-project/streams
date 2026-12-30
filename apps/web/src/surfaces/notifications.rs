@@ -306,8 +306,8 @@ pub fn bell_says(shared: Shared, unread: u32) -> String {
     .unwrap_or_else(|| label_text(shared, "notifications.title"))
 }
 
-/// The most notices the bell writes out. Past it the count reads as "9+", as the phone's does
-/// (`browse/Header.kt:112`): the mark is 18 dp wide there and a browser's is no wider.
+/// The most notices the bell writes out on computers. Past it the count reads as "9+", matching
+/// Desktop (`apps/desktop/src/surfaces/notifications.rs`) and Mac (`MacBar.swift`).
 const MOST_SHOWN: u32 = 9;
 
 /// What the bell draws over itself: the count, in this language's digits, held to one digit.
@@ -376,21 +376,33 @@ mod tests {
         assert_eq!(said, READ_AHEAD as f64);
     }
 
-    /// The count on the bell stops at the phone's own ceiling.
+    /// The count on the bell stops at the same ceiling across Web, Desktop, and Mac.
     #[test]
-    fn the_count_on_the_bell_stops_where_the_phone_s_does() {
-        let phone =
-            source("apps/android/surfaces/phone/src/main/kotlin/streams/phone/browse/Header.kt");
-        let ceiling = numbers(
-            &["if (unreadCount > ", ") \"${number(", ")}+\""],
-            &phone,
-            "the phone's ceiling on the bell",
+    fn the_count_on_the_bell_stops_where_its_computer_sisters_do() {
+        let desktop = source("apps/desktop/src/surfaces/notifications.rs");
+        let desktop_ceiling = numbers(
+            &["surface.unread_notifications > ", " {\n        \"", "+\""],
+            &desktop,
+            "Desktop's ceiling on the bell",
         );
         assert_eq!(
-            ceiling[0], ceiling[1],
-            "the phone's ceiling and the text it draws past it disagree"
+            desktop_ceiling[0], desktop_ceiling[1],
+            "Desktop's ceiling and the text it draws past it disagree"
         );
-        assert_eq!(ceiling[0], f64::from(MOST_SHOWN));
+        assert_eq!(desktop_ceiling[0], f64::from(MOST_SHOWN));
+
+        let mac = source("apps/apple/Sources/SurfacesMac/MacBar.swift");
+        let mac_ceiling = numbers(
+            &["count > ", " ? \"", "+\""],
+            &mac,
+            "Mac's ceiling on the bell",
+        );
+        assert_eq!(
+            mac_ceiling[0], mac_ceiling[1],
+            "Mac's ceiling and the text it draws past it disagree"
+        );
+        assert_eq!(mac_ceiling[0], f64::from(MOST_SHOWN));
+
         assert_eq!(bell_count("latn", 0), "0");
         assert_eq!(bell_count("latn", 9), "9");
         assert_eq!(bell_count("latn", 10), "9+");
