@@ -218,7 +218,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
     val genres = remember(seen.nav, seen.language, kind) { genresOf(seen.nav, kind, seen.language) }
 
     val rail = useNavigationRail()
-    val barItems = phoneBottomBar(shell, seen, activeScreen = if (onHome) "home" else here)
+    val barItems = phoneBottomBar(shell, seen, activeScreen = "home")
 
     val pageContent: @Composable (Modifier) -> Unit = { areaModifier ->
         Box(areaModifier.nestedScroll(chipSlide)) {
@@ -352,7 +352,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                 TopBar(
                     title,
                     back = if (onHome) null else ({ shell.back() }),
-                    bell = if (isKids) null else ({ shell.go(Address.NOTIFICATIONS) }),
+                    bell = if (isKids || !onHome) null else ({ shell.go(Address.NOTIFICATIONS) }),
                     unreadCount = seen.unreadNotifications,
                     words = words,
                     downloads = openDownloads.takeIf { onHome },

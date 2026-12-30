@@ -106,7 +106,7 @@ struct Home: View {
                         server: seen.server,
                         name: title,
                         back: onHome ? nil : { shell.back() },
-                        bell: onHome && seen.active != nil ? { shell.go(Address.notifications) } : nil,
+                        bell: onHome && seen.active != nil && seen.profiles.first(where: { $0.id == seen.active })?.kids != true ? { shell.go(Address.notifications) } : nil,
                         downloads: onHome && seen.active != nil && shell.downloads != nil ? { around?.openSaved() } : nil,
                         savedCount: seen.saved.count,
                         unreadCount: seen.unreadNotifications,
@@ -261,7 +261,7 @@ struct Home: View {
 
     private func makeChips(onHome: Bool, genre: String?, kind: ScreenName?, route: RouteTarget?) -> [Chip] {
         let categories = Chip(word: genre ?? seen.say("nav.categories"), chosen: false, drops: true) {
-            around?.show { Categories(shell: shell, seen: seen, chosen: route?.genre, page: kind, onHome: onHome) }
+            around?.show(dims: false) { Categories(shell: shell, seen: seen, chosen: route?.genre, page: kind, onHome: onHome) }
         }
         // With no genre to offer there is no menu to open.
         let menu = seen.nav.contains { $0.screen == .genre } ? [categories] : []
@@ -338,6 +338,7 @@ struct Categories: View {
                 .padding(.vertical, 6)
             }
             .frame(width: min(PhoneTokens.genresWidth, max(180, room.size.width - 24)))
+            .frame(maxHeight: CGFloat(genres.count) * PhoneTokens.genresLine + 12)
             .background(Raised.opacity(0.96), in: RoundedRectangle(cornerRadius: Corner.card))
             .clipShape(RoundedRectangle(cornerRadius: Corner.card))
             .padding(.leading, inset)

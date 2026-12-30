@@ -199,7 +199,8 @@ private struct SheetLayer: View {
     var body: some View {
         if let sheet = place.sheet {
             ZStack {
-                Color.black.opacity(0.72)
+                Color.black.opacity(place.dims ? 0.72 : 0)
+                    .contentShape(Rectangle())
                     .ignoresSafeArea()
                     .onTapGesture { place.close() }
                     .accessibilityHidden(true)

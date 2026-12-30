@@ -35,7 +35,7 @@ import { genreAddress, isSeries, pageOfGenre, tabAddress, titleAddress, watchAdd
 import { word, number } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BACK, brandFont, CORNER_CARD, FIRST_TINT, INK,
+  ACCENT, argb, BACK, brandFont, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK,
   MUTED, PLATE, RAISED, round,
 } from './Theme';
 import {

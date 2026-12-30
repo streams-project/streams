@@ -19,7 +19,7 @@ import {
 } from './Theme';
 import { ICON_BACK, ICON_BELL, ICON_CARET_DOWN, ICON_DOWNLOAD } from './Icons';
 import {
-  BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_ICON, BELL_COUNT_END, BELL_COUNT_MIN,
+  BACK_NAME_GAP, BAR_BOX, BAR_BOX_EDGE, BAR_BOX_GAP, BAR_ICON, BELL_COUNT_END, BELL_COUNT_MIN,
   BELL_COUNT_PAD_SIDE, BELL_COUNT_PAD_TOP, BELL_COUNT_TOP, BELL_COUNT_TYPE, CHIP_CARET,
   CHIP_CARET_GAP, CHIP_EDGE, CHIP_GAP, CHIP_HIGH, CHIP_PAD, CHIP_ROW, CHIP_TYPE, HAIRLINE,
   KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE, KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, MARK,
@@ -151,6 +151,7 @@ export struct TopBar {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+          .margin({ start: LengthMetrics.vp(this.back ? BACK_NAME_GAP : 0) })
       }
 
       if (this.hasDownloads) {

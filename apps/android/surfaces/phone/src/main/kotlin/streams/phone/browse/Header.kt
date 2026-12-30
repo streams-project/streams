@@ -91,7 +91,7 @@ fun TopBar(
         }
         Text(
             name,
-            Modifier.weight(1f).then(if (bell == null && downloads == null) Modifier.padding(end = 8.dp) else Modifier),
+            Modifier.padding(start = if (back != null) 16.dp else 0.dp).weight(1f).then(if (bell == null && downloads == null) Modifier.padding(end = 8.dp) else Modifier),
             color = Color.White,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,

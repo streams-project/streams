@@ -29,6 +29,8 @@ final class Place {
     var choosing = false
     /// The last file asked for would not play.
     private(set) var didNotOpen = false
+    /// Whether the page darkens behind what lies over it.
+    private(set) var dims = true
     /// A small word at the foot of the page, said once.
     private(set) var said: String?
     private var saying: Task<Void, Never>?
@@ -53,8 +55,10 @@ final class Place {
         return true
     }
 
-    func show(@ViewBuilder _ content: () -> some SwiftUI.View) {
+    /// Lays this over the page, which darkens behind a sheet and stays as it is behind a menu.
+    func show(dims: Bool = true, @ViewBuilder _ content: () -> some SwiftUI.View) {
         let made = AnyView(content())
+        self.dims = dims
         withAnimation(.easeOut(duration: 0.28)) { sheet = made }
     }
 

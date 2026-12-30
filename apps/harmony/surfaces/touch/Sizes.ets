@@ -160,6 +160,8 @@ export const BAR_BOX: number = 48;
 export const BAR_BOX_EDGE: number = 4;
 export const BAR_ICON: number = 24;
 export const PAGE_NAME_TYPE: number = 24;
+/** The name stands 16 further in beside a back arrow (reference: 68). `browse/Header.kt:94`. */
+export const BACK_NAME_GAP: number = 16;
 /** The brand's mark inside that box. `browse/Header.kt:87`. */
 export const MARK: number = 30;
 
