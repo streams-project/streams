@@ -531,12 +531,15 @@ export struct DownloadsScreen {
   @Monitor('seen')
   reconcile(): void {
     const all = savedItems(this.seen);
-    if (all.length === 0) {
-      this.editing = false;
-      this.picked = [];
+    if (all.length === 0 || (this.openSeries !== null && this.seriesItems().length === 0)) {
       this.openSeries = null;
-    } else if (this.openSeries !== null && this.seriesItems().length === 0) {
-      this.openSeries = null;
+      this.leaveEdit();
+    } else if (this.picked.length > 0) {
+      const available = new Set<string>(all.map((item: DownloadView) => item.key));
+      this.picked = this.picked.filter((key: string) => available.has(key));
+    }
+    if (this.sheetKey !== null && this.sheetItem() === null) {
+      this.sheetKey = null;
     }
   }
 
@@ -593,7 +596,9 @@ export struct DownloadsScreen {
   }
 
   private handleBack(): void {
-    if (this.editing) {
+    if (this.sheetKey !== null) {
+      this.sheetKey = null;
+    } else if (this.editing) {
       this.leaveEdit();
     } else if (this.openSeries !== null) {
       this.openSeries = null;
@@ -713,6 +718,7 @@ export struct DownloadsScreen {
       .width('100%')
       .height('100%')
       .padding({ top: LengthMetrics.vp(this.topInset) })
+      .accessibilityLevel(this.sheetItem() === null ? 'auto' : SKIP_ALL)
 
       if (this.editing) {
         this.deleteBar()
@@ -723,6 +729,7 @@ export struct DownloadsScreen {
           pictures: this.pictures,
           bottomInset: this.bottomInset,
         })
+          .accessibilityLevel(this.sheetItem() === null ? 'auto' : SKIP_ALL)
       }
 
       if (this.sheetItem() !== null) {
@@ -985,6 +992,7 @@ export struct DownloadsScreen {
         }
       })
       .accessibilityGroup(true)
+      .accessibilitySelected(this.editing && this.isPicked(held))
       .accessibilityDescription(this.editing && this.isPicked(held) ? word(this.seen, 'say.chosen') : '')
 
       if (this.editing) {

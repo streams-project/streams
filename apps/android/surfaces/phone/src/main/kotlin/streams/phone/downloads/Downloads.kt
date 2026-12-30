@@ -98,9 +98,17 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
 
     val inside = all.filter { it.title == series }.sortedWith(compareBy({ it.episode.season }, { it.episode.episode }))
     // The last episode of a series was deleted: its page has nothing left to show.
-    LaunchedEffect(inside.isEmpty()) { if (inside.isEmpty()) series = null }
-    LaunchedEffect(all.isEmpty()) { if (all.isEmpty()) editing = false }
+    val availableKeys = all.mapTo(mutableSetOf(), DownloadView::getKey)
+    val selected = picked intersect availableKeys
     fun leaveEdit() { editing = false; picked = emptySet() }
+    LaunchedEffect(series, availableKeys) {
+        if (all.isEmpty() || (series != null && inside.isEmpty())) {
+            series = null
+            leaveEdit()
+        } else {
+            picked = picked intersect availableKeys
+        }
+    }
     fun back() = when {
         editing -> leaveEdit()
         series != null -> series = null
@@ -183,11 +191,11 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
                     val whole = open == null && held.first().hasEpisode()
                     DownloadRow(
                         held, words, isSeries = whole, edge = edge.value.toInt(),
-                        picked = if (editing) picked.containsAll(keys) else null,
+                        picked = if (editing) selected.containsAll(keys) else null,
                         mark = { asked = held.first().key },
                     ) {
                         when {
-                            editing -> picked = if (picked.containsAll(keys)) picked - keys.toSet() else picked + keys
+                            editing -> picked = if (selected.containsAll(keys)) selected - keys.toSet() else selected + keys
                             whole -> series = held.first().title
                             held.first().state == DownloadState.DOWNLOAD_STATE_DONE -> play(held.first())
                             else -> asked = held.first().key
@@ -218,9 +226,9 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (editing) {
-                val some = picked.isNotEmpty()
+                val some = selected.isNotEmpty()
                 Text(
-                    words["say.delete"].orEmpty() + if (some) " (${number(picked.size)})" else "",
+                    words["say.delete"].orEmpty() + if (some) " (${number(selected.size)})" else "",
                     Modifier
                         .padding(horizontal = edge)
                         .widthIn(max = 480.dp)
@@ -229,7 +237,7 @@ fun DownloadsScreen(shell: Shell, seen: Seen, offline: Boolean = false, onBack: 
                         .clip(RoundedCornerShape(Corner.BUTTON.dp))
                         .background(if (some) Color.White else Raised)
                         .clickable(enabled = some) {
-                            all.filter { it.key in picked }.forEach { item ->
+                            all.filter { it.key in selected }.forEach { item ->
                                 shell.act(ActionDownload(DownloadOp.DOWNLOAD_OP_REMOVE, item.title, item.takeIf(DownloadView::hasEpisode)?.episode))
                             }
                             leaveEdit()
