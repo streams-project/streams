@@ -413,7 +413,8 @@ fun EditProfile(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            // Reference 161811: the face ends at 210.3 and the field starts at 233.5.
+            Spacer(Modifier.height(24.dp))
 
             // Centered 301 x 56 dp name field (capture 161811).
             Column(
