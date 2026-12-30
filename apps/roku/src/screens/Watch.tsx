@@ -19,7 +19,7 @@ import type { Attempt, DriverCommand, Rating, Track } from "../contract";
 import { ICON, RATING_ICONS, icon } from "../icons";
 import type { MediaWord, Word } from "../keys";
 import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
-import { PILL, ageInkOfLabel, black, white } from "../parts";
+import { PILL, ageMarkOf, black, white } from "../parts";
 import {
   PLAYBACK_RATES,
   activeAgeCard,
@@ -744,19 +744,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           const ticketW = () => ageTicketWide(ratingLabel(), scale());
           const reasonsW = () => (reasons() !== "" ? Math.min(540, textWide(reasons(), 24) + 28) : 0);
           const boxW = () => 32 + ticketW() + (reasons() !== "" ? 18 + reasonsW() : 0);
-          const tone = (): string => {
-            const detailAge = seen().detail?.age;
-            if (detailAge !== undefined && detailAge.label === ratingLabel()) return detailAge.tone;
-            const ink = ageInkOfLabel(ratingLabel());
-            if (ink.fill === "0x00a826ff") return "green";
-            if (ink.fill === "0xf5a800ff") return "yellow";
-            if (ink.fill === "0xf05a1aff") return "orange";
-            if (ink.fill === "0xeb287fff") return "pink";
-            if (ink.fill === "0xdc1420ff") return "red";
-            if (ink.fill === "0x7f1d1dff") return "dark_red";
-            if (ink.fill === "0x0060cfff") return "blue";
-            return "grey";
-          };
+          const mark = () => ageMarkOf(ratingLabel(), seen().detail?.age);
           return (
             <group translation={[120, cardY()]}>
               <rectangle
@@ -767,7 +755,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
               />
               <AgeTicket
                 label={ratingLabel()}
-                mark={{ label: ratingLabel(), tone: tone() }}
+                mark={mark()}
                 x={16}
                 y={12}
                 scale={scale()}

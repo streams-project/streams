@@ -21,9 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import contract.v1.Account
 import contract.v1.DeviceSession
 import contract.v1.Language
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import streams.shared.Back
 import streams.shared.Join
 import streams.shared.Muted
@@ -62,13 +59,9 @@ data class SettingsRow(
     val warn: Boolean = false,
 )
 
-private val DateFormat: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
-
 private fun Map<String, String>.say(key: String) = this[key].orEmpty()
 
-fun formatSeenMs(ms: Long): String =
-    runCatching { DateFormat.format(Instant.ofEpochMilli(ms)) }.getOrDefault("")
+fun formatSeenMs(ms: Long): String = momentWords(ms)
 
 /** Builds the right-hand rows for the active settings section. */
 fun buildSettingsRows(

@@ -24,19 +24,24 @@ import {
   TITLE_NAME_LINE,
   TITLE_NAME_SIZE,
   TITLE_REACTIONS,
+  TITLE_CREDITS,
   TITLE_STORY,
   across,
   lineStart,
 } from "../numbers";
 import type { Shell } from "../ports";
 import { eligible } from "../tier";
-import { FACES, REACTION_COUNT, TitleFocus, isSeries, lineWord, linesOf, type Line } from "../title";
-import { textWide } from "../type";
+import { FACES, REACTION_COUNT, TitleFocus, creditsOf, isSeries, lineWord, linesOf, type Line } from "../title";
+import { textWide, wrappedLines } from "../type";
 import { KEY, say, sayBoth } from "../words";
 import { Episodes } from "./Episodes";
 import { MoreLike } from "./MoreLike";
 import { FactsLine } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
+
+/** A reaction's icon and the colour of an unfocused circle: none. (`Reactions.kt`, `Modifier.size(38.ref)`) */
+const REACTION_ICON = 38;
+const CLEAR = "0x00000000";
 
 /** How far apart the three reactions sit, and how big each one is. (`Reactions.kt:48-49`) */
 const REACTION_STEP = 90;
@@ -235,9 +240,29 @@ function TitleSummary(props: {
         maxLines={TITLE_STORY.lines}
         wrap={true}
         font={scaledFont("medium", false, scale())}
-        color={COLOUR.muted}
+        color={COLOUR.text}
         lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
       />
+      {/* Who is in it and who made it, under the story, as the reference's title page (`Credits.kt`). */}
+      <For each={creditsOf(props.held, seen().words, rtl())}>
+        {(line: string, index: () => number) => (
+          <label
+            text={line}
+            translation={[
+              across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
+              TITLE_STORY.y +
+                wrappedLines(props.held.overview ?? "", TITLE_STORY.size, TITLE_STORY.wide, TITLE_STORY.lines) * TITLE_STORY.line +
+                TITLE_CREDITS.gap +
+                index() * TITLE_CREDITS.line,
+            ]}
+            width={TITLE_STORY.wide}
+            horizAlign={lineStart(rtl())}
+            maxLines={1}
+            font={scaledFont("small", false, scale())}
+            color={COLOUR.muted}
+          />
+        )}
+      </For>
       <Show
         when={eligible(seen().tier, props.held, blocked())}
         fallback={
@@ -294,13 +319,14 @@ function TitleSummary(props: {
                     <rectangle
                       width={REACTION_SIZE}
                       height={REACTION_SIZE}
-                      color={on() ? COLOUR.focus : COLOUR.tabHere}
+                      /* Clear until focused, as Reactions.kt and Reactions.swift draw it. */
+                      color={on() ? COLOUR.focus : CLEAR}
                       effect={<effect borderRadius={ROUND.button(REACTION_SIZE)} />}
                     />
                     <poster
-                      width={36}
-                      height={36}
-                      translation={[(REACTION_SIZE - 36) / 2, (REACTION_SIZE - 36) / 2]}
+                      width={REACTION_ICON}
+                      height={REACTION_ICON}
+                      translation={[(REACTION_SIZE - REACTION_ICON) / 2, (REACTION_SIZE - REACTION_ICON) / 2]}
                       audioGuideText={tipText()}
                       blendColor={on() ? COLOUR.background : COLOUR.text}
                       uri={icon(

@@ -381,13 +381,13 @@ final class NoticesTests: XCTestCase {
         let spot = Spot(aFeed([try aNotice("1", "Dune", kind: .reminderLive)]))
         XCTAssertEqual(
             spot.says(said),
-            "\(said["notification.reminder_live"]!)\nDune\n2026-12-01\n\(said["say.unread"]!)"
+            "\(said["notification.reminder_live"]!)\nDune\n1 December 2026\n\(said["say.unread"]!)"
         )
 
         var read = spot
         read.readTo("1")
         XCTAssertEqual(
-            read.says(said), "\(said["notification.reminder_live"]!)\nDune\n2026-12-01",
+            read.says(said), "\(said["notification.reminder_live"]!)\nDune\n1 December 2026",
             "a notice already read is still said to be unread"
         )
     }
@@ -406,7 +406,7 @@ final class NoticesTests: XCTestCase {
     /// name and the day - never a key, and never English.
     func testARunWithNoWordsYetSaysOnlyWhatTheServerSent() throws {
         let spot = Spot(aFeed([try aNotice("1", "Dune")]))
-        XCTAssertEqual(spot.says([:]), "Dune\n2026-12-01", "a screen with no words read a key out loud")
+        XCTAssertEqual(spot.says([:]), "Dune\n1 December 2026", "a screen with no words read a key out loud")
     }
 
     // MARK: - The question with two answers
@@ -476,9 +476,14 @@ final class NoticesTests: XCTestCase {
         let said = try strings()
         let coming = try XCTUnwrap(Coming(try aComingTitle()))
         let line = coming.comingWords(said)
-        XCTAssertTrue(line.contains("\u{2068}2026-12-01\u{2069}"), "the day was filled in without its isolates")
+        XCTAssertTrue(line.contains("\u{2068}1 December\u{2069}"), "the coming day was not formatted without year and isolated: \(line)")
         XCTAssertFalse(line.contains("{date}"), "the day was not filled in at all")
         XCTAssertEqual(coming.comingWords([:]), "", "a run with no words drew a bare date")
+
+        let far = try XCTUnwrap(Coming(try aComingTitle(day: "2030-12-01")))
+        XCTAssertTrue(far.comingWords(said).contains("\u{2068}1 December 2030\u{2069}"), "a date more than 11 months away adds the year")
+        XCTAssertEqual(dayWords("2026-13-45"), "", "an unreadable day draws as nothing")
+        XCTAssertEqual(comingDayWords("2026-13-45"), "", "an unreadable coming day draws as nothing")
     }
 
     /// The title is said at both stops on purpose: a reader that moved to Cancel and heard only
@@ -513,7 +518,7 @@ final class NoticesTests: XCTestCase {
         print("NoticeLine:", found)
         XCTAssertEqual(found.count, 1, "a notice is read as \(found.count) stops rather than one")
         let line = try XCTUnwrap(found.first)
-        for piece in [said["notification.coming"]!, "Dune", "2026-12-01"] {
+        for piece in [said["notification.coming"]!, "Dune", "1 December 2026"] {
             XCTAssertTrue(line.label.contains(piece), "the line does not say \(piece)")
         }
         XCTAssertEqual(line.value, said["say.unread"]!, "the line does not say it has not been read")
@@ -605,8 +610,12 @@ final class NoticesTests: XCTestCase {
             "the remote is not on the newest notice, alone"
         )
         XCTAssertTrue(
+            words(found).contains(seen.words["notifications.title"]!),
+            "the page head does not say Notifications"
+        )
+        XCTAssertFalse(
             words(found).contains(seen.words["say.notifications_unread"]!.fill("n", 1)),
-            "the page head does not say how many notices have not been read"
+            "the page head must match Android TV and Roku with no extra unread subtitle"
         )
     }
 

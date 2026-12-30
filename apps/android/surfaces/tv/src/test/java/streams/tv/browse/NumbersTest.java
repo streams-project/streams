@@ -610,9 +610,11 @@ public class NumbersTest {
         Matcher edge = Source.theOne(
                 "stroke\\(\\.white\\.opacity\\(0\\.(\\d+)\\), lineWidth: (\\d+)\\.ref\\)",
                 hero, "the hero's border in HeroCard.swift");
-        assertTrue("the Java asks for the same stroke and the same share",
-                heroJava.contains("Round.PANEL, Ink.PLATE, " + edge.group(2)
-                        + ", Ink.white(" + edge.group(1) + "))"));
+        assertTrue("the Java draws the hero plate behind the art",
+                heroJava.contains("setBackground(Round.plate(context, Round.PANEL, Ink.PLATE))"));
+        assertTrue("the Java asks for the same stroke and the same share on the foreground",
+                heroJava.contains("setForeground(Round.edged(context, Round.PANEL, Color.TRANSPARENT, "
+                        + edge.group(2) + ", Ink.white(" + edge.group(1) + ")))"));
         assertEquals("and a share in hundredths is that share of full strength",
                 Math.round(255 * 0.28f), Ink.white(28) >>> 24);
         assertEquals(255, Ink.white(100) >>> 24);

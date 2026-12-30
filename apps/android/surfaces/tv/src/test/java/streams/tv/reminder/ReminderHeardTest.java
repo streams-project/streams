@@ -135,7 +135,7 @@ public class ReminderHeardTest {
     @Test
     public void a_reader_arriving_hears_the_title_when_it_arrives_and_the_line_it_is_on() {
         show(DUNE);
-        assertEquals("Dune\nComing on ⁨2026-12-25⁩\nCancel", screen.says());
+        assertEquals("Dune\nComing on ⁨25 December⁩\nCancel", screen.says());
         assertEquals("and it is a live region, so it is said again when it changes",
                 View.ACCESSIBILITY_LIVE_REGION_POLITE, screen.getAccessibilityLiveRegion());
     }
@@ -144,7 +144,7 @@ public class ReminderHeardTest {
     public void a_reader_hears_the_other_line_when_the_remote_moves_to_it() {
         show(DUNE);
         press(KeyEvent.KEYCODE_DPAD_UP);
-        assertEquals("Dune\nComing on ⁨2026-12-25⁩\nRemind Me", screen.says());
+        assertEquals("Dune\nComing on ⁨25 December⁩\nRemind Me", screen.says());
     }
 
     /**
@@ -160,7 +160,7 @@ public class ReminderHeardTest {
         assertEquals(List.of(
                 // The screen's own live region first: on a television that paints its own focus,
                 // this is the thing that says where the remote has arrived.
-                "Dune\nComing on ⁨2026-12-25⁩\nCancel",
+                "Dune\nComing on ⁨25 December⁩\nCancel",
                 "Remind Me",
                 "Cancel"), Reading.labels(screen));
     }
@@ -239,9 +239,9 @@ public class ReminderHeardTest {
         press(KeyEvent.KEYCODE_DPAD_UP);
         press(KeyEvent.KEYCODE_DPAD_CENTER);
         assertEquals(List.of("turn movie:7 true"), asks.said);
-        assertEquals("Dune\nComing on ⁨2026-12-25⁩\nReminder Set", screen.says());
+        assertEquals("Dune\nComing on ⁨25 December⁩\nReminder Set", screen.says());
         assertEquals("and the line the remote is on says what it would do next",
-                List.of("Dune\nComing on ⁨2026-12-25⁩\nReminder Set",
+                List.of("Dune\nComing on ⁨25 December⁩\nReminder Set",
                         "Reminder Set", "Cancel"), Reading.labels(screen));
     }
 
@@ -251,7 +251,7 @@ public class ReminderHeardTest {
         press(KeyEvent.KEYCODE_DPAD_UP);
         press(KeyEvent.KEYCODE_DPAD_CENTER);
         assertEquals(List.of("turn movie:7 false"), asks.said);
-        assertEquals("Dune\nComing on ⁨2026-12-25⁩\nRemind Me", screen.says());
+        assertEquals("Dune\nComing on ⁨25 December⁩\nRemind Me", screen.says());
     }
 
     @Test
@@ -267,7 +267,7 @@ public class ReminderHeardTest {
         show(DUNE);
         press(KeyEvent.KEYCODE_DPAD_RIGHT);
         assertEquals(List.of(), asks.said);
-        assertEquals("Dune\nComing on ⁨2026-12-25⁩\nCancel", screen.says());
+        assertEquals("Dune\nComing on ⁨25 December⁩\nCancel", screen.says());
     }
 
     @Test

@@ -324,3 +324,151 @@ export const KEY = {
 export function sayBoth(first: string | null | undefined, second: string | null | undefined): string {
   return [first, second].filter((word) => word !== null && word !== undefined && word !== "").join("\n");
 }
+
+// ----------------------------------------------------------------------- Calendar days & moments
+//
+// The same rule as Android TV's `parts/Days.kt`, Apple TV's `parts/Days.swift`, and Xbox's `days.cpp`:
+// - Something still to come (coming soon, Remind Me): day and full month, no year ("14 January").
+//   Add the year only when it is strictly more than 11 months away.
+// - Everything else (notifications, devices, viewing history): day, full month, year
+//   ("29 December 2026").
+// - Plain `en` writes British order (`en-GB`: day before month). Other languages keep their own
+//   order and their own digits.
+// - A day that cannot be read is drawn as nothing, never as `2026-12-29`.
+
+export interface CalendarParts {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+}
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Parses a strict Gregorian `YYYY-MM-DD` calendar day, or returns null when unreadable. */
+export function parseDay(raw: string | undefined | null): CalendarParts | null {
+  if (raw === undefined || raw === null) return null;
+  const match = ISO_DAY.exec(raw.trim());
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function addMonths(base: CalendarParts, months: number): CalendarParts {
+  const zeroMonth = base.month - 1 + months;
+  const year = base.year + Math.floor(zeroMonth / 12);
+  const month = ((zeroMonth % 12) + 12) % 12 + 1;
+  const day = Math.min(base.day, daysInMonth(year, month));
+  return { year, month, day };
+}
+
+function compareDay(a: CalendarParts, b: CalendarParts): number {
+  if (a.year !== b.year) return a.year - b.year;
+  if (a.month !== b.month) return a.month - b.month;
+  return a.day - b.day;
+}
+
+function todayLocal(): CalendarParts {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+}
+
+function localeTag(language: string | undefined, digits: string | undefined): string {
+  const trimmed = (language ?? "").trim();
+  const base = trimmed === "" || trimmed === "en" ? "en-GB" : trimmed;
+  const ext =
+    digits === "arab" || digits === "arabext"
+      ? `ca-gregory-nu-${digits}`
+      : "ca-gregory";
+  return base.includes("-u-") ? `${base}-${ext}` : `${base}-u-${ext}`;
+}
+
+function formatWith(
+  date: Date,
+  language: string | undefined,
+  digits: string | undefined,
+  withYear: boolean,
+  utc: boolean,
+): string {
+  const options: Intl.DateTimeFormatOptions = withYear
+    ? utc
+      ? { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }
+      : { day: "numeric", month: "long", year: "numeric" }
+    : utc
+      ? { day: "numeric", month: "long", timeZone: "UTC" }
+      : { day: "numeric", month: "long" };
+  try {
+    return new Intl.DateTimeFormat(localeTag(language, digits), options).format(date);
+  } catch {
+    try {
+      return new Intl.DateTimeFormat("en-GB-u-ca-gregory", options).format(date);
+    } catch {
+      return "";
+    }
+  }
+}
+
+/** Full calendar day: "29 December 2026" in English, or nothing when unreadable. */
+export function dayWords(
+  raw: string | undefined | null,
+  language?: string,
+  digits?: string,
+): string {
+  const parsed = parseDay(raw);
+  if (parsed === null) return "";
+  return formatWith(
+    new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)),
+    language,
+    digits,
+    true,
+    true,
+  );
+}
+
+/**
+ * A day still to come (coming soon, Remind Me): day and full month with no year ("14 January"),
+ * adding the year only when strictly more than 11 months away.
+ */
+export function comingDayWords(
+  raw: string | undefined | null,
+  language?: string,
+  digits?: string,
+  today?: CalendarParts,
+): string {
+  const parsed = parseDay(raw);
+  if (parsed === null) return "";
+  const limit = addMonths(today ?? todayLocal(), 11);
+  const withYear = compareDay(parsed, limit) > 0;
+  return formatWith(
+    new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day)),
+    language,
+    digits,
+    withYear,
+    true,
+  );
+}
+
+/** An epoch millisecond timestamp as day, full month, and year ("29 December 2026"), or nothing if <= 0. */
+export function momentWords(
+  ms: number | undefined | null,
+  language?: string,
+  digits?: string,
+  utc = false,
+): string {
+  if (ms === undefined || ms === null || !Number.isFinite(ms) || ms <= 0) return "";
+  return formatWith(new Date(ms), language, digits, true, utc);
+}

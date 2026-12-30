@@ -12,7 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,13 +56,11 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
 import streams.shared.Accent
-import streams.shared.AgeTicket
 import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.Raised
 import streams.shared.ref
 import streams.shared.refType
-import streams.tv.parts.AgeLabel
 
 private const val CARD_X = 775
 private const val CARD_Y = 138
@@ -359,23 +356,6 @@ internal fun Episodes(
             ) {
                 seasons.forEachIndexed { index, season ->
                     SeasonLine(words, season, index == chosen, inList && index == line)
-                }
-            }
-        }
-        seasons.getOrNull(chosen)?.let { activeSeason ->
-            Row(
-                Modifier.offset(CARD_X.ref, 72.ref),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.ref),
-            ) {
-                Text(
-                    words["title.season.number"].orEmpty().fill("n", activeSeason.number),
-                    fontSize = 32.refType,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                ageOf(data, words)?.let {
-                    AgeTicket(it.label, it.colours, AgeLabel.TYPE.refType, unit = 1.ref)
                 }
             }
         }

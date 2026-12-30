@@ -40,6 +40,7 @@ import {
   across,
 } from "../numbers";
 import { ICON, icon } from "../icons";
+import { faceColour } from "../parts";
 import { textWide } from "../type";
 import { KEY, fill, number as formatNumber, say } from "../words";
 import { BELL_TAB, SEARCH_TAB, WHO_TAB } from "../focus";
@@ -56,7 +57,7 @@ export function tabsOf(nav: NavItem[]): NavItem[] {
 function tabWide(label: string, scale = "1"): number {
   const n = Number(scale);
   const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
-  return Math.round(textWide(label, TAB_SIZE) * factor) + TAB_INSET * 2;
+  return Math.round(textWide(label, Math.max(TAB_SIZE, 30)) * 1.06 * factor) + TAB_INSET * 2;
 }
 
 function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number; wide: number; scale?: string }) {
@@ -79,7 +80,7 @@ function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number; wi
         height={BAR_HIGH}
         horizAlign="center"
         vertAlign="center"
-        font={scaledFont("small", props.on || props.active, props.scale)}
+        font={scaledFont("medium", props.on || props.active, props.scale)}
         color={props.on ? COLOUR.background : COLOUR.text}
       />
     </group>
@@ -151,8 +152,15 @@ export function TopBar(props: {
         <rectangle
           width={FACE + FOCUS_RING * 2}
           height={FACE + FOCUS_RING * 2}
-          color={props.focus === WHO_TAB ? COLOUR.focus : COLOUR.raised}
+          color={props.focus === WHO_TAB ? COLOUR.focus : COLOUR.none}
           effect={<effect borderRadius={ROUND.compact + FOCUS_RING} />}
+        />
+        <rectangle
+          translation={[FOCUS_RING, FOCUS_RING]}
+          width={FACE}
+          height={FACE}
+          color={faceColour(props.person)}
+          effect={<effect borderRadius={ROUND.compact} />}
         />
         <Show when={props.person} keyed>
           {(person: Profile) => (
@@ -168,7 +176,7 @@ export function TopBar(props: {
                   horizAlign="center"
                   vertAlign="center"
                   font="font:SmallBoldSystemFont"
-                  color={props.focus === WHO_TAB ? COLOUR.background : COLOUR.text}
+                  color={COLOUR.text}
                 />
               }
             >

@@ -7,6 +7,8 @@ import streams.shared.fill
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -43,6 +45,7 @@ import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
 import streams.shared.Back
+import streams.shared.Muted
 import streams.shared.R
 import streams.shared.ref
 import streams.shared.refType
@@ -269,16 +272,29 @@ private fun Summary(
             }
         }
         Facts(data, words, Modifier.offset(PAGE_EDGE.ref, 244.ref))
-        Text(
-            data.overview.orEmpty(),
-            Modifier.offset(PAGE_EDGE.ref, 300.ref).width(820.ref),
-            fontSize = 28.refType,
-            lineHeight = 38.refType,
-            color = Color.White.copy(alpha = 0.85f),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            style = storyStyle(),
-        )
+        // The story, then who is in it and who made it, one under the other as the reference has them.
+        Column(Modifier.offset(PAGE_EDGE.ref, 300.ref).width(820.ref)) {
+            Text(
+                data.overview.orEmpty(),
+                fontSize = 28.refType,
+                lineHeight = 38.refType,
+                color = Color.White.copy(alpha = 0.85f),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                style = storyStyle(),
+            )
+            credits(data, words, seen.rtl).forEachIndexed { index, line ->
+                Text(
+                    line,
+                    Modifier.padding(top = (if (index == 0) CREDITS_GAP else 0).ref),
+                    fontSize = CREDITS_TYPE.refType,
+                    lineHeight = CREDITS_LINE.refType,
+                    color = Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         // The reactions sit over the menu icons: both centre on 122.
         Reactions(rating, if (part == Part.REACTIONS) reaction else -1, PAGE_EDGE + 18, 504, words)
         Menu(lines, if (part == Part.MENU) row else -1, Modifier.offset(PAGE_EDGE.ref, 581.ref), width = 570)
@@ -295,3 +311,8 @@ private fun Summary(
 internal fun remindLine(words: Map<String, String>, reminded: Boolean): Pair<String, Int> =
     words[if (reminded) "remind.set" else "remind.me"].orEmpty() to
         if (reminded) R.drawable.icon_check else R.drawable.icon_bell
+
+/** The cast and makers lines under the story: the gap above them, their type and line height. */
+internal const val CREDITS_GAP = 10
+internal const val CREDITS_TYPE = 22
+internal const val CREDITS_LINE = 30

@@ -219,7 +219,7 @@ struct Spot {
             return sayBoth(words["notifications.title"], words["notifications.empty"])
         }
         let what = sayBoth(words[noticeKey(notice.kind)], notice.tile.name)
-        let when = sayBoth(notice.date.rawValue, notice.unread ? words["say.unread"] : "")
+        let when = sayBoth(dayWords(notice.date.rawValue), notice.unread ? words["say.unread"] : "")
         return sayBoth(what, when)
     }
 

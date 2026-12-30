@@ -8,6 +8,7 @@ import {
   TitleFocus,
   cardIn,
   cardsOf,
+  creditsOf,
   linesOf,
   playWord,
 } from "../title";
@@ -268,5 +269,23 @@ describe("MoreLikeFocus", () => {
     expect(m.at).toBe(4);
     expect(m.press("ok")).toEqual({ kind: "open", title: "movie:5" });
     expect(m.press("back")).toEqual({ kind: "leave" });
+  });
+});
+
+describe("who is in it and who made it", () => {
+  const W = { "title.starring": "Starring: {names}", "title.directed_by": "Directed by: {names}", "title.created_by": "Created by: {names}" };
+
+  it("names a film's cast and directors, a series' creators", () => {
+    expect(creditsOf(film({ cast: ["Ana", "Tom"], made_by: ["Jon"] }), W, false)).toEqual([
+      "Starring: \u2068Ana, Tom\u2069",
+      "Directed by: \u2068Jon\u2069",
+    ]);
+    expect(creditsOf(series({ made_by: ["Jon"] }), W, false)).toEqual(["Created by: \u2068Jon\u2069"]);
+  });
+
+  it("joins with the Arabic comma right to left, and draws nothing without names or words", () => {
+    expect(creditsOf(film({ cast: ["A", "B"] }), W, true)).toEqual(["Starring: \u2068A\u060C B\u2069"]);
+    expect(creditsOf(film(), W, false)).toEqual([]);
+    expect(creditsOf(film({ cast: ["A"] }), {}, false)).toEqual([]);
   });
 });

@@ -105,8 +105,8 @@ int main(int argc, char **argv) {
         ok(spot.at() == 0 && spot.scrolled() == 0, "starts on index 0");
         ok(!spot.wantsMore(), "at index 0 of 5 items, read-ahead has not reached the tail");
         ok(spot.says(book) ==
-               book.at("notification.coming") + "\nFirst\n2026-11-10\n" + book.at("say.unread"),
-           "spoken line joins kind, title, day, and unread state");
+               book.at("notification.coming") + "\nFirst\n10 November 2026\n" + book.at("say.unread"),
+           "spoken line joins kind, title, formatted day, and unread state");
 
         ok(!spot.press(Word::Up), "Up at top stops");
         ok(spot.press(Word::Down) && spot.at() == 1 && spot.scrolled() == 0,
@@ -142,8 +142,13 @@ int main(int argc, char **argv) {
         spot.arrived(fresh.withRead("n3"));
         Notice custom = notice("c1", "Custom Show", false, "", "2026-11-16");
         Spot unknownSpot(Notices{{custom}, "", false});
-        ok(unknownSpot.says(book) == "Custom Show\n2026-11-16",
-           "unknown NoticeKind omits chip label and keeps title and day");
+        ok(unknownSpot.says(book) == "Custom Show\n16 November 2026",
+           "unknown NoticeKind omits chip label and keeps title and formatted day");
+
+        Notice badDay = notice("c2", "Bad Date Show", false, "", "2026-13-45");
+        Spot badDaySpot(Notices{{badDay}, "", false});
+        ok(badDay.dayWords().empty() && badDaySpot.says(book) == "Bad Date Show",
+           "an unreadable notice day is drawn and spoken as nothing, never raw");
 
         // Deleting items clamps at_ to the end safely.
         spot.arrived(Notices{{notice("only", "Only One")}, "", false});

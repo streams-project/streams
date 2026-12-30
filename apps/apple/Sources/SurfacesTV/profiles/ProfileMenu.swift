@@ -2,10 +2,22 @@ import Contract
 import Ports
 import SwiftUI
 
-private enum Pick {
+enum ProfileMenuPick: Equatable {
     case switchProfiles
     case other(Profile)
+    case settings
     case help
+}
+
+/// The lines shown in the profile menu, in order: current profile (Switch Profiles), the other
+/// profiles, Settings (for adult profiles when signed in), and Get Help (`ProfileMenu.kt:106-114`).
+func profileMenuPicks(profiles: [Profile], current: Profile?) -> [ProfileMenuPick] {
+    let others = profiles.filter { $0.id != current?.id }
+    let showSettings = !profiles.isEmpty && current?.kids != true
+    var picks: [ProfileMenuPick] = [.switchProfiles] + others.map(ProfileMenuPick.other)
+    if showSettings { picks.append(.settings) }
+    picks.append(.help)
+    return picks
 }
 
 /// The card's padding, and a line's padding before its face.
@@ -47,8 +59,9 @@ private struct Line<Lead: View>: View {
     }
 }
 
-/// The card behind the face: who is watching, the other profiles, and help. A television app has no
-/// Exit line on Apple TV: the system's own Back leaves the app, and there is no way for an app to quit.
+/// The card behind the face: who is watching, the other profiles, Settings (non-kids), and help.
+/// A television app has no Exit line on Apple TV: the system's own Back leaves the app, and there
+/// is no way for an app to quit.
 struct ProfileMenu: View {
     let shell: Shell
     let seen: Seen
@@ -58,21 +71,23 @@ struct ProfileMenu: View {
 
     /// The words of a line of the card, for what the remote is on. The words themselves are the
     /// same ones the line draws, so nothing here is written in English.
-    private func wordOf(_ pick: Pick?) -> String {
+    private func wordOf(_ pick: ProfileMenuPick?) -> String {
         switch pick {
         case .switchProfiles: return sayBoth(person?.name, seen.say("menu.switch"))
         case .other(let other): return other.name
+        case .settings: return seen.say("menu.settings")
         case .help: return seen.say("menu.help")
         case nil: return ""
         }
     }
 
     var body: some View {
-        let others = seen.profiles.filter { $0.id != person?.id }
-        let picks: [Pick] = [.switchProfiles] + others.map(Pick.other) + [.help]
+        let picks = profileMenuPicks(profiles: seen.profiles, current: person)
+        let index = min(max(at, 0), max(0, picks.count - 1))
+        let cardShape = shapeOf(Round.panel)
 
         func choose() {
-            switch picks[at] {
+            switch picks[index] {
             case .switchProfiles: shell.go(Address.profiles)
             case .other(let other):
                 if other.hasPin_p {
@@ -81,14 +96,19 @@ struct ProfileMenu: View {
                     shell.speak(other.language)
                     shell.act(.enterProfile(ActionEnterProfile(profile: other.id)))
                 }
-            case .help: shell.go(Address.help)
+            case .settings:
+                leave()
+                shell.go(Address.settings)
+            case .help:
+                leave()
+                shell.go(Address.help)
             }
         }
 
         return ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
-                ForEach(Array(picks.enumerated()), id: \.offset) { index, pick in
-                    let on = index == at
+                ForEach(Array(picks.enumerated()), id: \.offset) { idx, pick in
+                    let on = idx == index
                     switch pick {
                     case .switchProfiles:
                         Line(on: on, word: person?.name ?? "", under: seen.say("menu.switch")) { _ in
@@ -96,6 +116,8 @@ struct ProfileMenu: View {
                         }
                     case .other(let other):
                         Line(on: on, word: other.name) { _ in Face(shell.pictures, other, menuFace, seen.server) }
+                    case .settings:
+                        Line(on: on, word: seen.say("menu.settings")) { Icon("icon_gear", 38, tint: $0) }
                     case .help:
                         Line(on: on, word: seen.say("menu.help")) { Icon("icon_question", 38, tint: $0) }
                     }
@@ -103,16 +125,18 @@ struct ProfileMenu: View {
             }
             .padding(menuInset.ref)
             .frame(width: 470.ref)
-            .background(Plate, in: shapeOf(Round.panel))
+            .background(Plate, in: cardShape)
+            .overlay(cardShape.stroke(Color.white.opacity(0.14), lineWidth: 2.ref))
             .offset(x: menuX.ref, y: menuY.ref)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.black.opacity(0.55))
         // What the remote is on: a line of the card. The first line is who is watching and opens the
-        // chooser, the last is help, and the ones between are the other profiles.
-        .remote(says: wordOf(picks[safe: at])) { word in
+        // chooser, then other profiles, Settings (adult profiles), and Get Help.
+        .remote(says: wordOf(picks[safe: index])) { word in
             switch word {
-            case .up: if at > 0 { at -= 1 }
-            case .down: if at < picks.count - 1 { at += 1 }
+            case .up: if index > 0 { at = index - 1 }
+            case .down: if index < picks.count - 1 { at = index + 1 }
             case .ok: choose()
             // The card hangs from the face at the left, so Left closes it as Back does.
             case .back, .left: leave()

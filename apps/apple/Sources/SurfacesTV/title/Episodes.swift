@@ -205,14 +205,24 @@ struct Episodes: View {
                 episodes[safe: card]?.name
             )
 
+        let logoUrl = (data.images ?? []).first { $0.role == .logo }?.url
+
         return ZStack(alignment: .topLeading) {
             Back
             TitleBackdrop(pictures: shell.pictures, data: data)
                 .overlay(Back.opacity(0.78))
-            // The facts follow the name, however many lines it takes; the seasons keep their place.
+            // The facts follow the logo or name; the seasons keep their place at y 346 (`Episodes.kt`).
             VStack(alignment: .leading, spacing: 20.ref) {
-                Text(data.name).brand(56, 800).lines(56, 62).foregroundStyle(.white).lineLimit(2)
-                    .accessibilityAddTraits(.isHeader)
+                if let logoUrl {
+                    ZStack(alignment: .bottomLeading) {
+                        Logo(pictures: shell.pictures, url: logoUrl, width: 480, height: 130, says: data.name)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    .frame(width: 480.ref, height: 130.ref, alignment: .bottomLeading)
+                } else {
+                    Text(data.name.uppercased()).brand(56, 800).lines(56, 62).foregroundStyle(.white).lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Facts(data, seen.words)
             }
             .frame(width: 640.ref, alignment: .leading)

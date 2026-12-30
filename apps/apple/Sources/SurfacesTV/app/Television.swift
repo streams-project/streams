@@ -45,6 +45,8 @@ public struct Television: View {
         ZStack {
             if let target = seen.route?.target {
                 switch target {
+                case .start where seen.words.isEmpty:
+                    Reaching(shell: shell, seen: seen)
                 case .start:
                     Door(shell: shell, seen: seen, state: opening)
                 case .signIn:
@@ -73,12 +75,12 @@ public struct Television: View {
                     BrowseOrProblem(shell: shell, seen: seen)
                         .id("\(seen.active ?? "") \(seen.route?.target.rawValue ?? 0) \(seen.route?.screen.word ?? "") \(seen.route?.genre ?? "")")
                 case .wait:
-                    Color.clear
+                    Reaching(shell: shell, seen: seen)
                 default:
                     BrowseOrProblem(shell: shell, seen: seen)
                 }
             } else {
-                Color.clear
+                Reaching(shell: shell, seen: seen)
             }
         }
     }

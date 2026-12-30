@@ -48,6 +48,8 @@ struct Notice {
     bool unread = false;
 
     Notice markRead() const;
+    std::string dayWords(const std::string &language = "en",
+                         const std::string &digits = "") const;
 };
 
 // One page of the feed (`Notices.java:34-121`).
@@ -85,7 +87,7 @@ public:
     const Notice *chosen() const;
     bool wantsMore() const;
 
-    std::string says(const Words &words) const;
+    std::string says(const Words &words, const std::string &language = "en") const;
 
 private:
     std::string idAt(int index) const;

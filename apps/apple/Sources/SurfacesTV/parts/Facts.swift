@@ -26,14 +26,39 @@ private func facts(_ detail: TitleDetail, _ words: [String: String]) -> [String]
     } else if let minutes = detail.hasRuntimeMin ? detail.runtimeMin : nil, minutes > 0 {
         out.append(formatLength(words, Int(minutes)))
     }
-    if let age = detail.hasAge ? detail.age : nil {
-        let translated = words["age.\(age.label)"] ?? number(age.label)
-        out.append(translated)
-    }
     return out
 }
 
-/// The line of facts about a title, in one order on every screen: genre, year, length, age.
+/// The age mark as it is drawn: the label in the viewer's language and digits, and the colours read
+/// off the mark as sent, so a translated label never changes its colour (Facts.kt `ageOf`).
+func shownAge(_ detail: TitleDetail, _ words: [String: String]) -> AgeMark? {
+    guard detail.hasAge else { return nil }
+    let sent = detail.age
+    var shown = sent
+    shown.tone = tone(AgeInk.of(sent))
+    shown.label = words["age.\(sent.label)"] ?? number(sent.label)
+    return shown
+}
+
+private func tone(_ ink: AgeInk) -> AgeTone {
+    switch ink {
+    case .green: .green
+    case .yellow: .yellow
+    case .orange: .orange
+    case .pink: .pink
+    case .red: .red
+    case .darkRed: .darkRed
+    case .blue: .blue
+    case .grey: .grey
+    }
+}
+
+/// The age ticket's type size and the room before it, in reference pixels (AgeLabel.java TYPE, BEFORE).
+let ageType: CGFloat = 20
+let ageBefore: CGFloat = 20
+
+/// The line of facts about a title, in one order on every screen: genre, year, length, age. The age
+/// is a ticket and not a word, so it stands apart by its shape and takes no dot, as on Android TV.
 public struct Facts: View {
     public let detail: TitleDetail
     public let words: [String: String]
@@ -49,7 +74,10 @@ public struct Facts: View {
                 if index > 0 {
                     Circle().fill(Muted).frame(width: 6.ref, height: 6.ref).padding(.horizontal, 14.ref)
                 }
-                Text(word).brand(24, 700).foregroundStyle(.white)
+                Text(word).brand(24, 700).foregroundStyle(.white).lineLimit(1).fixedSize()
+            }
+            if let age = shownAge(detail, words) {
+                AgeTicket(age, size: ageType).padding(.leading, facts(detail, words).isEmpty ? 0 : ageBefore.ref)
             }
         }
     }

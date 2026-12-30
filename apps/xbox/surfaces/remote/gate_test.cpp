@@ -528,9 +528,15 @@ int main() {
         streams::gate::FeatureItem coming;
         coming.key = "movie:2001";
         coming.line_kind = "coming";
-        coming.date = "2026-11-20";
-        ok(coming.lineText(book) == "Coming on 2026-11-20",
-           "FeatureItem fills {date} for coming titles");
+        coming.date = "2027-01-14";
+        ok(coming.lineText(book, "en", "2026-12-29") == "Coming on \u2068" "14 January\u2069",
+           "FeatureItem formats coming dates without year within 11 months, isolated");
+        coming.date = "2028-01-14";
+        ok(coming.lineText(book, "en", "2026-12-29") == "Coming on \u2068" "14 January 2028\u2069",
+           "FeatureItem adds the year when a coming date is more than 11 months away");
+        coming.date = "2026-13-45";
+        ok(coming.lineText(book, "en", "2026-12-29").empty(),
+           "FeatureItem draws nothing when the coming date cannot be read");
     }
 
     std::printf("\n%d of %d held\n", checks - failures, checks);

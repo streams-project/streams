@@ -441,6 +441,13 @@ int main(int count, char **args) {
                filmDetail.more[0].has_percent && filmDetail.more[0].percent == 40,
            "TitleDetail.film.json flattens year, runtime, and more-like-this tiles into title::Detail");
 
+        const contract::TitleDetail creditedDoc = contract::TitleDetail::read(contract::Json::parse(
+            R"json({"title":"tv:7","name":"A Series","cast":["Ana","Tom"],"made_by":["Jon"]})json"));
+        const streams::title::Detail credited = streams::reading::detailOf(creditedDoc);
+        ok(credited.cast == std::vector<std::string>{"Ana", "Tom"} &&
+               credited.made_by == std::vector<std::string>{"Jon"} && filmDetail.cast.empty(),
+           "TitleDetail cast and made_by flatten in order, and an answer without them gives none");
+
         const contract::Season seasonDoc = contract::Season::read(
                 contract::Json::parse(slurp(folder + "Season.basic.json")));
         const auto eps = streams::reading::episodesOf(seasonDoc);

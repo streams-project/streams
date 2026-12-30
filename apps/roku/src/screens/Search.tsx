@@ -212,7 +212,8 @@ export function Search(props: { shell: Shell }) {
       words: seen().words,
       rtl: seen().rtl,
       hasWho: seen().profiles.length > 0,
-      hasBell: seen().profiles.length > 0,
+      // No bell on Search, as Android TV (`Search.kt` TopBar) and Apple TV (`bell: false`) draw it.
+      hasBell: false,
       ...(person()?.name !== undefined ? { personName: person()!.name } : {}),
     };
   }
@@ -434,8 +435,7 @@ export function Search(props: { shell: Shell }) {
         person={person()}
         server={seen().server}
         words={seen().words}
-        showBell={seen().profiles.length > 0}
-        unread={seen().unreadNotifications}
+        showBell={false}
         rtl={rtl()}
       />
       {/* Left column: 7-across keyboard + up to 6 genre shortcuts below. */}

@@ -71,10 +71,16 @@ $cxx $flags -I"$out" apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/rem
 "$out/title"
 
 echo
+echo "== calendar days: full dates, coming-soon 11-month rule, locales and invalid inputs"
+$cxx $flags apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/days_test.cpp \
+    -o "$out/days"
+"$out/days"
+
+echo
 echo "== the profile gate, the pencil, the lock panel, and the profile editor and adder"
 $cxx $flags apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/keys.cpp \
-    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/gate.cpp \
-    apps/xbox/surfaces/remote/gate_test.cpp -o "$out/gate"
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/gate_test.cpp -o "$out/gate"
 "$out/gate"
 
 echo
@@ -87,16 +93,16 @@ $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
 echo
 echo "== settings: the seven sections, subtitle preview, language grid, and confirm prompts"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
-    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/settings.cpp \
-    apps/xbox/surfaces/remote/settings_test.cpp \
+    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/days.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/settings_test.cpp \
     -o "$out/settings"
 "$out/settings" strings/en.json
 
 echo
 echo "== notifications: one column, focus kept by notice id, scroll, read-ahead, and speech"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
-    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/settings.cpp \
-    apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/days.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/notifications.cpp \
     apps/xbox/surfaces/remote/notifications_test.cpp -o "$out/notifications"
 "$out/notifications" strings/en.json
 
@@ -104,7 +110,7 @@ echo
 echo "== search: seven-across letter grid, Hangul composition, suggestions, genres, and results"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
     apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/place.cpp \
-    apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
     apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/search_test.cpp \
     -o "$out/search"
 "$out/search" strings/en.json
@@ -132,6 +138,7 @@ echo
 echo "== reading the contract into a page, held against the contract's own $wire fixtures"
 $cxx $flags -I "$contract" apps/xbox/surfaces/remote/remote.cpp \
     apps/xbox/surfaces/remote/keys.cpp apps/xbox/surfaces/remote/place.cpp \
+    apps/xbox/surfaces/remote/days.cpp \
     apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
     apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/notifications.cpp \
     apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/title.cpp \
@@ -154,4 +161,4 @@ $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/sm
 "$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
-echo "all fifteen held. No test here touches an Xbox, WinRT, a screen or a controller."
+echo "all sixteen held. No test here touches an Xbox, WinRT, a screen or a controller."

@@ -396,8 +396,8 @@ constexpr int NEXT_NAME_UNDER_CARD = 944;
 constexpr int NEXT_TOP_UNDER_CARD = 998;
 constexpr int NEXT_ROW_SHARE = 50;
 // Continue Watching progress track uses the brand accent role (`brand.json` colors.accent), never
-// the signed-out join colour (`Ink::JOIN`).
-constexpr int PROGRESS_HIGH = 8;
+// the signed-out join colour (`Ink::JOIN`). Height matches `Cards.java:125` and Roku `numbers.ts`.
+constexpr int PROGRESS_HIGH = 6;
 constexpr int PROGRESS_TRACK_SHARE = 30;
 constexpr std::uint32_t PROGRESS_COLOR = Ink::ACCENT;
 constexpr int SLIDE_MS = 240;
@@ -425,8 +425,20 @@ constexpr int LOGO_Y = 26;
 constexpr int LOGO_HIGH = 200;
 constexpr int FACTS_Y = 244;
 constexpr int STORY_Y = 300;
+constexpr int STORY_WIDE = 820;
+constexpr int STORY_TYPE = 28;
+constexpr int STORY_LINE = 38;
+constexpr int STORY_LINES = 3;
+// The cast and makers lines under the story: the gap above them, their type and line height.
+// `TitlePage.kt` CREDITS_*.
+constexpr int CREDITS_GAP = 10;
+constexpr int CREDITS_TYPE = 22;
+constexpr int CREDITS_LINE = 30;
+constexpr int REACTIONS_X = Corner::PAGE_EDGE + 18;
+constexpr int REACTIONS_Y = 504;
 constexpr int REACTION_SIZE = 64;
 constexpr int REACTION_STEP = 90;
+constexpr int MENU_Y = 581;
 constexpr int MENU_WIDE = 570;
 constexpr int MENU_HIGH = 63;
 
@@ -508,6 +520,63 @@ constexpr int EDGE = 3;
 
 } // namespace Door
 
+// Settings and Get Help layout shared across all four television surfaces (`Settings.kt`,
+// `Settings.swift`, `GetHelp.kt`, `GetHelp.swift`, Roku `SETTINGS_LAYOUT` / `HELP_LAYOUT`):
+// boxless right panes directly on `Ink::BACK`, white capsule pill focus.
+namespace Settings {
+
+constexpr int HEADING_Y = 60;
+constexpr int INTRO_Y = 126;
+constexpr int FIRST_LINE = 262;
+constexpr int MENU_WORDS = 36;
+constexpr int RAIL_X = Corner::SUB_EDGE - MENU_WORDS;
+constexpr int RAIL_WIDE = 480;
+constexpr int RAIL_ROW_HIGH = 63;
+constexpr int RAIL_STEP = 69;
+constexpr int PANE_X = 700;
+constexpr int PANE_WIDE = 1080;
+constexpr int ROW_HIGH = 68;
+constexpr int ROW_STEP = 78;
+constexpr int ROW_INSET_X = 32;
+
+} // namespace Settings
+
+namespace Help {
+
+constexpr int HEADING_Y = 60;
+constexpr int RAIL_X = Corner::SUB_EDGE - Settings::MENU_WORDS;
+constexpr int RAIL_Y = 136;
+constexpr int RAIL_WIDE = 560;
+constexpr int RAIL_ROW_HIGH = 63;
+constexpr int RAIL_STEP = 69;
+constexpr int RAIL_ICON_X = 33;
+constexpr int RAIL_WORDS_X = 90;
+constexpr int PANE_X = 720;
+constexpr int PANE_Y = 136;
+constexpr int PANE_WIDE = 1040;
+constexpr int FACT_HEAD_TO_VALUE = 48;
+constexpr int FACT_STEP = 118;
+
+} // namespace Help
+
+// Full-width notification cards (`NoticesView.java`, `Notices.swift`, Roku `NOTIFICATIONS_LAYOUT`):
+// heading only (no unread-count subtitle), rounded 1660x261 cards with full-card 3 px white focus.
+namespace Notifications {
+
+constexpr int HEADING_Y = 74;
+constexpr int FIRST_Y = 203;
+constexpr int CARD_X = Corner::SUB_EDGE;
+constexpr int CARD_WIDE = Ref::W - 2 * Corner::SUB_EDGE;
+constexpr int STILL_WIDE = 459;
+constexpr int STILL_HIGH = 261;
+constexpr int GAP = 25;
+constexpr int STEP = STILL_HIGH + GAP;
+constexpr int WORDS_AT = STILL_WIDE + GAP;
+constexpr int WORDS_WIDE = CARD_WIDE - WORDS_AT - GAP;
+constexpr int EDGE = 3;
+
+} // namespace Notifications
+
 // Maturity rating ticket tones (`AgeInk.kt` / Roku `AGE_INK`). Each pair meets >= 4.5:1 contrast.
 namespace AgeInk {
 
@@ -532,6 +601,7 @@ constexpr int TICKET_BEFORE = 20;
 constexpr int TICKET_HIGH = 34;
 constexpr int TICKET_MIN_WIDE = 48;
 constexpr int TICKET_BESIDE = 17;
+constexpr float TICKET_NOTCH = 5.6f; // 0.28 * TICKET_TYPE (`TicketPlate.kt:97`)
 constexpr int TICKET_CORNER = 2;
 constexpr int TICKET_RIM_SHARE = 55;
 

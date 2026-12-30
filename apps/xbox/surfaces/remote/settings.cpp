@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <ctime>
+
+#include "days.h"
 
 namespace streams::settings {
 namespace {
@@ -62,22 +63,9 @@ const char *sectionKey(Section section) {
     return "settings.playback";
 }
 
-std::string formatSeenMs(std::int64_t ms, bool utc) {
-    if (ms <= 0) {
-        return std::string();
-    }
-    const std::time_t seconds = static_cast<std::time_t>(ms / 1000);
-    std::tm tm_val{};
-    const std::tm *converted = utc ? std::gmtime(&seconds) : std::localtime(&seconds);
-    if (converted == nullptr) {
-        return std::string();
-    }
-    tm_val = *converted;
-    char buffer[32];
-    if (std::strftime(buffer, sizeof buffer, "%Y-%m-%d %H:%M", &tm_val) == 0) {
-        return std::string();
-    }
-    return std::string(buffer);
+std::string formatSeenMs(std::int64_t ms, bool utc, const std::string &language,
+                         const std::string &digits) {
+    return streams::days::momentWords(ms, utc, language, digits);
 }
 
 SubtitlePreviewSpec subtitlePreviewOf(const std::string &size, const std::string &color,
@@ -191,12 +179,15 @@ std::vector<Row> buildRows(Section section, const Words &words, const Preference
         case Section::Devices: {
             std::vector<Row> out;
             out.reserve(devices.size() + 1);
+            const std::string effective_ui = ui_language.empty() ? std::string("en") : ui_language;
+            const std::string digits = lookup(words, "language.digits");
             for (const Device &device : devices) {
                 const std::string tag =
                     device.current ? (" \xC2\xB7 " + lookup(words, "settings.device_current"))
                                    : std::string();
                 const std::string label = device.name + " (" + device.device_class + ")" + tag;
-                const std::string seen_text = formatSeenMs(device.last_seen_ms, utc_dates);
+                const std::string seen_text =
+                    formatSeenMs(device.last_seen_ms, utc_dates, effective_ui, digits);
                 const Action act = device.current ? Action::None : Action::AskRemoveDevice;
                 out.push_back({label, seen_text, act, device.id, device.name, false});
             }

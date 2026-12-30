@@ -314,8 +314,8 @@ int main(int argc, char **argv) {
     // --------------------------------------------------------- Devices, Account, and About
     {
         ok(streams::settings::formatSeenMs(0, true).empty(), "zero timestamp formats empty");
-        ok(streams::settings::formatSeenMs(1793836800000LL, true) == "2026-11-05 00:00",
-           "positive epoch ms formats as yyyy-MM-dd HH:mm");
+        ok(streams::settings::formatSeenMs(1793836800000LL, true) == "5 November 2026",
+           "positive epoch ms formats as day, full month, and year");
 
         Settings settings("en");
         std::vector<Device> devs;
@@ -332,8 +332,8 @@ int main(int argc, char **argv) {
         ok(devRows.size() == 11 &&
                devRows[0].label == "Living room (tv) \xC2\xB7 " + book.at("settings.device_current") &&
                devRows[0].action == Action::None &&
-               devRows[0].value == "2026-11-05 00:00",
-           "current device shows middle-dot tag, timestamp, and no remove action");
+               devRows[0].value == "5 November 2026",
+           "current device shows middle-dot tag, formatted date, and no remove action");
         ok(press(settings, "RO", book) == Settings::Did::Nothing,
            "OK on the current device does nothing");
         ok(press(settings, "D", book) == Settings::Did::Moved &&

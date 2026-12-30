@@ -3,6 +3,7 @@ package streams.tv
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.NativeKeyEvent
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyPress
@@ -222,5 +223,24 @@ class TitleKeysTest {
         assertEquals("nothing arrived: the first card, not -1", 0, cardIn(0 + 1, 0))
         assertEquals("a shorter list landed under the card", 3, cardIn(6, 4))
         assertEquals("a card the list has is left where it is", 2, cardIn(2, 4))
+    }
+
+    /**
+     * The TV reference (`05-episodes-screen-1920x1080.jpg`), Apple TV, Roku, and Xbox start the
+     * episode column directly at the first card with no duplicate "Season 1 [age]" header above it.
+     */
+    @Test
+    fun `episodes draws Season 1 only in the season column and not as a header above the cards`() {
+        val shell = episodesPage(series(listOf(1, 2)))
+        shell.answer(200, answer(1, 3))
+        compose.waitForIdle()
+
+        val seasonOneNodes = compose.onAllNodes(hasText("Season \u20681\u2069", substring = true), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        assertEquals(
+            "Season 1 appears once (the season column), never duplicated above the episode cards",
+            1,
+            seasonOneNodes.size,
+        )
     }
 }

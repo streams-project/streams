@@ -23,9 +23,9 @@ import {
   across,
   lineStart,
 } from "../numbers";
-import { black, white } from "../parts";
+import { SETTINGS_LAYOUT, black, white } from "../parts";
 import type { Shell } from "../ports";
-import { KEY, say } from "../words";
+import { KEY, momentWords, say } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont, screenRemote } from "./remote";
@@ -49,10 +49,6 @@ type ConfirmKind =
 const SUB_SIZES = ["small", "medium", "large"] as const;
 const SUB_COLORS = ["white", "yellow"] as const;
 const SUB_BGS = ["none", "black"] as const;
-
-const RAIL_WIDE = 440;
-const PANEL_START = SUB_EDGE + RAIL_WIDE + 64;
-const PANEL_WIDE = SCREEN_WIDE - PANEL_START - SUB_EDGE;
 
 const DEFAULT_SETTINGS: ProfileSettings = {
   autoplay_next: true,
@@ -335,16 +331,20 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       case "devices": {
         const rows: RightRow[] = devices()
           .slice(0, 6)
-          .map((dev) => ({
-            id: `dev-${dev.id}`,
-            label: dev.name,
-            value: dev.current ? say(w, KEY.settingsDeviceCurrent) : say(w, KEY.settingsDeviceRemove),
-            onActivate: () => {
-              if (dev.current) return;
-              setConfirmPick(1);
-              setConfirming({ kind: "remove_device", id: dev.id, name: dev.name });
-            },
-          }));
+          .map((dev) => {
+            const tag = dev.current ? ` · ${say(w, KEY.settingsDeviceCurrent)}` : "";
+            const seenText = momentWords(dev.last_seen_ms, seen().language, w[KEY.digits]);
+            return {
+              id: `dev-${dev.id}`,
+              label: `${dev.name} (${dev.class})${tag}`,
+              value: seenText,
+              onActivate: () => {
+                if (dev.current) return;
+                setConfirmPick(1);
+                setConfirming({ kind: "remove_device", id: dev.id, name: dev.name });
+              },
+            };
+          });
         if (devices().some((d) => !d.current)) {
           rows.push({
             id: "sign_out_others",
@@ -549,10 +549,10 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
 
-      {/* Page head (`SUB_EDGE = 130`, `android-tv.md`) */}
+      {/* Page head (`PageHead.kt` / `Settings.kt`: x 130, title y 60, intro y 126) */}
       <label
         text={say(words(), KEY.settingsTitle)}
-        translation={[SUB_EDGE, 74]}
+        translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
         width={SCREEN_WIDE - SUB_EDGE * 2}
         horizAlign={lineStart(rtl())}
         font={scaledFont("large", true, scale())}
@@ -561,7 +561,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       <Show when={say(words(), KEY.settingsIntro) !== ""}>
         <label
           text={say(words(), KEY.settingsIntro)}
-          translation={[SUB_EDGE, 140]}
+          translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
           width={SCREEN_WIDE - SUB_EDGE * 2}
           horizAlign={lineStart(rtl())}
           font={scaledFont("small", false, scale())}
@@ -569,29 +569,31 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         />
       </Show>
 
-      {/* Left 7-section rail */}
-      <group translation={[across(SUB_EDGE, RAIL_WIDE, rtl()), 214]}>
+      {/* Left 7-section rail (`Menu.kt`: x = SUB_EDGE - 36, y = 262, width = 480, height = 63, step = 69) */}
+      <group translation={[across(SETTINGS_LAYOUT.railX, SETTINGS_LAYOUT.railWide, rtl()), SETTINGS_LAYOUT.firstLine]}>
         <For each={sections()}>
           {(sec: SectionId, idx: () => number) => {
             const active = () => idx() === Math.min(secAt(), sections().length - 1);
             const focused = () => active() && !inPanel();
             return (
-              <group translation={[0, idx() * 82]}>
-                <rectangle
-                  width={RAIL_WIDE}
-                  height={70}
-                  color={focused() ? COLOUR.focus : active() ? COLOUR.tabHere : COLOUR.none}
-                  effect={<effect borderRadius={ROUND.button(70)} />}
-                />
+              <group translation={[0, idx() * SETTINGS_LAYOUT.railStep]}>
+                <Show when={focused() || active()}>
+                  <rectangle
+                    width={SETTINGS_LAYOUT.railWide}
+                    height={SETTINGS_LAYOUT.railRowHigh}
+                    color={focused() ? COLOUR.focus : white(14)}
+                    effect={<effect borderRadius={ROUND.button(SETTINGS_LAYOUT.railRowHigh)} />}
+                  />
+                </Show>
                 <label
                   text={sectionLabel(sec)}
-                  translation={[32, 0]}
-                  width={RAIL_WIDE - 64}
-                  height={70}
+                  translation={[SETTINGS_LAYOUT.railWordsX, 0]}
+                  width={SETTINGS_LAYOUT.railWide - SETTINGS_LAYOUT.railWordsX * 2}
+                  height={SETTINGS_LAYOUT.railRowHigh}
                   horizAlign={lineStart(rtl())}
                   vertAlign="center"
                   maxLines={1}
-                  font={scaledFont("medium", focused() || active(), scale())}
+                  font={scaledFont("medium", focused(), scale())}
                   color={focused() ? COLOUR.background : COLOUR.text}
                 />
               </group>
@@ -600,102 +602,91 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         </For>
       </group>
 
-      {/* Right section detail panel */}
-      <group translation={[across(PANEL_START, PANEL_WIDE, rtl()), 214]}>
-        <rectangle
-          width={PANEL_WIDE}
-          height={730}
-          color={COLOUR.surface}
-          effect={<effect borderRadius={ROUND.panel} />}
-        />
-        <label
-          text={sectionLabel(currentSection())}
-          translation={[44, 40]}
-          width={PANEL_WIDE - 88}
-          horizAlign={lineStart(rtl())}
-          font={scaledFont("medium", true, scale())}
-          color={COLOUR.text}
-        />
-
-        {/* Account identity header */}
+      {/* Right section rows — directly on the page background, no outer box or per-row boxes (`Settings.kt`, `Settings.swift`). */}
+      <group translation={[across(SETTINGS_LAYOUT.paneX, SETTINGS_LAYOUT.paneWide, rtl()), SETTINGS_LAYOUT.firstLine]}>
+        {/* Account identity lines */}
         <Show when={currentSection() === "account"}>
-          <group translation={[44, 108]}>
+          <group translation={[SETTINGS_LAYOUT.rowInsetX, 0]}>
             <Show when={account()?.email}>
               <label
                 text={`${say(words(), KEY.settingsAccountEmail)}: ${account()!.email}`}
-                width={PANEL_WIDE - 88}
+                width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
                 horizAlign={lineStart(rtl())}
-                font={scaledFont("small", false, scale())}
+                font={scaledFont("medium", false, scale())}
                 color={COLOUR.muted}
               />
             </Show>
             <Show when={fullName() !== ""}>
               <label
                 text={`${say(words(), KEY.settingsAccountName)}: ${fullName()}`}
-                translation={[0, 46]}
-                width={PANEL_WIDE - 88}
+                translation={[0, 48]}
+                width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
                 horizAlign={lineStart(rtl())}
-                font={scaledFont("small", false, scale())}
+                font={scaledFont("medium", false, scale())}
                 color={COLOUR.muted}
               />
             </Show>
           </group>
         </Show>
 
-        {/* About info rows */}
+        {/* About info lines */}
         <Show when={currentSection() === "about"}>
-          <group translation={[44, 118]}>
+          <group translation={[SETTINGS_LAYOUT.rowInsetX, 0]}>
             <label
               text={`${seen().brand}  ·  ${say(words(), KEY.helpAppVersion)}: 1.0`}
-              width={PANEL_WIDE - 88}
+              width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
               horizAlign={lineStart(rtl())}
               font={scaledFont("medium", false, scale())}
               color={COLOUR.text}
             />
             <label
               text={`${say(words(), KEY.helpServer)}: ${seen().server}`}
-              translation={[0, 62]}
-              width={PANEL_WIDE - 88}
+              translation={[0, 56]}
+              width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
               horizAlign={lineStart(rtl())}
-              font={scaledFont("small", false, scale())}
+              font={scaledFont("medium", false, scale())}
               color={COLOUR.muted}
             />
             <label
               text={`${say(words(), KEY.helpLanguage)}: ${seen().language || "en"}`}
-              translation={[0, 112]}
-              width={PANEL_WIDE - 88}
+              translation={[0, 108]}
+              width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
               horizAlign={lineStart(rtl())}
-              font={scaledFont("small", false, scale())}
+              font={scaledFont("medium", false, scale())}
               color={COLOUR.muted}
             />
           </group>
         </Show>
 
         {/* Interactive rows for current section */}
-        <group translation={[44, currentSection() === "account" ? 220 : 114]}>
+        <group translation={[0, currentSection() === "account" ? 116 : currentSection() === "about" ? 176 : 0]}>
           <For each={rightRows()}>
             {(row: RightRow, idx: () => number) => {
               const focused = () => inPanel() && idx() === Math.min(rowAt(), rightRows().length - 1);
-              const rowW = PANEL_WIDE - 88;
-              const back = () => {
-                if (focused()) return row.destructive ? COLOUR.join : COLOUR.focus;
-                return COLOUR.raised;
-              };
+              const rowW = SETTINGS_LAYOUT.paneWide;
+              const rowH = SETTINGS_LAYOUT.rowHigh;
+              const inset = SETTINGS_LAYOUT.rowInsetX;
+              const valW = SETTINGS_LAYOUT.valueWide;
+              const labelW = row.value !== undefined ? rowW - inset * 2 - valW - 24 : rowW - inset * 2;
               const ink = () =>
                 focused() ? (row.destructive ? COLOUR.text : COLOUR.background) : COLOUR.text;
+              const valueInk = () =>
+                row.destructive ? COLOUR.join : focused() ? COLOUR.background : COLOUR.muted;
               return (
-                <group translation={[0, idx() * 86]}>
-                  <rectangle
-                    width={rowW}
-                    height={72}
-                    color={back()}
-                    effect={<effect borderRadius={ROUND.field} />}
-                  />
+                <group translation={[0, idx() * SETTINGS_LAYOUT.rowStep]}>
+                  <Show when={focused()}>
+                    <rectangle
+                      width={rowW}
+                      height={rowH}
+                      color={row.destructive ? COLOUR.join : COLOUR.focus}
+                      effect={<effect borderRadius={ROUND.button(rowH)} />}
+                    />
+                  </Show>
                   <label
                     text={row.label}
-                    translation={[across(28, row.value ? rowW - 320 : rowW - 56, rtl(), rowW), 0]}
-                    width={row.value ? rowW - 320 : rowW - 56}
-                    height={72}
+                    translation={[across(inset, labelW, rtl(), rowW), 0]}
+                    width={labelW}
+                    height={rowH}
                     horizAlign={lineStart(rtl())}
                     vertAlign="center"
                     maxLines={1}
@@ -705,14 +696,14 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
                   <Show when={row.value !== undefined}>
                     <label
                       text={row.value!}
-                      translation={[across(rowW - 268, 240, rtl(), rowW), 0]}
-                      width={240}
-                      height={72}
+                      translation={[across(rowW - inset - valW, valW, rtl(), rowW), 0]}
+                      width={valW}
+                      height={rowH}
                       horizAlign={rtl() ? "left" : "right"}
                       vertAlign="center"
                       maxLines={1}
-                      font={scaledFont("small", true, scale())}
-                      color={focused() ? COLOUR.background : COLOUR.muted}
+                      font={scaledFont("medium", focused(), scale())}
+                      color={valueInk()}
                     />
                   </Show>
                 </group>
@@ -721,16 +712,16 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
           </For>
         </group>
 
-        {/* Live Subtitle style preview box (`Settings.kt`) */}
+        {/* Live Subtitle style preview box (`SettingsRows.kt` / `SettingsRows.swift`) */}
         <Show when={currentSection() === "subtitles"}>
-          <group translation={[44, 412]}>
+          <group translation={[16, 262]}>
             <rectangle
-              width={PANEL_WIDE - 88}
-              height={180}
-              color="0x1c2434ff"
-              effect={<effect borderRadius={ROUND.card} />}
+              width={1040}
+              height={140}
+              color={COLOUR.raised}
+              effect={<effect borderRadius={ROUND.field} />}
             />
-            <group translation={[Math.round((PANEL_WIDE - 88 - 660) / 2), 96]}>
+            <group translation={[Math.round((1040 - 660) / 2), 40]}>
               <rectangle
                 width={660}
                 height={60}
@@ -755,8 +746,8 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
           {(msg: string) => (
             <label
               text={msg}
-              translation={[44, 646]}
-              width={PANEL_WIDE - 88}
+              translation={[SETTINGS_LAYOUT.rowInsetX, 620]}
+              width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
               horizAlign={lineStart(rtl())}
               font={scaledFont("small", true, scale())}
               color={COLOUR.accent}

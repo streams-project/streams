@@ -16,18 +16,10 @@ import {
 import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import { COLOUR, ROUND, SCREEN_HIGH, SCREEN_WIDE, across, lineStart } from "../numbers";
-import { black, white } from "../parts";
+import { black, faceColour, white } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, say, sayBoth } from "../words";
 import { scaledFont, screenRemote } from "./remote";
-
-const AVATAR_SWATCHES = [
-  "0x5f28ebff",
-  "0x2b6cb0ff",
-  "0x2f855aff",
-  "0xb7791fff",
-  "0x9b2c2cff",
-] as const;
 
 function AvatarBox(props: {
   person: Profile | null;
@@ -203,8 +195,8 @@ export function ProfileMenu(props: {
                 rtl(),
                 innerWide,
               );
-              const swatch =
-                AVATAR_SWATCHES[index() % AVATAR_SWATCHES.length] ?? COLOUR.accent;
+              const targetPerson = pick.kind === "other" ? pick.person : props.person;
+              const swatch = faceColour(targetPerson);
 
               return (
                 <group translation={[0, index() * PROFILE_MENU_LAYOUT.lineHigh]}>

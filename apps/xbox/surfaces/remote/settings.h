@@ -140,8 +140,10 @@ struct SubtitlePreviewSpec {
     std::uint32_t background_argb = 0x00000000u;
 };
 
-// Formats a device last-seen millisecond timestamp as `yyyy-MM-dd HH:mm`, or empty when `ms <= 0`.
-std::string formatSeenMs(std::int64_t ms, bool utc = false);
+// Formats a device last-seen millisecond timestamp as day, full month, and year ("29 December 2026"),
+// or empty when `ms <= 0`.
+std::string formatSeenMs(std::int64_t ms, bool utc = false, const std::string &language = "en",
+                         const std::string &digits = "");
 
 // Computes the preview typography and colours for the chosen subtitle style (`SettingsRows.kt:214-221`).
 SubtitlePreviewSpec subtitlePreviewOf(const std::string &size, const std::string &color,

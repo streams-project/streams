@@ -1,6 +1,11 @@
 package streams.tv.views;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -151,6 +156,31 @@ public class RefLayout extends ViewGroup {
                     specOf(spot.refH, height - Ref.px(spot.refY, density), density));
         }
         setMeasuredDimension(width, height);
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        // Hardware RenderNode clips children when `clipToOutline` is set; software canvases (such
+        // as Robolectric captures) ignore `clipToOutline`, so clip to the view's own rounded
+        // outline here when drawing in software.
+        if (!canvas.isHardwareAccelerated() && getClipToOutline() && getWidth() > 0 && getHeight() > 0) {
+            Outline outline = new Outline();
+            if (getOutlineProvider() != null) {
+                getOutlineProvider().getOutline(this, outline);
+            }
+            float radius = outline.getRadius();
+            Rect rect = new Rect();
+            if (outline.getRect(rect) && radius > 0f) {
+                Path clip = new Path();
+                clip.addRoundRect(new RectF(rect), radius, radius, Path.Direction.CW);
+                int saved = canvas.save();
+                canvas.clipPath(clip);
+                super.dispatchDraw(canvas);
+                canvas.restoreToCount(saved);
+                return;
+            }
+        }
+        super.dispatchDraw(canvas);
     }
 
     @Override

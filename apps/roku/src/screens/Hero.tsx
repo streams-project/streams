@@ -174,7 +174,7 @@ export function Hero(props: {
         maxLines={STORY_LINES}
         wrap={true}
         font={scaledFont("medium", false, scale())}
-        color={COLOUR.muted}
+        color={COLOUR.text}
         lineSpacing={STORY_LINE - STORY_SIZE}
       />
       <Show

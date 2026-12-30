@@ -171,9 +171,9 @@ public class NoticesHeardTest {
     @Test
     public void a_reader_is_handed_the_notice_the_remote_is_on() {
         show(feed());
-        assertEquals("Coming Soon\nDune\n2026-12-01\nNot read yet", screen.says());
+        assertEquals("Coming Soon\nDune\n1 December 2026\nNot read yet", screen.says());
         press(KeyEvent.KEYCODE_DPAD_DOWN);
-        assertEquals("New Season\nStranger Things\n2026-11-30", screen.says());
+        assertEquals("New Season\nStranger Things\n30 November 2026", screen.says());
     }
 
     /**
@@ -189,11 +189,11 @@ public class NoticesHeardTest {
         assertEquals(List.of(
                 // The screen's own live region first: on a television that paints its own focus,
                 // this is the thing that says where the remote has arrived.
-                "Coming Soon\nDune\n2026-12-01\nNot read yet",
+                "Coming Soon\nDune\n1 December 2026\nNot read yet",
                 "Notifications",
-                "Coming Soon\nDune\n2026-12-01",
-                "New Season\nStranger Things\n2026-11-30",
-                "Now Available\nHeat\n2026-11-29"), Reading.labels(screen));
+                "Coming Soon\nDune\n1 December 2026",
+                "New Season\nStranger Things\n30 November 2026",
+                "Now Available\nHeat\n29 November 2026"), Reading.labels(screen));
     }
 
     @Test
@@ -290,7 +290,7 @@ public class NoticesHeardTest {
         show(feed());
         press(KeyEvent.KEYCODE_DPAD_RIGHT);
         assertEquals(List.of(), asks.said);
-        assertEquals("Coming Soon\nDune\n2026-12-01\nNot read yet", screen.says());
+        assertEquals("Coming Soon\nDune\n1 December 2026\nNot read yet", screen.says());
     }
 
     /**
@@ -306,7 +306,7 @@ public class NoticesHeardTest {
         assertEquals(List.of("read n1", "chose n1"), asks.said);
         assertEquals("the line stopped saying it is unread", "",
                 Reading.stops(screen).get(LINES).state);
-        assertEquals("Coming Soon\nDune\n2026-12-01", screen.says());
+        assertEquals("Coming Soon\nDune\n1 December 2026", screen.says());
     }
 
     @Test

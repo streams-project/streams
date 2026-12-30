@@ -24,7 +24,16 @@ import type { AgeMark, Badge, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { ageOf, facts as factsOf, factsWithoutAge } from "../facts";
 import { COLOUR, ROUND, across, alongLine } from "../numbers";
-import { AGE_TICKET, BADGE, FACTS, PILL, ageInkOf, badgeHigh, black } from "../parts";
+import {
+  AGE_TICKET,
+  BADGE,
+  FACTS,
+  PILL,
+  ageInkOf,
+  badgeHigh,
+  badgePlateWide,
+  black,
+} from "../parts";
 import { textWide, laidOut } from "../type";
 import { KEY } from "../words";
 import { scaledFont } from "./remote";
@@ -80,9 +89,9 @@ export function ageTicketWide(label: string, scale = "1"): number {
 }
 
 /**
- * The maturity ticket (`AgeTicket.kt` / `AgeLabel.java`).
- * Honest Roku limitation: RSG `<rectangle>` has no concave path cutout for cinema-ticket notches,
- * so Roku renders the exact dimensions, crisp 2 px corners, rim, and semantic `AgeInk` fill/ink.
+ * The maturity ticket (`AgeTicket.kt` / `AgeLabel.java`): notched cinema-ticket end caps
+ * (`pkg:/images/ticket/{left,right}.png`) tinted to the semantic `AgeInk` fill with a crisp 1 px
+ * dark rim, joined across a solid centre fill so the semicircular notches stay round at every width.
  */
 export function AgeTicket(props: {
   label: string;
@@ -92,25 +101,58 @@ export function AgeTicket(props: {
   scale?: string;
 }) {
   const colours = () => ageInkOf(props.mark);
-  const wide = (): number => ageTicketWide(props.label, props.scale);
-  const high = (): number => {
+  const factor = (): number => {
     const n = Number(props.scale ?? "1");
-    const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
-    return Math.round(AGE_TICKET.high * factor);
+    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
   };
+  const wide = (): number => ageTicketWide(props.label, props.scale);
+  const high = (): number => Math.round(AGE_TICKET.high * factor());
+  const capW = (): number => Math.round(AGE_TICKET.capWide * factor());
+  const midW = (): number => Math.max(0, wide() - capW() * 2);
+  const rim = black(AGE_TICKET.rimShare);
   return (
     <group translation={[props.x, props.y]}>
-      <rectangle
-        width={wide()}
+      <poster
+        width={capW()}
         height={high()}
-        color={colours().fill}
-        effect={
-          <effect
-            borderRadius={AGE_TICKET.corner}
-            borderWidth={1}
-            borderColor={black(AGE_TICKET.rimShare)}
-          />
-        }
+        translation={[0, 0]}
+        blendColor={rim}
+        uri="pkg:/images/ticket/left-rim.png"
+      />
+      <poster
+        width={capW()}
+        height={high()}
+        translation={[wide() - capW(), 0]}
+        blendColor={rim}
+        uri="pkg:/images/ticket/right-rim.png"
+      />
+      <Show when={midW() > 0}>
+        <rectangle
+          translation={[capW(), 0]}
+          width={midW()}
+          height={high()}
+          color={rim}
+        />
+        <rectangle
+          translation={[capW(), 1]}
+          width={midW()}
+          height={Math.max(1, high() - 2)}
+          color={colours().fill}
+        />
+      </Show>
+      <poster
+        width={capW()}
+        height={high()}
+        translation={[0, 0]}
+        blendColor={colours().fill}
+        uri="pkg:/images/ticket/left.png"
+      />
+      <poster
+        width={capW()}
+        height={high()}
+        translation={[wide() - capW(), 0]}
+        blendColor={colours().fill}
+        uri="pkg:/images/ticket/right.png"
       />
       <label
         text={props.label}
@@ -341,7 +383,7 @@ export function TileBadges(props: {
       ? (props.badges ?? []).filter((badge) => badge.kind !== "ranked")
       : props.badges;
   const plateWide = (word: string): number =>
-    Math.round(textWide(word, BADGE.size) * scaleFactor()) + BADGE.across * 2;
+    badgePlateWide(word, props.words[KEY.textScale] ?? "1");
   const plateHigh = (): number => Math.round(badgeHigh() * scaleFactor());
   const lineWide = (): number => {
     const said = badgeWords(filtered(), props.words);
@@ -375,11 +417,12 @@ export function TileBadges(props: {
               />
               <label
                 text={place.word}
-                translation={[BADGE.across, 0]}
-                width={plateWide(place.word) - BADGE.across * 2}
+                translation={[0, 0]}
+                width={plateWide(place.word)}
                 height={plateHigh()}
                 horizAlign="center"
                 vertAlign="center"
+                maxLines={1}
                 font={scaledFont("small", true, props.words[KEY.textScale])}
                 color={COLOUR.text}
               />

@@ -35,9 +35,10 @@ private struct Fact: View {
     let value: String
 
     var body: some View {
+        // Line height 48 ref px per row + 22 ref px gap = 118 ref px step, matching Android `GetHelp.kt`.
         VStack(alignment: .leading, spacing: 0) {
-            Text(head).brand(30, 700).foregroundStyle(.white)
-            Text(value).brand(28).foregroundStyle(Muted)
+            Text(head).brand(30, 700).lines(30, 48).foregroundStyle(.white)
+            Text(value).brand(28).lines(28, 48).foregroundStyle(Muted)
         }
         .padding(.bottom, 22.ref)
         .accessibilityElement(children: .ignore)
@@ -150,7 +151,12 @@ public struct GetHelp: View {
             Text(seen.say("menu.help")).brand(44, 700).foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
                 .offset(x: subEdge.ref, y: 60.ref)
-            Menu(lines: lines.map { MenuLine(word: seen.say($0.rawValue)) }, focus: asking ? -1 : at, width: 560, kept: asking ? at : -1)
+            Menu(
+                lines: lines.map { MenuLine(word: seen.say($0.rawValue), icon: $0 == .back ? "icon_back" : nil) },
+                focus: asking ? -1 : at,
+                width: 560,
+                kept: asking ? at : -1
+            )
                 .offset(x: (subEdge - menuWords).ref, y: 136.ref)
             VStack(alignment: .leading, spacing: 0) {
                 switch line {

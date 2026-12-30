@@ -27,7 +27,7 @@ import {
   TAB_SIZE,
 } from "../numbers";
 import { FACTS } from "../parts";
-import { laidOut, textWide } from "../type";
+import { laidOut, textWide, wrappedLines } from "../type";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const REFERENCE = readFileSync(join(ROOT, "reference", "netflix-on-the-tv.md"), "utf8");
@@ -143,5 +143,16 @@ describe("the facts line of a real title fits where it is drawn", () => {
 describe("the gap between two tabs is the bar's own, not the estimate's", () => {
   it("is a number of its own, so a tab's word cannot close it", () => {
     expect(TAB_GAP).toBeGreaterThan(0);
+  });
+});
+
+describe("wrapped lines", () => {
+  it("counts the lines a story wraps to, capped, and none for no text", () => {
+    const one = "word";
+    expect(wrappedLines(one, 28, 820, 3)).toBe(1);
+    const long = Array(80).fill("archipelago").join(" ");
+    expect(wrappedLines(long, 28, 820, 3)).toBe(3);
+    expect(wrappedLines(long, 28, 820, 99)).toBeGreaterThan(3);
+    expect(wrappedLines("   ", 28, 820, 3)).toBe(0);
   });
 });

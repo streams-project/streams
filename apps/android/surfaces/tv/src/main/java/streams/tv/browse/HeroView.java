@@ -76,9 +76,10 @@ final class HeroView extends RefLayout implements Words.Bound {
         this.pictures = pictures;
         setClipChildren(true);
         setClipToOutline(true);
-        // `HeroCard.kt:56-57`: the plate, and a white border at a quarter strength on the panel's
-        // own corner.
-        setBackground(Round.edged(context, Round.PANEL, Ink.PLATE, 2, Ink.white(28)));
+        // `HeroCard.kt:56`: the rounded plate establishes the outline for clipping; the 2 px border
+        // sits on the foreground so art and shades underneath never cover it.
+        setBackground(Round.plate(context, Round.PANEL, Ink.PLATE));
+        setForeground(Round.edged(context, Round.PANEL, Color.TRANSPARENT, 2, Ink.white(28)));
 
         art = new Art(context, pictures, null);
         addView(art, RefLayout.at(0, 0, Ref.W - 2 * Round.PAGE_EDGE, HIGH));

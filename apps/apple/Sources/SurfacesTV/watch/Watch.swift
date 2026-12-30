@@ -15,7 +15,7 @@ private let wordsLow: Float = 0
 private let wordsHigh: Float = 0.2
 
 private enum Reach { case top, rate, bar, tracks }
-private enum Control { case back, restart, speed, nextSubtitle, next }
+private enum Control { case back, restart, next }
 
 private let shade = LinearGradient(
     stops: [
@@ -62,8 +62,6 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
     switch control {
     case .back: return seen.say("player.back")
     case .restart: return seen.say("player.restart")
-    case .speed: return seen.say("player.speed")
-    case .nextSubtitle: return seen.say("player.next_subtitle")
     case .next: return seen.say("player.next")
     }
 }
@@ -71,7 +69,6 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
 private struct TopIcons: View {
     let controls: [Control]
     let focus: Int
-    let ratePercent: UInt32
     let seen: Seen
 
     var body: some View {
@@ -80,25 +77,15 @@ private struct TopIcons: View {
                 let on = index == focus
                 let x = CGFloat(120 + index * 124)
                 let label = controlWord(control, seen)
+                let iconName: String = switch control {
+                case .back: "icon_back"
+                case .restart: "icon_restart"
+                case .next: "icon_next"
+                }
                 Circle()
                     .fill(on ? Color.white : .clear)
                     .frame(width: 72.ref, height: 72.ref)
-                    .overlay {
-                        if control == .speed {
-                            Text(playbackRateLabel(ratePercent))
-                                .brand(22, 700)
-                                .foregroundStyle(on ? Back : .white)
-                        } else {
-                            let iconName: String = switch control {
-                            case .back: "icon_back"
-                            case .restart: "icon_restart"
-                            case .nextSubtitle: "icon_subtitles"
-                            case .next: "icon_next"
-                            case .speed: "icon_play"
-                            }
-                            Icon(iconName, 46, tint: on ? Back : .white)
-                        }
-                    }
+                    .overlay(Icon(iconName, 46, tint: on ? Back : .white))
                     .offset(x: x.ref, y: 112.ref)
                     // The word under the icon is drawn only for the one in focus, so two of the
                     // three are pictures with nothing beside them at any moment: each is given its
@@ -179,16 +166,17 @@ struct Bar: View {
                 .frame(width: 78.ref, height: 78.ref)
                 .overlay(Icon(playing ? "icon_pause" : "icon_play", 48, tint: on ? Back : .white))
                 .offset(x: 262.ref, y: 874.ref)
-            Text(clock(at)).brand(30).foregroundStyle(.white)
-                .frame(width: 100.ref, alignment: .trailing)
-                .offset(x: 360.ref, y: 894.ref)
+            // Wide enough for an hour and more (1:23:05) on one line, as Watch.kt draws it.
+            Text(clock(at)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize()
+                .frame(width: 120.ref, alignment: .trailing)
+                .offset(x: 344.ref, y: 894.ref)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.4))
                 Capsule().fill(Accent).frame(width: (1052 * done).ref)
             }
             .frame(width: 1052.ref, height: 6.ref)
             .offset(x: 476.ref, y: 910.ref)
-            Text(clock(seen.lengthMs)).brand(30).foregroundStyle(.white).offset(x: 1548.ref, y: 894.ref)
+            Text(clock(seen.lengthMs)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize().offset(x: 1548.ref, y: 894.ref)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .says(seen.say(playing ? "say.pause" : "common.play"), on: on)
@@ -229,10 +217,10 @@ public struct Watch: View {
         let next = play.flatMap { $0.hasNextEpisode ? $0.nextEpisode : nil }
         let closing = next != nil ? seen.windowNow([.credits]) : nil
         let age = seen.windowNow([.ageCard])?.text
-        let ratePercent = currentRatePercent(for: play)
-        var controls: [Control] = [.back, .restart, .speed]
-        if activeSidecarHasMultipleFiles(for: play) { controls.append(.nextSubtitle) }
-        if next != nil { controls.append(.next) }
+        let live = isLiveStream(seen)
+        var controls: [Control] = [.back]
+        if !live { controls.append(.restart) }
+        if !live && next != nil { controls.append(.next) }
 
         func toggle() { shell.act(paused ? .unpause(ActionUnpause()) : .pause(ActionPause())) }
 
@@ -257,6 +245,14 @@ public struct Watch: View {
         }
 
         func choose(_ choice: Choice) {
+            if choice.speed {
+                panel.showSpeed(seen)
+                return
+            }
+            if choice.nextSubtitle {
+                shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
+                return
+            }
             if choice.other {
                 panel.show(seen)
                 return
@@ -347,12 +343,6 @@ public struct Watch: View {
                         switch selected {
                         case .back: leave()
                         case .restart: shell.act(.seek(ActionSeek(toMs: 0)))
-                        case .speed:
-                            let idx = playbackRates.firstIndex(of: ratePercent) ?? playbackRates.firstIndex(of: 100) ?? 2
-                            let nextRate = playbackRates[(idx + 1) % playbackRates.count]
-                            shell.act(.setRate(ActionSetRate(percent: nextRate)))
-                        case .nextSubtitle:
-                            shell.act(.nextSubtitleFile(ActionNextSubtitleFile()))
                         case .next: goNext()
                         }
                     }
@@ -410,7 +400,7 @@ public struct Watch: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shown {
                 shade
-                TopIcons(controls: controls, focus: zone == .top ? top : -1, ratePercent: ratePercent, seen: seen)
+                TopIcons(controls: controls, focus: zone == .top ? top : -1, seen: seen)
                 // What is playing: the title's name, and which episode under it. Read as one thing,
                 // because the two lines are one answer to one question and the second is a
                 // shorthand - "S2: E4" - that means nothing read on its own.
@@ -425,7 +415,17 @@ public struct Watch: View {
                 .padding(.top, 96.ref)
                 .padding(.trailing, 124.ref)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                if paused { RatePills(focus: zone == .rate ? rate : -1, chosen: rated, seen: seen) }
+                if paused {
+                    // The show's logo above the rating pills while paused, as Android TV draws it
+                    // (Watch.kt: a 440 x 120 box at 122, 446, the logo on its bottom left).
+                    if let logoUrl = detail?.images.first(where: { $0.role == .logo })?.url {
+                        Logo(pictures: shell.pictures, url: logoUrl, width: 440, height: 120, says: detail?.name ?? "")
+                            .frame(width: 440.ref, height: 120.ref, alignment: .bottomLeading)
+                            .offset(x: 122.ref, y: 446.ref)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    RatePills(focus: zone == .rate ? rate : -1, chosen: rated, seen: seen)
+                }
                 Bar(seen: seen, at: aim ?? seen.positionMs, playing: !paused, on: zone == .bar)
                 TrackStrip(
                     choices: choices, focus: zone == .tracks ? track : -1,

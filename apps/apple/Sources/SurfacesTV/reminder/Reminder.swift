@@ -56,7 +56,9 @@ struct Coming: Equatable {
     /// no language for, and filling a template nobody will read would put a bare date on screen.
     func comingWords(_ words: [String: String]) -> String {
         guard let pattern = words["gate.coming"], !pattern.isEmpty else { return "" }
-        return pattern.fill("date", day)
+        let formatted = comingDayWords(day)
+        guard !formatted.isEmpty else { return "" }
+        return pattern.fill("date", formatted)
     }
 
     /// What a person hears at either stop: what this screen is about - the title's name and when it

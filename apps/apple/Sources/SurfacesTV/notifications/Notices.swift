@@ -58,7 +58,7 @@ struct NoticeLine: View {
                     Text(kindWords).brand(Self.smallType, 600).foregroundStyle(Accent).lineLimit(1)
                 }
                 Text(notice.tile.name).brand(Self.nameType, 700).foregroundStyle(ink).lineLimit(1)
-                Text(notice.date.rawValue).brand(Self.smallType).foregroundStyle(Muted).lineLimit(1)
+                Text(dayWords(notice.date.rawValue)).brand(Self.smallType).foregroundStyle(Muted).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -105,10 +105,9 @@ public struct Notices: View {
 
         return ZStack(alignment: .topLeading) {
             Back
-            // The count is the one thing about this screen that is not on a line of it, and
-            // `say.notifications_unread` is the words this project already had for it: the phone
-            // says them on the bell it has and the television had no caller for them at all.
-            PageHead(title: words["notifications.title"] ?? "", help: head(words))
+            // Match Android TV (`NoticesView.java:97`) and Roku (`Notifications.tsx:149`):
+            // heading only, with no extra unread-count subtitle line underneath.
+            PageHead(title: words["notifications.title"] ?? "", help: "")
             if bare {
                 // A screen with nothing on it says so in the viewer's own language, in the middle
                 // of the screen, rather than drawing an empty page - and while the first answer is
@@ -151,14 +150,6 @@ public struct Notices: View {
             if let answer = await read(feedPath) { spot.arrived(answer) }
             loading = false
         }
-    }
-
-    /// The line under the page's title: how many notices have not been read, in the words the
-    /// strings give, or nothing at all when every one of them has.
-    private func head(_ words: [String: String]) -> String {
-        let count = spot.unread
-        guard count > 0, let pattern = words["say.notifications_unread"] else { return "" }
-        return pattern.fill("n", count)
     }
 
     /// One word from the remote. The order the other screens settled: Ok first, because choosing

@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import streams.ports.ActionStop
 import contract.v1.Target
@@ -33,6 +34,9 @@ import streams.shared.Back
 import streams.shared.Brand
 import streams.shared.BrandFont
 import streams.shared.installLoader
+
+/** The text every television screen starts from: the brand's face, letters at their own spacing. */
+internal val TelevisionType = TextStyle(fontFamily = BrandFont, letterSpacing = 0.sp)
 
 /** The one place that picks a television screen. */
 @Composable
@@ -46,7 +50,9 @@ fun Television(shell: Shell) {
     // Whether this run has been past the profile chooser, so Back there returns rather than leaves.
     var inside by remember { mutableStateOf(false) }
     Brand {
-        ProvideTextStyle(TextStyle(fontFamily = BrandFont)) {
+        // The brand's face with no added tracking: Material's body style carries 0.5 sp, which
+        // spaced every unstyled line (title page, Search) wider than Home's (TelevisionTypeTest).
+        ProvideTextStyle(TelevisionType) {
             Box(Modifier.fillMaxSize().background(Back)) {
                 val target = seen.route?.target
                 // Under the opening the first screen is built and loading, and drawn once the first stage is over.

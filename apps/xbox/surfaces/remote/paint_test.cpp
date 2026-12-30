@@ -385,8 +385,33 @@ int main(int argc, char **argv) {
         ok(paint::Row::STORY_WIDE == 990 && paint::Row::STORY_LINES == 2,
            "row synopsis caps at 990 px and 2 lines as measured on TV");
         ok(paint::Row::PROGRESS_COLOR == paint::Ink::ACCENT &&
-               paint::Row::PROGRESS_COLOR != paint::Ink::JOIN,
-           "Continue Watching progress uses brand accent role, never signed-out join red");
+               paint::Row::PROGRESS_COLOR != paint::Ink::JOIN &&
+               paint::Row::PROGRESS_HIGH == 6,
+           "Continue Watching progress is 6 px in brand accent role, never signed-out join red");
+
+        ok(paint::Settings::RAIL_X == 94 && paint::Settings::FIRST_LINE == 262 &&
+               paint::Settings::RAIL_WIDE == 480 && paint::Settings::RAIL_ROW_HIGH == 63 &&
+               paint::Settings::RAIL_STEP == 69 && paint::Settings::PANE_X == 700 &&
+               paint::Settings::PANE_WIDE == 1080 && paint::Settings::ROW_STEP == 78 &&
+               paint::Settings::PANE_X + paint::Settings::PANE_WIDE <=
+                   paint::Ref::W - paint::Corner::SUB_EDGE + 10,
+           "Settings rail and boxless right column match the unified TV spec");
+        ok(paint::Help::RAIL_X == 94 && paint::Help::RAIL_Y == 136 &&
+               paint::Help::RAIL_WIDE == 560 && paint::Help::RAIL_ROW_HIGH == 63 &&
+               paint::Help::RAIL_STEP == 69 && paint::Help::RAIL_ICON_X == 33 &&
+               paint::Help::RAIL_WORDS_X == 90 && paint::Help::PANE_X == 720 &&
+               paint::Help::PANE_Y == 136 && paint::Help::PANE_WIDE == 1040 &&
+               paint::Help::FACT_HEAD_TO_VALUE == 48 && paint::Help::FACT_STEP == 118,
+           "Get Help rail and stacked fact gaps match Android TV and the unified TV spec");
+        ok(paint::Notifications::HEADING_Y == 74 && paint::Notifications::FIRST_Y == 203 &&
+               paint::Notifications::CARD_X == 130 && paint::Notifications::CARD_WIDE == 1660 &&
+               paint::Notifications::STILL_WIDE == 459 && paint::Notifications::STILL_HIGH == 261 &&
+               paint::Notifications::GAP == 25 && paint::Notifications::STEP == 286 &&
+               paint::Notifications::WORDS_AT == 484 && paint::Notifications::WORDS_WIDE == 1151 &&
+               paint::Notifications::EDGE == 3,
+           "Notifications full-width card layout matches Android TV, Apple TV, and Roku");
+        ok(near(paint::AgeInk::TICKET_NOTCH, 5.6f, 0.01f),
+           "AgeInk cinema-ticket notch radius is 0.28 * 20 = 5.6 ref px");
 
         ok(paint::Top10::GUTTER == refTop10Gutter && paint::Top10::STEP == refTop10Pitch,
            "Top 10 gutter (146) and pitch (457) match reference/netflix-on-the-tv.md");
@@ -407,6 +432,15 @@ int main(int argc, char **argv) {
         ok(paint::Hero::WIDE == 1776 && paint::Hero::HIGH == 767 &&
                paint::Hero::Y == 143 && paint::Hero::X == paint::Corner::PAGE_EDGE,
            "Hero box keeps the 72 px margin on both edges");
+        ok(paint::TitlePage::STORY_Y == 300 && paint::TitlePage::STORY_WIDE == 820 &&
+               paint::TitlePage::STORY_TYPE == 28 && paint::TitlePage::STORY_LINE == 38 &&
+               paint::TitlePage::STORY_LINES == 3 && paint::TitlePage::CREDITS_GAP == 10 &&
+               paint::TitlePage::CREDITS_TYPE == 22 && paint::TitlePage::CREDITS_LINE == 30 &&
+               paint::TitlePage::STORY_Y +
+                       paint::TitlePage::STORY_LINES * paint::TitlePage::STORY_LINE +
+                       paint::TitlePage::CREDITS_GAP + 2 * paint::TitlePage::CREDITS_LINE <=
+                   paint::TitlePage::REACTIONS_Y,
+           "TitlePage story (3 lines) and two credit lines sit cleanly above the reactions");
         ok(paint::Door::NEXT_PEEK_X == 1653,
            "Door next card peeks at 1653 (72 + 1581)");
 

@@ -415,7 +415,7 @@ export function OpenRow(props: {
               maxLines={STORY_LINES}
               wrap={true}
               font={scaledFont("medium", false, props.words[KEY.textScale])}
-              color={COLOUR.muted}
+              color={COLOUR.text}
               lineSpacing={STORY_LINE - STORY_SIZE}
             />
           </group>

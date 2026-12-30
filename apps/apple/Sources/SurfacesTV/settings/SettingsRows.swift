@@ -44,16 +44,8 @@ public struct SettingsRow: Equatable, Sendable {
     }
 }
 
-private let dateFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "yyyy-MM-dd HH:mm"
-    return formatter
-}()
-
 public func formatSeenMs(_ ms: Int) -> String {
-    guard ms > 0 else { return "" }
-    let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
-    return dateFormatter.string(from: date)
+    momentWords(ms)
 }
 
 public func buildSettingsRows(
@@ -163,9 +155,9 @@ public struct SettingsRowItem: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: 1080.ref)
         .padding(.horizontal, 32.ref)
         .padding(.vertical, 14.ref)
+        .frame(width: 1080.ref)
         .background(on ? Color.white : Color.clear, in: Capsule())
         .padding(.bottom, 6.ref)
         // A row draws two things that mean two different things: what the setting is, on the left,
