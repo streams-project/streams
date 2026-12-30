@@ -72,7 +72,8 @@ struct StepView: View {
     }
 }
 
-/// The app's own settings: what concerns this device and the app on it, not who is watching.
+/// The app's own settings: what concerns this device and the app on it (downloads, devices,
+/// network, about), drawn with the rounded row cards of capture 161811.
 private struct AppSettings: View {
     let shell: Shell
     let seen: Seen
@@ -82,32 +83,61 @@ private struct AppSettings: View {
 
     var body: some View {
         let words = seen.words
+        let canManage = !seen.profiles.isEmpty && seen.profiles.first(where: { $0.id == seen.active })?.kids != true
+        let wifiOnly = Binding<Bool>(
+            get: { seen.downloads?.wifiOnly ?? true },
+            set: { on in shell.act(Action.with { $0.downloadsWifiOnly = .with { $0.on = on } }) }
+        )
         StepPage(title: words["settings.title"] ?? "", backSays: words["common.back"] ?? "", back: back) {
-            VStack(alignment: .leading, spacing: 1) {
-                GroupName(word: words["settings.about"] ?? "")
-                SetLine(mark: .phone, name: words["help.device"] ?? "", help: device(words), stand: .flat) { EmptyView() }
+            VStack(alignment: .leading, spacing: 8) {
+                if shell.downloads != nil {
+                    GroupName(word: words["downloads.title"] ?? "", inset: false)
+                    SwitchLine(
+                        mark: .icon("icon_download"),
+                        name: words["downloads.wifi_only"] ?? "",
+                        help: words["downloads.wifi_only.help"] ?? "",
+                        on: wifiOnly
+                    )
+                    StorageBar(shell: shell, seen: seen, words: words)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 14)
+                        .background(Plate, in: RoundedRectangle(cornerRadius: Corner.card))
+                        .overlay(RoundedRectangle(cornerRadius: Corner.card).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                }
+
+                if canManage {
+                    GroupName(word: words["settings.devices"] ?? "", inset: false)
+                    OpenLine(mark: .phone, name: words["settings.devices"] ?? "") { open(.devices) }
+                    OpenLine(mark: .icon("icon_cast"), name: words["settings.pair_tv"] ?? "") { shell.go(Address.activate) }
+                }
+
+                GroupName(word: words["help.network"] ?? "", inset: false)
+                OpenLine(mark: .antenna, name: words["help.check"] ?? "") { open(.network) }
+                OpenLine(mark: .icon("icon_question"), name: words["help.title"] ?? "") { shell.go(Address.help) }
+
+                GroupName(word: words["settings.about"] ?? "", inset: false)
+                SetLine(mark: .phone, name: words["help.device"] ?? "", help: device(words)) { EmptyView() }
                     .accessibilityElement(children: .combine)
-                if let account = held.account.value {
+                if canManage {
                     OpenLine(
-                        mark: .icon("icon_person"), name: words["settings.account"] ?? "",
-                        help: "\(words["settings.account_email"] ?? ""): \(account.email)", stand: .flat
+                        mark: .icon("icon_person"),
+                        name: words["settings.account"] ?? "",
+                        help: held.account.value.map { "\(words["settings.account_email"] ?? ""): \($0.email)" } ?? ""
                     ) { open(.account) }
                 }
 
-                GroupName(word: words["help.network"] ?? "")
-                OpenLine(mark: .antenna, name: words["help.check"] ?? "", stand: .flat) { open(.network) }
-                OpenLine(mark: .icon("icon_question"), name: words["help.title"] ?? "", stand: .flat) { shell.go(Address.help) }
-
                 if !held.policies.isEmpty {
-                    GroupName(word: words["help.policies"] ?? "")
+                    GroupName(word: words["help.policies"] ?? "", inset: false)
                     ForEach(held.policies, id: \.id) { policy in
-                        OpenLine(mark: .page, name: policy.title, stand: .flat) { open(.policy(policy.id, policy.title)) }
+                        OpenLine(mark: .page, name: policy.title) { open(.policy(policy.id, policy.title)) }
                     }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
         }
         .task {
-            if !seen.profiles.isEmpty { await held.readAccount(shell) }
+            if canManage { await held.readAccount(shell) }
             await held.readPolicies(shell, seen.language)
         }
     }

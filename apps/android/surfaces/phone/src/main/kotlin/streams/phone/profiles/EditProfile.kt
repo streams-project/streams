@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +56,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -69,8 +71,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import contract.Address
 import contract.v1.AvatarSets
 import contract.v1.Confirm
 import contract.v1.Hello
@@ -79,8 +83,13 @@ import contract.v1.LanguageList
 import contract.v1.PinSet
 import contract.v1.Profile
 import contract.v1.ProfileList
+import contract.v1.ProfileSettings
 import contract.v1.ProfileUpdate
+import contract.v1.SettingKey
 import kotlinx.coroutines.launch
+import streams.ports.ActionCommand
+import streams.ports.CommandClearHistory
+import streams.ports.CommandSetting
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.readOrNull
@@ -111,7 +120,17 @@ private val AvatarBox = 72.dp
 
 private enum class LockStep { PASSWORD, FIRST, SECOND }
 
-/** Edit Profile page on mobile phones. */
+private val SubtitlePreviewBackdrop = Brush.verticalGradient(
+    0f to Color(0xFF1F3859),
+    0.52f to Color(0xFF17273F),
+    1f to Color(0xFF0D1422),
+)
+
+private val CardBorder = Color.White.copy(alpha = 0.08f)
+
+/** Edit Profile page on mobile phones (capture `161811` rounded row cards, holding this person's
+ * avatar, name, Kids restriction, Profile Lock, Display Language, and for the active profile:
+ * Audio & Subtitles, Subtitle appearance, Autoplay toggles, Viewing History, and Clear history). */
 @Composable
 fun EditProfile(
     shell: Shell,
@@ -125,10 +144,24 @@ fun EditProfile(
     var kids by remember { mutableStateOf(start.kids) }
     var language by remember { mutableStateOf(start.takeIf { it.hasLanguage() }?.language ?: seen.language) }
     var hasPin by remember { mutableStateOf(start.hasPin) }
+    val isActive = person.id == seen.active
+
+    // Active profile playback & subtitle preferences (capture 161811).
+    var autoplayNext by remember { mutableStateOf(true) }
+    var autoplayPreviews by remember { mutableStateOf(true) }
+    var audioLang by remember { mutableStateOf<String?>(null) }
+    var subLang by remember { mutableStateOf<String?>(null) }
+    var subSize by remember { mutableStateOf("1") }
+    var subColor by remember { mutableStateOf("#ffffff") }
+    var subBg by remember { mutableStateOf("none") }
+    var historyCleared by remember { mutableStateOf(false) }
 
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showLanguagePicker by remember { mutableStateOf(false) }
+    var showSpokenPicker by remember { mutableStateOf(false) }
+    var showSubtitleLook by remember { mutableStateOf(false) }
     var showLockFlow by remember { mutableStateOf(false) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -154,11 +187,51 @@ fun EditProfile(
             .orEmpty()
     }
 
+    LaunchedEffect(person.id, isActive) {
+        if (!isActive) return@LaunchedEffect
+        shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
+            autoplayNext = loaded.autoplayNext
+            autoplayPreviews = loaded.autoplayPreviews
+            audioLang = loaded.takeIf { it.hasAudioLanguage() }?.audioLanguage
+            subLang = loaded.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
+                subSize = style["size"] ?: "1"
+                subColor = style["color"] ?: "#ffffff"
+                subBg = style["background"] ?: "none"
+            }
+        }
+    }
+
+    fun sendSetting(key: SettingKey, value: String) {
+        shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
+    }
+
+    fun sendSubtitleStyle(size: String, color: String, bg: String) {
+        sendSetting(SettingKey.SETTING_KEY_SUBTITLE_STYLE, """{"size":"$size","color":"$color","background":"$bg"}""")
+    }
+
+    fun spokenSummary(): String {
+        val named = listOfNotNull(
+            audioLang?.takeIf { it.isNotBlank() }?.let { code -> languages.firstOrNull { it.code == code }?.name ?: code },
+            subLang?.takeIf { it.isNotBlank() }?.let { code -> languages.firstOrNull { it.code == code }?.name ?: code },
+        )
+        return if (named.isEmpty()) words["settings.languages"].orEmpty() else named.joinToString(", ")
+    }
+
+    fun subtitleSizeLabel(): String = when (subSize) {
+        "0" -> words["settings.size_small"].orEmpty()
+        "2" -> words["settings.size_large"].orEmpty()
+        else -> words["settings.size_medium"].orEmpty()
+    }
+
     BackHandler {
         when {
             showAvatarPicker -> showAvatarPicker = false
             showLanguagePicker -> showLanguagePicker = false
+            showSpokenPicker -> showSpokenPicker = false
+            showSubtitleLook -> showSubtitleLook = false
             showLockFlow -> showLockFlow = false
+            showClearHistoryConfirm -> showClearHistoryConfirm = false
             showDeleteConfirm -> showDeleteConfirm = false
             else -> leave()
         }
@@ -204,30 +277,52 @@ fun EditProfile(
         }
     }
 
+    if (showSubtitleLook) {
+        SubtitleAppearancePage(
+            words = words,
+            subSize = subSize,
+            subColor = subColor,
+            subBg = subBg,
+            onSize = {
+                subSize = it
+                sendSubtitleStyle(subSize, subColor, subBg)
+            },
+            onColor = {
+                subColor = it
+                sendSubtitleStyle(subSize, subColor, subBg)
+            },
+            onBg = {
+                subBg = it
+                sendSubtitleStyle(subSize, subColor, subBg)
+            },
+            onBack = { showSubtitleLook = false },
+        )
+        return
+    }
+
     Box(Modifier.fillMaxSize().background(Back), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .fillMaxSize()
-                .widthIn(max = 560.dp)
+                .widthIn(max = 640.dp)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
         ) {
-            // Header: Cancel / Back, Title, Save
+            // Header: Back, Edit Profile, Done
             Row(
                 Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Box(
                     Modifier
                         .size(48.dp)
                         .clickable(onClick = leave)
                         .says(words["common.cancel"].orEmpty()),
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painterResource(R.drawable.icon_back),
@@ -239,17 +334,21 @@ fun EditProfile(
                 }
 
                 Text(
-                    words["profiles.edit"] ?: words["profile.edit"].orEmpty(),
+                    words["profile.edit"].orEmpty(),
+                    Modifier.weight(1f).padding(start = 4.dp),
                     color = Color.White,
-                    fontSize = 18.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 Box(
                     Modifier
-                        .size(width = 64.dp, height = 48.dp)
+                        .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
                         .clickable(enabled = !saving, onClick = ::save)
-                        .saysItsWords(),
+                        .saysItsWords()
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     Text(
@@ -261,13 +360,13 @@ fun EditProfile(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(4.dp))
 
-            // Large centered avatar tile with white rounded-square pencil badge (android_edit_profile.png)
+            // Large centered 108 dp avatar tile with white rounded-square pencil badge (capture 161811).
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
-                    .size(100.dp)
+                    .size(108.dp)
                     .clickable { showAvatarPicker = true }
                     // A face with a pencil over it and no words anywhere near it.
                     .says(words["say.avatar_pick"].orEmpty()),
@@ -281,43 +380,39 @@ fun EditProfile(
                     fontSize = 44.sp,
                 )
 
-                // White rounded-square pencil badge overlay matching Netflix Android Edit Profile
                 val badgeShape = RoundedCornerShape(6.dp)
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .offset(x = 4.dp, y = 4.dp)
-                        .size(30.dp)
-                        .background(Color.White, badgeShape)
-                        .border(2.dp, Back, badgeShape),
+                        .size(26.dp)
+                        .background(Color.White, badgeShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painterResource(R.drawable.icon_pencil),
                         null,
                         Modifier.size(16.dp),
-                        tint = Color.Black,
+                        tint = Back,
                     )
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
 
-            // Name field
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                Text(
-                    words["profile.name"].orEmpty(),
-                    color = Muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
+            // Centered 301 x 56 dp name field (capture 161811).
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
                     Modifier
+                        .widthIn(max = 301.dp)
                         .fillMaxWidth()
-                        .background(Raised, RoundedCornerShape(Corner.FIELD.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(Corner.FIELD.dp))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .defaultMinSize(minHeight = 56.dp)
+                        .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(Corner.FIELD.dp))
+                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
                     BasicTextField(
                         value = name,
@@ -327,12 +422,10 @@ fun EditProfile(
                                 nameError = null
                             }
                         },
-                        // The field's own label is drawn above it as a separate line of text, which
-                        // a reader reaching the field never sees, so the field is given it.
                         modifier = Modifier.fillMaxWidth().says(words["profile.name"].orEmpty()),
                         textStyle = TextStyle(
                             color = Color.White,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Normal,
                             fontFamily = BrandFont,
                         ),
@@ -347,7 +440,7 @@ fun EditProfile(
                         Text(
                             words["profile.name"].orEmpty(),
                             color = Muted,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                         )
                     }
                 }
@@ -355,45 +448,45 @@ fun EditProfile(
                     Text(
                         nameError.orEmpty(),
                         color = Join,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                        fontSize = 13.sp,
+                        modifier = Modifier.widthIn(max = 301.dp).fillMaxWidth().padding(top = 6.dp),
                     )
                 }
             }
 
             Spacer(Modifier.height(20.dp))
 
-            // Stacked Plate option cards matching android_edit_profile.png
+            // Stacked Plate option cards (capture 161811: 16 dp edge, 8 dp gap, 64 dp minHeight).
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Kids toggle switch card (hidden for main profile per Note 77: main profile cannot be Kids).
+                // Kids toggle switch card (hidden for main profile per Note 77).
                 if (!person.main) {
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 64.dp)
                             .clip(cardShape)
                             .background(Plate)
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .border(1.dp, CardBorder, cardShape)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
                             painterResource(R.drawable.icon_person),
                             null,
-                            Modifier.size(22.dp),
+                            Modifier.size(24.dp),
                             tint = Color.White,
                         )
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 words["profile.age.kids"].orEmpty(),
                                 color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                             )
-                            Spacer(Modifier.height(2.dp))
                             Text(
                                 words["profile.age.kids.help"].orEmpty(),
                                 color = Muted,
@@ -407,95 +500,83 @@ fun EditProfile(
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = Accent,
-                                uncheckedThumbColor = Muted,
+                                uncheckedThumbColor = Color.White,
                                 uncheckedTrackColor = Raised,
+                                uncheckedBorderColor = Color.White.copy(alpha = 0.28f),
                             ),
                         )
                     }
                 }
 
                 // Profile Lock card
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
-                        .clickable { showLockFlow = true }
-                        .saysItsWords()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Icon(
-                        painterResource(if (hasPin) R.drawable.icon_locked else R.drawable.icon_lock_open),
-                        null,
-                        Modifier.size(22.dp),
-                        tint = if (hasPin) Accent else Color.White,
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            words["profile.lock"].orEmpty(),
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            if (hasPin) words["profile.lock.remove"].orEmpty() else words["profile.settings.lock"].orEmpty(),
-                            color = Muted,
-                            fontSize = 13.sp,
-                        )
-                    }
-                    Icon(
-                        painterResource(R.drawable.icon_onward),
-                        null,
-                        Modifier.size(24.dp),
-                        tint = Muted,
-                    )
-                }
+                EditOptionCard(
+                    icon = if (hasPin) R.drawable.icon_locked else R.drawable.icon_lock_open,
+                    iconTint = if (hasPin) Accent else Color.White,
+                    title = words["profile.lock"].orEmpty(),
+                    subtitle = if (hasPin) words["settings.on"].orEmpty() else words["profile.settings.lock"].orEmpty(),
+                    onClick = { showLockFlow = true },
+                )
 
                 // Display Language card
                 val currentLangName = languages.firstOrNull { it.code == language }?.name
                     ?: words["language.name"]?.takeIf { it.isNotBlank() && language == seen.language }
                     ?: language
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(Plate)
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), cardShape)
-                        .clickable { showLanguagePicker = true }
-                        .saysItsWords()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Icon(
-                        painterResource(R.drawable.icon_language),
-                        null,
-                        Modifier.size(22.dp),
-                        tint = Color.White,
+                EditOptionCard(
+                    icon = R.drawable.icon_language,
+                    title = words["profile.language"].orEmpty(),
+                    subtitle = currentLangName,
+                    onClick = { showLanguagePicker = true },
+                )
+
+                // Active-profile personal settings (capture 161811): Audio & Subtitles, Subtitle
+                // appearance, Autoplay next, Autoplay previews, Viewing History, Clear history.
+                if (isActive) {
+                    EditOptionCard(
+                        icon = R.drawable.icon_subtitles,
+                        title = words["player.audio_subtitles"].orEmpty(),
+                        subtitle = spokenSummary(),
+                        onClick = { showSpokenPicker = true },
                     )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            words["profile.language"].orEmpty(),
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            currentLangName,
-                            color = Muted,
-                            fontSize = 13.sp,
-                        )
-                    }
-                    Icon(
-                        painterResource(R.drawable.icon_onward),
-                        null,
-                        Modifier.size(24.dp),
-                        tint = Muted,
+                    EditOptionCard(
+                        icon = R.drawable.icon_info,
+                        title = words["settings.subtitles"].orEmpty(),
+                        subtitle = subtitleSizeLabel(),
+                        onClick = { showSubtitleLook = true },
+                    )
+                    EditSwitchCard(
+                        icon = R.drawable.icon_next,
+                        title = words["settings.autoplay_next"].orEmpty(),
+                        checked = autoplayNext,
+                        stateLabel = if (autoplayNext) words["settings.on"].orEmpty() else words["settings.off"].orEmpty(),
+                        onToggle = {
+                            autoplayNext = !autoplayNext
+                            sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_NEXT, autoplayNext.toString())
+                        },
+                    )
+                    EditSwitchCard(
+                        icon = R.drawable.icon_play,
+                        title = words["settings.autoplay_previews"].orEmpty(),
+                        checked = autoplayPreviews,
+                        stateLabel = if (autoplayPreviews) words["settings.on"].orEmpty() else words["settings.off"].orEmpty(),
+                        onToggle = {
+                            autoplayPreviews = !autoplayPreviews
+                            sendSetting(SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS, autoplayPreviews.toString())
+                        },
+                    )
+                    EditOptionCard(
+                        icon = R.drawable.icon_episodes,
+                        title = words["settings.history"].orEmpty(),
+                        subtitle = "",
+                        onClick = {
+                            leave()
+                            shell.go(Address.ACTIVITY)
+                        },
+                    )
+                    EditOptionCard(
+                        icon = R.drawable.icon_restart,
+                        title = if (historyCleared) words["settings.cleared"].orEmpty() else words["settings.clear_history"].orEmpty(),
+                        subtitle = "",
+                        onClick = { if (!historyCleared) showClearHistoryConfirm = true },
                     )
                 }
             }
@@ -591,6 +672,38 @@ fun EditProfile(
                     showLockFlow = false
                 },
                 onDismiss = { showLockFlow = false },
+            )
+        }
+
+        // Spoken Audio & Subtitle Languages Bottom Sheet
+        if (showSpokenPicker) {
+            SpokenLanguagesSheet(
+                words = words,
+                languages = languages,
+                audio = audioLang,
+                subtitle = subLang,
+                onPickAudio = { code ->
+                    audioLang = code
+                    sendSetting(SettingKey.SETTING_KEY_AUDIO_LANGUAGE, code)
+                },
+                onPickSubtitle = { code ->
+                    subLang = code.takeIf { it.isNotBlank() }
+                    sendSetting(SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE, code)
+                },
+                onDismiss = { showSpokenPicker = false },
+            )
+        }
+
+        // Clear Viewing History Confirmation Sheet
+        if (showClearHistoryConfirm) {
+            ClearHistoryConfirmSheet(
+                words = words,
+                onConfirm = {
+                    showClearHistoryConfirm = false
+                    shell.act(ActionCommand(command = CommandClearHistory))
+                    historyCleared = true
+                },
+                onDismiss = { showClearHistoryConfirm = false },
             )
         }
 
@@ -1256,6 +1369,432 @@ private fun DeleteConfirmSheet(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditOptionCard(
+    icon: Int,
+    title: String,
+    subtitle: String,
+    iconTint: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .clip(cardShape)
+            .background(Plate)
+            .border(1.dp, CardBorder, cardShape)
+            .clickable(onClick = onClick)
+            .saysItsWords()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = iconTint)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Icon(painterResource(R.drawable.icon_onward), null, Modifier.size(20.dp), tint = Muted)
+    }
+}
+
+@Composable
+private fun EditSwitchCard(
+    icon: Int,
+    title: String,
+    checked: Boolean,
+    stateLabel: String,
+    onToggle: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .clip(cardShape)
+            .background(Plate)
+            .border(1.dp, CardBorder, cardShape)
+            .clickable(onClick = onToggle)
+            .saysItsWords(stateLabel)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = Color.White)
+        Text(title, Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Accent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Raised,
+                uncheckedBorderColor = Color.White.copy(alpha = 0.28f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SpokenLanguagesSheet(
+    words: Map<String, String>,
+    languages: List<Language>,
+    audio: String?,
+    subtitle: String?,
+    onPickAudio: (String) -> Unit,
+    onPickSubtitle: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var reading by remember { mutableStateOf(false) }
+    val current = if (reading) subtitle.orEmpty() else audio.orEmpty()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .background(Plate, RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp))
+                .navigationBarsPadding()
+                .padding(vertical = 20.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(words["player.audio_subtitles"].orEmpty(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier.size(48.dp).clickable(onClick = onDismiss).saysItsWords(),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Text(words["common.done"].orEmpty(), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                listOf(false to words["player.audio"].orEmpty(), true to words["player.subtitles"].orEmpty()).forEach { (isSub, label) ->
+                    val on = reading == isSub
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clickable { reading = isSub }
+                            .saysItsWords(if (on) words["say.chosen"].orEmpty() else "")
+                            .padding(top = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(label, color = if (on) Color.White else Muted, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth().height(if (on) 3.dp else 1.dp).background(if (on) Accent else CardBorder))
+                    }
+                }
+            }
+            LazyColumn(Modifier.fillMaxWidth().height(320.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (reading) {
+                    item(key = "sub-off") {
+                        val chosen = current.isEmpty()
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onPickSubtitle("") }
+                                .saysItsWords(if (chosen) words["say.chosen"].orEmpty() else "")
+                                .padding(horizontal = 24.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(words["player.subtitles_off"].orEmpty(), color = if (chosen) Accent else Color.White, fontSize = 16.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+                            if (chosen) Icon(painterResource(R.drawable.icon_check), null, Modifier.size(20.dp), tint = Accent)
+                        }
+                    }
+                }
+                items(languages, key = { it.code }) { lang ->
+                    val chosen = lang.code == current
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { if (reading) onPickSubtitle(lang.code) else onPickAudio(lang.code) }
+                            .saysItsWords(if (chosen) words["say.chosen"].orEmpty() else "")
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(lang.name, color = if (chosen) Accent else Color.White, fontSize = 16.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+                        if (chosen) Icon(painterResource(R.drawable.icon_check), null, Modifier.size(20.dp), tint = Accent)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleAppearancePage(
+    words: Map<String, String>,
+    subSize: String,
+    subColor: String,
+    subBg: String,
+    onSize: (String) -> Unit,
+    onColor: (String) -> Unit,
+    onBg: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(Corner.CARD.dp)
+    val chipShape = RoundedCornerShape(Corner.CHIP.dp)
+    val previewSp = when (subSize) {
+        "0" -> 13.sp
+        "2" -> 19.sp
+        else -> 16.sp
+    }
+    val isYellow = subColor.equals("#ffff00", ignoreCase = true)
+    val isBlackBg = subBg == "black" || subBg == "#000000"
+    val previewInk = if (isYellow) Color(0xFFFFFF00) else Color.White
+    val previewBg = if (isBlackBg) Color.Black else Color.Transparent
+
+    Box(Modifier.fillMaxSize().background(Back), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(48.dp).clickable(onClick = onBack).says(words["common.back"].orEmpty()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.icon_back), null, Modifier.size(24.dp), tint = Color.White)
+                }
+                Text(
+                    words["settings.subtitles"].orEmpty(),
+                    Modifier.weight(1f).padding(start = 4.dp, end = 16.dp),
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(cardShape)
+                        .background(SubtitlePreviewBackdrop)
+                        .border(1.dp, CardBorder, cardShape)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Text(
+                        words["settings.subtitle_preview"].orEmpty(),
+                        Modifier
+                            .background(previewBg, RoundedCornerShape((Corner.CHIP / 3).dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        color = previewInk,
+                        fontSize = previewSp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                // Text size card (A / A / A)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 64.dp)
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, CardBorder, cardShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(words["settings.subtitle_size"].orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            Triple("0", 12.sp, words["settings.size_small"].orEmpty()),
+                            Triple("1", 16.sp, words["settings.size_medium"].orEmpty()),
+                            Triple("2", 20.sp, words["settings.size_large"].orEmpty()),
+                        ).forEach { (code, sampleSp, label) ->
+                            val selected = subSize == code
+                            Box(
+                                Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                    .clip(chipShape)
+                                    .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
+                                    .clickable { onSize(code) }
+                                    .says(label, if (selected) words["say.chosen"].orEmpty() else "")
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("A", color = if (selected) Back else Color.White, fontSize = sampleSp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // Text colour card
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 64.dp)
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, CardBorder, cardShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(words["settings.subtitle_color"].orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("#ffffff" to words["settings.color_white"].orEmpty(), "#ffff00" to words["settings.color_yellow"].orEmpty()).forEach { (hex, label) ->
+                            val selected = subColor.equals(hex, ignoreCase = true)
+                            Box(
+                                Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                    .clip(chipShape)
+                                    .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
+                                    .clickable { onColor(hex) }
+                                    .saysItsWords(if (selected) words["say.chosen"].orEmpty() else "")
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label, color = if (selected) Back else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+
+                // Background card
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 64.dp)
+                        .clip(cardShape)
+                        .background(Plate)
+                        .border(1.dp, CardBorder, cardShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(words["settings.subtitle_background"].orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("none" to words["settings.bg_none"].orEmpty(), "black" to words["settings.bg_black"].orEmpty()).forEach { (bg, label) ->
+                            val selected = if (bg == "black") isBlackBg else !isBlackBg
+                            Box(
+                                Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                                    .clip(chipShape)
+                                    .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
+                                    .clickable { onBg(bg) }
+                                    .saysItsWords(if (selected) words["say.chosen"].orEmpty() else "")
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label, color = if (selected) Back else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClearHistoryConfirmSheet(
+    words: Map<String, String>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .background(Plate, RoundedCornerShape(topStart = Corner.PANEL.dp, topEnd = Corner.PANEL.dp))
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                words["settings.clear_history.ask"].orEmpty(),
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(Accent, RoundedCornerShape(Corner.BUTTON.dp))
+                    .clickable(onClick = onConfirm)
+                    .saysItsWords(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(words["settings.clear_history"].orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(Raised, RoundedCornerShape(Corner.BUTTON.dp))
+                    .clickable(onClick = onDismiss)
+                    .saysItsWords(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(words["common.cancel"].orEmpty(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

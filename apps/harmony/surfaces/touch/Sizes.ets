@@ -725,3 +725,59 @@ export const TICKET_CORNER: number = 2;
  * one wears a 1.5 line. `parts/BottomBar.kt:196,205`. */
 export const FACE_WHOLE: number = 56;
 export const FACE_RING: number = 1.5;
+
+// ---------------------------------------------------------------------------------------------
+// Profile sheet (`161809`), Edit Profile (`161811`), and App Settings (`161811` row cards).
+
+/** Profile sheet drag handle, header, hero card, other profiles, Manage pill, and 4 action rows.
+ * `mine/Mine.kt:482-732,960-990`. */
+export const SHEET_HANDLE_WIDE: number = 32;
+export const SHEET_HANDLE_HIGH: number = 4;
+export const SHEET_HANDLE_TOP: number = 10;
+export const SHEET_BAR_HIGH: number = 56;
+export const SHEET_BAR_EDGE: number = 10;
+export const SHEET_CLOSE_INNER: number = 34;
+export const SHEET_HERO_FACE: number = 100;
+export const SHEET_HERO_GAP: number = 10;
+export const SHEET_HERO_NAME_TYPE: number = 17;
+export const SHEET_HERO_LETTER_TYPE: number = 40;
+export const SHEET_OTHER_FACE: number = 64;
+export const SHEET_OTHER_COLUMN: number = 72;
+export const SHEET_OTHER_GAP: number = 6;
+export const SHEET_OTHER_NAME_TYPE: number = 15;
+export const SHEET_OTHERS_TOP: number = 24;
+export const SHEET_MANAGE_HIGH: number = 43;
+export const SHEET_MANAGE_PAD: number = 17;
+export const SHEET_MANAGE_V_PAD: number = 28;
+export const SHEET_ROW_HIGH: number = 58;
+export const SHEET_ROW_PAD: number = 14;
+export const SHEET_ROW_TYPE: number = 17;
+export const SHEET_ROW_ICON_GAP: number = 14;
+export const SHEET_CHEVRON: number = 20;
+
+/** Edit Profile avatar badge, name field, and subtitle appearance sub-page.
+ * `profiles/EditProfile.kt:280-360,1560-1695`. */
+export const EDIT_AVATAR_BOX: number = 108;
+export const EDIT_BADGE_BOX: number = 26;
+export const EDIT_BADGE_CORNER: number = 6;
+export const EDIT_BADGE_ICON: number = 16;
+export const EDIT_NAME_MAX: number = 301;
+export const EDIT_NAME_HIGH: number = 56;
+export const EDIT_NAME_TYPE: number = 17;
+export const SUBTITLE_PREVIEW_HIGH: number = 160;
+export const SUBTITLE_CHIP_HIGH: number = 44;
+export const SUBTITLE_SIZE_SMALL: number = 12;
+export const SUBTITLE_SIZE_LARGE: number = 20;
+export const SUBTITLE_TAB_LINE: number = 3;
+
+/** App Settings top bar, section headings, rounded row cards, and network icon.
+ * `settings/Settings.kt:250-560,620-725`. */
+export const SETTINGS_BAR_HIGH: number = 56;
+export const SETTINGS_TITLE_TYPE: number = 20;
+export const SETTINGS_SECTION_TOP: number = 20;
+export const SETTINGS_SECTION_GAP: number = 8;
+export const SETTINGS_ROW_HIGH: number = 64;
+export const SETTINGS_ROW_PAD_X: number = 14;
+export const SETTINGS_ROW_PAD_Y: number = 12;
+export const SETTINGS_SUB_GAP: number = 5;
+export const NETWORK_ICON: number = 64;

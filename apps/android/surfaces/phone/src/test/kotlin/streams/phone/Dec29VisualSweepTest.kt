@@ -620,15 +620,6 @@ class Dec29VisualSweepTest {
         val shell = Showing(seen)
         show { SettingsScreen(shell, seen) }
         compose.runOnIdle {
-            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).addLanguages(Language.newBuilder().setCode("ar").setName("العربية")).build().toByteArray()) { it == "/v1/languages" }
-            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).setAudioLanguage("en").build().toByteArray()) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(
-                200,
-                DeviceList.newBuilder()
-                    .addDevices(DeviceSession.newBuilder().setId("d1").setName("Pixel 8").setClass_(DeviceClass.DEVICE_CLASS_PHONE).setCurrent(true).setLastSeenMs(1_700_000_000_000))
-                    .addDevices(DeviceSession.newBuilder().setId("d2").setName("Living Room TV").setClass_(DeviceClass.DEVICE_CLASS_TV).setCurrent(false).setLastSeenMs(1_700_000_000_000))
-                    .build().toByteArray(),
-            ) { it == "/v1/devices" }
             shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@example.test").setFirstName("Ada").setLastName("Lovelace").build().toByteArray()) { it == "/v1/account" }
         }
         settle()
@@ -997,15 +988,6 @@ class Dec29VisualSweepTest {
         val shell = Showing(seen)
         show { SettingsScreen(shell, seen) }
         compose.runOnIdle {
-            shell.answerWhere(200, LanguageList.newBuilder().addLanguages(Language.newBuilder().setCode("en").setName("English")).build().toByteArray()) { it == "/v1/languages" }
-            shell.answerWhere(200, ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).setAudioLanguage("en").build().toByteArray()) { it == "/v1/profiles/me/settings" }
-            shell.answerWhere(
-                200,
-                DeviceList.newBuilder()
-                    .addDevices(DeviceSession.newBuilder().setId("d1").setName("Pixel Tablet").setClass_(DeviceClass.DEVICE_CLASS_TABLET).setCurrent(true).setLastSeenMs(1_700_000_000_000))
-                    .addDevices(DeviceSession.newBuilder().setId("d2").setName("Living Room TV").setClass_(DeviceClass.DEVICE_CLASS_TV).setCurrent(false).setLastSeenMs(1_700_000_000_000))
-                    .build().toByteArray(),
-            ) { it == "/v1/devices" }
             shell.answerWhere(200, Account.newBuilder().setId("u1").setEmail("viewer@example.test").setFirstName("Ada").setLastName("Lovelace").build().toByteArray()) { it == "/v1/account" }
         }
         settle()

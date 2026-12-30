@@ -406,6 +406,8 @@ export struct Home {
       shell: this.shell,
       seen: this.seen,
       pictures: this.pictures,
+      topInset: this.topInset,
+      bottomInset: this.bottomInset,
       close: () => { this.profileOpen = false; },
     })
   }

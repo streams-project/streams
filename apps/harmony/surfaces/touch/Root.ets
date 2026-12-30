@@ -163,6 +163,8 @@ export struct Root {
         shell: this.shell,
         seen: this.seen,
         pictures: this.shell.pictures,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
       })
     } else if (this.isSearch()) {
       SearchScreen({

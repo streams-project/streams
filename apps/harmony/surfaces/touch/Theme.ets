@@ -143,7 +143,7 @@ export const FIRST_TINT: string = '#1a2a55';
 /** The billboard's plate under its picture. `browse/Billboard.kt:119`. */
 export const CARD_PLATE: string = '#181818';
 
-/** Yellow subtitle text choice. `settings/Settings.kt:423`. */
+/** Yellow subtitle text choice. `profiles/EditProfile.kt:1572`. */
 export const SUBTITLE_YELLOW: string = '#ffff00';
 
 /**

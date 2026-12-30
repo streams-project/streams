@@ -726,23 +726,6 @@ NOT_YET_DRAWN = {
     "ICON_DOWNLOAD",
     # `downloads/Downloads.kt:249`: delete saved download control.
     "ICON_ERASE",
-    # `mine/Mine.kt:565`: language picker row in the profile sheet.
-    "ICON_LANGUAGE",
-    # `mine/Mine.kt:587`: sign-out row in the profile sheet.
-    "ICON_LEAVE",
-    # `profiles/EditProfile.kt:453` draws the open padlock beside the locked one. Editing a
-    # profile is 1,194 lines of Kotlin and has no screen in this folder.
-    "ICON_LOCK_OPEN",
-    # `mine/Mine.kt:553,597`: profile/account rows in the profile sheet.
-    "ICON_PERSON",
-    # `mine/Mine.kt:576`: Get Help row in the profile sheet.
-    "ICON_QUESTION",
-    # `watch/Watch.kt:863`: restart-from-beginning player control.
-    "ICON_RESTART",
-    # `title/Title.kt:587` draws a Share control whose word is typed into the surface in English
-    # and whose click body is empty in both families. `Title.ets` leaves it out rather than
-    # drawing a control that does nothing; the icon stays named for when there is a port for it.
-   
 }
 
 

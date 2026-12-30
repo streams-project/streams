@@ -1,21 +1,32 @@
+// Profile sheet (`161809`) opened from the active face at the head of the personal page:
+// centered active hero card with pencil, horizontal strip of other profiles, Manage Profiles pill,
+// and four stacked action rows (App Settings, Account, Get Help, Sign Out).
 import { LengthMetrics } from '@kit.ArkUI';
 import { ADDRESS, Profile } from '../../contract/contract';
 import { enterProfileAction, signOutAction } from '../../contract/effects';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { SKIP_ALL } from './Heard';
-import { ICON_LOCKED, ICON_ONWARD, ICON_PENCIL, ICON_PLUS } from './Icons';
-import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
 import {
-  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, FACE_BOX, FACE_LETTER_TYPE, FACE_LOCK, FACE_LOCK_GAP,
-  FACE_NAME_TYPE, GATE_PENCIL, GRID_TITLE_TYPE, HAIRLINE, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
+  ICON_GEAR, ICON_LEAVE, ICON_LOCKED, ICON_ONWARD, ICON_PENCIL, ICON_PERSON, ICON_PLUS,
+  ICON_QUESTION,
+} from './Icons';
+import { AddProfileScreen, EditProfileScreen } from './ProfileEdit';
+import { SETTINGS_PAGE_ACCOUNT, SettingsScreen } from './Settings';
+import {
+  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, CLOSE_BOX, FACE_LOCK, FACE_LOCK_GAP,
+  GATE_PENCIL, GRID_TITLE_TYPE, HAIRLINE, KIDS_BADGE_CORNER, KIDS_BADGE_PAD_SIDE,
   KIDS_BADGE_PAD_TOP, KIDS_BADGE_TYPE, NOTICE_DATE_GAP, NOTICE_DATE_TYPE, NOTICE_NAME_TYPE,
-  PROFILES_MAX, ROW_GAP, ROW_NAME_TYPE, TITLE_CLOSE_GLYPH_TYPE, TITLE_TAB_LINE, WIDE_BUTTON_GAP,
-  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
+  PROFILES_MAX, ROW_GAP, SHEET_BAR_EDGE, SHEET_BAR_HIGH, SHEET_CHEVRON, SHEET_CLOSE_INNER,
+  SHEET_HANDLE_HIGH, SHEET_HANDLE_TOP, SHEET_HANDLE_WIDE, SHEET_HERO_FACE, SHEET_HERO_GAP,
+  SHEET_HERO_LETTER_TYPE, SHEET_HERO_NAME_TYPE, SHEET_MANAGE_HIGH, SHEET_MANAGE_PAD,
+  SHEET_MANAGE_V_PAD, SHEET_OTHERS_TOP, SHEET_OTHER_COLUMN, SHEET_OTHER_FACE, SHEET_OTHER_GAP,
+  SHEET_OTHER_NAME_TYPE, SHEET_ROW_HIGH, SHEET_ROW_ICON_GAP, SHEET_ROW_PAD, SHEET_ROW_TYPE,
+  TITLE_CLOSE_GLYPH_TYPE, WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 import {
-  ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, INK, JOIN, MUTED, PLATE, RAISED,
-  round,
+  ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, CORNER_PANEL,
+  INK, JOIN, MUTED, RAISED, round, SHEET_FILL,
 } from './Theme';
 import { fill, word } from './Words';
 
@@ -52,11 +63,13 @@ export struct ProfilePin {
   build() {
     Column({ space: ROW_GAP }) {
       Text(this.person.name)
+        .fontFamily(brandFont(this.seen, 700))
         .fontSize(GRID_TITLE_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
         .width('100%')
       Text(word(this.seen, 'profile.pin.enter'))
+        .fontFamily(brandFont(this.seen, 400))
         .fontColor(MUTED)
         .width('100%')
       TextInput({ text: this.pin, placeholder: word(this.seen, 'profile.pin.enter') })
@@ -72,6 +85,7 @@ export struct ProfilePin {
         .accessibilityText(word(this.seen, 'profile.pin.enter'))
       if (this.feedback.length > 0) {
         Text(this.feedback)
+          .fontFamily(brandFont(this.seen, 400))
           .fontColor(JOIN)
           .width('100%')
       }
@@ -104,11 +118,14 @@ export struct ProfileMenu {
   @Require @Param shell: Shell;
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
   @Event close: () => void = () => {};
 
   @Local locked: Profile | null = null;
   @Local editing: Profile | null = null;
   @Local adding: boolean = false;
+  @Local accountOpen: boolean = false;
   @Local managing: boolean = false;
   @Local confirmSignOut: boolean = false;
 
@@ -169,12 +186,24 @@ export struct ProfileMenu {
   }
 
   build() {
-    if (this.editing !== null) {
+    if (this.accountOpen) {
+      SettingsScreen({
+        shell: this.shell,
+        seen: this.seen,
+        pictures: this.pictures,
+        initialPage: SETTINGS_PAGE_ACCOUNT,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
+        onClose: () => { this.accountOpen = false; },
+      })
+    } else if (this.editing !== null) {
       EditProfileScreen({
         shell: this.shell,
         seen: this.seen,
         pictures: this.pictures,
         start: this.editing,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
         leave: () => { this.editing = null; },
       })
     } else if (this.adding) {
@@ -182,20 +211,23 @@ export struct ProfileMenu {
         shell: this.shell,
         seen: this.seen,
         pictures: this.pictures,
+        topInset: this.topInset,
+        bottomInset: this.bottomInset,
         leave: () => { this.adding = false; },
       })
     } else {
       Scroll() {
-        Column({ space: WIDE_BUTTON_GAP }) {
-          // Drag handle pill matching the Android phone profile sheet.
+        Column() {
+          // Drag handle pill (capture 161809).
           Row() {
             Stack()
-              .width(BAR_BOX)
-              .height(TITLE_TAB_LINE)
-              .backgroundColor(argb(INK, 0.25))
-              .borderRadius(round(CORNER_BUTTON, TITLE_TAB_LINE))
+              .width(SHEET_HANDLE_WIDE)
+              .height(SHEET_HANDLE_HIGH)
+              .backgroundColor(argb(INK, 0.35))
+              .borderRadius(round(CORNER_BUTTON, SHEET_HANDLE_HIGH))
           }
           .width('100%')
+          .padding({ top: LengthMetrics.vp(SHEET_HANDLE_TOP) })
           .justifyContent(FlexAlign.Center)
           .accessibilityLevel(SKIP_ALL)
 
@@ -207,106 +239,128 @@ export struct ProfileMenu {
               cancel: () => { this.locked = null; },
             })
           } else {
-            // Sheet title + circular close button
-            Row() {
-              Text(this.activeProfile()?.name ?? word(this.seen, 'menu.switch'))
+            // Centered title + circular close X (capture 161809).
+            Stack({ alignContent: Alignment.Center }) {
+              Text(word(this.seen, 'profile.settings'))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(GRID_TITLE_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
 
-              Stack() {
-                Text('×')
-                  .fontSize(TITLE_CLOSE_GLYPH_TYPE)
-                  .fontColor(INK)
-                  .accessibilityLevel(SKIP_ALL)
+              Row() {
+                Blank()
+                Stack() {
+                  Stack() {
+                    Text('×')
+                      .fontFamily(brandFont(this.seen, 700))
+                      .fontSize(TITLE_CLOSE_GLYPH_TYPE)
+                      .fontColor(INK)
+                      .accessibilityLevel(SKIP_ALL)
+                  }
+                  .width(SHEET_CLOSE_INNER)
+                  .height(SHEET_CLOSE_INNER)
+                  .backgroundColor(argb(INK, 0.12))
+                  .borderRadius(round(CORNER_BUTTON, SHEET_CLOSE_INNER))
+                }
+                .width(BAR_BOX)
+                .height(BAR_BOX)
+                .onClick(() => this.close())
+                .focusable(true)
+                .accessibilityGroup(true)
+                .accessibilityText(word(this.seen, 'say.close'))
               }
-              .width(BAR_BOX)
-              .height(BAR_BOX)
-              .backgroundColor(RAISED)
-              .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-              .onClick(() => this.close())
-              .focusable(true)
-              .accessibilityGroup(true)
-              .accessibilityText(word(this.seen, 'say.close'))
+              .width('100%')
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
-            .alignItems(VerticalAlign.Center)
+            .height(SHEET_BAR_HIGH)
+            .padding({ start: LengthMetrics.vp(SHEET_BAR_EDGE), end: LengthMetrics.vp(SHEET_BAR_EDGE) })
 
-            // Active profile hero card with edit pencil (hidden on Kids profiles)
+            // Active profile centered hero card with edit pencil (capture 161809).
             if (this.activeProfile() !== null) {
               this.activeCard(this.activeProfile()!)
             }
 
-            // Other profiles horizontal quick-switch row
+            // Other profiles horizontal quick-switch strip (capture 161809: 64 vp faces).
             if (this.otherProfiles().length > 0 || (this.managing && this.seen.profiles.length < PROFILES_MAX)) {
-              List({ space: WIDE_BUTTON_GAP }) {
+              Row({ space: CARD_PAD }) {
                 ForEach(this.otherProfiles(), (person: Profile) => {
-                  ListItem() {
-                    this.otherTile(person)
-                  }
+                  this.otherTile(person)
                 }, (person: Profile) => person.id)
                 if (this.managing && !this.isKids() && this.seen.profiles.length < PROFILES_MAX) {
-                  ListItem() {
-                    this.addTile()
-                  }
+                  this.addTile()
                 }
               }
-              .listDirection(Axis.Horizontal)
-              .scrollBar(BarState.Off)
               .width('100%')
-              .height(FACE_BOX + BAR_BOX)
+              .padding({
+                top: LengthMetrics.vp(SHEET_OTHERS_TOP),
+                start: LengthMetrics.vp(CARD_PAD),
+                end: LengthMetrics.vp(CARD_PAD),
+              })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Top)
             }
 
-            // Manage / Switch profiles pill (inline manage toggle for adult profiles, matching Android)
-            if (this.signedIn()) {
+            // Centered Manage Profiles / Done pill (capture 161809).
+            if (this.signedIn() && !this.isKids()) {
               Row() {
                 Row() {
-                  Text(this.isKids()
-                    ? word(this.seen, 'menu.switch')
-                    : (this.managing ? word(this.seen, 'common.done') : word(this.seen, 'profiles.manage')))
+                  Text(this.managing ? word(this.seen, 'common.done') : word(this.seen, 'profiles.manage'))
+                    .fontFamily(brandFont(this.seen, 700))
                     .fontSize(WIDE_BUTTON_TYPE)
                     .fontWeight(FontWeight.Bold)
-                    .fontColor(BLACK)
+                    .fontColor(this.managing ? BACK : INK)
                 }
-                .height(WIDE_BUTTON_HIGH)
-                .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-                .backgroundColor(INK)
-                .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                .constraintSize({ minHeight: SHEET_MANAGE_HIGH })
+                .padding({ start: LengthMetrics.vp(SHEET_MANAGE_PAD), end: LengthMetrics.vp(SHEET_MANAGE_PAD) })
+                .backgroundColor(this.managing ? INK : argb(INK, 0.08))
+                .borderRadius(round(CORNER_BUTTON, SHEET_MANAGE_HIGH))
                 .justifyContent(FlexAlign.Center)
                 .alignItems(VerticalAlign.Center)
-                .onClick(() => {
-                  if (this.isKids()) {
-                    this.open(ADDRESS.PROFILES);
-                  } else {
-                    this.managing = !this.managing;
-                  }
-                })
+                .onClick(() => { this.managing = !this.managing; })
                 .focusable(true)
                 .accessibilityGroup(true)
               }
               .width('100%')
+              .padding({
+                top: LengthMetrics.vp(SHEET_MANAGE_V_PAD),
+                bottom: LengthMetrics.vp(SHEET_MANAGE_V_PAD),
+              })
               .justifyContent(FlexAlign.Center)
+            } else if (this.signedIn()) {
+              Column() {
+                this.sheetRow(ICON_PERSON, word(this.seen, 'menu.switch'), () => this.open(ADDRESS.PROFILES))
+              }
+              .width('100%')
+              .padding({
+                top: LengthMetrics.vp(CARD_PAD),
+                bottom: LengthMetrics.vp(CARD_PAD),
+                start: LengthMetrics.vp(CARD_PAD),
+                end: LengthMetrics.vp(CARD_PAD),
+              })
             }
 
-            // Action rows matching Android profile sheet order: Settings, Help, Sign Out
+            // Four action rows matching capture 161809: Settings, Account, Help, Sign Out.
             Column({ space: ROW_GAP }) {
               if (this.signedIn() && !this.isKids()) {
-                this.sheetRow(word(this.seen, 'menu.settings'), false, () => this.open(ADDRESS.SETTINGS))
+                this.sheetRow(ICON_GEAR, word(this.seen, 'settings.title'), () => this.open(ADDRESS.SETTINGS))
+                this.sheetRow(ICON_PERSON, word(this.seen, 'settings.account'), () => { this.accountOpen = true; })
               }
-              this.sheetRow(word(this.seen, 'menu.help'), false, () => this.open(ADDRESS.HELP))
+              this.sheetRow(ICON_QUESTION, word(this.seen, 'help.title'), () => this.open(ADDRESS.HELP))
 
               if (this.confirmSignOut) {
                 Column({ space: NOTICE_DATE_GAP }) {
-                  Text(fill(word(this.seen, 'help.sign_out.hint'), 'brand', this.seen.brand))
+                  Text(word(this.seen, 'menu.sign_out.ask_here'))
+                    .fontFamily(brandFont(this.seen, 600))
                     .fontSize(NOTICE_NAME_TYPE)
                     .fontColor(INK)
                     .width('100%')
                   Row({ space: ROW_GAP }) {
                     Row() {
                       Text(word(this.seen, 'common.cancel'))
+                        .fontFamily(brandFont(this.seen, 600))
                         .fontSize(WIDE_BUTTON_TYPE)
                         .fontColor(INK)
                     }
@@ -320,6 +374,7 @@ export struct ProfileMenu {
 
                     Row() {
                       Text(word(this.seen, 'menu.sign_out'))
+                        .fontFamily(brandFont(this.seen, 700))
                         .fontSize(WIDE_BUTTON_TYPE)
                         .fontWeight(FontWeight.Bold)
                         .fontColor(INK)
@@ -340,95 +395,106 @@ export struct ProfileMenu {
                 }
                 .width('100%')
                 .padding(CARD_PAD)
-                .backgroundColor(RAISED)
+                .backgroundColor(argb(INK, 0.05))
                 .borderRadius(CORNER_CARD)
               } else if (this.signedIn()) {
-                this.sheetRow(word(this.seen, 'menu.sign_out'), true, () => { this.confirmSignOut = true; })
+                this.sheetRow(ICON_LEAVE, word(this.seen, 'menu.sign_out'), () => { this.confirmSignOut = true; })
               } else {
-                this.sheetRow(word(this.seen, 'door.sign_in'), false, () => this.open(ADDRESS.SIGN_IN))
+                this.sheetRow(ICON_PERSON, word(this.seen, 'door.sign_in'), () => this.open(ADDRESS.SIGN_IN))
               }
             }
             .width('100%')
+            .padding({
+              start: LengthMetrics.vp(CARD_PAD),
+              end: LengthMetrics.vp(CARD_PAD),
+              bottom: LengthMetrics.vp(SHEET_OTHERS_TOP + this.bottomInset),
+            })
           }
         }
         .width('100%')
-        .padding(CARD_PAD)
-        .alignItems(HorizontalAlign.Start)
+        .alignItems(HorizontalAlign.Center)
       }
       .width('100%')
       .height('100%')
       .scrollBar(BarState.Off)
       .align(Alignment.TopStart)
-      .backgroundColor(PLATE)
+      .padding({ top: LengthMetrics.vp(this.topInset) })
+      .backgroundColor(SHEET_FILL)
     }
   }
 
   @Builder
   activeCard(person: Profile) {
-    Row({ space: ROW_GAP }) {
-      Face({
-        person: person,
-        server: this.seen.server,
-        pictures: this.pictures,
-        box: FACE_BOX,
-        letterType: FACE_LETTER_TYPE,
-      })
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Column({ space: SHEET_HERO_GAP }) {
+          Face({
+            person: person,
+            server: this.seen.server,
+            pictures: this.pictures,
+            box: SHEET_HERO_FACE,
+            letterType: SHEET_HERO_LETTER_TYPE,
+          })
+          Text(person.name)
+            .fontFamily(brandFont(this.seen, 700))
+            .fontSize(SHEET_HERO_NAME_TYPE)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(INK)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (person.kids) {
+            Text(word(this.seen, 'profile.badge.kids'))
+              .fontFamily(brandFont(this.seen, 600))
+              .fontSize(NOTICE_DATE_TYPE)
+              .fontColor(MUTED)
+          }
+        }
+        .alignItems(HorizontalAlign.Center)
 
-      Column({ space: NOTICE_DATE_GAP }) {
-        Text(person.name)
-          .fontSize(ROW_NAME_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (person.kids) {
-          Text(word(this.seen, 'profile.badge.kids'))
-            .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(MUTED)
+        if (!this.isKids()) {
+          Row() {
+            Blank()
+            Stack() {
+              Image(ICON_PENCIL)
+                .width(BAR_ICON)
+                .height(BAR_ICON)
+                .fillColor(INK)
+                .accessibilityLevel(SKIP_ALL)
+            }
+            .width(CLOSE_BOX)
+            .height(CLOSE_BOX)
+            .onClick(() => { this.editing = person; })
+            .focusable(true)
+            .accessibilityGroup(true)
+            .accessibilityText(word(this.seen, 'profile.edit'))
+          }
+          .width('100%')
+          .padding({ end: LengthMetrics.vp(ROW_GAP), bottom: LengthMetrics.vp(SHEET_OTHERS_TOP) })
         }
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      if (!this.isKids()) {
-        Stack() {
-          Image(ICON_PENCIL)
-            .width(BAR_ICON)
-            .height(BAR_ICON)
-            .fillColor(INK)
-            .accessibilityLevel(SKIP_ALL)
-        }
-        .width(BAR_BOX)
-        .height(BAR_BOX)
-        .backgroundColor(PLATE)
-        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-        .onClick(() => { this.editing = person; })
-        .focusable(true)
-        .accessibilityGroup(true)
-        .accessibilityText(word(this.seen, 'profile.edit'))
-      }
+      .width('100%')
+      .padding({ top: LengthMetrics.vp(CARD_PAD), bottom: LengthMetrics.vp(CARD_PAD) })
+      .backgroundColor(argb(INK, 0.05))
+      .borderRadius(CORNER_PANEL)
     }
     .width('100%')
-    .padding(CARD_PAD)
-    .backgroundColor(RAISED)
-    .border({ width: HAIRLINE, color: argb(INK, 0.08) })
-    .borderRadius(CORNER_CARD)
-    .alignItems(VerticalAlign.Center)
+    .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
   }
 
   @Builder
   otherTile(person: Profile) {
-    Column({ space: FACE_LOCK_GAP }) {
+    Column({ space: SHEET_OTHER_GAP }) {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Face({
           person: person,
           server: this.seen.server,
           pictures: this.pictures,
-          box: FACE_BOX,
-          letterType: FACE_LETTER_TYPE,
+          box: SHEET_OTHER_FACE,
+          letterType: GRID_TITLE_TYPE,
         })
         if (!this.managing && person.kids) {
           Text(word(this.seen, 'profile.badge.kids'))
+            .fontFamily(brandFont(this.seen, 800))
             .fontSize(KIDS_BADGE_TYPE)
             .fontWeight(FontWeight.Bolder)
             .fontColor(INK)
@@ -453,22 +519,24 @@ export struct ProfileMenu {
           }
           .width('100%')
           .height('100%')
-          .backgroundColor(argb(BLACK, 0.5))
+          .backgroundColor(argb(BLACK, 0.6))
           .accessibilityLevel(SKIP_ALL)
         }
       }
-      .width(FACE_BOX)
-      .height(FACE_BOX)
+      .width(SHEET_OTHER_FACE)
+      .height(SHEET_OTHER_FACE)
       .borderRadius(CORNER_CARD)
       .clip(true)
 
       Text(person.name)
-        .fontSize(FACE_NAME_TYPE)
+        .fontFamily(brandFont(this.seen, 600))
+        .fontSize(SHEET_OTHER_NAME_TYPE)
+        .fontWeight(FontWeight.Medium)
         .fontColor(INK)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.Center)
-        .width(FACE_BOX)
+        .width(SHEET_OTHER_COLUMN)
 
       if (!this.managing && person.has_pin) {
         Image(ICON_LOCKED)
@@ -478,7 +546,7 @@ export struct ProfileMenu {
           .accessibilityLevel(SKIP_ALL)
       }
     }
-    .width(FACE_BOX)
+    .width(SHEET_OTHER_COLUMN)
     .alignItems(HorizontalAlign.Center)
     .onClick(() => this.choose(person))
     .focusable(true)
@@ -496,21 +564,22 @@ export struct ProfileMenu {
           .fillColor(INK)
           .accessibilityLevel(SKIP_ALL)
       }
-      .width(FACE_BOX)
-      .height(FACE_BOX)
-      .backgroundColor(RAISED)
+      .width(SHEET_OTHER_FACE)
+      .height(SHEET_OTHER_FACE)
+      .backgroundColor(argb(INK, 0.08))
       .border({ width: HAIRLINE, color: argb(INK, 0.16) })
       .borderRadius(CORNER_CARD)
 
       Text(word(this.seen, 'profile.add'))
-        .fontSize(FACE_NAME_TYPE)
+        .fontFamily(brandFont(this.seen, 600))
+        .fontSize(SHEET_OTHER_NAME_TYPE)
         .fontColor(INK)
-        .maxLines(1)
+        .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .textAlign(TextAlign.Center)
-        .width(FACE_BOX)
+        .width(SHEET_OTHER_COLUMN)
     }
-    .width(FACE_BOX)
+    .width(SHEET_OTHER_COLUMN)
     .alignItems(HorizontalAlign.Center)
     .onClick(() => { this.adding = true; })
     .focusable(true)
@@ -519,24 +588,32 @@ export struct ProfileMenu {
   }
 
   @Builder
-  sheetRow(label: string, warn: boolean, run: () => void) {
-    Row() {
-      Text(label)
-        .fontSize(NOTICE_NAME_TYPE)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(warn ? JOIN : INK)
-        .layoutWeight(1)
-      Image(ICON_ONWARD)
+  sheetRow(icon: Resource, label: string, run: () => void) {
+    Row({ space: SHEET_ROW_ICON_GAP }) {
+      Image(icon)
         .width(BAR_ICON)
         .height(BAR_ICON)
-        .fillColor(MUTED)
+        .fillColor(INK)
+        .accessibilityLevel(SKIP_ALL)
+      Text(label)
+        .fontFamily(brandFont(this.seen, 700))
+        .fontSize(SHEET_ROW_TYPE)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(INK)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      Image(ICON_ONWARD)
+        .width(SHEET_CHEVRON)
+        .height(SHEET_CHEVRON)
+        .fillColor(argb(INK, 0.72))
         .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
         .accessibilityLevel(SKIP_ALL)
     }
     .width('100%')
-    .constraintSize({ minHeight: BAR_BOX })
-    .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
-    .backgroundColor(RAISED)
+    .constraintSize({ minHeight: SHEET_ROW_HIGH })
+    .padding({ start: LengthMetrics.vp(SHEET_ROW_PAD), end: LengthMetrics.vp(SHEET_ROW_PAD) })
+    .backgroundColor(argb(INK, 0.05))
     .borderRadius(CORNER_CARD)
     .alignItems(VerticalAlign.Center)
     .onClick(run)

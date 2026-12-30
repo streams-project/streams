@@ -1,28 +1,41 @@
 // Add Profile and Edit Profile screens for touch devices, ported from
 // `apps/android/surfaces/phone/src/main/kotlin/streams/phone/profiles/{AddProfile,EditProfile}.kt`
-// and matching the Android phone profile edit hierarchy.
+// with capture `161811` rounded row cards holding the person's settings (Kids restriction, Profile
+// Lock, Display Language, and for the active profile: Audio & Subtitles, Subtitle appearance,
+// Autoplay next episode, Autoplay previews, Viewing History, and Clear viewing history).
 import { LengthMetrics } from '@kit.ArkUI';
-import { AvatarPicture, AvatarSet, Language, Profile } from '../../contract/contract';
+import {
+  ADDRESS, AvatarPicture, AvatarSet, Language, Profile, ProfileSettings, SettingKey,
+} from '../../contract/contract';
+import { clearHistoryCommand, commandAction, settingCommand } from '../../contract/effects';
 import {
   encodeConfirm, encodePinSet, encodeProfileCreate, encodeProfileUpdate, good, readAvatarSets,
-  readHello, readLanguageList, readProfile, readProfileList,
+  readHello, readLanguageList, readProfile, readProfileList, readProfileSettings,
 } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { Face } from './Face';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
-import { ICON_BACK, ICON_CARET_DOWN, ICON_CHECK, ICON_LOCKED, ICON_ONWARD, ICON_PENCIL } from './Icons';
+import {
+  ICON_BACK, ICON_CHECK, ICON_EPISODES, ICON_INFO, ICON_LANGUAGE, ICON_LOCKED, ICON_LOCK_OPEN,
+  ICON_NEXT, ICON_ONWARD, ICON_PENCIL, ICON_PERSON, ICON_PLAY, ICON_RESTART, ICON_SUBTITLES,
+} from './Icons';
 import { Art } from './Pictures';
 import { fill, word } from './Words';
 import {
-  ACCENT, argb, BACK, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, CORNER_PANEL, INK, JOIN,
-  MUTED, PLATE, RAISED, round,
+  ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD,
+  CORNER_PANEL, INK, JOIN, MUTED, PLATE, RAISED, round, SUBTITLE_YELLOW,
 } from './Theme';
 import {
-  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, CHIP_CARET, CHIP_PAD, FACE_BOX, FACE_LETTER_TYPE,
-  FACE_NAME_TYPE, HAIRLINE, NOTICE_BAR, NOTICE_BAR_EDGE, NOTICE_DATE_GAP, NOTICE_DATE_TYPE,
-  NOTICE_LIST_PAD, NOTICE_NAME_TYPE, NOTICE_PAD_HIGH, NOTICE_PAD_SIDE, NOTICE_TITLE_TYPE, ROW_GAP,
-  ROW_NAME_TYPE, TILE_GAP, TITLE_ACTION_ICON, TITLE_FACTS_TYPE, WIDE_BUTTON_GAP, WIDE_BUTTON_HIGH,
-  WIDE_BUTTON_TYPE,
+  BADGE_INSET, BAR_BOX, BAR_ICON, CARD_PAD, CHIP_CARET, CHIP_PAD, EDIT_AVATAR_BOX, EDIT_BADGE_BOX,
+  EDIT_BADGE_CORNER, EDIT_BADGE_ICON, EDIT_NAME_HIGH, EDIT_NAME_MAX, EDIT_NAME_TYPE, FACE_BOX,
+  FACE_LETTER_TYPE, FACE_NAME_TYPE, HAIRLINE, NOTICE_BAR, NOTICE_BAR_EDGE, NOTICE_DATE_GAP,
+  NOTICE_DATE_TYPE, NOTICE_LIST_PAD, NOTICE_NAME_TYPE, NOTICE_PAD_HIGH, NOTICE_PAD_SIDE,
+  NOTICE_TITLE_TYPE, ROW_GAP, ROW_NAME_TYPE, SETTINGS_BAR_HIGH, SETTINGS_ROW_HIGH,
+  SETTINGS_ROW_PAD_X, SETTINGS_ROW_PAD_Y, SETTINGS_SECTION_GAP, SETTINGS_SUB_GAP,
+  SETTINGS_TITLE_TYPE, SHEET_CHEVRON, SUBTITLE_CHIP_HIGH, SUBTITLE_PREVIEW_HIGH,
+  SUBTITLE_SIZE_LARGE, SUBTITLE_SIZE_SMALL, SUBTITLE_TAB_LINE, TILE_GAP, TITLE_AGE_PAD_SIDE,
+  TITLE_AGE_PAD_TOP, TITLE_FACTS_TYPE, TITLE_NAME_TYPE, TITLE_SYNOPSIS_TYPE, WIDE_BUTTON_GAP,
+  WIDE_BUTTON_HIGH, WIDE_BUTTON_TYPE,
 } from './Sizes';
 
 const DEFAULT_NAME_MAX: number = 32;
@@ -45,6 +58,8 @@ export struct AddProfileScreen {
   @Require @Param shell: Shell;
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
   @Event leave: () => void = () => {};
 
   @Local name: string = '';
@@ -134,7 +149,8 @@ export struct AddProfileScreen {
         .accessibilityText(word(this.seen, 'common.cancel'))
 
         Text(word(this.seen, 'profile.add'))
-          .fontSize(NOTICE_TITLE_TYPE)
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(SETTINGS_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
           .maxLines(1)
@@ -143,6 +159,7 @@ export struct AddProfileScreen {
 
         Row() {
           Text(word(this.seen, 'common.done'))
+            .fontFamily(brandFont(this.seen, 700))
             .fontSize(WIDE_BUTTON_TYPE)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.saving ? MUTED : INK)
@@ -157,7 +174,7 @@ export struct AddProfileScreen {
         .accessibilityLevel(READ_ANYWAY)
       }
       .width('100%')
-      .height(NOTICE_BAR)
+      .height(SETTINGS_BAR_HIGH)
       .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
       .alignItems(VerticalAlign.Center)
 
@@ -167,36 +184,34 @@ export struct AddProfileScreen {
             if (this.defaultAvatar.length > 0 && this.seen.server.length > 0) {
               Art({
                 url: this.seen.server + this.defaultAvatar,
-                wide: FACE_BOX,
-                high: FACE_BOX,
+                wide: EDIT_AVATAR_BOX,
+                high: EDIT_AVATAR_BOX,
                 pictures: this.pictures,
               })
             } else {
               Text(this.previewLetter())
+                .fontFamily(brandFont(this.seen, 800))
                 .fontSize(FACE_LETTER_TYPE)
                 .fontWeight(FontWeight.Bolder)
                 .fontColor(INK)
             }
           }
-          .width(FACE_BOX)
-          .height(FACE_BOX)
+          .width(EDIT_AVATAR_BOX)
+          .height(EDIT_AVATAR_BOX)
           .backgroundColor(this.kids ? JOIN : ACCENT)
           .borderRadius(CORNER_CARD)
           .clip(true)
           .accessibilityLevel(SKIP_ALL)
 
           Column({ space: NOTICE_DATE_GAP }) {
-            Text(word(this.seen, 'profile.name'))
-              .fontSize(NOTICE_DATE_TYPE)
-              .fontColor(MUTED)
-              .width('100%')
-
             TextInput({ text: this.name, placeholder: word(this.seen, 'profile.name') })
               .width('100%')
-              .height(WIDE_BUTTON_HIGH)
-              .backgroundColor(RAISED)
+              .constraintSize({ maxWidth: EDIT_NAME_MAX })
+              .height(EDIT_NAME_HIGH)
+              .backgroundColor(argb(INK, 0.16))
               .fontColor(INK)
               .placeholderColor(MUTED)
+              .fontSize(EDIT_NAME_TYPE)
               .borderRadius(CORNER_FIELD)
               .maxLength(this.nameMax)
               .onChange((value: string) => {
@@ -208,22 +223,30 @@ export struct AddProfileScreen {
 
             if (this.nameError.length > 0) {
               Text(this.nameError)
+                .fontFamily(brandFont(this.seen, 500))
                 .fontSize(NOTICE_DATE_TYPE)
                 .fontColor(JOIN)
                 .width('100%')
             }
           }
           .width('100%')
-          .alignItems(HorizontalAlign.Start)
+          .alignItems(HorizontalAlign.Center)
 
           Row({ space: ROW_GAP }) {
-            Column({ space: NOTICE_DATE_GAP }) {
+            Image(ICON_PERSON)
+              .width(BAR_ICON)
+              .height(BAR_ICON)
+              .fillColor(INK)
+              .accessibilityLevel(SKIP_ALL)
+            Column({ space: SETTINGS_SUB_GAP }) {
               Text(word(this.seen, 'profile.age.kids'))
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(NOTICE_NAME_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
                 .width('100%')
-              Text(word(this.seen, 'profile.add.kids'))
+              Text(word(this.seen, 'profile.age.kids.help'))
+                .fontFamily(brandFont(this.seen, 400))
                 .fontSize(NOTICE_DATE_TYPE)
                 .fontColor(MUTED)
                 .width('100%')
@@ -239,17 +262,24 @@ export struct AddProfileScreen {
               .accessibilityText(word(this.seen, 'profile.add.kids'))
           }
           .width('100%')
-          .padding(CARD_PAD)
+          .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+          .padding({
+            start: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+            end: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+            top: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+            bottom: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+          })
           .backgroundColor(PLATE)
+          .border({ width: HAIRLINE, color: argb(INK, 0.08) })
           .borderRadius(CORNER_CARD)
           .alignItems(VerticalAlign.Center)
         }
         .width('100%')
         .padding({
-          start: LengthMetrics.vp(NOTICE_PAD_SIDE),
-          end: LengthMetrics.vp(NOTICE_PAD_SIDE),
+          start: LengthMetrics.vp(CARD_PAD),
+          end: LengthMetrics.vp(CARD_PAD),
           top: LengthMetrics.vp(CARD_PAD),
-          bottom: LengthMetrics.vp(CARD_PAD),
+          bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
         })
         .alignItems(HorizontalAlign.Center)
       }
@@ -260,6 +290,7 @@ export struct AddProfileScreen {
     }
     .width('100%')
     .height('100%')
+    .padding({ top: LengthMetrics.vp(this.topInset) })
     .backgroundColor(BACK)
   }
 }
@@ -277,6 +308,8 @@ export struct EditProfileScreen {
   @Require @Param seen: Seen;
   @Require @Param pictures: Pictures;
   @Require @Param start: Profile;
+  @Param topInset: number = 0;
+  @Param bottomInset: number = 0;
   @Event leave: () => void = () => {};
 
   @Local name: string = '';
@@ -288,8 +321,23 @@ export struct EditProfileScreen {
   @Local saving: boolean = false;
   @Local avatarSets: AvatarSet[] = [];
   @Local languages: Language[] = [];
+
+  // Active-profile personal playback & subtitle settings (capture 161811).
+  @Local autoplayNext: boolean = true;
+  @Local autoplayPreviews: boolean = true;
+  @Local audioLang: string = '';
+  @Local subLang: string = '';
+  @Local subSize: string = '1';
+  @Local subColor: string = '';
+  @Local subBg: string = 'none';
+  @Local historyCleared: boolean = false;
+
   @Local pickAvatar: boolean = false;
   @Local pickLanguage: boolean = false;
+  @Local pickSpoken: boolean = false;
+  @Local spokenSubTab: boolean = false;
+  @Local showSubtitleLook: boolean = false;
+  @Local askClearHistory: boolean = false;
   @Local askDelete: boolean = false;
   @Local lockStage: LockStage = LockStage.None;
   @Local lockPassword: string = '';
@@ -300,6 +348,10 @@ export struct EditProfileScreen {
 
   private nameMax: number = DEFAULT_NAME_MAX;
   private pinDigits: number = DEFAULT_PIN_DIGITS;
+
+  private isActiveProfile(): boolean {
+    return this.start.id === this.seen.active;
+  }
 
   aboutToAppear(): void {
     this.name = this.start.name;
@@ -338,6 +390,86 @@ export struct EditProfileScreen {
         this.languages = list.languages;
       }
     });
+    if (this.isActiveProfile()) {
+      this.shell.ask('/v1/profiles/me/settings', (status: number, body: ArrayBuffer): void => {
+        if (!good(status)) {
+          return;
+        }
+        const loaded: ProfileSettings | null = readProfileSettings(body);
+        if (loaded === null) {
+          return;
+        }
+        this.autoplayNext = loaded.autoplay_next;
+        this.autoplayPreviews = loaded.autoplay_previews;
+        this.audioLang = loaded.audio_language ?? '';
+        this.subLang = loaded.subtitle_language ?? '';
+        const style = loaded.subtitle_style;
+        if (style !== undefined) {
+          this.subSize = style['size'] ?? '1';
+          this.subColor = style['color'] ?? '';
+          this.subBg = style['background'] ?? 'none';
+        }
+      });
+    }
+  }
+
+  private sendSetting(key: SettingKey, value: string): void {
+    this.shell.act(commandAction(settingCommand(key, value)));
+  }
+
+  private isYellow(): boolean {
+    return this.subColor.toLowerCase() === SUBTITLE_YELLOW;
+  }
+
+  private hasBlackBg(): boolean {
+    return this.subBg === 'black' || this.subBg === BLACK;
+  }
+
+  private sendSubtitleStyle(): void {
+    const color = this.isYellow() ? SUBTITLE_YELLOW : INK;
+    const bg = this.hasBlackBg() ? 'black' : 'none';
+    const json = '{"size":"' + this.subSize + '","color":"' + color + '","background":"' + bg + '"}';
+    this.sendSetting('subtitle_style', json);
+  }
+
+  private subtitleSizeLabel(): string {
+    if (this.subSize === '0') {
+      return word(this.seen, 'settings.size_small');
+    }
+    if (this.subSize === '2') {
+      return word(this.seen, 'settings.size_large');
+    }
+    return word(this.seen, 'settings.size_medium');
+  }
+
+  private previewFontSize(): number {
+    if (this.subSize === '0') {
+      return TITLE_FACTS_TYPE;
+    }
+    if (this.subSize === '2') {
+      return TITLE_NAME_TYPE;
+    }
+    return TITLE_SYNOPSIS_TYPE;
+  }
+
+  private languageName(code: string): string {
+    for (const item of this.languages) {
+      if (item.code === code) {
+        return item.name;
+      }
+    }
+    return code;
+  }
+
+  private spokenSummary(): string {
+    const named: string[] = [];
+    if (this.audioLang.length > 0) {
+      named.push(this.languageName(this.audioLang));
+    }
+    if (this.subLang.length > 0) {
+      named.push(this.languageName(this.subLang));
+    }
+    return named.length === 0 ? word(this.seen, 'settings.languages') : named.join(', ');
   }
 
   private save(): void {
@@ -506,316 +638,807 @@ export struct EditProfileScreen {
   }
 
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        Row({ space: NOTICE_BAR_EDGE }) {
-          Stack() {
-            Image(ICON_BACK)
-              .width(BAR_ICON)
-              .height(BAR_ICON)
-              .fillColor(INK)
-              .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
-              .accessibilityLevel(SKIP_ALL)
-          }
-          .width(BAR_BOX)
-          .height(BAR_BOX)
-          .borderRadius(round(CORNER_BUTTON, BAR_BOX))
-          .onClick(() => this.leave())
-          .accessibilityGroup(true)
-          .accessibilityLevel(READ_ANYWAY)
-          .accessibilityText(word(this.seen, 'common.cancel'))
-
-          Text(word(this.seen, 'profile.edit'))
-            .fontSize(NOTICE_TITLE_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-
-          Row() {
-            Text(word(this.seen, 'common.done'))
-              .fontSize(WIDE_BUTTON_TYPE)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.saving ? MUTED : INK)
-          }
-          .constraintSize({ minWidth: BAR_BOX, minHeight: BAR_BOX })
-          .padding({ start: LengthMetrics.vp(CHIP_PAD), end: LengthMetrics.vp(CHIP_PAD) })
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .enabled(!this.saving)
-          .onClick(() => this.save())
-          .accessibilityGroup(true)
-          .accessibilityLevel(READ_ANYWAY)
-        }
-        .width('100%')
-        .height(NOTICE_BAR)
-        .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
-        .alignItems(VerticalAlign.Center)
-
-        Scroll() {
-          Column({ space: WIDE_BUTTON_GAP }) {
-            Stack({ alignContent: Alignment.BottomEnd }) {
-              Face({
-                person: previewOf(this.start, this.name.length > 0 ? this.name : this.start.name, this.kids, this.avatar),
-                server: this.seen.server,
-                pictures: this.pictures,
-                box: FACE_BOX,
-                letterType: FACE_LETTER_TYPE,
-              })
-              Stack() {
-                Image(ICON_PENCIL)
-                  .width(CHIP_CARET)
-                  .height(CHIP_CARET)
-                  .fillColor(INK)
-                  .accessibilityLevel(SKIP_ALL)
-              }
-              .width(TITLE_ACTION_ICON)
-              .height(TITLE_ACTION_ICON)
-              .backgroundColor(RAISED)
-              .border({ width: HAIRLINE, color: BACK })
-              .borderRadius(round(CORNER_BUTTON, TITLE_ACTION_ICON))
-              .margin({ bottom: LengthMetrics.vp(BADGE_INSET), end: LengthMetrics.vp(BADGE_INSET) })
-              .accessibilityLevel(SKIP_ALL)
-            }
-            .width(FACE_BOX)
-            .height(FACE_BOX)
-            .onClick(() => {
-              if (this.avatarSets.length > 0) {
-                this.pickAvatar = true;
-              }
-            })
-            .focusable(true)
-            .accessibilityGroup(true)
-            .accessibilityText(word(this.seen, 'say.avatar_pick'))
-
-            Column({ space: NOTICE_DATE_GAP }) {
-              Text(word(this.seen, 'profile.name'))
-                .fontSize(NOTICE_DATE_TYPE)
-                .fontColor(MUTED)
-                .width('100%')
-
-              TextInput({ text: this.name, placeholder: word(this.seen, 'profile.name') })
-                .width('100%')
-                .height(WIDE_BUTTON_HIGH)
-                .backgroundColor(RAISED)
-                .fontColor(INK)
-                .placeholderColor(MUTED)
-                .borderRadius(CORNER_FIELD)
-                .maxLength(this.nameMax)
-                .onChange((value: string) => {
-                  this.name = value;
-                  this.nameError = '';
-                })
-                .onSubmit(() => this.save())
-                .accessibilityText(word(this.seen, 'profile.name'))
-
-              if (this.nameError.length > 0) {
-                Text(this.nameError)
-                  .fontSize(NOTICE_DATE_TYPE)
-                  .fontColor(JOIN)
-                  .width('100%')
-              }
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-
-            if (!this.start.main) {
-              Row({ space: ROW_GAP }) {
-                Column({ space: NOTICE_DATE_GAP }) {
-                  Text(word(this.seen, 'profile.age.kids'))
-                    .fontSize(NOTICE_NAME_TYPE)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(INK)
-                    .width('100%')
-                  Text(word(this.seen, 'profile.age.kids.help'))
-                    .fontSize(NOTICE_DATE_TYPE)
-                    .fontColor(MUTED)
-                    .width('100%')
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-
-                Toggle({ type: ToggleType.Switch, isOn: this.kids })
-                  .selectedColor(ACCENT)
-                  .onChange((isOn: boolean) => {
-                    this.kids = isOn;
-                  })
-                  .accessibilityText(word(this.seen, 'profile.age.kids'))
-              }
-              .width('100%')
-              .padding(CARD_PAD)
-              .backgroundColor(PLATE)
-              .borderRadius(CORNER_CARD)
-              .alignItems(VerticalAlign.Center)
-            }
-
-            // Display language row
-            Row({ space: ROW_GAP }) {
-              Column({ space: NOTICE_DATE_GAP }) {
-                Text(word(this.seen, 'profile.language'))
-                  .fontSize(NOTICE_NAME_TYPE)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(INK)
-                  .width('100%')
-                Text(this.currentLanguageLabel())
-                  .fontSize(NOTICE_DATE_TYPE)
-                  .fontColor(MUTED)
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              Image(ICON_CARET_DOWN)
-                .width(CHIP_CARET)
-                .height(CHIP_CARET)
-                .fillColor(MUTED)
-                .accessibilityLevel(SKIP_ALL)
-            }
-            .width('100%')
-            .padding(CARD_PAD)
-            .backgroundColor(PLATE)
-            .borderRadius(CORNER_CARD)
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => {
-              if (this.languages.length > 0) {
-                this.pickLanguage = true;
-              }
-            })
-            .focusable(true)
-            .accessibilityGroup(true)
-
-            // Profile lock row
-            Row({ space: ROW_GAP }) {
-              Image(ICON_LOCKED)
+    if (this.showSubtitleLook) {
+      this.subtitleLookScreen()
+    } else {
+      Stack({ alignContent: Alignment.TopStart }) {
+        Column() {
+          // Header: Back, Edit Profile, Done
+          Row({ space: NOTICE_BAR_EDGE }) {
+            Stack() {
+              Image(ICON_BACK)
                 .width(BAR_ICON)
                 .height(BAR_ICON)
                 .fillColor(INK)
-                .accessibilityLevel(SKIP_ALL)
-
-              Column({ space: NOTICE_DATE_GAP }) {
-                Text(word(this.seen, 'profile.lock'))
-                  .fontSize(NOTICE_NAME_TYPE)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(INK)
-                  .width('100%')
-                Text(word(this.seen, this.hasPin ? 'profile.lock.remove' : 'profile.settings.lock'))
-                  .fontSize(NOTICE_DATE_TYPE)
-                  .fontColor(MUTED)
-                  .width('100%')
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
-
-              Image(ICON_ONWARD)
-                .width(BAR_ICON)
-                .height(BAR_ICON)
-                .fillColor(MUTED)
                 .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
                 .accessibilityLevel(SKIP_ALL)
             }
-            .width('100%')
-            .padding(CARD_PAD)
-            .backgroundColor(PLATE)
-            .borderRadius(CORNER_CARD)
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => this.startLockFlow())
-            .focusable(true)
+            .width(BAR_BOX)
+            .height(BAR_BOX)
+            .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+            .onClick(() => this.leave())
             .accessibilityGroup(true)
+            .accessibilityLevel(READ_ANYWAY)
+            .accessibilityText(word(this.seen, 'common.cancel'))
 
-            if (!this.start.main) {
-              if (this.askDelete) {
-                Column({ space: NOTICE_DATE_GAP }) {
-                  Text(word(this.seen, 'profile.delete.ask'))
-                    .fontSize(NOTICE_NAME_TYPE)
-                    .fontColor(INK)
-                    .width('100%')
-                  Row({ space: ROW_GAP }) {
-                    Row() {
-                      Text(word(this.seen, 'common.cancel'))
-                        .fontSize(WIDE_BUTTON_TYPE)
-                        .fontColor(INK)
-                    }
-                    .layoutWeight(1)
-                    .height(WIDE_BUTTON_HIGH)
-                    .justifyContent(FlexAlign.Center)
-                    .alignItems(VerticalAlign.Center)
-                    .backgroundColor(RAISED)
-                    .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-                    .onClick(() => { this.askDelete = false; })
+            Text(word(this.seen, 'profile.edit'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(SETTINGS_TITLE_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
 
-                    Row() {
-                      Text(word(this.seen, 'say.delete'))
-                        .fontSize(WIDE_BUTTON_TYPE)
-                        .fontWeight(FontWeight.Bold)
-                        .fontColor(INK)
-                    }
-                    .layoutWeight(1)
-                    .height(WIDE_BUTTON_HIGH)
-                    .justifyContent(FlexAlign.Center)
-                    .alignItems(VerticalAlign.Center)
-                    .backgroundColor(JOIN)
-                    .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-                    .onClick(() => this.deleteProfile())
-                  }
-                  .width('100%')
-                }
-                .width('100%')
-                .padding(CARD_PAD)
-                .backgroundColor(PLATE)
-                .borderRadius(CORNER_CARD)
-              } else {
-                Row() {
-                  Text(word(this.seen, 'profile.delete'))
-                    .fontSize(WIDE_BUTTON_TYPE)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(JOIN)
-                }
-                .width('100%')
-                .height(WIDE_BUTTON_HIGH)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
-                .backgroundColor(PLATE)
-                .border({ width: HAIRLINE, color: argb(INK, 0.2) })
-                .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
-                .onClick(() => { this.askDelete = true; })
-                .focusable(true)
-                .accessibilityGroup(true)
-              }
+            Row() {
+              Text(word(this.seen, 'common.done'))
+                .fontFamily(brandFont(this.seen, 700))
+                .fontSize(WIDE_BUTTON_TYPE)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.saving ? MUTED : INK)
             }
+            .constraintSize({ minWidth: BAR_BOX, minHeight: BAR_BOX })
+            .padding({ start: LengthMetrics.vp(CHIP_PAD), end: LengthMetrics.vp(CHIP_PAD) })
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .enabled(!this.saving)
+            .onClick(() => this.save())
+            .accessibilityGroup(true)
+            .accessibilityLevel(READ_ANYWAY)
           }
           .width('100%')
-          .padding({
-            start: LengthMetrics.vp(NOTICE_PAD_SIDE),
-            end: LengthMetrics.vp(NOTICE_PAD_SIDE),
-            top: LengthMetrics.vp(CARD_PAD),
-            bottom: LengthMetrics.vp(CARD_PAD),
-          })
-          .alignItems(HorizontalAlign.Center)
+          .height(SETTINGS_BAR_HIGH)
+          .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(NOTICE_BAR_EDGE) })
+          .alignItems(VerticalAlign.Center)
+
+          Scroll() {
+            Column({ space: SETTINGS_SECTION_GAP }) {
+              // Centered 108 vp avatar + white 26 vp rounded-square pencil badge (capture 161811).
+              Stack({ alignContent: Alignment.BottomEnd }) {
+                Face({
+                  person: previewOf(this.start, this.name.length > 0 ? this.name : this.start.name, this.kids, this.avatar),
+                  server: this.seen.server,
+                  pictures: this.pictures,
+                  box: EDIT_AVATAR_BOX,
+                  letterType: FACE_LETTER_TYPE,
+                })
+                Stack() {
+                  Image(ICON_PENCIL)
+                    .width(EDIT_BADGE_ICON)
+                    .height(EDIT_BADGE_ICON)
+                    .fillColor(BACK)
+                    .accessibilityLevel(SKIP_ALL)
+                }
+                .width(EDIT_BADGE_BOX)
+                .height(EDIT_BADGE_BOX)
+                .backgroundColor(INK)
+                .borderRadius(EDIT_BADGE_CORNER)
+                .offset({ x: BADGE_INSET, y: BADGE_INSET })
+                .accessibilityLevel(SKIP_ALL)
+              }
+              .width(EDIT_AVATAR_BOX)
+              .height(EDIT_AVATAR_BOX)
+              .margin({ bottom: LengthMetrics.vp(CARD_PAD) })
+              .onClick(() => {
+                if (this.avatarSets.length > 0) {
+                  this.pickAvatar = true;
+                }
+              })
+              .focusable(true)
+              .accessibilityGroup(true)
+              .accessibilityText(word(this.seen, 'say.avatar_pick'))
+
+              // Centered 301 x 56 vp name field (capture 161811).
+              Column({ space: NOTICE_DATE_GAP }) {
+                TextInput({ text: this.name, placeholder: word(this.seen, 'profile.name') })
+                  .width('100%')
+                  .constraintSize({ maxWidth: EDIT_NAME_MAX })
+                  .height(EDIT_NAME_HIGH)
+                  .backgroundColor(argb(INK, 0.16))
+                  .fontColor(INK)
+                  .placeholderColor(MUTED)
+                  .fontSize(EDIT_NAME_TYPE)
+                  .borderRadius(CORNER_FIELD)
+                  .maxLength(this.nameMax)
+                  .onChange((value: string) => {
+                    this.name = value;
+                    this.nameError = '';
+                  })
+                  .onSubmit(() => this.save())
+                  .accessibilityText(word(this.seen, 'profile.name'))
+
+                if (this.nameError.length > 0) {
+                  Text(this.nameError)
+                    .fontFamily(brandFont(this.seen, 500))
+                    .fontSize(NOTICE_DATE_TYPE)
+                    .fontColor(JOIN)
+                    .width('100%')
+                }
+              }
+              .width('100%')
+              .padding({ bottom: LengthMetrics.vp(ROW_GAP) })
+              .alignItems(HorizontalAlign.Center)
+
+              // Kids switch card (non-main only).
+              if (!this.start.main) {
+                this.switchCard(
+                  ICON_PERSON,
+                  word(this.seen, 'profile.age.kids'),
+                  word(this.seen, 'profile.age.kids.help'),
+                  this.kids,
+                  (isOn: boolean) => { this.kids = isOn; },
+                )
+              }
+
+              // Profile Lock card (capture 161811).
+              this.optionCard(
+                this.hasPin ? ICON_LOCKED : ICON_LOCK_OPEN,
+                this.hasPin ? ACCENT : INK,
+                word(this.seen, 'profile.lock'),
+                word(this.seen, this.hasPin ? 'settings.on' : 'profile.settings.lock'),
+                () => this.startLockFlow(),
+              )
+
+              // Display Language card (capture 161811).
+              this.optionCard(
+                ICON_LANGUAGE,
+                INK,
+                word(this.seen, 'profile.language'),
+                this.currentLanguageLabel(),
+                () => {
+                  if (this.languages.length > 0) {
+                    this.pickLanguage = true;
+                  }
+                },
+              )
+
+              // Active profile personal settings (capture 161811).
+              if (this.isActiveProfile()) {
+                this.optionCard(
+                  ICON_SUBTITLES,
+                  INK,
+                  word(this.seen, 'player.audio_subtitles'),
+                  this.spokenSummary(),
+                  () => {
+                    this.spokenSubTab = false;
+                    this.pickSpoken = true;
+                  },
+                )
+                this.optionCard(
+                  ICON_INFO,
+                  INK,
+                  word(this.seen, 'settings.subtitles'),
+                  this.subtitleSizeLabel(),
+                  () => { this.showSubtitleLook = true; },
+                )
+                this.switchCard(
+                  ICON_NEXT,
+                  word(this.seen, 'settings.autoplay_next'),
+                  '',
+                  this.autoplayNext,
+                  (isOn: boolean) => {
+                    this.autoplayNext = isOn;
+                    this.sendSetting('autoplay_next', isOn ? 'true' : 'false');
+                  },
+                )
+                this.switchCard(
+                  ICON_PLAY,
+                  word(this.seen, 'settings.autoplay_previews'),
+                  '',
+                  this.autoplayPreviews,
+                  (isOn: boolean) => {
+                    this.autoplayPreviews = isOn;
+                    this.sendSetting('autoplay_previews', isOn ? 'true' : 'false');
+                  },
+                )
+                this.optionCard(
+                  ICON_EPISODES,
+                  INK,
+                  word(this.seen, 'settings.history'),
+                  '',
+                  () => {
+                    this.leave();
+                    this.shell.go(ADDRESS.ACTIVITY);
+                  },
+                )
+                this.optionCard(
+                  ICON_RESTART,
+                  INK,
+                  word(this.seen, this.historyCleared ? 'settings.cleared' : 'settings.clear_history'),
+                  '',
+                  () => {
+                    if (!this.historyCleared) {
+                      this.askClearHistory = true;
+                    }
+                  },
+                )
+              }
+
+              // Delete Profile footer (non-main only).
+              if (!this.start.main) {
+                if (this.askDelete) {
+                  Column({ space: NOTICE_DATE_GAP }) {
+                    Text(word(this.seen, 'profile.delete.ask'))
+                      .fontFamily(brandFont(this.seen, 600))
+                      .fontSize(NOTICE_NAME_TYPE)
+                      .fontColor(INK)
+                      .width('100%')
+                    Row({ space: ROW_GAP }) {
+                      Row() {
+                        Text(word(this.seen, 'common.cancel'))
+                          .fontFamily(brandFont(this.seen, 600))
+                          .fontSize(WIDE_BUTTON_TYPE)
+                          .fontColor(INK)
+                      }
+                      .layoutWeight(1)
+                      .height(WIDE_BUTTON_HIGH)
+                      .justifyContent(FlexAlign.Center)
+                      .alignItems(VerticalAlign.Center)
+                      .backgroundColor(RAISED)
+                      .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                      .onClick(() => { this.askDelete = false; })
+
+                      Row() {
+                        Text(word(this.seen, 'say.delete'))
+                          .fontFamily(brandFont(this.seen, 700))
+                          .fontSize(WIDE_BUTTON_TYPE)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(INK)
+                      }
+                      .layoutWeight(1)
+                      .height(WIDE_BUTTON_HIGH)
+                      .justifyContent(FlexAlign.Center)
+                      .alignItems(VerticalAlign.Center)
+                      .backgroundColor(JOIN)
+                      .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                      .onClick(() => this.deleteProfile())
+                    }
+                    .width('100%')
+                  }
+                  .width('100%')
+                  .padding(CARD_PAD)
+                  .margin({ top: LengthMetrics.vp(CARD_PAD) })
+                  .backgroundColor(PLATE)
+                  .borderRadius(CORNER_CARD)
+                } else {
+                  Row() {
+                    Text(word(this.seen, 'profile.delete'))
+                      .fontFamily(brandFont(this.seen, 700))
+                      .fontSize(WIDE_BUTTON_TYPE)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(JOIN)
+                  }
+                  .width('100%')
+                  .height(WIDE_BUTTON_HIGH)
+                  .margin({ top: LengthMetrics.vp(CARD_PAD) })
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(VerticalAlign.Center)
+                  .backgroundColor(PLATE)
+                  .border({ width: HAIRLINE, color: argb(INK, 0.2) })
+                  .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+                  .onClick(() => { this.askDelete = true; })
+                  .focusable(true)
+                  .accessibilityGroup(true)
+                }
+              }
+            }
+            .width('100%')
+            .padding({
+              start: LengthMetrics.vp(CARD_PAD),
+              end: LengthMetrics.vp(CARD_PAD),
+              top: LengthMetrics.vp(NOTICE_BAR_EDGE),
+              bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
+            })
+            .alignItems(HorizontalAlign.Center)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.TopStart)
         }
-        .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.TopStart)
+        .height('100%')
+        .padding({ top: LengthMetrics.vp(this.topInset) })
+
+        if (this.pickAvatar) {
+          this.avatarPickerOverlay()
+        }
+
+        if (this.pickLanguage) {
+          this.languagePickerOverlay()
+        }
+
+        if (this.pickSpoken) {
+          this.spokenPickerOverlay()
+        }
+
+        if (this.askClearHistory) {
+          this.clearHistoryOverlay()
+        }
+
+        if (this.lockStage !== LockStage.None) {
+          this.lockOverlay()
+        }
       }
       .width('100%')
       .height('100%')
+      .backgroundColor(BACK)
+    }
+  }
 
-      if (this.pickAvatar) {
-        this.avatarPickerOverlay()
+  @Builder
+  optionCard(icon: Resource, iconTint: string, title: string, subtitle: string, run: () => void) {
+    Row({ space: ROW_GAP }) {
+      Image(icon)
+        .width(BAR_ICON)
+        .height(BAR_ICON)
+        .fillColor(iconTint)
+        .accessibilityLevel(SKIP_ALL)
+      Column({ space: SETTINGS_SUB_GAP }) {
+        Text(title)
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(NOTICE_NAME_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .width('100%')
+        if (subtitle.length > 0) {
+          Text(subtitle)
+            .fontFamily(brandFont(this.seen, 400))
+            .fontSize(NOTICE_DATE_TYPE)
+            .fontColor(MUTED)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
       }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Image(ICON_ONWARD)
+        .width(SHEET_CHEVRON)
+        .height(SHEET_CHEVRON)
+        .fillColor(MUTED)
+        .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+        .accessibilityLevel(SKIP_ALL)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+    .padding({
+      start: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+      end: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+      top: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+      bottom: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+    })
+    .backgroundColor(PLATE)
+    .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+    .borderRadius(CORNER_CARD)
+    .alignItems(VerticalAlign.Center)
+    .onClick(run)
+    .focusable(true)
+    .accessibilityGroup(true)
+  }
 
-      if (this.pickLanguage) {
-        this.languagePickerOverlay()
+  @Builder
+  switchCard(icon: Resource, title: string, subtitle: string, on: boolean, changed: (v: boolean) => void) {
+    Row({ space: ROW_GAP }) {
+      Image(icon)
+        .width(BAR_ICON)
+        .height(BAR_ICON)
+        .fillColor(INK)
+        .accessibilityLevel(SKIP_ALL)
+      Column({ space: SETTINGS_SUB_GAP }) {
+        Text(title)
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(NOTICE_NAME_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .width('100%')
+        if (subtitle.length > 0) {
+          Text(subtitle)
+            .fontFamily(brandFont(this.seen, 400))
+            .fontSize(NOTICE_DATE_TYPE)
+            .fontColor(MUTED)
+            .width('100%')
+        }
       }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Toggle({ type: ToggleType.Switch, isOn: on })
+        .selectedColor(ACCENT)
+        .onChange(changed)
+        .accessibilityText(title)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+    .padding({
+      start: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+      end: LengthMetrics.vp(SETTINGS_ROW_PAD_X),
+      top: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+      bottom: LengthMetrics.vp(SETTINGS_ROW_PAD_Y),
+    })
+    .backgroundColor(PLATE)
+    .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+    .borderRadius(CORNER_CARD)
+    .alignItems(VerticalAlign.Center)
+  }
 
-      if (this.lockStage !== LockStage.None) {
-        this.lockOverlay()
+  @Builder
+  subtitleLookScreen() {
+    Column() {
+      Row({ space: NOTICE_BAR_EDGE }) {
+        Stack() {
+          Image(ICON_BACK)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .onClick(() => { this.showSubtitleLook = false; })
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'common.back'))
+
+        Text(word(this.seen, 'settings.subtitles'))
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(SETTINGS_TITLE_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .layoutWeight(1)
       }
+      .width('100%')
+      .height(SETTINGS_BAR_HIGH)
+      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(CARD_PAD) })
+      .alignItems(VerticalAlign.Center)
+
+      Scroll() {
+        Column({ space: SETTINGS_SECTION_GAP }) {
+          Stack({ alignContent: Alignment.Bottom }) {
+            Text(word(this.seen, 'settings.subtitle_preview'))
+              .fontFamily(brandFont(this.seen, 600))
+              .fontSize(this.previewFontSize())
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.isYellow() ? SUBTITLE_YELLOW : INK)
+              .backgroundColor(this.hasBlackBg() ? BLACK : argb(BLACK, 0))
+              .borderRadius(CORNER_CHIP)
+              .padding({
+                start: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
+                end: LengthMetrics.vp(TITLE_AGE_PAD_SIDE),
+                top: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
+                bottom: LengthMetrics.vp(TITLE_AGE_PAD_TOP),
+              })
+              .margin({ bottom: LengthMetrics.vp(CARD_PAD) })
+          }
+          .width('100%')
+          .height(SUBTITLE_PREVIEW_HIGH)
+          .backgroundColor(PLATE)
+          .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+          .borderRadius(CORNER_CARD)
+
+          // Text size (A / A / A)
+          Row({ space: ROW_GAP }) {
+            Text(word(this.seen, 'settings.subtitle_size'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(NOTICE_NAME_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .layoutWeight(1)
+            Row({ space: NOTICE_DATE_GAP }) {
+              this.sizeChip('0', SUBTITLE_SIZE_SMALL, word(this.seen, 'settings.size_small'))
+              this.sizeChip('1', NOTICE_NAME_TYPE, word(this.seen, 'settings.size_medium'))
+              this.sizeChip('2', SUBTITLE_SIZE_LARGE, word(this.seen, 'settings.size_large'))
+            }
+          }
+          .width('100%')
+          .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+          .padding({ start: LengthMetrics.vp(SETTINGS_ROW_PAD_X), end: LengthMetrics.vp(SETTINGS_ROW_PAD_X) })
+          .backgroundColor(PLATE)
+          .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+          .borderRadius(CORNER_CARD)
+          .alignItems(VerticalAlign.Center)
+
+          // Text colour (White / Yellow)
+          Row({ space: ROW_GAP }) {
+            Text(word(this.seen, 'settings.subtitle_color'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(NOTICE_NAME_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .layoutWeight(1)
+            Row({ space: NOTICE_DATE_GAP }) {
+              this.choiceChip(word(this.seen, 'settings.color_white'), !this.isYellow(), () => {
+                this.subColor = INK;
+                this.sendSubtitleStyle();
+              })
+              this.choiceChip(word(this.seen, 'settings.color_yellow'), this.isYellow(), () => {
+                this.subColor = SUBTITLE_YELLOW;
+                this.sendSubtitleStyle();
+              })
+            }
+          }
+          .width('100%')
+          .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+          .padding({ start: LengthMetrics.vp(SETTINGS_ROW_PAD_X), end: LengthMetrics.vp(SETTINGS_ROW_PAD_X) })
+          .backgroundColor(PLATE)
+          .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+          .borderRadius(CORNER_CARD)
+          .alignItems(VerticalAlign.Center)
+
+          // Background (None / Black)
+          Row({ space: ROW_GAP }) {
+            Text(word(this.seen, 'settings.subtitle_background'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(NOTICE_NAME_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .layoutWeight(1)
+            Row({ space: NOTICE_DATE_GAP }) {
+              this.choiceChip(word(this.seen, 'settings.bg_none'), !this.hasBlackBg(), () => {
+                this.subBg = 'none';
+                this.sendSubtitleStyle();
+              })
+              this.choiceChip(word(this.seen, 'settings.bg_black'), this.hasBlackBg(), () => {
+                this.subBg = 'black';
+                this.sendSubtitleStyle();
+              })
+            }
+          }
+          .width('100%')
+          .constraintSize({ minHeight: SETTINGS_ROW_HIGH })
+          .padding({ start: LengthMetrics.vp(SETTINGS_ROW_PAD_X), end: LengthMetrics.vp(SETTINGS_ROW_PAD_X) })
+          .backgroundColor(PLATE)
+          .border({ width: HAIRLINE, color: argb(INK, 0.08) })
+          .borderRadius(CORNER_CARD)
+          .alignItems(VerticalAlign.Center)
+        }
+        .width('100%')
+        .padding({
+          start: LengthMetrics.vp(CARD_PAD),
+          end: LengthMetrics.vp(CARD_PAD),
+          top: LengthMetrics.vp(SETTINGS_SECTION_GAP),
+          bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.TopStart)
     }
     .width('100%')
     .height('100%')
+    .padding({ top: LengthMetrics.vp(this.topInset) })
     .backgroundColor(BACK)
+  }
+
+  @Builder
+  sizeChip(code: string, sampleSize: number, spoken: string) {
+    Row() {
+      Text('A')
+        .fontFamily(brandFont(this.seen, 700))
+        .fontSize(sampleSize)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.subSize === code ? BACK : INK)
+    }
+    .constraintSize({ minWidth: BAR_BOX, minHeight: SUBTITLE_CHIP_HIGH })
+    .padding({ start: LengthMetrics.vp(ROW_GAP), end: LengthMetrics.vp(ROW_GAP) })
+    .backgroundColor(this.subSize === code ? INK : argb(INK, 0.08))
+    .borderRadius(CORNER_CHIP)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      this.subSize = code;
+      this.sendSubtitleStyle();
+    })
+    .focusable(true)
+    .accessibilityGroup(true)
+    .accessibilityText(spoken)
+  }
+
+  @Builder
+  choiceChip(label: string, on: boolean, run: () => void) {
+    Row() {
+      Text(label)
+        .fontFamily(brandFont(this.seen, 500))
+        .fontSize(FACE_NAME_TYPE)
+        .fontColor(on ? BACK : INK)
+    }
+    .constraintSize({ minWidth: BAR_BOX, minHeight: SUBTITLE_CHIP_HIGH })
+    .padding({ start: LengthMetrics.vp(ROW_GAP), end: LengthMetrics.vp(ROW_GAP) })
+    .backgroundColor(on ? INK : argb(INK, 0.08))
+    .borderRadius(CORNER_CHIP)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .onClick(run)
+    .focusable(true)
+    .accessibilityGroup(true)
+  }
+
+  @Builder
+  spokenPickerOverlay() {
+    Column() {
+      Row({ space: NOTICE_BAR_EDGE }) {
+        Stack() {
+          Image(ICON_BACK)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .onClick(() => { this.pickSpoken = false; })
+        .accessibilityGroup(true)
+        .accessibilityText(word(this.seen, 'common.back'))
+
+        Text(word(this.seen, 'player.audio_subtitles'))
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(SETTINGS_TITLE_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .height(SETTINGS_BAR_HIGH)
+      .padding({ start: LengthMetrics.vp(NOTICE_BAR_EDGE), end: LengthMetrics.vp(CARD_PAD) })
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        Column() {
+          Text(word(this.seen, 'player.audio'))
+            .fontFamily(brandFont(this.seen, !this.spokenSubTab ? 700 : 500))
+            .fontSize(NOTICE_NAME_TYPE)
+            .fontColor(!this.spokenSubTab ? INK : MUTED)
+            .padding({ top: LengthMetrics.vp(ROW_GAP), bottom: LengthMetrics.vp(ROW_GAP) })
+          Stack().width('100%').height(!this.spokenSubTab ? SUBTITLE_TAB_LINE : HAIRLINE).backgroundColor(!this.spokenSubTab ? ACCENT : argb(INK, 0.1))
+        }
+        .layoutWeight(1)
+        .onClick(() => { this.spokenSubTab = false; })
+
+        Column() {
+          Text(word(this.seen, 'player.subtitles'))
+            .fontFamily(brandFont(this.seen, this.spokenSubTab ? 700 : 500))
+            .fontSize(NOTICE_NAME_TYPE)
+            .fontColor(this.spokenSubTab ? INK : MUTED)
+            .padding({ top: LengthMetrics.vp(ROW_GAP), bottom: LengthMetrics.vp(ROW_GAP) })
+          Stack().width('100%').height(this.spokenSubTab ? SUBTITLE_TAB_LINE : HAIRLINE).backgroundColor(this.spokenSubTab ? ACCENT : argb(INK, 0.1))
+        }
+        .layoutWeight(1)
+        .onClick(() => { this.spokenSubTab = true; })
+      }
+      .width('100%')
+
+      List({ space: TILE_GAP }) {
+        if (this.spokenSubTab) {
+          ListItem() {
+            this.languageChoiceRow(word(this.seen, 'player.subtitles_off'), this.subLang.length === 0, () => {
+              this.subLang = '';
+              this.sendSetting('subtitle_language', '');
+            })
+          }
+        }
+        ForEach(this.languages, (item: Language) => {
+          ListItem() {
+            this.languageChoiceRow(
+              item.name,
+              this.spokenSubTab ? this.subLang === item.code : this.audioLang === item.code,
+              () => {
+                if (this.spokenSubTab) {
+                  this.subLang = item.code;
+                  this.sendSetting('subtitle_language', item.code);
+                } else {
+                  this.audioLang = item.code;
+                  this.sendSetting('audio_language', item.code);
+                }
+              },
+            )
+          }
+        }, (item: Language) => item.code)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .padding({
+        start: LengthMetrics.vp(CARD_PAD),
+        end: LengthMetrics.vp(CARD_PAD),
+        top: LengthMetrics.vp(NOTICE_LIST_PAD),
+        bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ top: LengthMetrics.vp(this.topInset) })
+    .backgroundColor(BACK)
+  }
+
+  @Builder
+  languageChoiceRow(label: string, chosen: boolean, pick: () => void) {
+    Row() {
+      Text(label)
+        .fontFamily(brandFont(this.seen, chosen ? 700 : 400))
+        .fontSize(NOTICE_NAME_TYPE)
+        .fontWeight(chosen ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(chosen ? ACCENT : INK)
+        .layoutWeight(1)
+      if (chosen) {
+        Image(ICON_CHECK)
+          .width(CHIP_CARET)
+          .height(CHIP_CARET)
+          .fillColor(ACCENT)
+          .accessibilityLevel(SKIP_ALL)
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
+    .padding({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+    .backgroundColor(PLATE)
+    .borderRadius(CORNER_CARD)
+    .alignItems(VerticalAlign.Center)
+    .onClick(pick)
+    .focusable(true)
+    .accessibilityGroup(true)
+  }
+
+  @Builder
+  clearHistoryOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      Stack()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(argb(BLACK, 0.78))
+        .onClick(() => { this.askClearHistory = false; })
+
+      Column({ space: WIDE_BUTTON_GAP }) {
+        Text(word(this.seen, 'settings.clear_history.ask'))
+          .fontFamily(brandFont(this.seen, 600))
+          .fontSize(NOTICE_NAME_TYPE)
+          .fontColor(INK)
+          .width('100%')
+        Row({ space: ROW_GAP }) {
+          Row() {
+            Text(word(this.seen, 'common.cancel'))
+              .fontFamily(brandFont(this.seen, 600))
+              .fontSize(WIDE_BUTTON_TYPE)
+              .fontColor(INK)
+          }
+          .layoutWeight(1)
+          .height(WIDE_BUTTON_HIGH)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(RAISED)
+          .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+          .onClick(() => { this.askClearHistory = false; })
+
+          Row() {
+            Text(word(this.seen, 'settings.clear_history'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(WIDE_BUTTON_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+          }
+          .layoutWeight(1)
+          .height(WIDE_BUTTON_HIGH)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .backgroundColor(ACCENT)
+          .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+          .onClick(() => {
+            this.askClearHistory = false;
+            this.historyCleared = true;
+            this.shell.act(commandAction(clearHistoryCommand()));
+          })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(CARD_PAD)
+      .margin({ start: LengthMetrics.vp(CARD_PAD), end: LengthMetrics.vp(CARD_PAD) })
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.14) })
+      .borderRadius(CORNER_PANEL)
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -837,6 +1460,7 @@ export struct EditProfileScreen {
         .accessibilityText(word(this.seen, 'common.back'))
 
         Text(word(this.seen, 'profile.icon'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -852,6 +1476,7 @@ export struct EditProfileScreen {
           ForEach(this.avatarSets, (set: AvatarSet) => {
             Column({ space: ROW_GAP }) {
               Text(set.name)
+                .fontFamily(brandFont(this.seen, 700))
                 .fontSize(ROW_NAME_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
@@ -900,7 +1525,7 @@ export struct EditProfileScreen {
           start: LengthMetrics.vp(NOTICE_PAD_SIDE),
           end: LengthMetrics.vp(NOTICE_PAD_SIDE),
           top: LengthMetrics.vp(NOTICE_LIST_PAD),
-          bottom: LengthMetrics.vp(CARD_PAD),
+          bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
         })
       }
       .layoutWeight(1)
@@ -910,6 +1535,7 @@ export struct EditProfileScreen {
     }
     .width('100%')
     .height('100%')
+    .padding({ top: LengthMetrics.vp(this.topInset) })
     .backgroundColor(BACK)
   }
 
@@ -932,6 +1558,7 @@ export struct EditProfileScreen {
         .accessibilityText(word(this.seen, 'common.back'))
 
         Text(word(this.seen, 'profile.language'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -947,6 +1574,7 @@ export struct EditProfileScreen {
           ListItem() {
             Row() {
               Text(item.name)
+                .fontFamily(brandFont(this.seen, this.language === item.code ? 700 : 400))
                 .fontSize(NOTICE_NAME_TYPE)
                 .fontWeight(this.language === item.code ? FontWeight.Bold : FontWeight.Normal)
                 .fontColor(this.language === item.code ? ACCENT : INK)
@@ -986,11 +1614,12 @@ export struct EditProfileScreen {
         start: LengthMetrics.vp(NOTICE_PAD_SIDE),
         end: LengthMetrics.vp(NOTICE_PAD_SIDE),
         top: LengthMetrics.vp(NOTICE_LIST_PAD),
-        bottom: LengthMetrics.vp(CARD_PAD),
+        bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
       })
     }
     .width('100%')
     .height('100%')
+    .padding({ top: LengthMetrics.vp(this.topInset) })
     .backgroundColor(BACK)
   }
 
@@ -1005,6 +1634,7 @@ export struct EditProfileScreen {
 
       Column({ space: ROW_GAP }) {
         Text(word(this.seen, this.hasPin ? 'profile.lock.remove' : 'profile.lock'))
+          .fontFamily(brandFont(this.seen, 700))
           .fontSize(ROW_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
@@ -1012,6 +1642,7 @@ export struct EditProfileScreen {
 
         if (this.lockStage === LockStage.Password) {
           Text(word(this.seen, 'profile.lock.password.help'))
+            .fontFamily(brandFont(this.seen, 400))
             .fontSize(TITLE_FACTS_TYPE)
             .fontColor(MUTED)
             .width('100%')
@@ -1031,6 +1662,7 @@ export struct EditProfileScreen {
             .accessibilityText(word(this.seen, 'signin.password'))
         } else if (this.lockStage === LockStage.PinFirst) {
           Text(word(this.seen, 'profile.lock.pin.help'))
+            .fontFamily(brandFont(this.seen, 400))
             .fontSize(TITLE_FACTS_TYPE)
             .fontColor(MUTED)
             .width('100%')
@@ -1050,6 +1682,7 @@ export struct EditProfileScreen {
             .accessibilityText(word(this.seen, 'say.pin'))
         } else {
           Text(word(this.seen, 'profile.lock.confirm.help'))
+            .fontFamily(brandFont(this.seen, 400))
             .fontSize(TITLE_FACTS_TYPE)
             .fontColor(MUTED)
             .width('100%')
@@ -1072,6 +1705,7 @@ export struct EditProfileScreen {
 
         if (this.lockError.length > 0) {
           Text(this.lockError)
+            .fontFamily(brandFont(this.seen, 500))
             .fontSize(FACE_NAME_TYPE)
             .fontColor(JOIN)
             .width('100%')

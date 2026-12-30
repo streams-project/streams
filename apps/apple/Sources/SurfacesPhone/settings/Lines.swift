@@ -144,9 +144,14 @@ struct SetLine<End: View>: View {
         }
         .padding(.horizontal, stand == .card ? 14 : 16)
         .padding(.vertical, 12)
-        .frame(minHeight: stand == .card ? 69 : 59.7)
+        .frame(minHeight: stand == .card ? 64 : 59.7)
         .background {
-            RoundedRectangle(cornerRadius: stand == .card ? Corner.card : 0).fill(stand == .card ? Raised : Plate)
+            RoundedRectangle(cornerRadius: stand == .card ? Corner.card : 0).fill(Plate)
+        }
+        .overlay {
+            if stand == .card {
+                RoundedRectangle(cornerRadius: Corner.card).stroke(Color.white.opacity(0.08), lineWidth: 1)
+            }
         }
         .contentShape(Rectangle())
     }
@@ -218,18 +223,19 @@ struct ChoiceLine: View {
     }
 }
 
-/// The name of a group of lines (reference: 70.6 high, the word's middle 23 above the first line).
+/// The name of a group of lines.
 struct GroupName: View {
     let word: String
+    var inset: Bool = true
 
     var body: some View {
         Text(word)
             .brand(16, 700)
             .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 16)
-            .padding(.top, 38)
-            .padding(.bottom, 13)
+            .padding(.horizontal, inset ? 16 : 0)
+            .padding(.top, 20)
+            .padding(.bottom, 4)
     }
 }
 
