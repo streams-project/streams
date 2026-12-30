@@ -19,7 +19,7 @@ use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
-    focus, icons, image_with_role, label_text, maybe_text, on_window, title_address, watch_address,
+    focus, icons, image_with_role, label_text, txt, maybe_text, on_window, title_address, watch_address,
 };
 use crate::host;
 use crate::ports::address;
@@ -214,11 +214,11 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
     let many = seasons.len() > 1;
     view! {
         <section class="episodes">
-            <h2>{move || label_text(shared, "title.episodes_more")}</h2>
+            <h2>{txt(shared, "title.episodes_more")}</h2>
             {many.then(|| view! {
                 <span class="pick">
                 <select
-                    aria-label=move || label_text(shared, "say.season_pick")
+                    aria-label=txt(shared, "say.season_pick")
                     on:change=move |event| {
                         if let Ok(number) = event_target_value(&event).parse() {
                             chosen.set(number);
@@ -404,7 +404,7 @@ fn DetailsPanel(
             >
                 <button
                     class="close plain"
-                    aria-label=move || label_text(shared, "say.close")
+                    aria-label=txt(shared, "say.close")
                     on:click=move |_| close()
                 >
                     <span aria-hidden="true">"×"</span>
@@ -519,7 +519,7 @@ fn DetailsPanel(
                         <Episodes title=title seasons=seasons.clone()/>
                     })}
                     {(!detail.more_like_this.is_empty()).then(|| view! {
-                        <h2>{move || label_text(shared, "title.more_like")}</h2>
+                        <h2>{txt(shared, "title.more_like")}</h2>
                         <div class="grid">
                             {detail.more_like_this.iter().cloned()
                                 .map(like_this).collect_view()}

@@ -13,11 +13,11 @@ use contract::core_msg::HttpMethod;
 use contract::screen::{Screen, Suggestions};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::Closure;
 
 use super::browse::Card;
-use super::{icons, label_text, on_window};
+use super::{icons, txt, on_window};
 use crate::host;
+use crate::ports::timers::Timeout;
 use crate::state::{Search, Shared};
 
 /// How long after the last keystroke the field asks, in milliseconds.
@@ -112,7 +112,7 @@ pub fn Offered() -> impl IntoView {
         (!tiles.is_empty()).then(|| {
             view! {
                 <section class="row offered">
-                    <h2>{move || label_text(shared, "search.recommended")}</h2>
+                    <h2>{txt(shared, "search.recommended")}</h2>
                     <div class="grid found">
                         {tiles
                             .into_iter()
@@ -221,7 +221,7 @@ struct Ahead {
     /// The race guard.
     race: RwSignal<Race>,
     /// The timeout waiting out the settle, so the next keystroke can cancel it.
-    waiting: RwSignal<Option<i32>>,
+    waiting: StoredValue<Option<Timeout>, LocalStorage>,
 }
 
 impl Ahead {
@@ -231,17 +231,14 @@ impl Ahead {
             open: RwSignal::new(false),
             at: RwSignal::new(None),
             race: RwSignal::new(Race::default()),
-            waiting: RwSignal::new(None),
+            waiting: StoredValue::new_local(None),
         }
     }
 
     /// Stop waiting, so a keystroke that arrives inside the settle cancels the ask it would have
     /// made and the field asks once for what was finally typed.
     fn stop(self) {
-        if let Some(old) = self.waiting.get_untracked() {
-            host::window().clear_timeout_with_handle(old);
-        }
-        self.waiting.set(None);
+        let _ = self.waiting.try_update_value(Option::take);
     }
 
     /// Close the list and forget where the keyboard was, leaving what was typed alone.
@@ -297,16 +294,13 @@ impl Ahead {
     /// the field holds the keystroke whatever order they went on in.
     fn ask_soon(self, text: RwSignal<String>, then: impl Fn(String) + 'static) {
         self.stop();
-        let fire = Closure::once_into_js(move || {
+        let handle = Timeout::set(SETTLE_MS, move || {
             // The page can be gone by the time this fires.
-            if self.waiting.try_set(None).is_none() {
+            if self.waiting.try_update_value(Option::take).is_some() {
                 then(text.get_untracked());
             }
         });
-        let handle = host::window()
-            .set_timeout_with_callback_and_timeout_and_arguments_0(fire.unchecked_ref(), SETTLE_MS)
-            .ok();
-        self.waiting.set(handle);
+        let _ = self.waiting.try_set_value(handle);
     }
 }
 
@@ -487,7 +481,7 @@ pub fn SearchBox() -> impl IntoView {
     // those words; it has the name of the page, which is what the field is for.
     view! {
         <form class="search" on:submit=run>
-            <label class="said" for="search-field">{move || label_text(shared, "nav.search")}</label>
+            <label class="said" for="search-field">{txt(shared, "nav.search")}</label>
             <div class="search-field">
                 <div class="search-box">
                 {icons::icon(icons::SEARCH)}
@@ -495,7 +489,7 @@ pub fn SearchBox() -> impl IntoView {
                     node_ref=field
                     id="search-field"
                     type="search"
-                    placeholder=move || label_text(shared, "nav.search")
+                    placeholder=txt(shared, "nav.search")
                     autofocus
                     autocomplete="off"
                     role="combobox"
@@ -513,7 +507,7 @@ pub fn SearchBox() -> impl IntoView {
                     <button
                         type="button"
                         class="search-clear"
-                        aria-label=move || label_text(shared, "common.cancel")
+                        aria-label=txt(shared, "common.cancel")
                         on:click=clear
                     >
                         {icons::icon(icons::CROSS)}
@@ -529,7 +523,7 @@ pub fn SearchBox() -> impl IntoView {
                             id=LIST_ID
                             class="suggestions"
                             role="listbox"
-                            aria-label=move || label_text(shared, "search.recommended")
+                            aria-label=txt(shared, "search.recommended")
                         >
                             {items.into_iter().enumerate().map(|(place, name)| {
                                 let chosen = move || ahead.at.get() == Some(place);
@@ -559,7 +553,7 @@ pub fn SearchBox() -> impl IntoView {
                     <button
                         type="button"
                         class="names-step names-back"
-                        aria-label=move || label_text(shared, "common.back")
+                        aria-label=txt(shared, "common.back")
                         on:click=move |_| turn(false)
                     >
                         <span aria-hidden="true">"‹"</span>
@@ -569,14 +563,14 @@ pub fn SearchBox() -> impl IntoView {
                     <button
                         type="button"
                         class="names-step names-on"
-                        aria-label=move || label_text(shared, "common.next")
+                        aria-label=txt(shared, "common.next")
                         on:click=move |_| turn(true)
                     >
                         <span aria-hidden="true">"›"</span>
                     </button>
                 })}
             </div>
-            <button class="solid" type="submit">{move || label_text(shared, "nav.search")}</button>
+            <button class="solid" type="submit">{txt(shared, "nav.search")}</button>
         </form>
     }
 }

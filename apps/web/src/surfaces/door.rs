@@ -16,7 +16,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use super::profile::ProfileSettings;
-use super::{brand_name, focus, icons, label_text, notice_words, safe_image_url, words};
+use super::{brand_name, focus, icons, label_text, txt, notice_words, safe_image_url, words};
 use crate::host;
 use crate::state::Shared;
 
@@ -290,7 +290,7 @@ fn Quiet(label: &'static str, on_press: Callback<()>) -> impl IntoView {
 #[component]
 fn Or() -> impl IntoView {
     let shared = expect_context::<Shared>();
-    view! { <p class="or">{move || label_text(shared, "signin.or")}</p> }
+    view! { <p class="or">{txt(shared, "signin.or")}</p> }
 }
 
 /// Words that name the service say nothing until its name is here.
@@ -353,7 +353,7 @@ fn Foot() -> impl IntoView {
     view! {
         <footer class="door-foot">
             <button type="button" on:click=move |_| host::go(address::HELP)>
-                {move || label_text(shared, "door.help")}
+                {txt(shared, "door.help")}
             </button>
             {move || {
                 let list = languages.get();
@@ -361,7 +361,7 @@ fn Foot() -> impl IntoView {
                 (list.len() > 1).then(|| view! {
                     <span class="pick">
                         <select
-                            aria-label=move || label_text(shared, "help.language")
+                            aria-label=txt(shared, "help.language")
                             on:change=move |event| {
                                 host::choose_language(shared, &event_target_value(&event));
                             }
@@ -502,19 +502,19 @@ pub fn Landing() -> impl IntoView {
             <header class="door-top">
                 <Logo/>
                 <button class="door-in" on:click=move |_| open(Page::Password)>
-                    {move || label_text(shared, "door.sign_in")}
+                    {txt(shared, "door.sign_in")}
                 </button>
             </header>
             <main class="door-hero">
-                <h1>{move || label_text(shared, "door.watch")}</h1>
-                <p>{move || label_text(shared, "door.lead")}</p>
+                <h1>{txt(shared, "door.watch")}</h1>
+                <p>{txt(shared, "door.lead")}</p>
                 <form novalidate on:submit=move |event| {
                     event.prevent_default();
                     open(Page::Join);
                 }>
                     <Field id=EMAIL label="signin.email" kind="email" fills="email" value=way.email/>
                     <button class="go" type="submit">
-                        <span>{move || label_text(shared, "door.join")}</span>
+                        <span>{txt(shared, "door.join")}</span>
                         {icons::turning(icons::ONWARD)}
                     </button>
                 </form>
@@ -614,7 +614,7 @@ fn Resend(countdown: Countdown, on_press: Callback<()>) -> impl IntoView {
                     disabled=move || sending(shared)
                     on:click=move |_| on_press.run(())
                 >
-                    {move || label_text(shared, "signin.code.resend")}
+                    {txt(shared, "signin.code.resend")}
                 </button>
             }
             .into_any();
@@ -752,7 +752,7 @@ pub fn SignIn() -> impl IntoView {
             <Or/>
             <Quiet label="signin.use_code" on_press=Callback::new(move |()| send(AccountStep::SendCode))/>
             <button class="middle-link" type="button" on:click=move |_| turn_to(Page::RecoveryEmail)>
-                {move || label_text(shared, "signin.forgot")}
+                {txt(shared, "signin.forgot")}
             </button>
             <Turn ask="signin.new_here" label="door.join" on_press=open(Page::Join)/>
         }
@@ -788,7 +788,7 @@ pub fn SignIn() -> impl IntoView {
             <Go label="recover.send" step=AccountStep::StartRecovery/>
             <Or/>
             <Quiet label="recover.back" on_press=open(Page::Password)/>
-            <p class="aside">{move || label_text(shared, "recover.tv")}</p>
+            <p class="aside">{txt(shared, "recover.tv")}</p>
         }
         .into_any(),
         Page::RecoveryFinish => view! {
@@ -854,12 +854,12 @@ pub fn Activate() -> impl IntoView {
             <div class="wash" aria-hidden="true"></div>
             <header class="door-top"><Logo/></header>
             <main class="door-page">
-                <h1>{move || label_text(shared, "settings.pair_tv")}</h1>
+                <h1>{txt(shared, "settings.pair_tv")}</h1>
                 {move || if answered() {
                     view! {
-                        <p class="lead" role="status">{move || label_text(shared, "common.done")}</p>
+                        <p class="lead" role="status">{txt(shared, "common.done")}</p>
                         <button class="go" type="button" on:click=move |_| host::go(address::HOME)>
-                            {move || label_text(shared, "nav.home")}
+                            {txt(shared, "nav.home")}
                         </button>
                     }.into_any()
                 } else {
@@ -868,7 +868,7 @@ pub fn Activate() -> impl IntoView {
                             event.prevent_default();
                             answer(true);
                         }>
-                            <p class="lead">{move || label_text(shared, "signin.step2")}</p>
+                            <p class="lead">{txt(shared, "signin.step2")}</p>
                             <Field id=DEVICE_CODE label="signin.code" capitals=true value=code/>
                             <Trouble/>
                             <Go label="common.done" step=AccountStep::ApproveDevice/>
@@ -1202,7 +1202,7 @@ pub fn Profiles() -> impl IntoView {
                     <button
                         class="person"
                         type="button"
-                        aria-label=move || label_text(shared, "profile.add")
+                        aria-label=txt(shared, "profile.add")
                         on:click=move |_| {
                             trouble.set(None);
                             adding.set(true);
@@ -1210,7 +1210,7 @@ pub fn Profiles() -> impl IntoView {
                         }
                     >
                         <span class="face face-add" aria-hidden="true">{icons::icon(icons::ADD)}</span>
-                        <span class="person-name">{move || label_text(shared, "profile.add")}</span>
+                        <span class="person-name">{txt(shared, "profile.add")}</span>
                     </button>
                 })}
             </div>

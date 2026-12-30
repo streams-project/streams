@@ -14,12 +14,12 @@ use wasm_bindgen::JsCast;
 
 use super::age::AgeTicket;
 use super::door::{Arrival, Logo};
-use super::glow::Glow;
+use super::glow::{self, Glow};
 use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    empty, focus, icons, image_with_role, label_text, maybe_text, notifications, on_window, title,
+    empty, focus, icons, image_with_role, label_text, txt, maybe_text, notifications, on_window, title,
     title_address, watch_address,
 };
 use crate::host;
@@ -167,30 +167,54 @@ fn joined<T: Clone, K: Ord>(answer: &[T], parts: &[T], key: impl Fn(&T) -> K) ->
 /// so every row on the website stopped at fifteen.
 #[derive(Clone, Copy)]
 struct Depth {
-    parts: RwSignal<BTreeMap<String, Vec<Tile>>>,
-    reading: RwSignal<BTreeMap<String, Reading>>,
+    owner: StoredValue<Option<Owner>>,
+    parts: StoredValue<BTreeMap<String, RwSignal<Vec<Tile>>>>,
+    reading: StoredValue<BTreeMap<String, Reading>>,
 }
 
 impl Depth {
     fn new() -> Self {
         Self {
-            parts: RwSignal::new(BTreeMap::new()),
-            reading: RwSignal::new(BTreeMap::new()),
+            owner: StoredValue::new(Owner::current()),
+            parts: StoredValue::new(BTreeMap::new()),
+            reading: StoredValue::new(BTreeMap::new()),
         }
+    }
+
+    /// The per-row tile-addition signal, owned by `Browse` so unmounting a row never disposes
+    /// the signal stored in `parts`, and paging one row never invalidates any other row.
+    fn row_signal(self, id: &str) -> RwSignal<Vec<Tile>> {
+        let existing = self.parts.with_value(|map| map.get(id).copied());
+        if let Some(sig) = existing {
+            return sig;
+        }
+        let sig = self.owner.with_value(|owner| match owner {
+            Some(owner) => owner.with(|| RwSignal::new(Vec::new())),
+            None => RwSignal::new(Vec::new()),
+        });
+        self.parts.update_value(|map| {
+            map.insert(id.to_owned(), sig);
+        });
+        sig
     }
 
     /// Every title of this row the viewer can reach.
     fn tiles(self, section: &Section) -> Vec<Tile> {
-        self.parts.with(|parts| {
-            let read = parts.get(&section.id).map_or(&[][..], Vec::as_slice);
-            joined(&section.tiles, read, |tile| tile.title)
-        })
+        let sig = self.row_signal(&section.id);
+        sig.try_with(|read| joined(&section.tiles, read, |tile| tile.title))
+            .unwrap_or_else(|| section.tiles.clone())
     }
 
     /// Start every row of this page again, on the answer it arrived with.
     fn start(self) {
-        self.parts.set(BTreeMap::new());
-        self.reading.set(BTreeMap::new());
+        self.parts.with_value(|map| {
+            for sig in map.values() {
+                if sig.try_with_untracked(|v| !v.is_empty()).unwrap_or(false) {
+                    let _ = sig.try_set(Vec::new());
+                }
+            }
+        });
+        self.reading.update_value(BTreeMap::clear);
     }
 
     /// How many titles of this row the viewer can reach, read without being tracked: this is
@@ -198,14 +222,15 @@ impl Depth {
     fn held(self, section: &Section) -> usize {
         let read = self
             .parts
-            .with_untracked(|parts| parts.get(&section.id).map_or(0, Vec::len));
+            .with_value(|parts| parts.get(&section.id).copied())
+            .map_or(0, |sig| sig.with_untracked(Vec::len));
         section.tiles.len() + read
     }
 
     /// The row says it is near its end; the next part is read unless one is already on its way.
     fn reach(self, section: &Section) {
         let id = section.id.clone();
-        let next = self.reading.with_untracked(|reading| {
+        let next = self.reading.with_value(|reading| {
             let now = reading.get(&id).cloned().unwrap_or_else(|| Reading {
                 cursor: section.cursor.clone(),
                 asking: false,
@@ -213,7 +238,7 @@ impl Depth {
             if now.asking { None } else { now.cursor }
         });
         let Some(next) = next else { return };
-        self.reading.update(|reading| {
+        self.reading.update_value(|reading| {
             reading.insert(
                 id.clone(),
                 Reading {
@@ -231,15 +256,11 @@ impl Depth {
             if let Some(more) = &more
                 && !more.tiles.is_empty()
             {
-                self.parts.update(|parts| {
-                    parts
-                        .entry(id.clone())
-                        .or_default()
-                        .extend(more.tiles.clone());
-                });
+                let sig = self.row_signal(&id);
+                let _ = sig.try_update(|list| list.extend(more.tiles.clone()));
             }
             // As with a page: what did not arrive is not asked for twice.
-            self.reading.update(|reading| {
+            let _ = self.reading.try_update_value(|reading| {
                 reading.insert(
                     id.clone(),
                     Reading {
@@ -443,7 +464,7 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
                 class="top-me-btn"
                 type="button"
                 node_ref=trigger
-                aria-label=move || label_text(shared, "say.more_options")
+                aria-label=txt(shared, "say.more_options")
                 aria-haspopup="menu"
                 aria-expanded=move || if open.get() { "true" } else { "false" }
                 on:click=move |_| open.update(|open| *open = !*open)
@@ -456,7 +477,7 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
                     class="top-menu"
                     role="menu"
                     node_ref=list
-                    aria-label=move || label_text(shared, "say.more_options")
+                    aria-label=txt(shared, "say.more_options")
                 >
                     {move || {
                         let now = active_profile.get();
@@ -548,7 +569,10 @@ pub(super) fn Top(#[prop(optional)] bare: bool) -> impl IntoView {
         let y = web_sys::window()
             .and_then(|w| w.scroll_y().ok())
             .unwrap_or(0.0);
-        scrolled.set(y > 8.0);
+        let next = y > 8.0;
+        if scrolled.get_untracked() != next {
+            scrolled.set(next);
+        }
     });
     let signed_in = Memo::new(move |_| {
         shared.session.with(|session| {
@@ -560,40 +584,56 @@ pub(super) fn Top(#[prop(optional)] bare: bool) -> impl IntoView {
     let searching = shared.search.open;
     // The page still under a title's modal: the one the nav marks while the modal is open.
     let behind = Memo::new(move |_| shared.screen.with(|screen| screen.as_ref().map(|s| s.name)));
+    let tabs = Memo::new(move |_| shared.nav.with(|nav| bar_tabs(nav)));
     view! {
         <header class="top" class:solid-top=scrolled class:searching=searching>
             <Logo/>
             // The menu is a list of links to pages, which is what a reader is told it is, and the
             // page in view is marked with `aria-current` as well as by its fill.
             {(!bare).then(|| view! {
-            <nav aria-label=move || label_text(shared, "nav.home")>
-                {move || bar_tabs(&shared.nav.get()).into_iter().map(|item| {
-                    let address = address_of(&item);
-                    let behind = behind.get();
-                    let on_it = shared.route.with(|route| {
-                        route.as_ref().is_some_and(|route| {
-                            here(route.target, route.screen, route.genre.as_deref(), behind, &item)
-                        })
-                    });
-                    view! {
-                        <button
-                            class="link"
-                            class:here=on_it
-                            aria-current=on_it.then_some("page")
-                            on:click=move |_| host::go(&address)
-                        >
-                            {item.label}
-                        </button>
+            <nav aria-label=txt(shared, "nav.home")>
+                <For
+                    each=move || tabs.get()
+                    key=|item| (item.screen, item.genre.clone(), item.label.clone())
+                    let:item
+                >
+                    {
+                        let address = address_of(&item);
+                        let item_check = item.clone();
+                        let on_it = Memo::new(move |_| {
+                            let behind = behind.get();
+                            shared.route.with(|route| {
+                                route.as_ref().is_some_and(|route| {
+                                    here(
+                                        route.target,
+                                        route.screen,
+                                        route.genre.as_deref(),
+                                        behind,
+                                        &item_check,
+                                    )
+                                })
+                            })
+                        });
+                        view! {
+                            <button
+                                class="link"
+                                class:here=move || on_it.get()
+                                aria-current=move || on_it.get().then_some("page")
+                                on:click=move |_| host::go(&address)
+                            >
+                                {item.label}
+                            </button>
+                        }
                     }
-                }).collect_view()}
+                </For>
             </nav>
             })}
             <div class="top-end">
                 {(!bare).then(|| view! {
                 <button
                     class="top-mark"
-                    aria-label=move || label_text(shared, "nav.search")
-                    title=move || label_text(shared, "nav.search")
+                    aria-label=txt(shared, "nav.search")
+                    title=txt(shared, "nav.search")
                     on:click=move |_| host::go(address::SEARCH)
                 >
                     {icons::icon(icons::SEARCH)}
@@ -681,6 +721,9 @@ pub(super) fn Card(
     /// The name stands in the foot of the picture: a grid of titles looked for by name.
     #[prop(default = false)]
     named: bool,
+    /// Load above-the-fold posters eagerly so the first row paints before off-screen rows.
+    #[prop(default = false)]
+    eager: bool,
     /// Takes it out of its row, on a title that is being watched.
     #[prop(default = None)]
     remove: Option<Callback<()>>,
@@ -703,6 +746,7 @@ pub(super) fn Card(
     let says = tile_says(shared, &tile, rank);
     let peek = expect_context::<Peek>();
     let me = peek.numbered();
+    let loading = if eager { "eager" } else { "lazy" };
     view! {
         <div class="tile" class:ranked=rank.is_some()>
             <button
@@ -723,7 +767,7 @@ pub(super) fn Card(
                             class:card-img-poster=rank.is_none() && role == ImageRole::Poster
                             src=url
                             alt=""
-                            loading="lazy"
+                            loading=loading
                             decoding="async"
                             on:error=move |_| img_failed.set(true)
                         />
@@ -795,14 +839,14 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
                 <div class="going-row">
                     <button
                         class="plain"
-                        aria-label=move || label_text(shared, "common.more_info")
+                        aria-label=txt(shared, "common.more_info")
                         on:click=move |_| host::go(&details)
                     >
-                        {move || label_text(shared, "common.more_info")}
+                        {txt(shared, "common.more_info")}
                     </button>
                     <button
                         class="plain"
-                        aria-label=move || label_text(shared, "say.more_options")
+                        aria-label=txt(shared, "say.more_options")
                         aria-expanded=move || if menu.get() { "true" } else { "false" }
                         on:click=move |_| menu.update(|open| *open = !*open)
                     >
@@ -831,8 +875,14 @@ fn Hero(section: Section) -> impl IntoView {
         &tile.images,
         &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
     );
-    let seen = picture.clone().map(|(url, _)| url);
     let img_failed = RwSignal::new(false);
+    let cors_anon = RwSignal::new(true);
+    let glow_style = RwSignal::new(
+        picture
+            .as_ref()
+            .and_then(|(url, _)| glow::cached(url))
+            .unwrap_or_default(),
+    );
     let key = tile.title;
     // A tile carries neither age mark nor synopsis, so the billboard reads the title once for both.
     let facts = RwSignal::new(None);
@@ -855,19 +905,39 @@ fn Hero(section: Section) -> impl IntoView {
         }
     };
     view! {
-        <Glow url=seen/>
+        <Glow style=glow_style/>
         <section class="hero">
-            {move || picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
-                <img
-                    class="hero-img"
-                    class:hero-img-poster=role == ImageRole::Poster
-                    src=url
-                    alt=""
-                    fetchpriority="high"
-                    decoding="async"
-                    on:error=move |_| img_failed.set(true)
-                />
-            })}
+            {move || {
+                let anon = cors_anon.get();
+                picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
+                    <img
+                        class="hero-img"
+                        class:hero-img-poster=role == ImageRole::Poster
+                        src=url
+                        alt=""
+                        crossorigin=anon.then_some("anonymous")
+                        fetchpriority="high"
+                        decoding="async"
+                        on:load=move |event| {
+                            if glow_style.try_with_untracked(String::is_empty).unwrap_or(false)
+                                && let Some(img) = event.target().and_then(|t| t.dyn_into::<web_sys::HtmlImageElement>().ok())
+                                && let Some(found) = glow::from_image(&img)
+                            {
+                                let _ = glow_style.try_set(found);
+                            }
+                        }
+                        on:error=move |_| {
+                            // If a host refuses anonymous CORS, retry once without crossorigin so
+                            // the backdrop still renders while avoiding a duplicate fetch on CORS hosts.
+                            if cors_anon.get_untracked() {
+                                cors_anon.set(false);
+                            } else {
+                                img_failed.set(true);
+                            }
+                        }
+                    />
+                })
+            }}
             <div class="hero-text">
                 <h1>
                     {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
@@ -890,10 +960,10 @@ fn Hero(section: Section) -> impl IntoView {
                 <div class="row-of-buttons">
                     <button class="solid" on:click=play_hero>
                         {icons::icon(icons::PLAY)}
-                        <span>{move || label_text(shared, "common.play")}</span>
+                        <span>{txt(shared, "common.play")}</span>
                     </button>
                     <button class="glass" on:click=move |_| host::go(&details)>
-                        {move || label_text(shared, "common.more_info")}
+                        {txt(shared, "common.more_info")}
                     </button>
                 </div>
             </div>
@@ -930,7 +1000,7 @@ fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoVie
             <header class="sheet-top">
                 <button
                     class="sheet-back"
-                    aria-label=move || label_text(shared, "common.back")
+                    aria-label=txt(shared, "common.back")
                     on:click=move |_| close.run(())
                 >
                     {icons::turning(icons::BACK)}
@@ -943,7 +1013,7 @@ fn WholeRow(section: Section, depth: Depth, close: Callback<()>) -> impl IntoVie
                 }).collect_view()}
             </div>
             <button class="whole-row-more plain" on:click=move |_| depth.reach(&section)>
-                {move || label_text(shared, "common.next")}
+                {txt(shared, "common.next")}
             </button>
         </div>
     }
@@ -1034,7 +1104,12 @@ fn controls(scrolled: f64, seen: f64, whole: f64) -> (bool, bool) {
 }
 
 #[component]
-fn Row(section: Section, depth: Depth) -> impl IntoView {
+fn Row(
+    section: Section,
+    depth: Depth,
+    #[prop(default = 0)] row_index: usize,
+    #[prop(default = None)] reveal: Option<RwSignal<usize>>,
+) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let ranked = section.kind == SectionKind::Ranked;
     let going = section.kind == SectionKind::Continue;
@@ -1046,6 +1121,8 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
     let scrolled = section.clone();
     let strip = NodeRef::<leptos::html::Div>::new();
     let paging = RwSignal::new(None::<RowMove>);
+    let revealed = Memo::new(move |_| reveal.is_none_or(|r| row_index < r.get()));
+    let row_sig = depth.row_signal(&section.id);
     let stop_paging = move || {
         if paging.get_untracked().is_some()
             && let Some(strip) = strip.get()
@@ -1057,16 +1134,22 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
     let stand = RwSignal::new((false, false));
     let measure = move || {
         if let Some(strip) = strip.get_untracked() {
-            stand.set(controls(
+            let next = controls(
                 f64::from(strip.scroll_left()).abs(),
                 f64::from(strip.client_width()),
                 f64::from(strip.scroll_width()),
-            ));
+            );
+            if stand.get_untracked() != next {
+                stand.set(next);
+            }
         }
     };
     Effect::new(move |_| {
+        if !revealed.get() {
+            return;
+        }
         strip.track();
-        depth.parts.track();
+        row_sig.track();
         // Read after the row and any newly appended tiles are in the document.
         request_animation_frame(move || {
             if stand.try_get_untracked().is_some() {
@@ -1075,8 +1158,10 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
         });
     });
     on_window(leptos::ev::resize, move |_| {
-        stop_paging();
-        measure();
+        if revealed.get_untracked() {
+            stop_paging();
+            measure();
+        }
     });
     let page = move |back: bool| {
         let Some(strip) = strip.get() else {
@@ -1152,73 +1237,95 @@ fn Row(section: Section, depth: Depth) -> impl IntoView {
     view! {
         <section class="row">
             {heading}
-            <div class="strip-page">
-            <div
-                class="strip"
-                node_ref=strip
-                on:wheel=move |_| stop_paging()
-                on:pointerdown=move |_| stop_paging()
-                on:focusin=move |_| stop_paging()
-                on:scroll=move |event| {
-                    let Some(strip) = event.target().and_then(|target| {
-                        target.dyn_into::<web_sys::Element>().ok()
-                    }) else {
-                        return;
-                    };
-                    // In tiles, which is the unit the phone states this trigger in: the row's
-                    // whole length over how many tiles are in it is one tile's pitch, and the
-                    // tiles left to travel are read against `tiles_ahead` of what is on screen.
-                    let held = depth.held(&scrolled) as f64;
-                    let whole = f64::from(strip.scroll_width());
-                    if held <= 0.0 || whole <= 0.0 {
-                        return;
-                    }
-                    let pitch = whole / held;
-                    let seen = f64::from(strip.client_width());
-                    let at = f64::from(strip.scroll_left()).abs();
-                    stand.set(controls(at, seen, whole));
-                    let left = (whole - at - seen) / pitch;
-                    if left <= tiles_ahead(seen / pitch) as f64 {
-                        depth.reach(&scrolled);
-                    }
-                }
-            >
-                {move || depth.tiles(&read).into_iter().enumerate().map(|(place, tile)| {
-                    let rank = ranked.then(|| {
-                        tile.badges
-                            .iter()
-                            .find_map(|badge| badge.rank)
-                            .unwrap_or(place as u32 + 1)
-                    });
-                    if going {
-                        view! { <ContinueCard tile=tile/> }.into_any()
-                    } else {
-                        view! { <Card tile=tile rank=rank/> }.into_any()
-                    }
-                }).collect_view()}
-            </div>
-            // The two controls stand over the page margin, outside the scroller, so they do not
-            // travel with the tiles. The mark inside each is a decoration: the words that say
-            // where it goes are its own label.
-            {move || stand.get().0.then(|| view! {
-                <button
-                    class="strip-step strip-back"
-                    aria-label=move || label_text(shared, "common.back")
-                    on:click=move |_| page(true)
-                >
-                    <span aria-hidden="true">"‹"</span>
-                </button>
-            })}
-            {move || stand.get().1.then(|| view! {
-                <button
-                    class="strip-step strip-on"
-                    aria-label=move || label_text(shared, "common.next")
-                    on:click=move |_| page(false)
-                >
-                    <span aria-hidden="true">"›"</span>
-                </button>
-            })}
-            </div>
+            {move || if !revealed.get() {
+                view! { <div class="strip-page"><div class="strip strip-placeholder"></div></div> }.into_any()
+            } else {
+                let read = read.clone();
+                let scrolled = scrolled.clone();
+                let row_tiles = move || -> Vec<(usize, Tile)> {
+                    depth.tiles(&read).into_iter().enumerate().collect()
+                };
+                view! {
+                    <div class="strip-page">
+                    <div
+                        class="strip"
+                        node_ref=strip
+                        on:wheel=move |_| stop_paging()
+                        on:pointerdown=move |_| stop_paging()
+                        on:focusin=move |_| stop_paging()
+                        on:scroll=move |event| {
+                            let Some(strip) = event.target().and_then(|target| {
+                                target.dyn_into::<web_sys::Element>().ok()
+                            }) else {
+                                return;
+                            };
+                            // In tiles, which is the unit the phone states this trigger in: the row's
+                            // whole length over how many tiles are in it is one tile's pitch, and the
+                            // tiles left to travel are read against `tiles_ahead` of what is on screen.
+                            let held = depth.held(&scrolled) as f64;
+                            let whole = f64::from(strip.scroll_width());
+                            if held <= 0.0 || whole <= 0.0 {
+                                return;
+                            }
+                            let pitch = whole / held;
+                            let seen = f64::from(strip.client_width());
+                            let at = f64::from(strip.scroll_left()).abs();
+                            let next = controls(at, seen, whole);
+                            if stand.get_untracked() != next {
+                                stand.set(next);
+                            }
+                            let left = (whole - at - seen) / pitch;
+                            if left <= tiles_ahead(seen / pitch) as f64 {
+                                depth.reach(&scrolled);
+                            }
+                        }
+                    >
+                        <For
+                            each=row_tiles
+                            key=|(_, tile)| tile.title
+                            let:entry
+                        >
+                            {
+                                let (place, tile) = entry;
+                                let eager = row_index == 0 && place < 6;
+                                let rank = ranked.then(|| {
+                                    tile.badges
+                                        .iter()
+                                        .find_map(|badge| badge.rank)
+                                        .unwrap_or(place as u32 + 1)
+                                });
+                                if going {
+                                    view! { <ContinueCard tile=tile/> }.into_any()
+                                } else {
+                                    view! { <Card tile=tile rank=rank eager=eager/> }.into_any()
+                                }
+                            }
+                        </For>
+                    </div>
+                    // The two controls stand over the page margin, outside the scroller, so they do not
+                    // travel with the tiles. The mark inside each is a decoration: the words that say
+                    // where it goes are its own label.
+                    {move || stand.get().0.then(|| view! {
+                        <button
+                            class="strip-step strip-back"
+                            aria-label=txt(shared, "common.back")
+                            on:click=move |_| page(true)
+                        >
+                            <span aria-hidden="true">"‹"</span>
+                        </button>
+                    })}
+                    {move || stand.get().1.then(|| view! {
+                        <button
+                            class="strip-step strip-on"
+                            aria-label=txt(shared, "common.next")
+                            on:click=move |_| page(false)
+                        >
+                            <span aria-hidden="true">"›"</span>
+                        </button>
+                    })}
+                    </div>
+                }.into_any()
+            }}
             {move || whole.get().then(|| view! {
                 <WholeRow
                     section=opened.clone()
@@ -1266,7 +1373,7 @@ fn games_screen_open(route: Option<&contract::core_msg::RouteTarget>) -> bool {
     route.is_some_and(|route| route.screen == Some(ScreenName::Games))
 }
 
-fn draw(section: Section, depth: Depth) -> AnyView {
+fn draw(section: Section, depth: Depth, row_index: usize, reveal: Option<RwSignal<usize>>) -> AnyView {
     match section.kind.drawn_as() {
         SectionKind::Hero => view! { <Hero section=section/> }.into_any(),
         SectionKind::Grid => view! { <Grid section=section depth=depth/> }.into_any(),
@@ -1295,7 +1402,7 @@ fn draw(section: Section, depth: Depth) -> AnyView {
                 }
             })
             .into_any(),
-        _ => view! { <Row section=section depth=depth/> }.into_any(),
+        _ => view! { <Row section=section depth=depth row_index=row_index reveal=reveal/> }.into_any(),
     }
 }
 
@@ -1358,12 +1465,13 @@ impl Page {
             if let Some(more) = &more
                 && !more.sections.is_empty()
             {
-                self.parts
-                    .update(|parts| parts.extend(more.sections.clone()));
+                let _ = self
+                    .parts
+                    .try_update(|parts| parts.extend(more.sections.clone()));
             }
             // A part that does not arrive stops this page: asking the same cursor again on the next
             // frame would be a loop against a server that has already said no (`Paging.kt:93-95`).
-            self.reading.set(Reading {
+            let _ = self.reading.try_set(Reading {
                 cursor: more.and_then(|more| more.cursor),
                 asking: false,
             });
@@ -1553,7 +1661,7 @@ fn GenreMenu(page: ScreenName) -> impl IntoView {
                 aria-expanded=move || if open.get() { "true" } else { "false" }
                 on:click=move |_| open.update(|open| *open = !*open)
             >
-                <span>{move || label_text(shared, "title.genres")}</span>
+                <span>{txt(shared, "title.genres")}</span>
                 {icons::icon(icons::CARET)}
             </button>
             {move || open.get().then(|| view! {
@@ -1561,7 +1669,7 @@ fn GenreMenu(page: ScreenName) -> impl IntoView {
                     class="genres-list"
                     role="menu"
                     node_ref=list
-                    aria-label=move || label_text(shared, "title.genres")
+                    aria-label=txt(shared, "title.genres")
                 >
                     {shared.nav.get().into_iter().filter(|item| item.is_genre_of(page)).map(|item| {
                         let address = address_of(&item);
@@ -1591,9 +1699,22 @@ pub fn Browse() -> impl IntoView {
     let depth = Depth::new();
     let page = Page::new();
     let peek = Peek::new();
+    // Mount Hero + first 3 poster rows immediately; far off-screen rows mount as the viewer scrolls
+    // towards them, avoiding 100+ eager off-screen image fetches on cold throttled loads.
+    let reveal = RwSignal::new(3_usize);
     provide_context(peek);
     // One page and one set of depths per answer, both started again on the same stamp.
-    let stamp = Memo::new(move |_| page_stamp(shared));
+    // Opening a title modal over the browse page leaves the underlying screen intact, so the
+    // stamp stays pinned while `Target::Title` is active and nothing behind the modal resets.
+    let stamp = Memo::new(move |prev: Option<&String>| {
+        let on_title = shared
+            .route
+            .with(|route| route.as_ref().is_some_and(|r| r.target == Target::Title));
+        if on_title && let Some(prev) = prev {
+            return prev.clone();
+        }
+        page_stamp(shared)
+    });
     Effect::new(move |_| {
         stamp.track();
         page.start(
@@ -1602,6 +1723,7 @@ pub fn Browse() -> impl IntoView {
                 .with_untracked(|screen| screen.as_ref().and_then(|screen| screen.cursor.clone())),
         );
         depth.start();
+        reveal.set(3);
     });
     on_window(leptos::ev::scroll, move |_| {
         let Some(window) = web_sys::window() else {
@@ -1613,6 +1735,10 @@ pub fn Browse() -> impl IntoView {
             .ok()
             .and_then(|h| h.as_f64())
             .unwrap_or(0.0);
+        let needed = 3 + ((y + seen * 1.5) / 200.0).ceil().max(0.0) as usize;
+        if needed > reveal.get_untracked() {
+            reveal.set(needed);
+        }
         let total = window
             .document()
             .and_then(|d| d.document_element())
@@ -1629,9 +1755,9 @@ pub fn Browse() -> impl IntoView {
     });
     let games = RwSignal::new(None::<Result<Screen, ()>>);
     let games_nonce = RwSignal::new(0_u64);
-    let on_games = move || shared.route.with(|r| games_screen_open(r.as_ref()));
+    let on_games = Memo::new(move |_| shared.route.with(|r| games_screen_open(r.as_ref())));
     Effect::new(move |_| {
-        let active = on_games();
+        let active = on_games.get();
         let _profile = shared
             .session
             .with(|s| s.as_ref().and_then(|s| s.profile.clone()));
@@ -1660,67 +1786,104 @@ pub fn Browse() -> impl IntoView {
             },
         );
     });
+    let browse_mode = Memo::new(move |_| {
+        if searching.get() {
+            0_u8
+        } else if on_games.get() {
+            1_u8
+        } else {
+            shared.screen.with(|screen| match screen {
+                None => 2_u8,
+                Some(screen)
+                    if matches!(screen.name, ScreenName::Mine | ScreenName::MyList)
+                        && nothing_found(screen) =>
+                {
+                    3_u8
+                }
+                Some(screen) if nothing_found(screen) => 4_u8,
+                Some(_) => 5_u8,
+            })
+        }
+    });
+    let keyed_sections = Memo::new(move |_| {
+        let Some(screen) = shared.screen.get() else {
+            return Vec::new();
+        };
+        let page_key = stamp.get();
+        let mut row_idx = 0_usize;
+        page.sections(&screen)
+            .into_iter()
+            .filter(drawable)
+            .map(|section| {
+                let idx = if section.kind.drawn_as() == SectionKind::Hero {
+                    0
+                } else {
+                    let cur = row_idx;
+                    row_idx += 1;
+                    cur
+                };
+                (page_key.clone(), idx, section)
+            })
+            .collect::<Vec<_>>()
+    });
     view! {
-        <a class="skip-link" href="#main-content">{move || label_text(shared, "nav.home")}</a>
+        <a class="skip-link" href="#main-content">{txt(shared, "nav.home")}</a>
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
             {move || searching.get().then(|| view! { <SearchBox/> })}
             {move || (!searching.get() && has_rows.get()).then(|| view! { <PageHead/> })}
-            {move || if !searching.get() && on_games() {
-                match games.get() {
+            {move || match browse_mode.get() {
+                1 => match games.get() {
                     None => view! { <empty::WaitingRows/> }.into_any(),
                     Some(Ok(screen)) if !nothing_found(&screen) => screen
                         .sections
                         .into_iter()
                         .filter(drawable)
-                        .map(|section| draw(section, depth))
+                        .enumerate()
+                        .map(|(i, section)| draw(section, depth, i, None))
                         .collect_view()
                         .into_any(),
                     Some(_) => view! {
                         <div class="empty browse-empty" role="status">
-                            <p>{move || label_text(shared, "error.page_refused")}</p>
+                            <p>{txt(shared, "error.page_refused")}</p>
                             <button
                                 class="notice-btn"
                                 type="button"
                                 on:click=move |_| games_nonce.update(|n| *n = n.wrapping_add(1))
                             >
-                                {move || label_text(shared, "problem.retry")}
+                                {txt(shared, "problem.retry")}
                             </button>
                         </div>
                     }
                     .into_any(),
-                }
-            } else { match if searching.get() { shared.search.found.get() } else { shared.screen.get() } {
-                None if searching.get() => view! { <Offered/> }.into_any(),
-                Some(screen) if searching.get() && nothing_found(&screen) => {
-                    view! { <NothingFound asked=shared.search.asked/> }.into_any()
-                }
-                Some(screen) if searching.get() => view! {
-                    <div class="grid found">
-                        {screen
-                            .sections
-                            .into_iter()
-                            .flat_map(|section| section.tiles)
-                            .map(|tile| view! { <Card tile=tile named=true/> })
-                            .collect_view()}
+                },
+                0 => match shared.search.found.get() {
+                    None => view! { <Offered/> }.into_any(),
+                    Some(screen) if nothing_found(&screen) => {
+                        view! { <NothingFound asked=shared.search.asked/> }.into_any()
+                    }
+                    Some(screen) => view! {
+                        <div class="grid found">
+                            {screen
+                                .sections
+                                .into_iter()
+                                .flat_map(|section| section.tiles)
+                                .map(|tile| view! { <Card tile=tile named=true/> })
+                                .collect_view()}
+                        </div>
+                    }
+                    .into_any(),
+                },
+                2 => view! { <empty::WaitingRows/> }.into_any(),
+                3 => view! {
+                    <div class="empty empty-page" role="status">
+                        <p>{txt(shared, "mine.empty")}</p>
                     </div>
                 }
                 .into_any(),
-                None => view! { <empty::WaitingRows/> }.into_any(),
-                Some(screen)
-                    if matches!(screen.name, ScreenName::Mine | ScreenName::MyList)
-                        && nothing_found(&screen) =>
-                {
-                    view! {
-                        <div class="empty empty-page" role="status">
-                            <p>{move || label_text(shared, "mine.empty")}</p>
-                        </div>
-                    }
-                    .into_any()
-                }
-                Some(screen) if nothing_found(&screen) => view! {
+                4 => view! {
                     <div class="empty browse-empty" role="status">
-                        <p>{move || label_text(shared, "error.page_refused")}</p>
+                        <p>{txt(shared, "error.page_refused")}</p>
                         <button
                             class="notice-btn"
                             type="button"
@@ -1729,19 +1892,22 @@ pub fn Browse() -> impl IntoView {
                                 host::go(if at.is_empty() { address::HOME } else { &at });
                             }
                         >
-                            {move || label_text(shared, "problem.retry")}
+                            {txt(shared, "problem.retry")}
                         </button>
                     </div>
                 }
                 .into_any(),
-                Some(screen) => page
-                    .sections(&screen)
-                    .into_iter()
-                    .filter(drawable)
-                    .map(|section| draw(section, depth))
-                    .collect_view()
-                    .into_any(),
-            }}}
+                _ => view! {
+                    <For
+                        each=move || keyed_sections.get()
+                        key=|(page_key, _, section)| (page_key.clone(), section.id.clone())
+                        let:item
+                    >
+                        {draw(item.2, depth, item.1, Some(reveal))}
+                    </For>
+                }
+                .into_any(),
+            }}
             <super::ops::OpsEntry/>
         </main>
         <PeekCard peek=peek/>

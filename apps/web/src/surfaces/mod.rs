@@ -132,6 +132,13 @@ pub fn label_text(shared: Shared, label: &str) -> String {
     maybe_text(shared, label).unwrap_or_default()
 }
 
+/// Concrete reactive text closure for a static string key, sharing a single monomorphized type
+/// across every surface instead of generating a distinct `tachys` view/attribute specialization
+/// per call site.
+pub fn txt(shared: Shared, label: &'static str) -> impl Fn() -> String + Copy + Send + Sync {
+    move || label_text(shared, label)
+}
+
 /// A page the core named but this surface has nothing to draw for: its heading, the line under it,
 /// and the way home when recovery is a navigation.
 #[component]
@@ -151,7 +158,7 @@ fn Message(label: &'static str, #[prop(default = true)] home: bool) -> impl Into
                         host::go(address::HOME);
                     }
                 >
-                    {move || label_text(shared, "nav.home")}
+                    {txt(shared, "nav.home")}
                 </a>
             })}
         </div>
@@ -207,10 +214,10 @@ fn NoticeBar() -> impl IntoView {
                 <span>{text}</span>
                 <button
                     class="plain"
-                    aria-label=move || label_text(shared, "say.close")
+                    aria-label=txt(shared, "say.close")
                     on:click=move |_| shared.notice.set(None)
                 >
-                    {move || label_text(shared, "say.close")}
+                    {txt(shared, "say.close")}
                 </button>
             </div>
         })
@@ -224,6 +231,25 @@ fn Waiting() -> impl IntoView {
     view! { <main class="page"><empty::WaitingRows/></main> }
 }
 
+/// Top-level page shell. Keeping every browse destination and title modal under one `Browse` shell
+/// avoids unmounting and recreating the entire browse DOM tree when switching tabs or opening a
+/// title dialog over the page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageShell {
+    Waiting,
+    Start,
+    SignIn,
+    Profiles,
+    Activate,
+    Watch,
+    Notifications,
+    Settings,
+    Help,
+    NotFound,
+    Upgrade,
+    Browse,
+}
+
 /// The page.
 #[component]
 pub fn App() -> impl IntoView {
@@ -234,45 +260,58 @@ pub fn App() -> impl IntoView {
     door::read_faces(shared);
     Effect::new(move |_| host::start(shared));
     let is_ops = Memo::new(move |_| shared.path.with(|path| port_address::is_ops_path(path)));
-    let route = Memo::new(move |_| {
+    let shell = Memo::new(move |_| {
+        shared.route.with(|route| match route.as_ref() {
+            None => PageShell::Waiting,
+            Some(r) => match (r.target, r.screen) {
+                (Target::Wait, _) => PageShell::Waiting,
+                (Target::Start, _) => PageShell::Start,
+                (Target::SignIn, _) => PageShell::SignIn,
+                (Target::Profiles, _) => PageShell::Profiles,
+                (Target::Activate, _) => PageShell::Activate,
+                (Target::Watch, _) => PageShell::Watch,
+                // The notices page is a page of its own and not a page of rows: it reads
+                // `/v1/notifications`, which no screen route builds. The phone picks it out of
+                // `Target.SCREEN` the same way (`apps/android/surfaces/phone/.../app/Root.kt:69-70`).
+                (Target::Screen, Some(ScreenName::Notifications)) => PageShell::Notifications,
+                (Target::Screen, Some(ScreenName::Settings)) => PageShell::Settings,
+                (Target::Screen, Some(ScreenName::Help)) => PageShell::Help,
+                (Target::NotFound, _) => PageShell::NotFound,
+                (Target::Upgrade, _) => PageShell::Upgrade,
+                _ => PageShell::Browse,
+            },
+        })
+    });
+    let is_title = Memo::new(move |_| {
         shared
             .route
-            .with(|route| route.as_ref().map(|route| (route.target, route.screen)))
+            .with(|route| route.as_ref().is_some_and(|r| r.target == Target::Title))
     });
     let screen = move || {
         if is_ops.get() {
             return view! { <ops::Ops/> }.into_any();
         }
-        match route.get() {
-            None | Some((Target::Wait, _)) => view! { <Waiting/> }.into_any(),
-            Some((Target::Start, _)) => view! { <door::Landing/> }.into_any(),
-            Some((Target::SignIn, _)) => view! { <door::SignIn/> }.into_any(),
-            Some((Target::Profiles, _)) => view! { <door::Profiles/> }.into_any(),
-            Some((Target::Activate, _)) => view! { <door::Activate/> }.into_any(),
-            Some((Target::Watch, _)) => view! { <watch::Watch/> }.into_any(),
-            Some((Target::Title, _)) => view! { <browse::Browse/><title::Details/> }.into_any(),
-            // The notices page is a page of its own and not a page of rows: it reads
-            // `/v1/notifications`, which no screen route builds. The phone picks it out of
-            // `Target.SCREEN` the same way (`apps/android/surfaces/phone/.../app/Root.kt:69-70`).
-            Some((Target::Screen, Some(ScreenName::Notifications))) => {
-                view! { <notifications::Notices/> }.into_any()
-            }
-            Some((Target::Screen, Some(ScreenName::Settings))) => {
-                view! { <settings::Settings/> }.into_any()
-            }
-            Some((Target::Screen, Some(ScreenName::Help))) => view! { <help::Help/> }.into_any(),
-            Some((Target::NotFound, _)) => {
-                view! { <Message label="problem.not_found"/> }.into_any()
-            }
-            Some((Target::Upgrade, _)) => {
+        match shell.get() {
+            PageShell::Waiting => view! { <Waiting/> }.into_any(),
+            PageShell::Start => view! { <door::Landing/> }.into_any(),
+            PageShell::SignIn => view! { <door::SignIn/> }.into_any(),
+            PageShell::Profiles => view! { <door::Profiles/> }.into_any(),
+            PageShell::Activate => view! { <door::Activate/> }.into_any(),
+            PageShell::Watch => view! { <watch::Watch/> }.into_any(),
+            PageShell::Notifications => view! { <notifications::Notices/> }.into_any(),
+            PageShell::Settings => view! { <settings::Settings/> }.into_any(),
+            PageShell::Help => view! { <help::Help/> }.into_any(),
+            PageShell::NotFound => view! { <Message label="problem.not_found"/> }.into_any(),
+            PageShell::Upgrade => {
                 view! { <Message label="problem.upgrade" home=false/> }.into_any()
             }
-            Some(_) => view! { <browse::Browse/> }.into_any(),
+            PageShell::Browse => view! { <browse::Browse/> }.into_any(),
         }
     };
     view! {
         <NoticeBar/>
         {screen}
+        {move || (!is_ops.get() && is_title.get()).then(|| view! { <title::Details/> })}
         {move || (!is_ops.get() && shared.gate.get()).then(|| view! { <door::Profiles/> })}
     }
 }

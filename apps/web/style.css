@@ -445,6 +445,7 @@ button { cursor: pointer; border: 0; background: none; }
   --tile-wide: calc((100% - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across));
   & > .tile, & > .card, & > .going { flex: 0 0 var(--tile-wide); scroll-snap-align: start; }
 }
+.strip-placeholder { min-height: calc((100vw - var(--edge) * 2 - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across) * 0.5614 + var(--unit) * 4); }
 .strip[data-paging] { scroll-snap-type: none; }
 /* The control that moves a row, and the band it stands in.
    A scrolling row overflows under its own side padding - a browser clips a scroller at its padding

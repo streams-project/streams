@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use super::browse::Top;
 use super::door::{Arrival, Field, put_on};
 use super::watch::{CaptionBg, CaptionColor, CaptionSize, CaptionStyle};
-use super::{brand_name, focus, icons, label_text, maybe_text, on_window, privacy, profile};
+use super::{brand_name, focus, icons, label_text, txt, maybe_text, on_window, privacy, profile};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -353,10 +353,10 @@ pub(super) fn ConfirmRow(
             <p class="settings-confirm-text">{prompt}</p>
             <div class="row-of-buttons">
                 <button class="solid" class:grave=grave type="button" on:click=move |_| on_confirm.run(())>
-                    {move || label_text(shared, "common.done")}
+                    {txt(shared, "common.done")}
                 </button>
                 <button class="quiet" type="button" on:click=move |_| on_cancel.run(())>
-                    {move || label_text(shared, "common.cancel")}
+                    {txt(shared, "common.cancel")}
                 </button>
             </div>
         </div>
@@ -754,7 +754,7 @@ pub fn Settings() -> impl IntoView {
                 })}
                 <FactRow mark=icons::MAIL label="settings.account_email" value=email/>
             </div>
-            <h2>{move || label_text(shared, "settings.title")}</h2>
+            <h2>{txt(shared, "settings.title")}</h2>
             <div class="settings-card">
                 <PressRow
                     mark=icons::SCREEN
@@ -790,7 +790,7 @@ pub fn Settings() -> impl IntoView {
                         type="button"
                         on:click=move |_| confirm_delete_account.set(true)
                     >
-                        {move || label_text(shared, "settings.delete_account")}
+                        {txt(shared, "settings.delete_account")}
                     </button>
                 }.into_any()
             }}
@@ -975,9 +975,9 @@ pub fn Settings() -> impl IntoView {
                 {move || can_add().then(|| view! {
                     <div class="settings-add">
                         <button class="quiet" type="button" on:click=move |_| to_faces(Arrival::Add)>
-                            {move || label_text(shared, "profile.add")}
+                            {txt(shared, "profile.add")}
                         </button>
-                        <p>{move || label_text(shared, "profile.add.help")}</p>
+                        <p>{txt(shared, "profile.add.help")}</p>
                     </div>
                 })}
             </div>
@@ -1043,7 +1043,7 @@ pub fn Settings() -> impl IntoView {
                         style.background.css()
                     )
                 }>
-                    {move || label_text(shared, "settings.subtitle_preview")}
+                    {txt(shared, "settings.subtitle_preview")}
                 </span>
             </div>
             <div class="settings-card settings-more">
@@ -1132,7 +1132,7 @@ pub fn Settings() -> impl IntoView {
                 aria-modal="true"
                 aria-labelledby="settings-stepup-head"
             >
-                <h2 id="settings-stepup-head">{move || label_text(shared, "settings.confirm_identity")}</h2>
+                <h2 id="settings-stepup-head">{txt(shared, "settings.confirm_identity")}</h2>
                 <form novalidate on:submit=submit_step_up>
                     {move || if step_up_use_code.get() {
                         view! { <Field id="settings-stepup-code" label="signin.code" fills="one-time-code" capitals=true value=step_up_code/> }
@@ -1147,10 +1147,10 @@ pub fn Settings() -> impl IntoView {
                     })}
                     <div class="row-of-buttons">
                         <button class="solid" type="submit">
-                            {move || label_text(shared, "common.done")}
+                            {txt(shared, "common.done")}
                         </button>
                         <button class="glass" type="button" on:click=move |_| shut_step_up()>
-                            {move || label_text(shared, "common.cancel")}
+                            {txt(shared, "common.cancel")}
                         </button>
                     </div>
                     {move || if step_up_use_code.get() {
@@ -1164,13 +1164,13 @@ pub fn Settings() -> impl IntoView {
                                     step_up_error.set(false);
                                 }
                             >
-                                {move || label_text(shared, "signin.use_password")}
+                                {txt(shared, "signin.use_password")}
                             </button>
                         }.into_any()
                     } else {
                         view! {
                             <button class="settings-other-way" type="button" on:click=send_step_up_code>
-                                {move || label_text(shared, "signin.use_code")}
+                                {txt(shared, "signin.use_code")}
                             </button>
                         }.into_any()
                     }}
@@ -1184,10 +1184,10 @@ pub fn Settings() -> impl IntoView {
         <div class="page settings-page">
             <Top bare=true/>
             <div class="settings-frame">
-                <nav class="settings-menu" aria-label=move || label_text(shared, "settings.title")>
+                <nav class="settings-menu" aria-label=txt(shared, "settings.title")>
                     <button class="settings-back" type="button" on:click=move |_| host::go(route_address::HOME)>
                         {icons::turning(icons::BACK)}
-                        <span>{move || label_text(shared, "common.back")}</span>
+                        <span>{txt(shared, "common.back")}</span>
                     </button>
                     {move || Part::shown(signed_in.get(), is_kids.get()).iter().map(|place| {
                         let place = *place;
