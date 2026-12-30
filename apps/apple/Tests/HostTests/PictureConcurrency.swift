@@ -1,4 +1,5 @@
 @testable import Adapters
+import CoreGraphics
 import Ports
 import XCTest
 
@@ -82,5 +83,57 @@ final class PictureConcurrencyTests: XCTestCase {
         stopped.stop()
         _ = pictures.fetch(nearby) { _ in hit.fulfill() }
         wait(for: [hit], timeout: 2)
+    }
+
+    func testAVisibleTileSharesItsWarmDecodeAfterTheFirstReaderStops() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let gate = Gate()
+        let started = expectation(description: "warm decode entered")
+        let visible = expectation(description: "visible tile got its picture")
+        let pictures = UrlPictures { _, _ in
+            let (_, call) = gate.enter()
+            defer { gate.leave() }
+            XCTAssertEqual(call, 1, "Both readers use the same decode")
+            if call == 1 { started.fulfill() }
+            XCTAssertTrue(gate.waitForRelease())
+            return PlatformImage()
+        }
+        let first = Want(url: file.absoluteString, wide: 100, high: 80)
+        let second = Want(url: file.absoluteString, wide: 110, high: 80, pixels: true)
+        let stopped = pictures.fetch(first) { _ in XCTFail("Stopped reader got a picture") }
+        wait(for: [started], timeout: 5)
+        _ = pictures.fetch(second) { answer in
+            guard case .painted = answer else { return XCTFail("Visible tile lost its picture") }
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertNotNil(pictures.kept(first))
+            visible.fulfill()
+        }
+        stopped.stop()
+        gate.release()
+        wait(for: [visible], timeout: 5)
+    }
+
+    func testTheDecodedByteBudgetEvictsPicturesBeforeTheCountLimit() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        let bitmap = try XCTUnwrap(context.makeImage())
+        #if canImport(UIKit)
+        let image = PlatformImage(cgImage: bitmap)
+        #else
+        let image = PlatformImage(cgImage: bitmap, size: CGSize(width: bitmap.width, height: bitmap.height))
+        #endif
+        let bytes = bitmap.bytesPerRow * bitmap.height
+        let pictures = UrlPictures(most: 50, decodedBytes: bytes * 2)
+        let wants = (0..<3).map { Want(url: "file:///picture-\($0)", wide: 80, high: 80) }
+        for want in wants { pictures.remember(want, image) }
+
+        XCTAssertNil(pictures.kept(wants[0]))
+        XCTAssertNotNil(pictures.kept(wants[1]))
+        XCTAssertNotNil(pictures.kept(wants[2]))
     }
 }
