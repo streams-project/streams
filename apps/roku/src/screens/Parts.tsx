@@ -524,7 +524,7 @@ export function TileBadges(props: {
   const plateHigh = (): number => Math.round(badgeHigh() * scaleFactor());
   const badgeLayout = createMemo(() => {
     const scaleStr = props.words[KEY.textScale] ?? "1";
-    const said = badgeWords(filtered(), props.words);
+    const said = badgeWords(filtered(), props.words, props.rtl === true);
     if (said.length === 0) return { lineWide: 0, words: [] as string[], xs: [] as number[], wides: [] as number[] };
     const wides = said.map((word) => badgePlateWide(word, scaleStr));
     const at: number[] = [];

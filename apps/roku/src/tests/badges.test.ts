@@ -126,11 +126,19 @@ describe("every language this project ships can say both marks", () => {
     }
   });
 
-  it("has a ranked word that puts the rank inside it", () => {
+  it("has a ranked word that puts the rank inside it in the language's own digits", () => {
     for (const language of languages) {
-      const said = badgeWord({ kind: "ranked", rank: 3 }, strings(language));
-      expect(said).toContain("3");
+      const w = strings(language);
+      const said = badgeWord({ kind: "ranked", rank: 3 }, w);
+      const expected = w["language.digits"] === "arab" ? "٣" : w["language.digits"] === "arabext" ? "۳" : "3";
+      expect(said).toContain(expected);
       expect(said).not.toBe("");
     }
+  });
+
+  it("sets RTL direction on Arabic ranked badges so # stands at the logical start (right)", () => {
+    const ar = strings("ar");
+    const said = badgeWord({ kind: "ranked", rank: 1 }, ar, true);
+    expect(said).toBe("\u200f#\u2068\u0661\u2069");
   });
 });
