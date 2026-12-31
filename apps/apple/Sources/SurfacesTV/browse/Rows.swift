@@ -1,5 +1,4 @@
 import Contract
-import CoreText
 import Ports
 import SwiftUI
 
@@ -48,17 +47,10 @@ private let rankLine: CGFloat = 5
 private let rankBand: CGFloat = 199
 private let rankTop: CGFloat = 204
 
-/// All the room a numeral is given: from the screen's edge to the right edge of the first numeral in
-/// the row, which is the tightest place any numeral in that row can sit. Every numeral in every
-/// ranked row is held to this one figure, so a numeral does not change size, and its ink does not
-/// move, when focus walks onto the tile beside it.
-///
-/// Measured through this same Core Text path on `inter.ttf`: one figure is drawn 85 to 148 pt wide
-/// and the full 219 tall whatever room it is given, and "10" comes out 191 x 154 in this room. The
-/// brand's figures are wider than the gutter they stand in, so "10" leans 45 pt back behind the
-/// poster before it; given the whole screen instead it would be 272 x 219, which is why a numeral
-/// used to grow and shrink as focus walked along a Top 10 row.
-private let rankRoom: CGFloat = rankedLead - rankGap
+/// How wide a figure is for its height, beside the face's own: the "3" of the reference is 111 wide
+/// where this face's is 170. One too wide for the gutter still is drawn closer, so every numeral is
+/// whole and as high as the others.
+private let rankNarrow: CGFloat = 0.66
 
 /// The curve every move on this page uses.
 public func glide(_ seconds: Double) -> Animation {
@@ -188,17 +180,14 @@ private func withoutRankBadge(_ tile: Tile) -> Tile {
 /// the language's own digits.
 func rankFigures(_ rank: Int) -> String { String(rank) }
 
-/// A rank numeral, an outline with no fill, standing in the gutter before the tile it counts.
-/// It is drawn under the tiles, so a number too wide for the gutter tucks behind the one before.
-private struct RankMark: View {
+/// A rank numeral, an outline with no fill, standing whole in the gutter before the tile it counts.
+struct RankMark: View {
     let rank: Int
+    @Environment(\.layoutDirection) private var way
 
     var body: some View {
-        // Asking for the brand's text while the view is built, where every other caller asks, puts
-        // its letters in the hands of the process by name before the shape asks Core Text for them.
-        _ = BrandFont.of(10, 700)
-        return RankShape(text: rankFigures(rank))
-            .stroke(.white.opacity(0.5), lineWidth: rankLine.ref)
+        RankShape(figures: rankOutline(rank), turned: way == .rightToLeft)
+            .stroke(.white.opacity(0.52), style: StrokeStyle(lineWidth: rankLine.ref, lineJoin: .round))
             .frame(width: rankedGutter.ref, height: rankHigh.ref)
             // The numeral is an outline of a figure drawn in the gutter beside the tile it counts.
             // The place is part of what the tile says, through its ranked badge, so the numeral
@@ -207,40 +196,33 @@ private struct RankMark: View {
     }
 }
 
-/// The brand's own figures as one path, its ink as tall as the box and its right edge on the box's
-/// right. A figure wider than the box hangs off its left.
-private struct RankShape: Shape {
-    let text: String
+/// The brand's own figures as one path. The face builds a 4 out of parts that lie over one another;
+/// only its edge is kept.
+func rankOutline(_ rank: Int) -> Path {
+    Path(BrandFont.outline(rankFigures(rank), 200, 800).path).normalized(eoFill: false)
+}
+
+/// The figures with their ink as tall as the box and their end on the side the tile stands, which is
+/// the box's left on a page that runs right to left.
+struct RankShape: Shape {
+    let figures: Path
+    let turned: Bool
+
+    /// A shape is turned over with a page that runs right to left, and a figure must not be.
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 
     func path(in rect: CGRect) -> Path {
-        let font = CTFontCreateWithName("Inter-Regular" as CFString, 100, nil)
-        var letters = Array(text.utf16)
-        var glyphs = [CGGlyph](repeating: 0, count: letters.count)
-        guard !letters.isEmpty,
-              CTFontGetGlyphsForCharacters(font, &letters, &glyphs, letters.count) else { return Path() }
-        var steps = [CGSize](repeating: .zero, count: glyphs.count)
-        CTFontGetAdvancesForGlyphs(font, .horizontal, &glyphs, &steps, glyphs.count)
-        let whole = CGMutablePath()
-        var x: CGFloat = 0
-        for (index, glyph) in glyphs.enumerated() {
-            if let drawn = CTFontCreatePathForGlyph(font, glyph, nil) {
-                whole.addPath(drawn, transform: CGAffineTransform(translationX: x, y: 0))
-            }
-            x += steps[index].width
-        }
-        let ink = whole.boundingBox
+        let ink = figures.boundingRect
         guard ink.width > 0, ink.height > 0 else { return Path() }
         // Letters are built upwards, so the turn flips them as it sizes them; the outline is drawn
         // along the line, half of it outside, and the box holds all of it.
-        let grow = min((rect.height - rankLine) / ink.height, (rankRoom - rankLine) / ink.width)
-        var turn = CGAffineTransform(scaleX: grow, y: -grow)
-        let sized = ink.applying(turn)
-        turn = turn.concatenating(CGAffineTransform(
-            translationX: rect.maxX - rankLine / 2 - sized.maxX,
-            y: rect.minY + rankLine / 2 - sized.minY
-        ))
-        guard let turned = whole.copy(using: &turn) else { return Path() }
-        return Path(turned)
+        let up = (rect.height - rankLine.ref) / ink.height
+        let along = min(up * rankNarrow, (rect.width - rankGap.ref - rankLine.ref) / ink.width)
+        let left = turned ? rect.minX + rankLine.ref / 2 : rect.maxX - rankLine.ref / 2 - ink.width * along
+        let turn = CGAffineTransform(translationX: left, y: rect.maxY - rankLine.ref / 2)
+            .scaledBy(x: along, y: -up)
+            .translatedBy(x: -ink.minX, y: -ink.minY)
+        return figures.applying(turn)
     }
 }
 
