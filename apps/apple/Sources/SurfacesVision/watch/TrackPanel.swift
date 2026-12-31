@@ -44,6 +44,7 @@ struct TrackPanel: SwiftUI.View {
         }
         .padding(24)
         .glass(Round.panel)
+        .padding(.horizontal, 20)
         .forward(Depth.panel)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
@@ -54,7 +55,8 @@ struct TrackPanel: SwiftUI.View {
             Text(seen.say(head)).brand(20, 700).foregroundStyle(Ink).padding(.leading, 16).accessibilityAddTraits(.isHeader)
             ScrollView { VStack(spacing: 0) { lines() } }.scrollIndicators(.hidden)
         }
-        .frame(maxWidth: 300, maxHeight: max(page.height * 0.56, 260), alignment: .topLeading)
+        // Leave space for Done, the glass inset and a margin above and below the panel.
+        .frame(maxWidth: 300, maxHeight: min(page.height - 160, max(page.height * 0.56, Reach.target * CGFloat(playbackRates.count) + 48)), alignment: .topLeading)
     }
 
     private func line(_ word: String, _ chosen: Bool, _ act: @escaping () -> Void) -> some SwiftUI.View {

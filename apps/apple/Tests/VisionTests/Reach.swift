@@ -153,6 +153,19 @@ final class ReachTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(play.frame.minY - thumb.frame.maxY, 8, "the chosen thumb touches Play")
     }
 
+    func testAllSpeedsFitAboveDoneInTheNarrowPlayer() {
+        let shell = aWatchingShell()
+        shell.seen.words["common.done"] = "Done"
+        let panel = TrackPanel(shell: shell, seen: shell.seen, page: Page(760, 620), close: {})
+        let found = heard(panel, size: CGSize(width: 760, height: 620), settle: 0.4)
+        guard let done = saying(found, "Done") else { return XCTFail("Missing Done") }
+        for speed in playbackRates {
+            let label = number(playbackRateLabel(speed))
+            guard let line = saying(found, label) else { return XCTFail("Missing speed \(label)") }
+            XCTAssertLessThanOrEqual(line.frame.maxY, done.frame.minY)
+        }
+    }
+
     /// Every control on the player bar and top controls clears the minimum, and none stands on
     /// another, at both standard and narrow window sizes.
     func testEveryControlOnThePlayerIsBigEnoughToLookAt() {
