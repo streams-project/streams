@@ -96,10 +96,11 @@ public enum Reach {
     /// exactly 16:9). It is also a target, so its short side is what has to clear ``target``.
     ///
     /// Clearing it by exactly one would be a tile whose whole height is the smallest thing the
-    /// guidance allows, with a badge and a progress bar drawn inside it. So the short side is held
-    /// to two targets, and the width follows from the shape. That factor of two is a judgement and
-    /// not a measurement, and it is the only arbitrary number in this file.
-    public static let tileFloor: CGFloat = (2 * target) * 16 / 9
+    /// guidance allows, with the title's lettering, a badge and a watched bar inside it. So the
+    /// short side is held to two and a half targets, and the width follows from the shape. That
+    /// factor is a judgement and not a measurement: it gives four cards side by side in the window
+    /// this app opens at, about as large in the window as the television draws a poster on its page.
+    public static let tileFloor: CGFloat = (2.5 * target) * 16 / 9
 }
 
 extension View {

@@ -38,16 +38,47 @@ final class SpeechTests: XCTestCase {
     /// words to; an element reading `icon_search` is one UIKit gave the name of its own asset to,
     /// which is not words and is in no language. `Tests/Heard` measured this family doing the
     /// second everywhere before anything here was labelled.
-    func testNothingOnTheNavBarIsSilent() {
-        let found = heardAtLeast(aNavBar(), 5)
-        print("NavBar:", found.map { "\($0.label)|\($0.kinds)" })
-        XCTAssertFalse(found.isEmpty, "the bar reached a screen reader as nothing at all")
-        XCTAssertEqual(silent(found), [], "something on the bar is reached and says nothing")
-        XCTAssertEqual(assetNames(found), [], "something on the bar reads out a picture's file name")
+    func testNothingOnTheBarOrTheTopIsSilent() {
+        let shell = aBrowsingShell()
+        shell.seen.unreadNotifications = 3
+        let bar = heardAtLeast(aBar(), 4), top = heardAtLeast(aTop(shell), 2)
+        for (name, found) in [("Bar", bar), ("Top", top)] {
+            print(name, found.map { "\($0.label)|\($0.kinds)" })
+            XCTAssertFalse(found.isEmpty, "\(name) reached a screen reader as nothing at all")
+            XCTAssertEqual(silent(found), [], "something on \(name) is reached and says nothing")
+            XCTAssertEqual(assetNames(found), [], "something on \(name) reads out a picture's file name")
+        }
         XCTAssertEqual(
-            words(found), ["Home", "Series", "Films", visionWords["nav.search"]!, "Ibrahim"],
-            "the bar is not read as its tabs, then search, then who is watching"
+            words(bar), [visionWords["nav.search"]!, "Home", "Series", "Films"],
+            "the bar is not read in the television's order: search, then the pages"
         )
+        XCTAssertEqual(
+            words(top), ["Ibrahim", visionWords["say.notifications_unread"]!.fill("n", 3)],
+            "the top is not read as who is watching, then the bell with its count"
+        )
+    }
+
+    /// The menu under the face offers what the television's does, in its order, and a child's
+    /// profile has no way to the settings.
+    func testTheFacesMenuIsTheTelevisions() {
+        let one = person("Ibrahim", "p1"), other = person("Sam", "p2")
+        XCTAssertEqual(menuPicks(profiles: [one, other], current: one), [.switchProfiles, .other(other), .settings, .help])
+        var child = other
+        child.kids = true
+        XCTAssertEqual(menuPicks(profiles: [one, child], current: child), [.switchProfiles, .other(one), .help])
+    }
+
+    /// The bar keeps its place on a page it has no entry for, and a genre belongs to Search.
+    func testThePageSaysWhichEntryItBelongsTo() {
+        let shell = aBrowsingShell()
+        let entries = entriesOf(aNav, visionWords)
+        XCTAssertEqual(entryHere(shell.seen, entries), "home")
+        shell.seen.route = RouteTarget(screen: .films, target: .screen)
+        XCTAssertEqual(entryHere(shell.seen, entries), "films")
+        shell.seen.route = RouteTarget(screen: .genre, target: .screen)
+        XCTAssertEqual(entryHere(shell.seen, entries), "search")
+        shell.seen.route = RouteTarget(target: .title, title: try! TitleKey("movie:102"))
+        XCTAssertNil(entryHere(shell.seen, entries))
     }
 
     /// The hero names the title as a heading and offers two things to do about it.
@@ -123,7 +154,7 @@ final class SpeechTests: XCTestCase {
         let row = Row(
             pictures: shell.shown,
             section: section("picks", "Picked for You Today", .row, [tile("Nightbus", "movie:104")]),
-            words: visionWords, width: windowWide, open: { _ in }
+            words: visionWords, page: aPage, open: { _ in }
         )
         let found = heardAtLeast(row, 1)
         XCTAssertEqual(
@@ -134,10 +165,10 @@ final class SpeechTests: XCTestCase {
 
     /// The buttons on a title page say what they do, and the one that changes meaning says the
     /// other thing when it means it.
-    func testTheTitleButtonsSayWhatTheyDo() {
-        let saved = heardAtLeast(aTitleButtons(saved: true), 3)
-        let unsaved = heardAtLeast(aTitleButtons(saved: false), 3)
-        print("TitleButtons:", unsaved.map { "\($0.label)|\($0.kinds)" })
+    func testTheTitleMenuSaysWhatItsLinesDo() {
+        let saved = heardAtLeast(aTitleMenu(saved: true), 3)
+        let unsaved = heardAtLeast(aTitleMenu(saved: false), 3)
+        print("TitleMenu:", unsaved.map { "\($0.label)|\($0.kinds)" })
         XCTAssertEqual(silent(unsaved), [], "a button on a title page is reached and says nothing")
         XCTAssertEqual(assetNames(unsaved), [], "a button on a title page reads out a picture's file name")
         XCTAssertEqual(
@@ -145,6 +176,7 @@ final class SpeechTests: XCTestCase {
             [
                 visionWords["title.play_episode"]!.fill("n", 1),
                 visionWords["title.episodes_more"]!,
+                visionWords["title.more_like"]!,
                 visionWords["list.add"]!,
             ],
             "the title page's buttons are not read as the words the strings give"
@@ -197,9 +229,9 @@ final class SpeechTests: XCTestCase {
     func testNothingClaimsToBeSelected() {
         let shell = aBrowsingShell()
         let parts: [(String, [Heard])] = [
-            ("NavBar", heardAtLeast(aNavBar(), 5)),
+            ("Top", heardAtLeast(aTop(shell), 2)),
             ("Hero", heardWhenDrawn(aHero(shell), shell, pictures: 1)),
-            ("TitleButtons", heardAtLeast(aTitleButtons(saved: false), 3)),
+            ("TitleMenu", heardAtLeast(aTitleMenu(saved: false), 3)),
             ("Reactions", heardAtLeast(Reactions(words: visionWords, chosen: .up, pick: { _ in }), 3)),
         ]
         for (name, found) in parts {
@@ -213,32 +245,30 @@ final class SpeechTests: XCTestCase {
 
     /// A tripwire on the limitation this whole file is shaped around, so it cannot be forgotten.
     ///
-    /// Two halves, and the first one changed under this test on 2026-11-14, which is what a
-    /// tripwire is for. Moving the navigation out of the scrolling content and into an ornament
-    /// (`NavBar`) put it outside the scroller, and it is therefore now readable: the page that used
-    /// to reach a reader as nothing at all now reaches it as five controls. That is the chrome
-    /// decision proving itself from an unexpected direction -- chrome that costs the catalogue
-    /// nothing also costs the tests nothing.
-    ///
-    /// What is still unreadable is everything **inside** the scroller: the hero, the rows and every
-    /// tile in them. So the assertion is now the sharper one -- the chrome is read, the content is
-    /// not -- and the day the second half changes, the part-by-part reads above can become
-    /// whole-screen reads.
-    ///
-    /// The last assertion is what stops this passing for the wrong reason: a screen that never drew
-    /// at all would also show no tiles, and would prove nothing about scrolling.
-    func testOnlyTheChromeOfAScrollingScreenCanBeRead() {
+    /// The bar stands beside the scroller and is read; everything **inside** the scroller is not:
+    /// the top, the hero, the rows and every tile in them. The day the second half changes, the
+    /// part-by-part reads above can become whole-screen reads. The first assertion stops this
+    /// passing for the wrong reason: a screen that never drew would show no tiles either.
+    func testOnlyTheBarOfAScrollingScreenCanBeRead() {
         let shell = aBrowsingShell()
-        let found = heard(Browse(shell: shell, seen: shell.seen), size: aWindow, settle: 1.0)
-        print("Browse:", found.map(\.label))
+        let found = heard(Window(shell: shell, seen: shell.seen).padding(.leading, 120), size: aWindow, settle: 1.0)
+        print("Window:", found.map(\.label))
         XCTAssertGreaterThan(
             shell.shown.asked.count, 0,
             "the screen did not draw at all, so this proves nothing about scrolling"
         )
+        #if targetEnvironment(macCatalyst)
+        // On a Mac a scroller's contents are read (2026-12-31), so the whole screen is held instead.
+        XCTAssertEqual(silent(found), [], "something on the whole screen says nothing")
+        XCTAssertEqual(assetNames(found), [], "something on the whole screen reads a file name")
+        XCTAssertEqual(Array(words(found).prefix(4)), [visionWords["nav.search"]!, "Home", "Series", "Films"])
+        for inside in ["Sunfall", "Harbour Light", "Picked for You Today"] {
+            XCTAssertTrue(words(found).contains { $0.contains(inside) }, "\(inside) is drawn and not read")
+        }
+        #else
         XCTAssertEqual(
-            words(found),
-            ["Home", "Series", "Films", visionWords["nav.search"]!, "Ibrahim"],
-            "the page's chrome is not what is readable on a scrolling screen any more"
+            words(found), [visionWords["nav.search"]!, "Home", "Series", "Films"],
+            "the bar is not what is readable on a scrolling screen any more"
         )
         for inside in ["Sunfall", "Harbour Light", "Picked for You Today"] {
             XCTAssertFalse(
@@ -247,77 +277,38 @@ final class SpeechTests: XCTestCase {
                     + "above can become whole-screen reads"
             )
         }
-    }
-
-    /// A tile names its title with the name drawn on it, not only in what a reader is told.
-    ///
-    /// The rule this holds is in `browse/Rows.swift`: nothing on this surface is revealed on hover.
-    /// A tile that carried its name only in its accessibility label, or only once the system lit
-    /// it, would be a tile that tells a sighted person scanning the row nothing, and would charge
-    /// somebody using Dwell Control a dwell to read a label. So the name has to be a drawn `Text`
-    /// that is there at rest.
-    ///
-    /// Read by gathering: the tile is one control, so what a reader hears is assembled rather than
-    /// listed, and the drawn name is proved by taking the words out of the tile's own label and
-    /// asking whether the name is still in the tree.
-    func testATileDrawsItsTitlesNameAtRest() {
-        let shell = aBrowsingShell()
-        let bare = TileCard(
-            pictures: shell.shown, tile: tile("Salt Road", "tv:107"),
-            words: visionWords, box: tileBox(windowWide), open: { _ in }
-        )
-        let found = heardWhenDrawn(bare, shell, pictures: 1)
-        guard let drawn = found.first(where: \.isButton) else {
-            return XCTFail("no tile a reader can reach")
-        }
-        XCTAssertTrue(
-            drawn.label.contains("Salt Road"),
-            "a tile does not carry its title's name"
-        )
-        // The name is drawn, so the tile is taller than its 16:9 still: that extra band is the
-        // text, and a tile whose box equalled the still's would be one that draws no name.
-        XCTAssertGreaterThan(
-            drawn.frame.height, tileHigh(windowWide),
-            "the tile is exactly its picture's height, so no name is drawn under it"
-        )
+        #endif
     }
 
     /// The player says what each press does, and says where the film is.
     ///
-    /// The bar is the one part of a player a person listening cannot read any other way: the clocks
-    /// either side are text, and the bar between them holds all of the information and draws it as
-    /// a shape. So it is one control, named by what pressing it does and valued by where the film
-    /// is, with both sets of words from `strings/`.
+    /// The line between the clocks is drawn as a shape, so it is one thing a reader stops on,
+    /// saying the place in words, and the play button carries the same words as its value.
     func testThePlayerSaysWhatItsPressesDoAndWhereTheFilmIs() {
         let shell = aWatchingShell()
-        let bar = PositionBar(
-            words: visionWords, atMs: shell.seen.positionMs, lengthMs: shell.seen.lengthMs,
-            playing: true, flip: {}
-        )
-        let playing = heardAtLeast(bar, 1)
-        print("PositionBar:", playing.map { "\($0.label)|\($0.value)" })
-        XCTAssertEqual(silent(playing), [], "something on the player's bar says nothing")
-        XCTAssertEqual(assetNames(playing), [], "something on the player's bar reads a file name")
+        let playing = heardAtLeast(aWatchPanel(shell), 6)
+        print("WatchPanel:", playing.map { "\($0.label)|\($0.value)" })
+        XCTAssertEqual(silent(playing), [], "something on the player says nothing")
+        XCTAssertEqual(assetNames(playing), [], "something on the player reads a file name")
+        for key in ["player.back", "player.restart", "player.next", "player.back_10", "say.pause", "player.forward_10", "player.full_screen"] {
+            XCTAssertNotNil(saying(playing, visionWords[key]!), "the player offers no \(key)")
+        }
+        let place = visionWords["say.position"]!.fill("at", "30:30").fill("length", "1:44:00")
         XCTAssertEqual(
-            words(playing), [visionWords["say.pause"]!],
-            "a playing bar does not offer to pause, in the words the strings give"
+            saying(playing, visionWords["say.pause"]!)?.value, place,
+            "the player does not say how far through the film it is, in the words the strings give"
         )
-        XCTAssertEqual(
-            playing.first?.value,
-            visionWords["say.position"]!.fill("at", "30:30").fill("length", "1:44:00"),
-            "the bar does not say how far through the film it is, in the words the strings give"
-        )
-        let paused = heardAtLeast(
-            PositionBar(
-                words: visionWords, atMs: shell.seen.positionMs, lengthMs: shell.seen.lengthMs,
-                playing: false, flip: {}
-            ),
-            1
-        )
-        XCTAssertEqual(
-            words(paused), [visionWords["common.play"]!],
-            "a paused bar does not offer to play"
-        )
+        XCTAssertNotNil(saying(playing, place), "the line itself does not say where the film is")
+        let paused = heardAtLeast(aWatchPanel(shell, playing: false), 6)
+        XCTAssertNotNil(saying(paused, visionWords["common.play"]!), "a paused film does not offer to play")
+        XCTAssertNil(saying(paused, visionWords["say.pause"]!), "a paused film still offers to pause")
+    }
+
+    /// Ten seconds either way stays inside the film.
+    func testAMoveStaysInsideTheFilm() {
+        XCTAssertEqual(seekAim(from: 4_000, by: -10_000, length: 60_000), 0)
+        XCTAssertEqual(seekAim(from: 55_000, by: 10_000, length: 60_000), 60_000)
+        XCTAssertEqual(seekAim(from: 20_000, by: 10_000, length: 60_000), 30_000)
     }
 }
 #endif

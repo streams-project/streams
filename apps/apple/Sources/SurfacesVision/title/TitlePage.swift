@@ -1,18 +1,7 @@
 import Contract
 import Ports
+import SurfacesShared
 import SwiftUI
-
-/// What has been read already, for this run of the screen.
-@MainActor
-public final class DetailStore {
-    var kept: [TitleKey: TitleDetail] = [:]
-    public init() {}
-}
-
-extension TitleDetail {
-    var isSeries: Bool { title.rawValue.hasPrefix("tv:") }
-    var path: String { title.rawValue.replacingOccurrences(of: ":", with: "/") }
-}
 
 /// The word on the first button, which says what pressing it will do. Lifted from
 /// `SurfacesTV/title/TitlePage.swift`, where the rule was worked out: it is a question about the
@@ -34,125 +23,134 @@ private func playWord(_ data: TitleDetail, _ seen: Seen) -> String {
 }
 
 /// The three things a viewer can say about a title.
-private let reactions: [(rating: Rating, icon: String, key: String)] = [
-    (.down, "icon_thumb_down", "player.down"),
-    (.up, "icon_thumb_up", "player.up"),
-    (.love, "icon_love", "player.love"),
-]
 
-/// One title in a window: its artwork, its facts, what to do about it, and what else is like it.
-///
-/// The content follows `SurfacesTV/title/TitlePage.swift` and the input follows nothing of it. The
-/// television page is a menu whose lines are walked with Up and Down and whose ratings are a strip
-/// walked with Left and Right, all of it held in two integers. Here every one of those is a control
-/// in its own right, laid out so it can be looked at, and the page holds no idea of where anybody
-/// is.
-public struct TitlePage: SwiftUI.View {
+/// Where a line of the page's menu leads on the page itself.
+private enum Part: Hashable { case top, episodes, more }
+
+/// A title's own page. Its first screen is the television's: the picture behind, the lettering,
+/// the facts, the story and a list of things to do. What the television opens as two further pages
+/// stands below it here, as a page in a window can be scrolled, and the lines lead down to it.
+struct TitlePage: SwiftUI.View {
     let shell: Shell
     let seen: Seen
     @State private var saved = false
     @State private var rating: Rating?
+    @State private var reminded = false
     @State private var shown: TitleKey?
+    @Environment(\.accessibilityReduceMotion) private var still
 
-    public init(shell: Shell, seen: Seen) {
-        self.shell = shell
-        self.seen = seen
-    }
-
-    public var body: some SwiftUI.View {
+    var body: some SwiftUI.View {
         GeometryReader { space in
+            let page = Page(space.size.width, space.size.height)
             if let data = seen.detail, data.title == seen.route?.title {
-                page(data, space.size.width)
+                full(data, page)
+                    .id(data.title)
                     .onChange(of: data.title, initial: true) { _, now in
-                        if shown != now {
-                            shown = now
-                            rating = data.hasRating ? data.rating : nil
-                            saved = data.inList == true
-                        }
+                        guard shown != now else { return }
+                        shown = now
+                        rating = data.hasRating ? data.rating : nil
+                        saved = data.inList
+                        reminded = data.reminderSet
                     }
             } else {
-                VStack(spacing: 16) {
-                    if seen.offline {
-                        Text(seen.say("error.no_server")).foregroundStyle(InkSoft)
-                    } else {
-                        ProgressView(seen.say("say.loading"))
-                    }
-                    Button { shell.back() } label: {
-                        WordButton(word: seen.say("common.back"), icon: "icon_back", dark: false)
-                    }
-                    .buttonStyle(.plain)
-                    .reachable(corner: Round.field)
+                VStack(spacing: 20) {
+                    if !seen.offline { ProgressView().decoration() }
+                    Text(seen.say(seen.offline ? "error.no_server" : "say.loading"))
+                        .brand(page.of(30)).foregroundStyle(Muted)
+                    Pill(word: seen.say("common.back"), icon: "icon_back", first: true, page: page) { shell.back() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
 
-    private func page(_ data: TitleDetail, _ width: CGFloat) -> some SwiftUI.View {
-        let inset = pageEdge(width)
-        let words = seen.words
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Backdrop(pictures: shell.pictures, data: data, width: width)
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(data.name)
-                        .brand(30, 800)
-                        .lines(30, 36)
-                        .foregroundStyle(Ink)
-                        .lineLimit(2)
-                        .accessibilityAddTraits(.isHeader)
-                    Facts(data, words)
-                    Text(data.overview ?? "")
-                        .brand(16)
-                        .lines(16, 23)
-                        .foregroundStyle(InkSoft)
-                        .frame(maxWidth: 640, alignment: .leading)
-                    TitleButtons(
-                        data: data, words: words, playing: playWord(data, seen), saved: saved,
+    private func full(_ data: TitleDetail, _ page: Page) -> some SwiftUI.View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: page.of(60)) {
+                    Summary(
+                        shell: shell, seen: seen, data: data, page: page, saved: saved, rating: rating, reminded: reminded,
                         play: { play(data) },
-                        episodes: { shell.go(titleAddress(data.title)) },
+                        down: { part in withAnimation(still ? nil : .easeInOut(duration: 0.35)) { scroll.scrollTo(part, anchor: .top) } },
                         list: {
                             saved.toggle()
                             shell.act(.command(ActionCommand(command: .list(CommandList(inList: saved, title: data.title)))))
+                        },
+                        rate: { picked in
+                            rating = rating == picked ? nil : picked
+                            shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: rating, title: data.title)))))
+                        },
+                        remind: {
+                            reminded.toggle()
+                            shell.act(.command(ActionCommand(command: .remind(CommandRemind(on: reminded, title: data.title)))))
                         }
                     )
-                    Reactions(words: words, chosen: rating) { picked in
-                        rating = rating == picked ? nil : picked
-                        shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: rating, title: data.title)))))
+                    .id(Part.top)
+                    if !data.seasons.isEmpty {
+                        VStack(alignment: .leading, spacing: 20) {
+                            RowTitle(seen.say("title.episodes"), page)
+                            Episodes(shell: shell, seen: seen, data: data, page: page)
+                        }
+                        .id(Part.episodes)
+                    }
+                    if !data.moreLikeThis.isEmpty {
+                        VStack(alignment: .leading, spacing: 20) {
+                            RowTitle(seen.say("title.more_like"), page)
+                            TileGrid(pictures: shell.pictures, tiles: data.moreLikeThis, words: seen.words, page: page) {
+                                shell.go(titleAddress($0))
+                            }
+                        }
+                        .id(Part.more)
                     }
                 }
-                .padding(20)
-                .plate(Round.panel)
-                // The facts stand forward of the still behind them: the panel reads as being over
-                // the page rather than cut into it, and it costs no area to say so. See `Surface`.
-                .forward(Depth.panel)
-                .padding(.horizontal, inset)
-                if !data.moreLikeThis.isEmpty {
-                    let like = data.moreLikeThis
-                    Row(
-                        pictures: shell.pictures,
-                        section: Contract.Section(
-                            id: "more-like", kind: .row, tiles: like, title: words["title.more_like"]
-                        ),
-                        words: words,
-                        width: width,
-                        open: { shell.go(titleAddress($0)) }
-                    )
-                }
+                .padding(.bottom, page.edge)
             }
-            .padding(.vertical, 24)
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private struct Summary: SwiftUI.View {
+        let shell: Shell
+        let seen: Seen
+        let data: TitleDetail
+        let page: Page
+        let saved: Bool
+        let rating: Rating?
+        let reminded: Bool
+        let play: () -> Void
+        let down: (Part) -> Void
+        let list: () -> Void
+        let rate: (Rating) -> Void
+        let remind: () -> Void
+
+        var body: some SwiftUI.View {
+            let wide = min(page.of(900), page.inner)
+            VStack(alignment: .leading, spacing: 0) {
+                RoundButton(icon: "icon_back", says: seen.say("common.back")) { shell.back() }
+                    .padding(.bottom, 12)
+                TitleWords(pictures: shell.pictures, data: data, words: seen.words, rtl: seen.rtl, wide: wide, page: page)
+                Reactions(words: seen.words, chosen: rating, pick: rate)
+                    .padding(.leading, page.of(32) + page.of(17) - Reach.target / 2)
+                    .padding(.top, 14)
+                TitleMenu(
+                    data: data, words: seen.words, playing: playWord(data, seen), saved: saved, reminded: reminded, page: page,
+                    play: play, episodes: { down(.episodes) }, more: { down(.more) }, list: list, remind: remind
+                )
+                .frame(width: min(max(page.of(570), 340), page.inner))
+            }
+            .padding(.horizontal, page.edge)
+            .padding(.top, 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, minHeight: page.height, alignment: .topLeading)
+            .background(alignment: .top) { TitleBackdrop(pictures: shell.pictures, data: data, page: page) }
         }
     }
 
     private func play(_ data: TitleDetail) {
-        if !data.isSeries {
-            shell.go(Address.watch + data.path)
-            return
-        }
+        if !data.isSeries { return shell.go(Address.watch + data.path) }
         if data.hasResume, data.resume.hasEpisode {
             let next = data.resume.episode
-            shell.go("\(Address.watch)\(data.path)/\(next.season)/\(next.episode)")
-            return
+            return shell.go("\(Address.watch)\(data.path)/\(next.season)/\(next.episode)")
         }
         let number = data.seasons.first?.number ?? 1
         Task {
@@ -163,116 +161,95 @@ public struct TitlePage: SwiftUI.View {
     }
 }
 
-/// The artwork behind a title, and the shade that keeps words readable over it.
-///
-/// Decoration, all of it: the title is named, described and listed below, so a picture that
-/// announced itself would say the same thing again. The treatment is drawn over the still when the
-/// catalogue has one, and it carries no words either, for the same reason.
-private struct Backdrop: SwiftUI.View {
+/// The title's clean picture over the whole of the first screen, dark where the words stand.
+struct TitleBackdrop: SwiftUI.View {
     let pictures: Pictures
     let data: TitleDetail
-    let width: CGFloat
+    let page: Page
 
     var body: some SwiftUI.View {
-        let inset = pageEdge(width)
-        let box = CGSize(width: width - 2 * inset, height: (width * heroRatio).rounded())
-        return ZStack(alignment: .bottomLeading) {
-            if let url = wide(data.images) {
-                Art(pictures, url, box: box)
-            }
-            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+        ZStack {
+            Art(pictures, images: data.images, box: CGSize(width: page.width, height: page.height))
+            LinearGradient(
+                stops: [
+                    .init(color: Back.opacity(0.92), location: 0), .init(color: Back.opacity(page.narrow ? 0.75 : 0.55), location: 0.4),
+                    .init(color: Back.opacity(page.narrow ? 0.5 : 0.05), location: 0.75),
+                ],
+                startPoint: .leading, endPoint: .trailing
+            )
+            .flipsForRightToLeftLayoutDirection(true)
+            LinearGradient(
+                stops: [.init(color: Back.opacity(0), location: 0.42), .init(color: Back, location: 0.95)],
+                startPoint: .top, endPoint: .bottom
+            )
         }
-        .frame(width: box.width, height: box.height)
-        .plate(Round.panel)
-        .clipShape(RoundedRectangle(cornerRadius: Round.panel, style: .continuous))
-        .padding(.horizontal, inset)
-        .accessibilityHidden(true)
+        .frame(width: page.width, height: page.height)
+        .clipped()
+        .decoration()
     }
 }
 
-/// Play, episodes, and whether the title is on the viewer's list.
-///
-/// Each one is a control that draws its own word, so each gathers rather than being told what to
-/// say. The list button is the one that changes meaning, and it changes its drawn word with it,
-/// which is why it needs no state of its own either.
-///
-/// Its own view rather than a method on the page, so a test can draw it. A whole screen cannot be
-/// read on this family: anything inside a `ScrollView` reaches `Tests/Heard` as nothing at all,
-/// measured on 2026-11-14 and written up in `Tests/VisionTests/Speech.swift`. So the parts have to
-/// be reachable one at a time, the way the television's are.
-struct TitleButtons: SwiftUI.View {
+/// Lettering, facts, story and credits, in the television's order.
+struct TitleWords: SwiftUI.View {
+    let pictures: Pictures
     let data: TitleDetail
     let words: [String: String]
-    /// What the first button says, which the page works out from the contract.
-    let playing: String
-    let saved: Bool
-    let play: () -> Void
-    let episodes: () -> Void
-    let list: () -> Void
+    let rtl: Bool
+    let wide: CGFloat
+    let page: Page
 
     var body: some SwiftUI.View {
-        HStack(spacing: 12) {
-            Button(action: play) {
-                WordButton(word: playing, icon: "icon_play", dark: true)
+        let coming = comingWords(data, words)
+        VStack(alignment: .leading, spacing: page.of(18)) {
+            Lettering(
+                pictures: pictures, images: data.images, name: data.name,
+                box: CGSize(width: min(page.of(600), wide), height: page.of(170)), size: page.of(70)
+            )
+            .accessibilityAddTraits(.isHeader)
+            Facts(data, words, page: page)
+            if !coming.isEmpty {
+                Text(coming).brand(page.of(26), 700).foregroundStyle(Ink)
             }
-            .buttonStyle(.plain)
-            .reachable(corner: Round.field)
-            if !(data.seasons ?? []).isEmpty {
-                Button(action: episodes) {
-                    WordButton(word: words["title.episodes_more"] ?? "", icon: "icon_episodes", dark: false)
+            Text(data.overview)
+                .brand(page.of(28)).lines(page.of(28), page.of(38))
+                .foregroundStyle(Ink.opacity(0.85))
+                .lineLimit(4)
+                .frame(maxWidth: wide, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(credits(data, words, rtl: rtl).enumerated()), id: \.offset) { _, line in
+                    Text(line).brand(max(page.of(22), 14)).foregroundStyle(Muted).lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .reachable(corner: Round.field)
             }
-            Button(action: list) {
-                WordButton(
-                    word: words[saved ? "list.added" : "list.add"] ?? "",
-                    icon: saved ? "icon_check" : "icon_plus",
-                    dark: false
-                )
-            }
-            .buttonStyle(.plain)
-            .reachable(corner: Round.field)
+            .frame(maxWidth: wide, alignment: .leading)
         }
     }
 }
 
-/// The three reactions, each its own target.
-///
-/// Which one the viewer has chosen is drawn as a filled picture and said as the control's state,
-/// because a filled picture is the kind of thing a person listening cannot see -- the same split
-/// the television's settings rows make between what a control is and how it stands. The word for
-/// the state comes from `strings/`, never from here.
-struct Reactions: SwiftUI.View {
+struct TitleMenu: SwiftUI.View {
+    let data: TitleDetail
     let words: [String: String]
-    let chosen: Rating?
-    let pick: (Rating) -> Void
+    let playing: String
+    let saved: Bool
+    let reminded: Bool
+    let page: Page
+    let play: () -> Void
+    let episodes: () -> Void
+    let more: () -> Void
+    let list: () -> Void
+    let remind: () -> Void
 
     var body: some SwiftUI.View {
-        HStack(spacing: 12) {
-            ForEach(reactions, id: \.key) { choice in
-                let on = chosen == choice.rating
-                Button {
-                    pick(choice.rating)
-                } label: {
-                    Icon(on ? choice.icon + "_filled" : choice.icon, 24, tint: on ? .white : Ink)
-                        // The minimum is applied here as well as by `reachable`, and this is the
-                        // one case where that is not a second home for it: what is drawn behind
-                        // the picture has to fill the target, or the system lights a 60 pt shape
-                        // over a 32 pt plate. Everywhere the control draws no background of its
-                        // own, the modifier is the only place the minimum appears.
-                        .frame(width: Reach.target, height: Reach.target)
-                        .background(
-                            on ? AnyShapeStyle(Accent) : AnyShapeStyle(Material.thin),
-                            in: RoundedRectangle(cornerRadius: Round.field, style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-                .reachable(
-                    says: words[choice.key] ?? "",
-                    state: on ? (words["say.chosen"] ?? "") : "",
-                    corner: Round.field
-                )
+        VStack(alignment: .leading, spacing: 0) {
+            MenuLine(word: playing, icon: "icon_play", first: true, page: page, act: play)
+            if !data.seasons.isEmpty {
+                MenuLine(word: words["title.episodes_more"] ?? "", icon: "icon_episodes", page: page, act: episodes)
+            }
+            if !data.moreLikeThis.isEmpty {
+                MenuLine(word: words["title.more_like"] ?? "", icon: "icon_grid", page: page, act: more)
+            }
+            MenuLine(word: words[saved ? "list.added" : "list.add"] ?? "", icon: saved ? "icon_check" : "icon_plus", page: page, act: list)
+            if data.hasAvailableFrom {
+                MenuLine(word: words[reminded ? "remind.set" : "remind.me"] ?? "", icon: reminded ? "icon_check" : "icon_bell", page: page, act: remind)
             }
         }
     }

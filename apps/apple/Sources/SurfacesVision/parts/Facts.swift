@@ -1,62 +1,69 @@
 import Contract
+import SurfacesShared
 import SwiftUI
 
-/// The facts about a title, in one order on every screen: genre, year, length or seasons, age.
-///
-/// A third copy of the same short list, and the duplication is named rather than hidden. The
-/// television has one in `SurfacesTV/parts/Facts.swift` and the phone draws the same four in its
-/// own title page. This belongs in `SurfacesShared`, where the other three surfaces could all take
-/// it -- and it is not there today for a mechanical reason, not a judgement: `SurfacesShared` is
-/// `@_exported` into every surface, so a public `Facts` there and the television's existing public
-/// `Facts` would be two of that name in the television's namespace, and resolving that means
-/// editing `SurfacesTV`, which this change is not allowed to touch.
-///
-/// Nothing measured is duplicated by it. The order is a content decision and the sizes below are
-/// this surface's own, so there is no second home for a number here -- only for a list.
-private func facts(_ detail: TitleDetail, _ words: [String: String]) -> [String] {
+func factsOf(_ detail: TitleDetail, _ words: [String: String]) -> [String] {
     var out: [String] = []
     if let genre = detail.genres.first { out.append(genre) }
-    if let year = detail.hasYear ? detail.year : nil { out.append(number(year)) }
-    let seasons = detail.seasons.count ?? 0
-    if seasons > 0 {
-        out.append(words.counted("title.season", seasons))
-    } else if let minutes = detail.hasRuntimeMin ? detail.runtimeMin : nil, minutes > 0 {
-        out.append(formatLength(words, Int(minutes)))
-    }
-    if let age = detail.hasAge ? detail.age : nil {
-        out.append(words["age.\(age.label)"] ?? number(age.label))
+    if detail.hasYear { out.append(number(detail.year)) }
+    if !detail.seasons.isEmpty {
+        out.append(words.counted("title.season", detail.seasons.count))
+    } else if detail.hasRuntimeMin, detail.runtimeMin > 0 {
+        out.append(formatLength(words, Int(detail.runtimeMin)))
     }
     return out
 }
 
-/// The line of facts, with a dot between each pair.
-///
-/// One accessibility element and not five, because a reader stopping four times to hear "2019"
-/// and then "15" has heard a list rather than a sentence. The dots are drawn and never spoken: a
-/// separator read aloud is the picture of the punctuation, not the punctuation.
-public struct Facts: SwiftUI.View {
-    public let detail: TitleDetail
-    public let words: [String: String]
+/// The age mark with the word this language uses for it, in the colour the server gave.
+func ageOf(_ detail: TitleDetail, _ words: [String: String]) -> AgeMark? {
+    guard detail.hasAge, !detail.age.label.isEmpty else { return nil }
+    var shown = detail.age
+    shown.tone = toneOf(AgeInk.of(detail.age))
+    shown.label = words["age.\(detail.age.label)"] ?? number(detail.age.label)
+    return shown
+}
 
-    public init(_ detail: TitleDetail, _ words: [String: String]) {
+private func toneOf(_ ink: AgeInk) -> AgeTone {
+    switch ink {
+    case .green: .green
+    case .yellow: .yellow
+    case .orange: .orange
+    case .pink: .pink
+    case .red: .red
+    case .darkRed: .darkRed
+    case .blue: .blue
+    case .grey: .grey
+    }
+}
+
+/// Genre, year, length and age in one line, and an empty line of the same height until they are read.
+struct Facts: SwiftUI.View {
+    let detail: TitleDetail?
+    let words: [String: String]
+    let page: Page
+
+    init(_ detail: TitleDetail?, _ words: [String: String], page: Page) {
         self.detail = detail
         self.words = words
+        self.page = page
     }
 
-    public var body: some SwiftUI.View {
-        let said = facts(detail, words)
-        return HStack(spacing: 0) {
+    var body: some SwiftUI.View {
+        let said = detail.map { factsOf($0, words) } ?? []
+        let size = max(page.of(24), 15)
+        HStack(spacing: 0) {
             ForEach(Array(said.enumerated()), id: \.offset) { index, word in
                 if index > 0 {
-                    Circle()
-                        .fill(InkSoft)
-                        .frame(width: 4, height: 4)
-                        .padding(.horizontal, 10)
-                        .decoration()
+                    Circle().fill(Muted).frame(width: 4, height: 4).padding(.horizontal, 10).decoration()
                 }
-                Text(word).brand(15, 600).foregroundStyle(Ink)
+                Text(word).brand(size, 700).foregroundStyle(Ink).lineLimit(1).fixedSize()
+            }
+            if let detail, let age = ageOf(detail, words) {
+                AgeTicket(age, size: max(page.of(20), 13)).padding(.leading, said.isEmpty ? 0 : 14)
             }
         }
+        .frame(minHeight: BrandFont.drawn(max(page.of(20), 13)) * AgeTicket.high, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityHidden(detail == nil)
     }
 }
