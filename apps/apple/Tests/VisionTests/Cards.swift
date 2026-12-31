@@ -71,6 +71,103 @@ final class CardTests: XCTestCase {
             XCTAssertGreaterThan(abs(light(4) - light(195)), 100, "the shade has no dark side")
             XCTAssertEqual(light(4) < light(195), darkIsLeft, "the dark side is not under the words")
         }
+        let bleed = ImageRenderer(content: SideShade(bleed: true).frame(width: 1280, height: 500).background(.white))
+        bleed.scale = 1
+        guard let img = bleed.cgImage, let data = img.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+            return XCTFail("the bleed shade was not drawn")
+        }
+        let at = { (x: Int, y: Int) in Int(bytes[y * img.bytesPerRow + x * img.bitsPerPixel / 8 + 1]) }
+        XCTAssertGreaterThan(at(960, 225), 245, "the right half of the hero picture was dulled by the shade")
+        XCTAssertLessThan(at(1216, 20), 160, "the top edge behind the bell is not shaded on a white picture")
+    }
+
+    /// How far a page's quiet words stand out from what is behind them, at one place of a shade
+    /// drawn over a white picture: the hardest picture there is. 4.5 is the least for small words.
+    private func standsOut(
+        _ shade: some SwiftUI.View, _ size: CGSize, _ way: LayoutDirection = .leftToRight, ink: Double = 0.8, at places: [CGPoint]
+    ) -> [Double] {
+        let drawer = ImageRenderer(
+            content: shade.frame(width: size.width, height: size.height).background(.white).environment(\.layoutDirection, way)
+        )
+        drawer.scale = 1
+        guard let image = drawer.cgImage, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return [] }
+        let light = { (level: Double) in level <= 0.04045 ? level / 12.92 : pow((level + 0.055) / 1.055, 2.4) }
+        return places.map { place in
+            let x = way == .leftToRight ? place.x : size.width - 1 - place.x
+            let under = Double(bytes[Int(place.y) * image.bytesPerRow + Int(x) * image.bitsPerPixel / 8 + 1]) / 255
+            return (light(ink + (1 - ink) * under) + 0.05) / (light(under) + 0.05)
+        }
+    }
+
+    /// Every word of a title page can be read over a white picture, to the end of its longest line,
+    /// and the far side of the picture is left alone.
+    func testATitlesWordsCanBeReadOverAWhitePicture() {
+        for page in [Page(1280, 760), Page(1800, 1000), Page(760, 620)] {
+            let size = CGSize(width: page.width, height: page.height)
+            let rows = stride(from: 0.24, through: 0.95, by: 0.05).map { $0 * page.height }
+            let columns = stride(from: 0, through: 1, by: 0.1).map { page.edge + $0 * page.story }
+            let places = rows.flatMap { y in columns.map { CGPoint(x: $0, y: y) } }
+            for way in [LayoutDirection.leftToRight, .rightToLeft] {
+                let found = standsOut(TitleShade(page: page), size, way, at: places)
+                XCTAssertEqual(found.count, places.count, "the shade was not drawn")
+                XCTAssertGreaterThanOrEqual(found.min() ?? 0, 4.5, "words are lost at \(page.width) pt, \(way)")
+            }
+            guard !page.narrow else { continue }
+            let far = standsOut(TitleShade(page: page), size, .leftToRight, at: [CGPoint(x: page.width * 0.9, y: page.height * 0.35)])
+            XCTAssertLessThan(far.first ?? 9, 1.1, "the far side of the picture was dulled at \(page.width) pt")
+        }
+    }
+
+    /// The hero's story, and the bell above it, over a white picture. A picture of a thing to press
+    /// needs 3 and small words 4.5.
+    func testAHerosWordsAndTheBellCanBeSeenOverAWhitePicture() {
+        for page in [Page(1280, 760), Page(1800, 1000), Page(760, 620)] {
+            let ground = SideShade(across: page.narrow, bleed: true, words: (page.edge + page.heroStory) / page.width)
+            let columns = stride(from: 0, through: 1, by: 0.1).map { page.edge + $0 * page.heroStory }
+            // From the facts down to the foot, where the buttons are.
+            let story = stride(from: 0.56, through: 0.92, by: 0.04).flatMap { y in columns.map { CGPoint(x: $0, y: y * page.hero.height) } }
+            for way in [LayoutDirection.leftToRight, .rightToLeft] {
+                let found = standsOut(ground, page.hero, way, at: story)
+                XCTAssertGreaterThanOrEqual(found.min() ?? 0, 4.5, "the hero's words are lost at \(page.width) pt, \(way)")
+                let bell = [32, 46, 60].map { CGPoint(x: page.width - page.edge - 90, y: $0) }
+                XCTAssertGreaterThanOrEqual(standsOut(ground, page.hero, way, ink: 1, at: bell).min() ?? 0, 3, "the bell is lost at \(page.width) pt, \(way)")
+            }
+        }
+    }
+
+    /// The film's name stands on the film itself while the controls are shown.
+    func testTheFilmsNameCanBeReadOverAWhiteFilm() {
+        let size = CGSize(width: 1280, height: 760)
+        let rows = [56, 70, 85, 100].map { CGPoint(x: 60, y: size.height - $0) }
+        let found = standsOut(WatchShade(), size, at: rows)
+        XCTAssertGreaterThanOrEqual(found.min() ?? 0, 4.5, "the film's name is lost on a white film")
+        XCTAssertLessThan(standsOut(WatchShade(), size, at: [CGPoint(x: 640, y: 380)]).first ?? 9, 1.1, "the middle of the film was dulled")
+    }
+
+    /// A hero shows less height than its picture has, and what it gives up is the foot: a head at the
+    /// very top of the picture is whole.
+    func testAHeroKeepsTheVeryTopOfItsPicture() {
+        let url = "https://example.invalid/wide.jpg"
+        let page = Page(1280, 760)
+        // White along the top hundredth and black under it.
+        let art = UIGraphicsImageRenderer(size: CGSize(width: 1280, height: 720)).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1280, height: 8))
+        }
+        let held = ToldPictures()
+        for scale in [1.0, 2.0, 3.0] { held.hold(wanted(url, page.hero, scale), art) }
+        let drawer = ImageRenderer(
+            content: HeroGround(pictures: held, images: [Contract.Image(role: .backdrop, url: url)], page: page)
+                .frame(width: page.hero.width, height: page.hero.height)
+        )
+        drawer.scale = 1
+        guard let image = drawer.cgImage, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+            return XCTFail("the hero was not drawn")
+        }
+        let light = { (y: Int) in Int(bytes[y * image.bytesPerRow + 1100 * image.bitsPerPixel / 8 + 1]) }
+        XCTAssertGreaterThan(light(3) - light(60), 30, "the top of the picture is cut")
     }
 
     /// The big numeral keeps the same digits in every language; VoiceOver and every other number

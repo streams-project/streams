@@ -107,6 +107,12 @@ int main(int argc, char **argv) {
         ok(pcn.str("name") == "Sam" && pcn.flag("kids"), "ProfileCreate encodes via schema table");
         const std::string ps = b.encodePinSet(std::string("1234"));
         ok(decode("contract.v1.PinSet", ps).str("pin") == "1234", "PinSet encodes via schema table");
+        const std::string rp =
+            b.encodeReport("viewer_audio", "xbox 0.1.0", std::string("title=tv:20 at_ms=45000"));
+        const Node rpn = decode("contract.v1.Report", rp);
+        ok(rpn.str("code") == "viewer_audio" && rpn.str("build") == "xbox 0.1.0" &&
+               rpn.str("detail") == "title=tv:20 at_ms=45000",
+           "Report encodes via schema table");
     }
 
     // 4. Drive the REAL native Rust core (`libbridge_c.a`) through `App` + `CoreWireBridge`!

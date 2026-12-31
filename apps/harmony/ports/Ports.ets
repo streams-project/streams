@@ -17,11 +17,14 @@ import {
   DriverCommand,
   DriverEvent,
   Limits,
+  Nav,
   NavItem,
+  NotificationCount,
   PlayView,
   Profile,
   RouteTarget,
   Screen,
+  Strings,
   TitleDetail,
   Track,
   TransferFile,
@@ -174,6 +177,8 @@ export interface Painted {
   picture: Object;
   /** Optional 32x18 sRGB RGBA sample returned when `Want.pixels` is true, for shared hero tinting. */
   pixels?: Uint8Array;
+  /** Drop the caller's lease on this picture; adapters own native PixelMap release when refs hit zero. */
+  drop?: () => void;
 }
 
 /** Why there is no picture. The caller draws something else; it never waits for one that is not coming. */
@@ -249,6 +254,15 @@ export class NoPictures implements Pictures {
   }
 }
 
+/** Decodes server protobuf answer payloads off the main UI thread when backed by a worker pool. */
+export interface AnswerDecoder {
+  screen(body: ArrayBuffer): Promise<Screen | null>;
+  nav(body: ArrayBuffer): Promise<Nav | null>;
+  title(body: ArrayBuffer): Promise<TitleDetail | null>;
+  notificationCount(body: ArrayBuffer): Promise<NotificationCount | null>;
+  strings(body: ArrayBuffer, brand: string): Promise<Strings | null>;
+}
+
 /**
  * All a surface knows. It reads state and hands back what the viewer asked for. The same fields as
  * `Seen` in the other two native families, so one measurement of the reference holds for all three.
@@ -271,6 +285,8 @@ export class Seen {
   words: Record<string, string> = {};
   /** Built-in words carried inside the app for offline cold-start before the server answers. */
   offlineWords: Record<string, string> = {};
+  /** Language key matching [offlineWords] for cold-start plural/digit rules before [language] arrives. */
+  offlineLanguage: string = '';
   /** The language those words are in. */
   language: string = '';
   /** True when that language runs right to left: the interface mirrors, the player never does. */
@@ -303,6 +319,12 @@ export class Seen {
   account: AccountStepView | null = null;
   /** What the server allows: how short a password may be, how long a code is and how long it lives. */
   limits: Limits | null = null;
+  /** Version label of this application shown in About/Device settings. */
+  appVersion: string = '';
+  /** Operating system version shown in About/Device settings. */
+  softwareVersion: string = '';
+  /** Device model name shown in About/Device settings. */
+  deviceModel: string = '';
 
   /**
    * This, as a second object with the same fields.
@@ -331,6 +353,7 @@ export class Seen {
     made.active = this.active;
     made.words = this.words;
     made.offlineWords = this.offlineWords;
+    made.offlineLanguage = this.offlineLanguage;
     made.language = this.language;
     made.rtl = this.rtl;
     made.detail = this.detail;
@@ -349,6 +372,9 @@ export class Seen {
     made.localPlayback = this.localPlayback;
     made.account = this.account;
     made.limits = this.limits;
+    made.appVersion = this.appVersion;
+    made.softwareVersion = this.softwareVersion;
+    made.deviceModel = this.deviceModel;
     return made;
   }
 }
@@ -424,10 +450,11 @@ export interface Shell {
   /** Open a verified local download for playback, calling `onError` if unavailable or expired. */
   openDownload(key: string, onError: () => void): void;
   /**
-   * Hands the system's own Back to the page in view, which says whether it used it. A page that
-   * opens others over itself takes it as it appears and gives null as it leaves.
+   * Hands the system's own Back to the page in view, which says whether it used it. A page or
+   * overlay that mounts over another scopes its handler with [owner] so disappearing does not
+   * clear another layer's handler.
    */
-  readonly holdBack?: (used: (() => boolean) | null) => void;
+  readonly holdBack?: (used: (() => boolean) | null, owner?: string) => void;
   /** Close local offline playback. */
   closeLocalPlayback(): void;
   /** Report a local playback failure and close local playback. */

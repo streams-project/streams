@@ -58,13 +58,66 @@ final class PagesTests: XCTestCase {
         let shell = aBrowsingShell()
         var locked = person("Sam", "p2")
         locked.hasPin_p = true
-        let row = { (who: Profile) in
-            GateRow(pictures: shell.shown, person: who, server: "", words: visionWords, page: aPage, act: {}, edit: {})
+        let size = ProfileTile.size(for: aPage)
+        let tile = { (who: Profile, editing: Bool) in
+            ProfileTile(pictures: shell.shown, person: who, server: "", words: visionWords, page: aPage, size: size, editing: editing) {}
         }
-        let open = heardAtLeast(row(person("Ibrahim", "p1")), 2), shut = heardAtLeast(row(locked), 2)
-        hold("a profile", open, least: 2)
-        XCTAssertEqual(words(open), ["Ibrahim", visionWords["profile.edit"]! + "\nIbrahim"])
-        XCTAssertEqual(words(shut).first, visionWords["say.profile_locked"]!.fill("name", "Sam"))
+        let open = heardAtLeast(tile(person("Ibrahim", "p1"), false), 1)
+        let shut = heardAtLeast(tile(locked, false), 1)
+        let edit = heardAtLeast(tile(person("Ibrahim", "p1"), true), 1)
+        let add = heardAtLeast(AddProfileTile(word: "Add Profile", page: aPage, size: size) {}, 1)
+        hold("a profile", open, least: 1)
+        hold("an add tile", add, least: 1)
+        XCTAssertEqual(words(open), ["Ibrahim"])
+        XCTAssertEqual(words(shut), [visionWords["say.profile_locked"]!.fill("name", "Sam")])
+        XCTAssertEqual(words(edit), [visionWords["profile.edit"]! + "\nIbrahim"])
+        XCTAssertEqual(words(add), ["Add Profile"])
+    }
+
+    /// A name of two lines makes its tile taller. The row of faces measures a tile by itself before it
+    /// has a width, and a tile that promised one line there stood higher than the faces beside it.
+    func testALongProfileNameKeepsItsFaceInLine() {
+        let size = ProfileTile.size(for: aPage)
+        // Drawn with no size offered, which is the question a row that scrolls sideways asks.
+        let tall = { (view: AnyView) in ImageRenderer(content: view).cgImage?.height ?? 0 }
+        let face = { (name: String) in
+            AnyView(ProfileTile(pictures: aBrowsingShell().shown, person: person(name, "p1"), server: "", words: visionWords, page: aPage, size: size) {})
+        }
+        let add = { (word: String) in AnyView(AddProfileTile(word: word, page: aPage, size: size) {}) }
+        XCTAssertGreaterThan(tall(add("إضافة ملف شخصي جديد")), tall(add("Add")) + 12, "the add tile measures itself as one line")
+        XCTAssertGreaterThan(tall(face("Grandmother and Grandfather")), tall(face("Sam")) + 12, "a face measures its name as one line")
+    }
+
+    /// A field's prompt stands beside the picture that opens the field, in both directions.
+    func testAFieldStartsWhereTheLanguageStarts() {
+        for (way, atRight) in [(LayoutDirection.leftToRight, false), (.rightToLeft, true)] {
+            for (name, view) in [
+                ("search", AnyView(SearchField(text: .constant(""), word: "Search", clearWord: "Delete", page: aPage))),
+                ("a form", AnyView(Field(text: .constant(""), word: "Email", page: aPage))),
+            ] {
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 900, height: 200))
+                window.rootViewController = UIHostingController(rootView: view.background(.black).environment(\.layoutDirection, way))
+                window.rootViewController?.view.backgroundColor = .black
+                window.makeKeyAndVisible()
+                window.layoutIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                defer { window.isHidden = true }
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let picture = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { context in
+                    window.layer.render(in: context.cgContext)
+                }
+                guard let image = picture.cgImage, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+                    return XCTFail("\(name) was not drawn")
+                }
+                // The columns with ink in them: the prompt, and the picture before it where there is one.
+                let inked = (0..<image.width).filter { x in
+                    (0..<image.height).contains { y in bytes[y * image.bytesPerRow + x * image.bitsPerPixel / 8 + 1] > 110 }
+                }
+                guard let first = inked.first, let last = inked.last else { return XCTFail("\(name) shows no prompt") }
+                XCTAssertTrue(atRight ? first > image.width / 2 : last < image.width / 2, "\(name) starts at the wrong side, \(way)")
+            }
+        }
     }
 
     func testEveryKeyOfThePinPadIsBigEnoughToLookAt() {

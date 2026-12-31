@@ -83,22 +83,26 @@ struct PinPage: SwiftUI.View {
     @State private var busy = false
 
     var body: some SwiftUI.View {
-        VStack(spacing: 0) {
-            PageHead(title: "", backWord: seen.say("common.back"), page: page, back: leave)
+        ZStack(alignment: .topLeading) {
             ScrollView {
                 VStack(spacing: 18) {
-                    ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 110, cornerRadius: Round.face(110))
-                    Text(person.name).brand(page.of(50), 800).foregroundStyle(Ink).accessibilityAddTraits(.isHeader)
-                    Text(refused ?? seen.say("profile.pin.enter")).brand(page.of(30)).foregroundStyle(refused == nil ? Muted : Ink)
+                    Spacer(minLength: 36)
+                    ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 124, cornerRadius: Round.face(124))
+                    Text(person.name).brand(page.of(46), 700).foregroundStyle(Ink).accessibilityAddTraits(.isHeader)
+                    Text(refused ?? seen.say("profile.pin.enter")).brand(page.of(28)).foregroundStyle(refused == nil ? Muted : Ink)
                         .multilineTextAlignment(.center)
                     PinPad(count: count, words: seen.words, page: page, full: check, typed: $typed)
                         .disabled(busy)
+                    Spacer(minLength: 36)
                 }
                 .padding(.horizontal, page.edge)
-                .padding(.bottom, page.edge)
+                .frame(minHeight: page.height)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
+            RoundButton(icon: "icon_back", says: seen.say("common.back"), act: leave)
+                .padding(.leading, page.edge)
+                .padding(.top, 24)
         }
     }
 

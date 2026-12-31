@@ -26,14 +26,22 @@ impl Surface {
 
     /// The next rows of the page, once the viewer is two windows from its foot.
     pub(super) fn more_rows(&mut self) -> Vec<Ask> {
+        let Some(next) = self
+            .screen
+            .as_ref()
+            .and_then(|page| page.cursor.as_ref())
+            .filter(|cursor| !self.more_asked.contains(&cursor.0))
+            .cloned()
+        else {
+            return Vec::new();
+        };
         let window = self.last_window.get();
         if !browse::shows_rows(self)
             || browse::page_high(self, window) - (self.down + window.high) > AHEAD * window.high
         {
             return Vec::new();
         }
-        let next = self.screen.as_ref().and_then(|page| page.cursor.clone());
-        self.ask_more(next)
+        self.ask_more(Some(next))
     }
 
     /// The next titles of a row the viewer is moving along, from its first tile in view.
@@ -210,6 +218,30 @@ mod tests {
         assert_eq!(page.sections[16].id, "r16");
         surface.wheel(WINDOW, 9000.0);
         assert!(surface.more_rows().is_empty(), "read past the end");
+    }
+
+    /// When no cursor is available or the active cursor is already in flight, pagination skips
+    /// measuring rows and tiles altogether.
+    #[test]
+    fn pagination_does_not_measure_rows_without_an_available_page() {
+        use super::browse::ROW_MEASUREMENTS;
+
+        let count = || ROW_MEASUREMENTS.with(std::cell::Cell::get);
+        let mut at_end = opened(page(vec![row("r", 1..9, None)], None));
+        let before = count();
+        assert!(at_end.more_rows().is_empty());
+        assert_eq!(count(), before, "measured the page after its last cursor");
+
+        at_end.turn_page(page(vec![row("r", 1..9, None)], Some("next")));
+        at_end.down = 1600.0;
+        assert_eq!(at_end.more_rows().len(), 1);
+        let before = count();
+        assert!(at_end.more_rows().is_empty());
+        assert_eq!(
+            count(),
+            before,
+            "measured the page with a request already pending"
+        );
     }
 
     /// A part that does not arrive is not asked for on every frame after it.

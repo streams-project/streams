@@ -1,13 +1,14 @@
 // Pictures adapter using @kit.NetworkKit (`http`) and @kit.ImageKit (`image`).
 //
 // Rules from adapters/README.md and ports/Ports.ets:
-// - `fetch` answers once, and a stopped read answers neither way (and releases any decoded PixelMap).
+// - `fetch` answers once, and a stopped read answers neither way (and releases any unused PixelMap).
 // - Decoding uses async `createPixelMap` off the UI thread, never `createPixelMapSync`.
-// - Caches encoded bytes (`ArrayBuffer`), never shared `PixelMap` instances, so every `Art` node
-//   owns and releases its own `PixelMap` safely.
+// - Caches encoded bytes (`ArrayBuffer`) and reference-counted decoded `PixelMap`s up to fixed byte
+//   budgets so returning rows skip re-decoding while active views never lose a shown `PixelMap`.
 import { http } from '@kit.NetworkKit';
 import { image } from '@kit.ImageKit';
 import { Picture, Pictures, Stop, Want } from '../ports/Ports';
+import { DECODED_CACHE_MAX_BYTES, DecodedLease, PictureCache, pictureKey } from './PictureCache';
 
 const CACHE_CAP = 128;
 const CACHE_MAX_BYTES = 24 * 1024 * 1024;
@@ -21,6 +22,18 @@ interface DownloadWaiter {
 class PendingDownload {
   readonly waiters: DownloadWaiter[] = [];
   req: http.HttpRequest | null = null;
+  finished: boolean = false;
+}
+
+interface DecodeWaiter {
+  handle: CancelHandle;
+  wantPixels: boolean;
+  done: (picture: Picture) => void;
+}
+
+class PendingDecode {
+  readonly waiters: DecodeWaiter[] = [];
+  needPixels: boolean = false;
   finished: boolean = false;
 }
 
@@ -57,7 +70,27 @@ class CancelHandle implements Stop {
 export class ImagePictures implements Pictures {
   private readonly cache: Map<string, ArrayBuffer> = new Map();
   private readonly inFlight: Map<string, PendingDownload> = new Map();
+  private readonly inFlightDecodes: Map<string, PendingDecode> = new Map();
+  private readonly decoded: PictureCache<image.PixelMap>;
   private cacheBytes: number = 0;
+
+  constructor(maxDecodedBytes: number = DECODED_CACHE_MAX_BYTES) {
+    this.decoded = new PictureCache<image.PixelMap>(
+      maxDecodedBytes,
+      (pixelMap: image.PixelMap): void => {
+        pixelMap.release().catch(() => {});
+      },
+    );
+  }
+
+  /** Trim cached resources under system memory pressure without freeing any PixelMap still shown. */
+  onMemoryLevel(level: number): void {
+    this.decoded.onMemoryLevel(level);
+    if (level >= 1) {
+      this.cache.clear();
+      this.cacheBytes = 0;
+    }
+  }
 
   fetch(want: Want, done: (picture: Picture) => void): Stop {
     const handle = new CancelHandle();
@@ -67,9 +100,17 @@ export class ImagePictures implements Pictures {
       return handle;
     }
 
+    const picKey = pictureKey(url, want.wide ?? 0, want.high ?? 0);
+    const cachedPic = this.decoded.acquire(picKey, want.pixels === true);
+    if (cachedPic !== null) {
+      handle.detach();
+      done({ kind: 'painted', picture: cachedPic.picture, pixels: cachedPic.pixels, drop: cachedPic.release });
+      return handle;
+    }
+
     const cached = this.touch(url);
     if (cached !== undefined) {
-      this.decode(cached, want, handle, done);
+      this.decode(picKey, cached, want, handle, done);
       return handle;
     }
 
@@ -81,7 +122,13 @@ export class ImagePictures implements Pictures {
         done({ kind: 'unpainted', reason: reason });
         return;
       }
-      this.decode(buf, want, handle, done);
+      const hitAgain = this.decoded.acquire(picKey, want.pixels === true);
+      if (hitAgain !== null) {
+        handle.detach();
+        done({ kind: 'painted', picture: hitAgain.picture, pixels: hitAgain.pixels, drop: hitAgain.release });
+        return;
+      }
+      this.decode(picKey, buf, want, handle, done);
     });
     return handle;
   }
@@ -217,19 +264,125 @@ export class ImagePictures implements Pictures {
     }
   }
 
+  private cancelDecodeWaiter(picKey: string, pending: PendingDecode, waiter: DecodeWaiter): void {
+    const idx = pending.waiters.indexOf(waiter);
+    if (idx >= 0) {
+      pending.waiters.splice(idx, 1);
+    }
+    if (pending.waiters.length === 0 && !pending.finished && this.inFlightDecodes.get(picKey) === pending) {
+      this.inFlightDecodes.delete(picKey);
+    }
+  }
+
+  private pixelBytesOf(pixelMap: image.PixelMap, want: Want): number {
+    let bytes = 0;
+    try {
+      bytes = pixelMap.getPixelBytesNumber();
+    } catch (_ignored) {
+      bytes = 0;
+    }
+    if (bytes > 0) {
+      return bytes;
+    }
+    try {
+      const size = pixelMap.getImageInfoSync().size;
+      if (size.width > 0 && size.height > 0) {
+        return size.width * size.height * 4;
+      }
+    } catch (_ignored) {
+    }
+    const w = want.wide !== undefined && want.wide > 0 ? Math.max(1, Math.round(want.wide)) : 1;
+    const h = want.high !== undefined && want.high > 0 ? Math.max(1, Math.round(want.high)) : 1;
+    return w * h * 4;
+  }
+
+  private finishDecodeSuccess(
+    flightKey: string,
+    cacheKey: string,
+    pending: PendingDecode,
+    pixelMap: image.PixelMap,
+    want: Want,
+    pixels: Uint8Array | undefined,
+  ): void {
+    pending.finished = true;
+    if (this.inFlightDecodes.get(flightKey) === pending) {
+      this.inFlightDecodes.delete(flightKey);
+    }
+    const active: DecodeWaiter[] = [];
+    for (let i = 0; i < pending.waiters.length; i++) {
+      const w = pending.waiters[i];
+      w.handle.detach();
+      if (!w.handle.cancelled) {
+        active.push(w);
+      }
+    }
+    pending.waiters.length = 0;
+    if (active.length === 0) {
+      pixelMap.release().catch(() => {});
+      return;
+    }
+    const leases: Array<DecodedLease<image.PixelMap>> = this.decoded.insertAndAcquireMany(
+      cacheKey,
+      pixelMap,
+      this.pixelBytesOf(pixelMap, want),
+      pixels,
+      active.length,
+    );
+    for (let i = 0; i < active.length; i++) {
+      const w = active[i];
+      const lease = leases[i];
+      w.done({
+        kind: 'painted',
+        picture: lease.picture,
+        pixels: w.wantPixels ? lease.pixels : undefined,
+        drop: lease.release,
+      });
+    }
+  }
+
+  private finishDecodeFail(picKey: string, pending: PendingDecode, reason: string): void {
+    pending.finished = true;
+    if (this.inFlightDecodes.get(picKey) === pending) {
+      this.inFlightDecodes.delete(picKey);
+    }
+    const listeners = pending.waiters.slice();
+    pending.waiters.length = 0;
+    for (let i = 0; i < listeners.length; i++) {
+      const w = listeners[i];
+      w.handle.detach();
+      if (!w.handle.cancelled) {
+        w.done({ kind: 'unpainted', reason: reason });
+      }
+    }
+  }
+
   private decode(
+    picKey: string,
     buf: ArrayBuffer,
     want: Want,
     handle: CancelHandle,
     done: (picture: Picture) => void,
   ): void {
+    const existing = this.inFlightDecodes.get(picKey);
+    const waiter: DecodeWaiter = { handle: handle, wantPixels: want.pixels === true, done: done };
+    if (existing !== undefined && (!waiter.wantPixels || existing.needPixels)) {
+      existing.waiters.push(waiter);
+      handle.bind(() => this.cancelDecodeWaiter(picKey, existing, waiter));
+      return;
+    }
+
+    const decodeKey = waiter.wantPixels && existing !== undefined ? picKey + '|px' : picKey;
+    const pending = new PendingDecode();
+    pending.needPixels = waiter.wantPixels;
+    pending.waiters.push(waiter);
+    this.inFlightDecodes.set(decodeKey, pending);
+    handle.bind(() => this.cancelDecodeWaiter(decodeKey, pending, waiter));
+
     let source: image.ImageSource | null = null;
     try {
       source = image.createImageSource(buf);
     } catch (_err) {
-      if (!handle.cancelled) {
-        done({ kind: 'unpainted', reason: 'decode source failed' });
-      }
+      this.finishDecodeFail(decodeKey, pending, 'decode source failed');
       return;
     }
 
@@ -240,19 +393,20 @@ export class ImagePictures implements Pictures {
         height: Math.max(1, Math.round(want.high)),
       };
     }
-    if (want.pixels === true) {
+    if (pending.needPixels) {
       opts.editable = true;
     }
 
     const ownedSource = source;
     ownedSource.createPixelMap(opts).then(
       (pixelMap: image.PixelMap) => {
-        if (handle.cancelled) {
+        if (pending.waiters.every((w: DecodeWaiter) => w.handle.cancelled)) {
           ownedSource.release().catch(() => {});
           pixelMap.release().catch(() => {});
+          this.finishDecodeFail(decodeKey, pending, 'cancelled');
           return;
         }
-        if (want.pixels === true) {
+        if (pending.needPixels) {
           const sampleOpts: image.DecodingOptions = {
             editable: true,
             desiredSize: { width: 32, height: 18 },
@@ -265,41 +419,27 @@ export class ImagePictures implements Pictures {
               small.readPixelsToBuffer(raw).then(
                 () => {
                   small.release().catch(() => {});
-                  if (handle.cancelled) {
-                    pixelMap.release().catch(() => {});
-                    return;
-                  }
-                  done({ kind: 'painted', picture: pixelMap, pixels: new Uint8Array(raw) });
+                  this.finishDecodeSuccess(decodeKey, picKey, pending, pixelMap, want, new Uint8Array(raw));
                 },
                 () => {
                   small.release().catch(() => {});
-                  if (!handle.cancelled) {
-                    done({ kind: 'painted', picture: pixelMap });
-                  } else {
-                    pixelMap.release().catch(() => {});
-                  }
+                  this.finishDecodeSuccess(decodeKey, picKey, pending, pixelMap, want, undefined);
                 },
               );
             },
             () => {
               ownedSource.release().catch(() => {});
-              if (!handle.cancelled) {
-                done({ kind: 'painted', picture: pixelMap });
-              } else {
-                pixelMap.release().catch(() => {});
-              }
+              this.finishDecodeSuccess(decodeKey, picKey, pending, pixelMap, want, undefined);
             },
           );
           return;
         }
         ownedSource.release().catch(() => {});
-        done({ kind: 'painted', picture: pixelMap });
+        this.finishDecodeSuccess(decodeKey, picKey, pending, pixelMap, want, undefined);
       },
       () => {
         ownedSource.release().catch(() => {});
-        if (!handle.cancelled) {
-          done({ kind: 'unpainted', reason: 'decode failed' });
-        }
+        this.finishDecodeFail(decodeKey, pending, 'decode failed');
       },
     );
   }
