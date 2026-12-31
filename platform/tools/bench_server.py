@@ -10,7 +10,9 @@ and the memory the server holds.
 `data` copies a built set and signs it with a key made on the spot. It adds episodes when the set
 has none, and with `--copies` it repeats every title under new ids, to stand for a larger
 catalogue. `users` fills an empty, migrated database with viewers who have lists, ratings and
-history. The database must be one made for this: its name has to start with `bench`.
+history. The database must be one made for this: its name has to start with `bench`. `run` leaves it
+as it is and works on a new copy each time: the load sends the same operation ids on every run, and
+a store that has seen them changes nothing, so a second run on one database would do far less work.
 
 What a request costs the processor decides what a rented server costs. It is shown as time and as
 millions of instructions (MI). Time changes with whatever else the machine is doing and the count
@@ -22,11 +24,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import ctypes
 import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import socket
@@ -35,8 +39,9 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 HERE = Path(__file__).resolve()
 ROOT = HERE.parents[2]
@@ -244,9 +249,34 @@ def titles_of(data: Path, kind: str, most: int) -> list[int]:
     return [row[0] for row in rows]
 
 
-def add_viewers(args: argparse.Namespace) -> None:
-    if not urlsplit(args.database).path.lstrip("/").startswith("bench"):
+def bench_name(url: str) -> str:
+    name = urlsplit(url).path.lstrip("/")
+    if not re.fullmatch(r"bench[a-z0-9_]*", name):
         sys.exit("the name of the database has to start with `bench`")
+    return name
+
+
+def renamed(url: str, name: str) -> str:
+    return urlunsplit(urlsplit(url)._replace(path=f"/{name}"))
+
+
+@contextlib.contextmanager
+def fresh_copy(url: str) -> Iterator[str]:
+    """The address of a new copy of this database, which is gone afterwards."""
+    name = bench_name(url)
+    copy, server = f"{name}_run", renamed(url, "postgres")
+    drop = f"drop database if exists {copy} with (force);"
+    # Each on its own: neither may stand in a transaction with another.
+    psql(server, drop)
+    psql(server, f"create database {copy} template {name};")
+    try:
+        yield renamed(url, copy)
+    finally:
+        psql(server, drop)
+
+
+def add_viewers(args: argparse.Namespace) -> None:
+    bench_name(args.database)
     dice, data = random.Random(7), Path(args.data)
     films, series = titles_of(data, "movie", 1500), titles_of(data, "tv", 800)
     weights = json.dumps({"Drama": 0.9, "Comedy": 0.6, "Thriller": 0.5, "Crime": 0.3})
@@ -412,6 +442,11 @@ def load_program(work: Path) -> Path:
 
 
 def run(args: argparse.Namespace) -> None:
+    with fresh_copy(args.database) as database:
+        measure_server(args, database)
+
+
+def measure_server(args: argparse.Namespace, database: str) -> None:
     data, work = Path(args.data).resolve(), Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
     load = load_program(work)
@@ -419,7 +454,7 @@ def run(args: argparse.Namespace) -> None:
         "PATH": os.environ["PATH"],
         "HOME": os.environ["HOME"],
         "SERVER_LISTEN": LISTEN,
-        "DATABASE_URL": args.database,
+        "DATABASE_URL": database,
         "DATA_MANIFEST": str(data / "manifest.json"),
         "DATA_PUBLIC_KEYS": str(data / "public.pem"),
         "INDEX_PATH": str(work / f"{data.name}.index"),
@@ -461,10 +496,10 @@ def run(args: argparse.Namespace) -> None:
             str(step),
         ]
         rounds_done += rounds if step == 0 else 0
-        before = spent_by([server.pid, *store_pids(args.database)])
+        before = spent_by([server.pid, *store_pids(database)])
         done = subprocess.run(command, capture_output=True, text=True, check=False)
         spent = spent_since(before, [server.pid])
-        stores_spent = spent_since(before, store_pids(args.database))
+        stores_spent = spent_since(before, store_pids(database))
         if done.returncode:
             sys.exit(f"{name}: {done.stderr}")
         parts = [json.loads(line) for line in done.stdout.splitlines()]
