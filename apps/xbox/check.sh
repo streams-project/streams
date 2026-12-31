@@ -310,6 +310,11 @@ $cxx -std=c++20 -Wall -Wextra apps/xbox/app/sound.cpp apps/xbox/app/sound_test.c
 "$out/sound_test"
 
 echo
+echo "== artwork residency, in-flight deduplication and retry"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/artwork_test.cpp -o "$out/artwork_test"
+"$out/artwork_test"
+
+echo
 echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"
 $cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" \
     apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \

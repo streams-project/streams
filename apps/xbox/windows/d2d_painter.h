@@ -44,6 +44,8 @@ public:
 
     // Uploads encoded PNG/JPEG/WebP image bytes decoded via WIC into the GPU bitmap cache keyed
     // by `url`. Safe to call from the UI thread when `HttpPort::fetchImageBytes` completes.
+    bool hasBitmap(const std::string &url) const { return bitmap_cache_.contains(url); }
+    void setArtworkOrigin(std::string origin) { artwork_origin_ = std::move(origin); }
     HRESULT uploadBitmap(const std::string &url, const std::uint8_t *bytes, std::size_t size);
     void clearBitmapCache();
 
@@ -102,7 +104,8 @@ private:
     std::unordered_map<std::uint8_t, Microsoft::WRL::ComPtr<ID2D1PathGeometry>> icon_cache_;
     std::vector<Microsoft::WRL::ComPtr<ID2D1PathGeometry>> brand_mark_cache_;
     std::unordered_map<std::uint64_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> format_cache_;
-    std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap>> bitmap_cache_;
+    std::string artwork_origin_;
+    streams::app::ArtworkCache<Microsoft::WRL::ComPtr<ID2D1Bitmap>> bitmap_cache_{192};
 };
 
 } // namespace streams::xbox

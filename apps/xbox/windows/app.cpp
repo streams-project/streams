@@ -195,7 +195,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             video_.syncMediaControls(app_->mediaControlState());
 
             const auto &frame = app_->render(now_ms, mono_ms);
-            requestMissingPictures(frame);
+            requestMissingPictures(frame, mono_ms);
             painter_.paint(frame, app_->videoActive() ? video_.currentFrameSurface() : nullptr);
         }
     }
@@ -346,25 +346,13 @@ private:
                                     : std::string()});
     }
 
-    void requestMissingPictures(const streams::scene::Frame &frame) {
+    void requestMissingPictures(const streams::scene::Frame &frame, std::int64_t mono_ms) {
         for (const auto &cmd : frame.commands()) {
             if (cmd.kind != streams::scene::Kind::Picture) continue;
-            const std::string_view sv = frame.view(cmd.span);
-            if (sv.empty()) continue;
-            std::string url(sv);
-            if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
-                if (url.front() == '/' && !app_->server().empty()) {
-                    url = app_->server() + url;
-                } else {
-                    continue;
-                }
+            auto url = streams::app::artworkUrl(frame.view(cmd.span), app_->server());
+            if (artwork_requests_.request(url, painter_.hasBitmap(url), mono_ms)) {
+                fetchImageAsync(std::move(url));
             }
-            if (loaded_images_.find(url) != loaded_images_.end() ||
-                in_flight_images_.find(url) != in_flight_images_.end()) {
-                continue;
-            }
-            in_flight_images_.insert(url);
-            fetchImageAsync(std::move(url));
         }
     }
 
@@ -395,6 +383,7 @@ private:
 
         if (start_cfg.has_value()) {
             app_->start(*start_cfg, now_ms, mono_ms);
+            painter_.setArtworkOrigin(app_->server());
         }
         if (do_resume && app_) {
             sound_.onResume();
@@ -416,13 +405,10 @@ private:
             app_->onStoreDone(s.id, s.res.value, s.res.keys, !s.res.ok, now_ms, mono_ms);
         }
         for (auto &img : img_batch) {
-            in_flight_images_.erase(img.url);
-            loaded_images_.insert(img.url);
-            if (!img.bytes.empty()) {
+            const bool resident = !img.bytes.empty() && SUCCEEDED(
                 painter_.uploadBitmap(img.url,
-                                      reinterpret_cast<const std::uint8_t *>(img.bytes.data()),
-                                      img.bytes.size());
-            }
+                    reinterpret_cast<const std::uint8_t *>(img.bytes.data()), img.bytes.size()));
+            artwork_requests_.complete(img.url, resident, mono_ms);
         }
         for (auto &p : player_batch) {
             app_->onPlayerEvent(p.generation, p.event, now_ms, mono_ms);
@@ -560,8 +546,7 @@ private:
     std::deque<DonePlayer> done_player_;
     std::deque<streams::app::MediaControlCmd> pending_media_cmds_;
 
-    std::unordered_set<std::string> in_flight_images_;
-    std::unordered_set<std::string> loaded_images_;
+    streams::app::ArtworkRequests artwork_requests_;
 };
 
 struct TelevisionViewSource : winrt::implements<TelevisionViewSource, IFrameworkViewSource> {

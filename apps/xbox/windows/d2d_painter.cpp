@@ -441,10 +441,7 @@ HRESULT D2DPainter::uploadBitmap(const std::string &url, const std::uint8_t *byt
     if (FAILED(hr)) return hr;
 
     // Keep cache bounded well within Xbox's 1 GB foreground app memory ceiling.
-    if (bitmap_cache_.size() >= 192) {
-        bitmap_cache_.clear();
-    }
-    bitmap_cache_[url] = bitmap;
+    bitmap_cache_.put(url, std::move(bitmap));
     return S_OK;
 }
 
@@ -663,13 +660,9 @@ void D2DPainter::drawLinearGradient(const Frame &frame, const Command &c) {
 }
 
 void D2DPainter::drawPicture(const Frame &frame, const Command &c) {
-    const std::string_view url = frame.view(c.span);
-    ID2D1Bitmap *bmp = nullptr;
-    if (!url.empty()) {
-        if (auto it = bitmap_cache_.find(std::string(url)); it != bitmap_cache_.end()) {
-            bmp = it->second.Get();
-        }
-    }
+    const auto url = streams::app::artworkUrl(frame.view(c.span), artwork_origin_);
+    const auto *cached = url.empty() ? nullptr : bitmap_cache_.use(url);
+    ID2D1Bitmap *bmp = cached ? cached->Get() : nullptr;
 
     if (!bmp) {
         if (c.role == Role::BrandMark) {
