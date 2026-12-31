@@ -102,6 +102,10 @@ public:
     void onSuspend(std::int64_t now_ms, std::int64_t mono_ms);
     void onResume(std::int64_t now_ms, std::int64_t mono_ms);
 
+    // System Media Transport Controls commands (Xbox media remote & Guide overlay):
+    // https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/system-media-transport-controls
+    void onMediaControl(MediaControlCmd cmd, std::int64_t now_ms, std::int64_t mono_ms);
+
     static constexpr std::int64_t kResumeStaleMs = 5 * 60 * 1000; // 5 minutes fallback TTL
 
     // Builds and returns the current frame into the single reusable `scene::Frame` buffer.
@@ -137,6 +141,16 @@ public:
     bool profileMenuOpen() const { return profile_menu_open_; }
     const streams::gate::ProfileMenu &profileMenu() const { return profile_menu_; }
     bool videoActive() const { return activeScreen() == ActiveScreen::Watch; }
+
+    // Media manners (plain C++20 policy queried by the thin host):
+    //  * `keepScreenAwake()` is true ONLY while Watch is actively playing (never while paused,
+    //    failed, suspended, or on menus).
+    //  * `desiredDisplayMode()` requests HDMI HDR/refresh & HDCP during active Watch and resets
+    //    to `active = false` on exit or suspend so the host restores the console's mode.
+    //  * `mediaControlState()` mirrors playback state and title metadata to SMTC.
+    bool keepScreenAwake() const;
+    DisplayModeRequest desiredDisplayMode() const;
+    MediaControlState mediaControlState() const;
 
 private:
     using AskReply = std::function<void(int status, const std::string &body)>;
@@ -269,6 +283,7 @@ private:
     bool started_ = false;
     bool core_open_ = false;
     bool suspended_ = false;
+    bool watch_hdr_ = false;
     std::int64_t suspended_at_wall_ms_ = 0;
     std::int64_t last_screen_loaded_wall_ms_ = 0;
 

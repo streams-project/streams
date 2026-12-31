@@ -671,6 +671,9 @@ void App::onSecretDone(const std::string &id, const std::optional<std::string> &
 
 void App::onPlayerEvent(std::uint32_t generation, const PlayerEvent &event, std::int64_t now_ms,
                         std::int64_t mono_ms) {
+    if (event.has_video_width) {
+        watch_hdr_ = (event.video_width >= 3840);
+    }
     if (event.kind == PlayerEvent::Kind::Position) {
         const std::int64_t pos = static_cast<std::int64_t>(event.time_ms);
         const std::int64_t dur =
@@ -800,6 +803,112 @@ void App::onResume(std::int64_t now_ms, std::int64_t mono_ms) {
         }
     }
     outbox_.needs_redraw = true;
+}
+
+bool App::keepScreenAwake() const {
+    return !suspended_ && activeScreen() == ActiveScreen::Watch && !watch_.paused() &&
+           !watch_.failed();
+}
+
+DisplayModeRequest App::desiredDisplayMode() const {
+    DisplayModeRequest req;
+    if (suspended_ || activeScreen() != ActiveScreen::Watch || watch_.failed()) {
+        return req; // active=false -> host restores console HDMI mode and releases HDCP
+    }
+    req.active = true;
+    req.hdcp_required = true;
+    req.hdr = watch_hdr_;
+    // Cinema films without episode structure benefit from 24 Hz cadence when TV supports it.
+    if (!watch_.play().has_episode && !watch_.live()) {
+        req.refresh_hz = 24.0;
+    }
+    return req;
+}
+
+MediaControlState App::mediaControlState() const {
+    MediaControlState st;
+    if (suspended_ || activeScreen() != ActiveScreen::Watch || watch_.failed()) {
+        return st;
+    }
+    st.active = true;
+    st.playing = !watch_.paused();
+    st.can_seek = watch_.canSeek() && watch_.lengthMs() > 0;
+    st.can_next = watch_.play().has_next_episode;
+    st.title = watch_.play().name;
+    if (st.title.empty() && detail_.has_value() && detail_->title.value == watch_.play().title) {
+        st.title = detail_->name;
+    }
+    return st;
+}
+
+void App::onMediaControl(MediaControlCmd cmd, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (suspended_ || activeScreen() != ActiveScreen::Watch || watch_.failed()) {
+        return;
+    }
+    updateTodayFromNowMs(now_ms);
+    last_touch_mono_ms_ = mono_ms;
+    switch (cmd) {
+    case MediaControlCmd::Play:
+        if (watch_.paused()) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Unpause;
+            act(std::move(a), now_ms, mono_ms);
+            PlayerOp pop;
+            pop.kind = PlayerOp::Kind::Play;
+            outbox_.player.push_back(pop);
+            syncWatchControlsTimers(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+        }
+        break;
+    case MediaControlCmd::Pause:
+        if (!watch_.paused()) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Pause;
+            act(std::move(a), now_ms, mono_ms);
+            PlayerOp pop;
+            pop.kind = PlayerOp::Kind::Pause;
+            outbox_.player.push_back(pop);
+            syncWatchControlsTimers(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+        }
+        break;
+    case MediaControlCmd::PlayPause:
+        onMediaControl(watch_.paused() ? MediaControlCmd::Play : MediaControlCmd::Pause, now_ms,
+                       mono_ms);
+        break;
+    case MediaControlCmd::Stop:
+        pressWatch(streams::remote::Word::Back, now_ms, mono_ms);
+        break;
+    case MediaControlCmd::SkipForward:
+        pressWatch(streams::remote::Word::PageRight, now_ms, mono_ms);
+        break;
+    case MediaControlCmd::SkipBack:
+        pressWatch(streams::remote::Word::PageLeft, now_ms, mono_ms);
+        break;
+    case MediaControlCmd::Next:
+        if (watch_.play().has_next_episode) {
+            const auto &ep = watch_.play().next_episode;
+            const std::string path = titlePathFromKey(watch_.play().title);
+            swap(std::string(contract::Address::watch) + path + "/" + std::to_string(ep.season) +
+                     "/" + std::to_string(ep.episode),
+                 now_ms, mono_ms);
+        }
+        break;
+    case MediaControlCmd::Previous:
+        if (watch_.canSeek()) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Seek;
+            a.to_ms = 0;
+            act(std::move(a), now_ms, mono_ms);
+            PlayerOp pop;
+            pop.kind = PlayerOp::Kind::Seek;
+            pop.to_ms = 0;
+            outbox_.player.push_back(pop);
+            syncWatchControlsTimers(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+        }
+        break;
+    }
 }
 
 void App::onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono_ms) {
@@ -1815,6 +1924,8 @@ void App::enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms) {
 // ------------------------------------------------------------------------------- Watch
 
 void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
+    watch_hdr_ = false;
+    watch_.settleSeek();
     if (session_scope_.has_value()) {
         ask("/v1/profiles/me/settings",
             [this](int status, const std::string &body) {

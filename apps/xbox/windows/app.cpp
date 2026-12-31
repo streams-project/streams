@@ -97,6 +97,10 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
                 ev.error_class = std::move(err);
                 enqueuePlayerEvent(gen, std::move(ev));
             },
+            [this](streams::app::MediaControlCmd cmd) {
+                std::lock_guard<std::mutex> lock(mu_);
+                pending_media_cmds_.push_back(cmd);
+            },
         });
         input_.attach(window, [this]() -> bool {
             if (!app_) return false;
@@ -162,6 +166,10 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             drainOutbox();
             if (closed_) break;
 
+            display_.setKeepAwake(app_->keepScreenAwake());
+            display_.applyMode(app_->desiredDisplayMode());
+            video_.syncMediaControls(app_->mediaControlState());
+
             const auto &frame = app_->render(now_ms, mono_ms);
             requestMissingPictures(frame);
             painter_.paint(frame, app_->videoActive() ? video_.currentFrameSurface() : nullptr);
@@ -171,6 +179,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
     void Uninitialize() {
         CoreApplication::Suspending(suspending_token_);
         CoreApplication::Resuming(resuming_token_);
+        display_.releaseAll();
         video_.stop();
         if (app_) app_->stop();
     }
@@ -181,6 +190,8 @@ private:
         try {
             if (app_) {
                 app_->onSuspend(TimerPort::wallMs(), TimerPort::nowMs());
+                display_.releaseAll();
+                video_.syncMediaControls(app_->mediaControlState());
                 video_.pause();
                 auto &out = app_->outbox();
                 auto http_ops = out.http;
@@ -317,6 +328,7 @@ private:
         std::deque<DoneStore> store_batch;
         std::deque<DoneImage> img_batch;
         std::deque<DonePlayer> player_batch;
+        std::deque<streams::app::MediaControlCmd> media_batch;
         {
             std::lock_guard<std::mutex> lock(mu_);
             if (pending_resume_) {
@@ -331,6 +343,7 @@ private:
             store_batch.swap(done_store_);
             img_batch.swap(done_images_);
             player_batch.swap(done_player_);
+            media_batch.swap(pending_media_cmds_);
         }
 
         if (start_cfg.has_value()) {
@@ -338,6 +351,9 @@ private:
         }
         if (do_resume && app_) {
             app_->onResume(now_ms, mono_ms);
+        }
+        for (streams::app::MediaControlCmd cmd : media_batch) {
+            app_->onMediaControl(cmd, now_ms, mono_ms);
         }
         for (auto &h : http_batch) {
             if (!h.resp.error.empty() || h.resp.status <= 0) {
@@ -474,6 +490,7 @@ private:
     SecretStore secrets_;
     TimerPort timers_;
     VideoPort video_;
+    DisplayController display_;
     std::unique_ptr<streams::app::App> app_;
 
     std::mutex mu_;
@@ -485,6 +502,7 @@ private:
     std::deque<DoneStore> done_store_;
     std::deque<DoneImage> done_images_;
     std::deque<DonePlayer> done_player_;
+    std::deque<streams::app::MediaControlCmd> pending_media_cmds_;
 
     std::unordered_set<std::string> in_flight_images_;
     std::unordered_set<std::string> loaded_images_;

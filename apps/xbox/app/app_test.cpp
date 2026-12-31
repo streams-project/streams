@@ -909,6 +909,67 @@ int main() {
                app.currentBrowsePlace()->row() == 1 && app.currentBrowsePlace()->column() == 0,
            "Quick Resume after stale interval refreshes rows and keeps exact focus");
 
+        // -------------------------------------------------------- Media manners (Point 4)
+        // Before Watch: screen sleep allowed, HDMI/HDCP inactive, SMTC inactive.
+        ok(!app.keepScreenAwake() && !app.desiredDisplayMode().active &&
+               !app.mediaControlState().active,
+           "Browse keeps screen awake off, HDMI/HDCP off, and SMTC inactive");
+
+        // Enter Watch on tv:20.
+        app.press(Word::Ok, 1700000000000LL + t, t); // Title
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Watch
+        pumpHttp(app, routes, t);
+        PlayerEvent pe2;
+        pe2.kind = PlayerEvent::Kind::Position;
+        pe2.time_ms = 50000;
+        pe2.has_duration = true;
+        pe2.duration_ms = 600000;
+        pe2.has_video_width = true;
+        pe2.video_width = 3840;
+        app.onPlayerEvent(1, pe2, 1700000000000LL + t, t);
+        ok(app.keepScreenAwake() && app.desiredDisplayMode().active &&
+               app.desiredDisplayMode().hdr && app.desiredDisplayMode().hdcp_required &&
+               app.mediaControlState().active && app.mediaControlState().playing &&
+               app.mediaControlState().can_seek,
+           "playing Watch activates DisplayRequest, HDMI HDR/HDCP mode, and playing SMTC");
+
+        // SMTC Pause -> pauses playback and releases DisplayRequest (keepScreenAwake == false),
+        // while keeping HDMI/HDCP active until Watch exits or suspends.
+        app.onMediaControl(MediaControlCmd::Pause, 1700000000000LL + t, t);
+        ok(app.watch().paused() && !app.keepScreenAwake() && !app.mediaControlState().playing &&
+               app.desiredDisplayMode().active,
+           "SMTC Pause pauses playback and releases screen wake lock");
+
+        // SMTC Play -> resumes playback and re-acquires DisplayRequest.
+        app.onMediaControl(MediaControlCmd::Play, 1700000000000LL + t, t);
+        ok(!app.watch().paused() && app.keepScreenAwake() && app.mediaControlState().playing,
+           "SMTC Play unpauses playback and restores screen wake lock");
+
+        // SMTC SkipForward / SkipBack -> seeks by SeekMs.
+        app.onMediaControl(MediaControlCmd::SkipForward, 1700000000000LL + t, t);
+        ok(app.watch().displayedPositionMs() == 50000 + streams::watch::SeekMs,
+           "SMTC SkipForward skips forward by SeekMs");
+        app.onMediaControl(MediaControlCmd::SkipBack, 1700000000000LL + t, t);
+        ok(app.watch().displayedPositionMs() == 50000, "SMTC SkipBack skips back by SeekMs");
+
+        // Suspend during Watch -> releases DisplayRequest, HDMI mode, HDCP, and SMTC immediately!
+        app.onSuspend(1700000000000LL + t, t);
+        ok(!app.keepScreenAwake() && !app.desiredDisplayMode().active &&
+               !app.desiredDisplayMode().hdcp_required && !app.mediaControlState().active,
+           "onSuspend releases screen wake lock, restores HDMI mode, drops HDCP, and disables SMTC");
+        t += 5000;
+        app.onResume(1700000000000LL + t, t);
+
+        // SMTC Stop -> exits Watch and restores HDMI/HDCP/awake/SMTC to inactive!
+        app.onMediaControl(MediaControlCmd::Stop, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Title && !app.keepScreenAwake() &&
+               !app.desiredDisplayMode().active && !app.mediaControlState().active,
+           "SMTC Stop leaves Watch and restores display mode, HDCP, wake lock, and SMTC");
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        pumpHttp(app, routes, t);
+
         // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
         app.onSuspend(1700000000000LL + t, t);
         app.clearOutbox();

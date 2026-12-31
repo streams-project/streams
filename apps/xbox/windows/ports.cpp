@@ -310,6 +310,44 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
 
     player_ = MediaPlayer();
     player_.IsVideoFrameServerEnabled(true);
+    // Disable MediaPlayer's auto command manager so SMTC buttons from the Xbox media remote and
+    // console Guide route through our app controller without racing the core's playback state:
+    // https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/system-media-transport-controls
+    player_.CommandManager().IsEnabled(false);
+    smtc_ = player_.SystemMediaTransportControls();
+    smtc_.IsEnabled(false);
+    smtc_token_ = smtc_.ButtonPressed(
+        [this](const winrt::Windows::Media::SystemMediaTransportControls &,
+               const winrt::Windows::Media::SystemMediaTransportControlsButtonPressedEventArgs &args) {
+            if (!callbacks_.on_media_control) return;
+            using Btn = winrt::Windows::Media::SystemMediaTransportControlsButton;
+            using Cmd = streams::app::MediaControlCmd;
+            switch (args.Button()) {
+            case Btn::Play:
+                callbacks_.on_media_control(Cmd::Play);
+                break;
+            case Btn::Pause:
+                callbacks_.on_media_control(Cmd::Pause);
+                break;
+            case Btn::Stop:
+                callbacks_.on_media_control(Cmd::Stop);
+                break;
+            case Btn::FastForward:
+                callbacks_.on_media_control(Cmd::SkipForward);
+                break;
+            case Btn::Rewind:
+                callbacks_.on_media_control(Cmd::SkipBack);
+                break;
+            case Btn::Next:
+                callbacks_.on_media_control(Cmd::Next);
+                break;
+            case Btn::Previous:
+                callbacks_.on_media_control(Cmd::Previous);
+                break;
+            default:
+                break;
+            }
+        });
     frame_token_ = player_.VideoFrameAvailable(
         [this](const MediaPlayer &sender, const winrt::Windows::Foundation::IInspectable &) {
             if (frame_surface_) {
@@ -385,6 +423,139 @@ std::int64_t VideoPort::durationMs() const {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                player_.PlaybackSession().NaturalDuration())
         .count();
+}
+
+void VideoPort::syncMediaControls(const streams::app::MediaControlState &state) {
+    if (!smtc_ || state == last_smtc_) return;
+    last_smtc_ = state;
+    smtc_.IsEnabled(state.active);
+    smtc_.IsPlayEnabled(state.active);
+    smtc_.IsPauseEnabled(state.active);
+    smtc_.IsStopEnabled(state.active);
+    smtc_.IsFastForwardEnabled(state.active && state.can_seek);
+    smtc_.IsRewindEnabled(state.active && state.can_seek);
+    smtc_.IsNextEnabled(state.active && state.can_next);
+    smtc_.IsPreviousEnabled(state.active && state.can_seek);
+    if (!state.active) {
+        smtc_.PlaybackStatus(winrt::Windows::Media::MediaPlaybackStatus::Stopped);
+        return;
+    }
+    smtc_.PlaybackStatus(state.playing ? winrt::Windows::Media::MediaPlaybackStatus::Playing
+                                       : winrt::Windows::Media::MediaPlaybackStatus::Paused);
+    auto updater = smtc_.DisplayUpdater();
+    updater.Type(winrt::Windows::Media::MediaPlaybackType::Video);
+    updater.VideoProperties().Title(toHString(state.title));
+    updater.Update();
+}
+
+// --------------------------------------------------------------------------- DisplayController
+
+void DisplayController::setKeepAwake(bool keep_awake) {
+    if (keep_awake == awake_held_) return;
+    try {
+        if (!display_request_) {
+            display_request_ = winrt::Windows::System::Display::DisplayRequest();
+        }
+        if (keep_awake) {
+            display_request_.RequestActive();
+            awake_held_ = true;
+        } else {
+            display_request_.RequestRelease();
+            awake_held_ = false;
+        }
+    } catch (...) {
+    }
+}
+
+void DisplayController::applyMode(const streams::app::DisplayModeRequest &req) {
+    if (req == last_mode_) return;
+    last_mode_ = req;
+    if (req.active) {
+        if (req.hdr || req.refresh_hz > 0.0) {
+            switchHdmiAsync(req);
+        }
+        setHdcpAsync(req.hdcp_required);
+    } else {
+        if (hdmi_switched_) {
+            restoreHdmiAsync();
+        }
+        if (hdcp_held_) {
+            setHdcpAsync(false);
+        }
+    }
+}
+
+void DisplayController::releaseAll() {
+    setKeepAwake(false);
+    applyMode(streams::app::DisplayModeRequest{});
+}
+
+winrt::fire_and_forget DisplayController::switchHdmiAsync(streams::app::DisplayModeRequest req) {
+    try {
+        using namespace winrt::Windows::Graphics::Display::Core;
+        auto info = HdmiDisplayInformation::GetForCurrentView();
+        if (!info) co_return;
+        auto current = info.GetCurrentDisplayMode();
+        if (!hdmi_switched_ && current) {
+            saved_hdmi_mode_ = current;
+        }
+        HdmiDisplayMode best{nullptr};
+        for (const auto &mode : info.GetSupportedDisplayModes()) {
+            const bool hdr_ok = !req.hdr || mode.IsSmpte2084Supported();
+            if (!hdr_ok) continue;
+            if (current &&
+                (mode.ResolutionWidthInRawPixels() != current.ResolutionWidthInRawPixels() ||
+                 mode.ResolutionHeightInRawPixels() != current.ResolutionHeightInRawPixels())) {
+                continue;
+            }
+            if (req.refresh_hz > 0.0) {
+                const double diff = std::abs(mode.RefreshRate() - req.refresh_hz);
+                if (diff <= 0.25) {
+                    best = mode;
+                    break;
+                }
+            } else if (req.hdr) {
+                best = mode;
+                break;
+            }
+        }
+        if (best) {
+            const auto hdr_opt =
+                req.hdr ? HdmiDisplayHdrOption::Eotf2084 : HdmiDisplayHdrOption::EotfSdr;
+            const bool ok = co_await info.RequestSetCurrentDisplayModeAsync(best, hdr_opt);
+            if (ok) hdmi_switched_ = true;
+        }
+    } catch (...) {
+    }
+}
+
+winrt::fire_and_forget DisplayController::restoreHdmiAsync() {
+    try {
+        using namespace winrt::Windows::Graphics::Display::Core;
+        auto info = HdmiDisplayInformation::GetForCurrentView();
+        if (info && saved_hdmi_mode_) {
+            (void)co_await info.RequestSetCurrentDisplayModeAsync(saved_hdmi_mode_,
+                                                                  HdmiDisplayHdrOption::None);
+        }
+    } catch (...) {
+    }
+    hdmi_switched_ = false;
+    saved_hdmi_mode_ = nullptr;
+}
+
+winrt::fire_and_forget DisplayController::setHdcpAsync(bool required) {
+    if (required == hdcp_held_) co_return;
+    try {
+        using namespace winrt::Windows::Media::Protection;
+        if (!hdcp_session_) {
+            hdcp_session_ = HdcpSession();
+        }
+        const auto target =
+            required ? HdcpProtection::OnWithTypeEnforcement : HdcpProtection::Off;
+        (void)co_await hdcp_session_.SetDesiredMinProtectionAsync(target);
+        hdcp_held_ = required;
+    } catch (...) {
+    }
 }
 
 } // namespace streams::xbox
