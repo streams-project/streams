@@ -15,6 +15,11 @@ use desktop::{
     PlayerBackend, Secrets, Store, SubprocessPlayer,
 };
 
+/// How long a test waits for a player it has just written to say something. The system checks each
+/// new program before its first run, one after the other, which takes seconds when several tests
+/// start together on a busy machine. A test that passes never waits this long.
+const PATIENCE: Duration = Duration::from_secs(30);
+
 /// A folder of this test's own, under the target folder so a run leaves nothing behind elsewhere.
 fn folder(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -456,7 +461,7 @@ fn subprocess_player_launches_seeks_pauses_resumes_and_cleans_up_mock_binary() {
     );
 
     let wait_for = |pred: &dyn Fn() -> bool| {
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let deadline = std::time::Instant::now() + PATIENCE;
         while !pred() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -573,7 +578,7 @@ fn ffplay_retries_http_hls_and_delivers_first_frame_when_paused_while_starting()
     // Pause arrives while ffplay is still probing before FirstFrame.
     player.command(DriverCommand::Pause);
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let deadline = std::time::Instant::now() + PATIENCE;
     while std::time::Instant::now() < deadline {
         let got_first = events
             .lock()
@@ -641,7 +646,7 @@ fn ffplay_resumes_at_the_media_clock_after_a_slow_start() {
         before_clock.windows(2).any(|pair| pair == ["-ss", "12"]),
         "restart before first clock should keep requested start, got {before_clock:?}"
     );
-    assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), 12_250);
+    assert_eq!(heard.recv_timeout(PATIENCE).unwrap(), 12_250);
     player.command(DriverCommand::Pause);
     assert!(!player.is_running());
     player.command(DriverCommand::Play);
@@ -702,15 +707,15 @@ fn ffplay_hls_resume_uses_media_clock_after_playlist_wait() {
     });
     // Pause while the playlist is still being fetched; resume must use the first reported clock.
     player.command(DriverCommand::Pause);
-    assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), 12_250);
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    assert_eq!(heard.recv_timeout(PATIENCE).unwrap(), 12_250);
+    let deadline = std::time::Instant::now() + PATIENCE;
     while player.is_running() && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!player.is_running());
 
     player.command(DriverCommand::Play);
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + PATIENCE;
     let lines = || {
         std::fs::read_to_string(&log)
             .unwrap_or_default()
@@ -793,7 +798,7 @@ fn a_slow_playlist_never_holds_the_window() {
     assert!(!player.is_running());
     player.command(open(2));
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + PATIENCE;
     let said = || std::fs::read_to_string(&log).unwrap_or_default();
     while !said().contains("/2/") && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(25));
@@ -1043,7 +1048,7 @@ exit 0\n";
         key: None,
     });
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let done = events
             .lock()
@@ -1117,7 +1122,7 @@ exit 0\n";
         key: None,
     });
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let done = events
             .lock()
