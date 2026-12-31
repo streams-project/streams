@@ -1,9 +1,11 @@
 package streams.shared;
 
 import android.content.Context;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.text.TextUtils;
+import android.util.SparseArray;
 import android.util.TypedValue;
 import android.widget.TextView;
 
@@ -16,17 +18,12 @@ import android.widget.TextView;
  * place that knows which file and which weights.
  *
  * <h2>The weights are the five the brand declares</h2>
- * 400, 500, 600, 700 and 800, from {@code Theme.kt:48}. They are named here as integers rather than
- * as {@code Typeface.BOLD} because a variable font takes the number: {@code FontWeight.ExtraBold} is
- * 800 and {@code Typeface.BOLD} is whatever the platform picks, and the difference is visible on the
- * open card's name, which is drawn at 800 ({@code tv/browse/Rows.kt:105}).
- *
- * <h2>Below API 28 the weight is approximated, and that is stated rather than hidden</h2>
- * {@code Typeface.create(Typeface, int, boolean)} arrived at API 28 and this app's minSdk is 26, so
- * on two releases the five weights collapse to normal and bold. {@code Resources.getFont} is API 26,
- * so the brand's own font is still used there -- it is the weight that is approximated and not the
- * face. Compose on those releases picks a weight from the same variable font and so does better;
- * this is a real and small loss on Android 8.0 and 8.1, named here so nobody re-finds it.
+ * 400, 500, 600, 700 and 800, from {@code Theme.kt:48}. {@code Typeface.create(font, weight, false)}
+ * does not move the {@code wght} variation axis of a single variable font file: a device either
+ * leaves every weight at regular or synthesises a smeared bold from 600 up. Instead {@link #face}
+ * applies {@code Paint.setFontVariationSettings("'wght' " + weight)} (API 26, our minSdk) on the
+ * variable font resource, takes the resulting {@link Typeface}, and caches one per weight so no
+ * line of text rebuilds a font.
  *
  * <h2>Why the size is sp and not pixels</h2>
  * {@code Measure.kt:15}'s {@code refType} is half an sp, and {@code tv/app/Television.kt:56} lets a
@@ -44,16 +41,33 @@ public final class Type {
     public static final int BOLD = 700;
     public static final int HEAVY = 800;
 
+    private static final SparseArray<Typeface> FACES = new SparseArray<>();
+
     private Type() {
     }
 
-    /** The brand's face at a weight. */
+    /** The brand's face at a weight, with the variable font's {@code wght} axis applied and cached. */
     public static Typeface face(Context context, int weight) {
-        Typeface font = context.getResources().getFont(R.font.inter);
-        if (Build.VERSION.SDK_INT >= 28) {
-            return Typeface.create(font, weight, false);
+        synchronized (FACES) {
+            Typeface cached = FACES.get(weight);
+            if (cached != null) {
+                return cached;
+            }
         }
-        return Typeface.create(font, weight >= BOLD ? Typeface.BOLD : Typeface.NORMAL);
+        Typeface font = context.getResources().getFont(R.font.inter);
+        Paint paint = new Paint();
+        paint.setTypeface(font);
+        paint.setFontVariationSettings("'wght' " + weight);
+        Typeface varied = paint.getTypeface();
+        Typeface out = varied != null ? varied : font;
+        synchronized (FACES) {
+            Typeface existing = FACES.get(weight);
+            if (existing != null) {
+                return existing;
+            }
+            FACES.put(weight, out);
+            return out;
+        }
     }
 
     /**
