@@ -73,7 +73,6 @@ class Media3Player internal constructor(
 
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
-    private val http = DefaultHttpDataSource.Factory()
     private var engine: ExoPlayer? = null
     private var defaultTracks: TrackSelectionParameters? = null
     private var report: (Long, DriverEvent) -> Unit = { _, _ -> }
@@ -232,7 +231,6 @@ class Media3Player internal constructor(
         engine?.let { return it }
         val builder = renderersFactory?.let { ExoPlayer.Builder(app, it) } ?: ExoPlayer.Builder(app)
         val built = builder
-            .setMediaSourceFactory(DefaultMediaSourceFactory(app).setDataSourceFactory(http))
             .setLoadControl(playerLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -255,7 +253,6 @@ class Media3Player internal constructor(
         firstFrame = false
         speed = 1f
         volume = 1f
-        http.setDefaultRequestProperties(emptyMap())
         view?.keepScreenOn = false
         view?.player = null
         val active = engine ?: return
@@ -402,7 +399,21 @@ class Media3Player internal constructor(
         firstFrame = false
         val active = ensureEngine()
         open = true
-        http.setDefaultRequestProperties(given.headers.valuesMap)
+        val headers = buildMap {
+            for ((name, value) in given.headers.valuesMap) {
+                if ('\r' in value || '\n' in value) continue
+                val field = when (name.lowercase()) {
+                    "referer" -> "Referer"
+                    "origin" -> "Origin"
+                    "user-agent" -> "User-Agent"
+                    else -> continue
+                }
+                put(field, value)
+            }
+        }
+        // A late request from the previous source must keep its own headers.
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
+        val source = DefaultMediaSourceFactory(http).createMediaSource(MediaItem.fromUri(given.url))
         active.setPlaybackSpeed(speed)
         active.volume = volume
         active.addListener(listener)
@@ -410,7 +421,7 @@ class Media3Player internal constructor(
             pv.player = active
             dress(pv)
         }
-        active.setMediaItem(MediaItem.fromUri(given.url), given.startAtMs)
+        active.setMediaSource(source, given.startAtMs)
         active.prepare()
         active.play()
     }

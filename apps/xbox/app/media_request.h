@@ -8,30 +8,42 @@
 
 namespace streams::app {
 
-struct MediaOrigin {
-    std::string scheme;
-    std::string host;
-    int port;
+inline bool isHttpMedia(std::string_view scheme) {
+    return scheme == "https" || scheme == "http";
+}
 
-    bool operator==(const MediaOrigin &) const = default;
-    bool isHttp() const { return scheme == "https" || scheme == "http"; }
+class MediaRequestRoute {
+public:
+    MediaRequestRoute(const std::map<std::string, std::string> &headers, bool secureSource)
+        : headers_(headers), secure_(secureSource) {}
+
+    const std::map<std::string, std::string> *headersFor(std::string_view scheme) {
+        if (requests_ >= 8 || !isHttpMedia(scheme) || (secure_ && scheme != "https")) return nullptr;
+        ++requests_;
+        secure_ = scheme == "https";
+        return &headers_;
+    }
+
+private:
+    const std::map<std::string, std::string> &headers_;
+    unsigned requests_ = 0;
+    bool secure_;
 };
 
 inline std::map<std::string, std::string> mediaHeaders(
-    const MediaOrigin &source, const MediaOrigin &resource,
     const std::map<std::string, std::string> &headers) {
-    if (!source.isHttp() || source != resource) return {};
-    auto copy = headers;
-    std::erase_if(copy, [](const auto &field) {
-        std::string name = field.first;
+    std::map<std::string, std::string> allowed;
+    for (const auto &[key, value] : headers) {
+        std::string name = key;
         for (auto &ch : name) {
             if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
         }
-        // The transport owns URL routing, byte offsets and transfer encoding.
-        return name == "host" || name == "range" || name == "accept-encoding" ||
-               name == "content-length" || name == "transfer-encoding" || name == "connection";
-    });
-    return copy;
+        if (value.find_first_of("\r\n") != std::string::npos) continue;
+        if (name == "referer") allowed["Referer"] = value;
+        if (name == "origin") allowed["Origin"] = value;
+        if (name == "user-agent") allowed["User-Agent"] = value;
+    }
+    return allowed;
 }
 
 inline bool isAdaptiveMedia(std::string_view type, std::string_view path) {
