@@ -164,7 +164,11 @@ public:
     MediaControlState mediaControlState() const;
 
 private:
-    using AskReply = std::function<void(int status, const std::string &body)>;
+    struct ReplyTime {
+        std::int64_t wall;
+        std::int64_t mono;
+    };
+    using AskReply = std::function<void(int status, const std::string &body, ReplyTime time)>;
     static AskReply whileCurrent(const std::uint64_t &generation, AskReply reply);
 
     struct InFlightHttp {
@@ -186,6 +190,7 @@ private:
         std::string from_cursor;
         std::string next_cursor;
         bool page_busy = false;
+        std::uint64_t pagination_generation = 0;
         std::vector<contract::Section> extra_sections;
         std::map<std::string, std::vector<contract::Tile>> row_extra_tiles;
         std::map<std::string, std::string> row_cursor;
@@ -335,6 +340,13 @@ private:
     std::string session_user_;
     std::uint64_t session_generation_ = 0;
     std::uint64_t route_generation_ = 0;
+    std::uint64_t language_generation_ = 0;
+    std::uint64_t notification_count_generation_ = 0;
+    std::uint64_t notification_feed_generation_ = 0;
+    std::uint64_t help_reading_generation_ = 0;
+    std::uint64_t help_check_generation_ = 0;
+    std::uint64_t subtitle_file_generation_ = 0;
+    std::uint64_t first_episode_generation_ = 0;
     std::map<std::string, std::string> words_;
     std::map<std::string, std::string> offline_words_;
     std::string notice_;
@@ -377,6 +389,7 @@ private:
     std::set<std::string> gate_feature_busy_;
     bool gate_meta_loaded_ = false;
     std::uint64_t gate_step_generation_ = 0;
+    std::uint64_t gate_edit_generation_ = 0;
 
     std::map<std::string, BrowsePageState> browse_pages_;
     std::string active_browse_key_;

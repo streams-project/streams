@@ -66,6 +66,8 @@ public:
     std::vector<CoreActionMsg> actions;
     std::vector<PlayerEvent> driver_events;
     std::vector<std::string> addresses;
+    std::uint64_t address_wall_ms = 0;
+    std::uint64_t address_mono_ms = 0;
     std::map<std::string, std::string> http_replies;
     bool signed_out_on_activity = false;
 
@@ -83,6 +85,8 @@ public:
         for (const auto &ev : in.events) {
             if (ev.kind == CoreEventMsg::Kind::Address) {
                 addresses.push_back(ev.address);
+                address_wall_ms = in.now_ms;
+                address_mono_ms = in.mono_ms;
                 handleAddress(ev.address, out);
             } else if (ev.kind == CoreEventMsg::Kind::Action) {
                 actions.push_back(ev.action);
@@ -737,6 +741,43 @@ int main() {
     app.press(Word::Ok, 1700000000000LL + t, t);
     pumpHttp(app, routes, t);
     ok(app.activeScreen() == ActiveScreen::Title, "OK on tile opens Title");
+
+    auto pressPlay = [&] {
+        app.clearOutbox();
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        for (const auto &req : app.outbox().http) {
+            if (req.path == "/v1/titles/tv/20/seasons/1") return req.id;
+        }
+        return std::string();
+    };
+    const auto abandoned_play = pressPlay();
+    app.clearOutbox();
+    app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    app.onHttpDone(abandoned_play, 200, {}, sampleSeasonJson(), 1700000000000LL + t, t);
+    ok(!abandoned_play.empty() && app.activeScreen() == ActiveScreen::Browse,
+       "a first-season answer arriving after Back stays on Browse");
+    if (app.activeScreen() == ActiveScreen::Watch) app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    const auto failed_play = pressPlay();
+    app.clearOutbox();
+    app.onHttpDone(failed_play, 503, {}, "", 1700000000000LL + t, t);
+    ok(!failed_play.empty() && app.activeScreen() == ActiveScreen::Title,
+       "a failed first-season answer cannot start episode one");
+    if (app.activeScreen() == ActiveScreen::Watch) app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    const auto chosen_play = pressPlay();
+    app.clearOutbox();
+    t += 120;
+    app.onHttpDone(chosen_play, 200, {}, sampleSeasonJson(), 1700000000000LL + t, t);
+    ok(!chosen_play.empty() && app.activeScreen() == ActiveScreen::Watch &&
+           fb->address_wall_ms == static_cast<std::uint64_t>(1700000000000LL + t) &&
+           fb->address_mono_ms == static_cast<std::uint64_t>(t),
+       "the wanted first season starts playback with the reply clocks");
+    if (app.activeScreen() == ActiveScreen::Watch) app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
 
     // Menu: Play (0), Episodes (1)
     app.press(Word::Down, 1700000000000LL + t, t);
