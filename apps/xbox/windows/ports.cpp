@@ -3,11 +3,14 @@
 // blocking the STA window thread with `.get()`.
 #include "ports.h"
 
+#include "media_source.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -399,24 +402,47 @@ void VideoPort::shutdown() {
     frame_texture_.Reset();
 }
 
-void VideoPort::open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms) {
-    if (!player_ || url.empty()) return;
-    generation_ = generation;
-    saw_first_frame_ = false;
-    pending_start_at_ms_ = start_at_ms;
-    player_.Source(MediaSource::CreateFromUri(Uri(toHString(url))));
-    if (start_at_ms > 0) {
-        player_.PlaybackSession().Position(std::chrono::milliseconds(start_at_ms));
+void VideoPort::open(const streams::app::PlayerOp &op) {
+    stop();
+    if (!player_ || op.url.empty()) return;
+    generation_ = op.generation;
+    pending_start_at_ms_ = op.start_at_ms;
+    try {
+        if (op.headers.empty()) {
+            setSource(MediaSource::CreateFromUri(Uri(toHString(op.url))));
+        } else {
+            pending_source_ = openHttpMedia(op);
+        }
+    } catch (const winrt::hresult_error &) {
+        if (callbacks_.on_error) callbacks_.on_error(generation_, "media");
     }
+}
+
+void VideoPort::serviceOpen() {
+    using winrt::Windows::Foundation::AsyncStatus;
+    if (!pending_source_ || pending_source_.Status() == AsyncStatus::Started) return;
+    const auto complete = std::exchange(pending_source_, nullptr);
+    try {
+        setSource(complete.GetResults());
+        if (play_when_ready_) player_.Play();
+    } catch (const winrt::hresult_error &) {
+        if (callbacks_.on_error) callbacks_.on_error(generation_, "network");
+    }
+}
+
+void VideoPort::setSource(const MediaSource &source) {
+    player_.Source(source);
     active_ = true;
 }
 
 void VideoPort::play() {
-    if (player_) player_.Play();
+    play_when_ready_ = true;
+    if (active_) player_.Play();
 }
 
 void VideoPort::pause() {
-    if (player_) player_.Pause();
+    play_when_ready_ = false;
+    if (active_) player_.Pause();
 }
 
 void VideoPort::seekMs(std::int64_t position_ms) {
@@ -434,6 +460,12 @@ void VideoPort::setVolume(double volume) {
 }
 
 void VideoPort::stop() {
+    if (pending_source_) {
+        pending_source_.Cancel();
+        pending_source_ = nullptr;
+    }
+    play_when_ready_ = false;
+    pending_start_at_ms_ = 0;
     if (player_) {
         player_.Pause();
         player_.Source(nullptr);

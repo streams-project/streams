@@ -159,6 +159,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             const std::int64_t now_ms = TimerPort::wallMs();
             const std::int64_t mono_ms = TimerPort::nowMs();
 
+            video_.serviceOpen();
             drainCompletedAsync(now_ms, mono_ms);
 
             input_.poll(mono_ms, words_this_frame);
@@ -458,7 +459,7 @@ private:
         for (auto &p : player_ops) {
             switch (p.kind) {
             case streams::app::PlayerOp::Kind::Open:
-                video_.open(p.url, p.generation, p.start_at_ms);
+                video_.open(p);
                 break;
             case streams::app::PlayerOp::Kind::Play:
                 video_.play();

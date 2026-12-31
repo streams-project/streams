@@ -315,6 +315,11 @@ $cxx -std=c++20 -Wall -Wextra apps/xbox/app/artwork_test.cpp -o "$out/artwork_te
 "$out/artwork_test"
 
 echo
+echo "== playback attempt headers and range requests"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/media_request_test.cpp -o "$out/media_request_test"
+"$out/media_request_test"
+
+echo
 echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"
 $cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" \
     apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \

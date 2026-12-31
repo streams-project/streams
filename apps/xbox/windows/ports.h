@@ -22,6 +22,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Graphics.Display.Core.h>
+#include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.Media.Protection.h>
 #include <winrt/Windows.Media.h>
@@ -143,7 +144,8 @@ public:
     void shutdown();
     void setCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
 
-    void open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms = 0);
+    void open(const streams::app::PlayerOp &op);
+    void serviceOpen();
     void play();
     void pause();
     void seekMs(std::int64_t position_ms);
@@ -159,6 +161,11 @@ public:
     ID3D11Texture2D *currentFrameSurface() const { return active_ ? frame_texture_.Get() : nullptr; }
 
 private:
+    void setSource(const winrt::Windows::Media::Core::MediaSource &source);
+
+    winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Media::Core::MediaSource>
+        pending_source_{nullptr};
+    bool play_when_ready_ = false;
     winrt::Windows::Media::Playback::MediaPlayer player_{nullptr};
     winrt::Windows::Media::SystemMediaTransportControls smtc_{nullptr};
     Microsoft::WRL::ComPtr<ID3D11Texture2D> frame_texture_;
