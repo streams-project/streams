@@ -1,5 +1,5 @@
 //! What other servers on this database write. Every write names its row on one channel (`heard!`
-//! in the two Postgres stores), and whatever this server kept of that row is stale from then on.
+//! in the two Postgres stores, and by hand where an account is deleted), and whatever this server kept of that row is stale from then on.
 //! While the channel is down nothing is kept and every question goes to the database. A connection
 //! that dies without a word is found by asking it, so what another server wrote can be missed for
 //! QUIET and ANSWER together.

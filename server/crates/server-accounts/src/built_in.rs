@@ -471,6 +471,13 @@ impl AuthService for BuiltInAuth {
             .execute(&mut *tx)
             .await
             .map_err(gone)?;
+        // Said with the write itself, and in nobody's name, so the server that asked hears it as
+        // well: its own store is told only after this, and a request may end before it gets there.
+        sqlx::query("select pg_notify('writes', '|a|' || $1::uuid::text)")
+            .bind(account.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(gone)?;
         tx.commit().await.map_err(gone)?;
         Ok(())
     }
