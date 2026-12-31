@@ -145,7 +145,12 @@ def suite_wiring() -> None:
     )
     ok(
         "a button that cannot be pressed is dimmed once, as a whole",
-        page_text.count(".opacity(this.on ? 1 : OFF)") == 4 and re.search(r"argb\([^)]*OFF\)", page_text) is None,
+        page_text.count(".opacity(this.on ? 1 : OFF)") == 4
+        and re.search(r"argb\([^)]*OFF\)", page_text) is None,
+    )
+    ok(
+        "Root.ets never floats the offline Downloads pill over Door's Sign In button",
+        "return t === '' || t === 'wait';" in root_text,
     )
     ok(
         "Root.ets isBrowse() excludes both notifications and search screens",

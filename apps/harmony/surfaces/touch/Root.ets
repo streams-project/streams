@@ -301,7 +301,7 @@ export struct Root {
 
   private isOfflineDoor(): boolean {
     const t = this.target();
-    return t === '' || t === 'wait' || t === 'start';
+    return t === '' || t === 'wait';
   }
 
   private target(): string {
