@@ -5,6 +5,7 @@
 // the STA window thread.
 //
 // NOTE: Written against Microsoft's UWP C++/WinRT docs. Not compiled on macOS (no Windows SDK).
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -16,28 +17,28 @@
 #include <utility>
 #include <vector>
 
+#include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Globalization.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
+#include "brand_shape.h"
 #include "../app/app.h"
 #include "../app/core_wire_bridge.h"
 #include "d2d_painter.h"
 #include "input.h"
 #include "ports.h"
+#include "sound_xaudio.h"
 
 #ifndef XBOX_BOUND_SERVER
 #define XBOX_BOUND_SERVER ""
 #endif
 
-#ifndef XBOX_BRAND_NAME
-#define XBOX_BRAND_NAME ""
-#endif
-
 namespace streams::xbox {
 
+using winrt::Windows::ApplicationModel::SuspendingEventArgs;
 using winrt::Windows::ApplicationModel::Core::CoreApplication;
 using winrt::Windows::ApplicationModel::Core::CoreApplicationView;
 using winrt::Windows::ApplicationModel::Core::IFrameworkView;
@@ -52,6 +53,28 @@ using winrt::Windows::UI::ViewManagement::ApplicationViewBoundsMode;
 struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
     void Initialize(const CoreApplicationView &) {
         app_ = std::make_unique<streams::app::App>(std::make_unique<streams::app::CoreWireBridge>());
+
+        // Xbox Home / Quick Resume lifecycle:
+        // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-suspend
+        // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/resume-an-app
+        suspending_token_ = CoreApplication::Suspending(
+            [this](const winrt::Windows::Foundation::IInspectable &,
+                   const SuspendingEventArgs &args) { onSuspendingAsync(args); });
+        resuming_token_ = CoreApplication::Resuming(
+            [this](const winrt::Windows::Foundation::IInspectable &,
+                   const winrt::Windows::Foundation::IInspectable &) {
+                {
+                    std::lock_guard<std::mutex> lock(mu_);
+                    pending_resume_ = true;
+                }
+                suspended_.store(false, std::memory_order_release);
+                if (window_) {
+                    // Wake `ProcessOneAndAllPending` immediately so `onResume()` runs without
+                    // waiting for the next key or pointer message.
+                    (void)window_.Dispatcher().RunAsync(
+                        winrt::Windows::UI::Core::CoreDispatcherPriority::Normal, [] {});
+                }
+            });
     }
 
     void SetWindow(const CoreWindow &window) {
@@ -64,6 +87,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
         const auto h = static_cast<std::uint32_t>(bounds.Height > 0 ? bounds.Height : 1080);
 
         painter_.initialize(winrt::get_unknown(window), w, h);
+        sound_.initialize();
         video_.initialize(painter_.d3dDevice(), 1920, 1080);
         video_.setCallbacks({
             [this](std::uint32_t gen) {
@@ -82,20 +106,38 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
                 ev.error_class = std::move(err);
                 enqueuePlayerEvent(gen, std::move(ev));
             },
+            [this](streams::app::MediaControlCmd cmd) {
+                std::lock_guard<std::mutex> lock(mu_);
+                pending_media_cmds_.push_back(cmd);
+            },
         });
-        input_.attach(window);
+        input_.attach(window, [this]() -> bool {
+            if (!app_) return false;
+            const std::int64_t now_ms = TimerPort::wallMs();
+            const std::int64_t mono_ms = TimerPort::nowMs();
+            app_->setInputSource(input_.lastSource());
+            app_->press(streams::remote::Word::Back, now_ms, mono_ms);
+            const bool handled = !app_->outbox().back_unhandled;
+            // Clear `back_unhandled` before draining outbox so `BackRequested` itself returns
+            // `Handled(false)` to the Xbox shell rather than calling `CoreApplication::Exit()`.
+            app_->outbox().back_unhandled = false;
+            drainOutbox();
+            return handled;
+        });
 
-        window.SizeChanged([this](const CoreWindow &, const WindowSizeChangedEventArgs &args) {
-            painter_.resize(static_cast<std::uint32_t>(args.Size().Width),
-                            static_cast<std::uint32_t>(args.Size().Height));
-        });
-        window.VisibilityChanged([this](const CoreWindow &, const VisibilityChangedEventArgs &args) {
-            if (app_) {
-                app_->onVisibility(args.Visible(), TimerPort::wallMs(), TimerPort::nowMs());
-                drainOutbox();
-            }
-        });
-        window.Closed([this](const CoreWindow &, const auto &) { closed_ = true; });
+        size_token_ = window.SizeChanged(
+            [this](const CoreWindow &, const WindowSizeChangedEventArgs &args) {
+                painter_.resize(static_cast<std::uint32_t>(args.Size().Width),
+                                static_cast<std::uint32_t>(args.Size().Height));
+            });
+        visibility_token_ = window.VisibilityChanged(
+            [this](const CoreWindow &, const VisibilityChangedEventArgs &args) {
+                if (app_) {
+                    app_->onVisibility(args.Visible(), TimerPort::wallMs(), TimerPort::nowMs());
+                    drainOutbox();
+                }
+            });
+        closed_token_ = window.Closed([this](const CoreWindow &, const auto &) { closed_ = true; });
     }
 
     void Load(const winrt::hstring &) { startAsync(); }
@@ -107,13 +149,22 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
         std::int64_t last_position_report_ms = 0;
 
         while (!closed_) {
+            if (suspended_.load(std::memory_order_acquire)) {
+                // While suspended, do not submit GPU/DXGI work or poll input; wait for Resuming.
+                window_.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
+                continue;
+            }
             window_.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+            if (closed_ || suspended_.load(std::memory_order_acquire)) continue;
             const std::int64_t now_ms = TimerPort::wallMs();
             const std::int64_t mono_ms = TimerPort::nowMs();
 
             drainCompletedAsync(now_ms, mono_ms);
 
             input_.poll(mono_ms, words_this_frame);
+            if (!words_this_frame.empty()) {
+                app_->setInputSource(input_.lastSource());
+            }
             for (streams::remote::Word w : words_this_frame) {
                 app_->press(w, now_ms, mono_ms);
             }
@@ -139,6 +190,10 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             drainOutbox();
             if (closed_) break;
 
+            display_.setKeepAwake(app_->keepScreenAwake());
+            display_.applyMode(app_->desiredDisplayMode());
+            video_.syncMediaControls(app_->mediaControlState());
+
             const auto &frame = app_->render(now_ms, mono_ms);
             requestMissingPictures(frame);
             painter_.paint(frame, app_->videoActive() ? video_.currentFrameSurface() : nullptr);
@@ -146,11 +201,65 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
     }
 
     void Uninitialize() {
-        video_.stop();
+        CoreApplication::Suspending(suspending_token_);
+        CoreApplication::Resuming(resuming_token_);
+        if (window_) {
+            window_.SizeChanged(size_token_);
+            window_.VisibilityChanged(visibility_token_);
+            window_.Closed(closed_token_);
+        }
+        input_.detach();
+        display_.releaseAll();
+        sound_.shutdown();
+        video_.shutdown();
         if (app_) app_->stop();
     }
 
 private:
+    winrt::fire_and_forget onSuspendingAsync(SuspendingEventArgs args) {
+        auto strong = get_strong();
+        auto deferral = args.SuspendingOperation().GetDeferral();
+        try {
+            if (window_) {
+                co_await winrt::resume_foreground(window_.Dispatcher());
+            }
+            suspended_.store(true, std::memory_order_release);
+            std::vector<streams::app::HttpRequest> http_ops;
+            std::vector<streams::app::StoreOp> store_ops;
+            if (app_) {
+                app_->onSuspend(TimerPort::wallMs(), TimerPort::nowMs());
+                display_.releaseAll();
+                sound_.onSuspend();
+                video_.syncMediaControls(app_->mediaControlState());
+                video_.pause();
+                auto &out = app_->outbox();
+                http_ops = out.http;
+                store_ops = out.store;
+                out.clear();
+            }
+            // Mandatory UWP/Xbox DirectX certification requirement: trim DXGI device memory
+            // during suspend before completing the deferral.
+            painter_.trim();
+
+            for (const auto &st : store_ops) {
+                if (st.kind == streams::app::StoreOp::Kind::Put) {
+                    co_await store_.writeAsync(st.key, st.value);
+                } else if (st.kind == streams::app::StoreOp::Kind::Delete) {
+                    co_await store_.removeAsync(st.key);
+                }
+            }
+            for (const auto &req : http_ops) {
+                const std::string url = (req.path.rfind("http://", 0) == 0 ||
+                                         req.path.rfind("https://", 0) == 0)
+                                            ? req.path
+                                            : (app_->server() + req.path);
+                (void)co_await http_.requestAsync(req.method, url, req.headers, req.body,
+                                                  kMaxApiDecodedBytes);
+            }
+        } catch (...) {
+        }
+        deferral.Complete();
+    }
     struct DoneHttp {
         std::string id;
         HttpResponse resp;
@@ -169,6 +278,7 @@ private:
     };
 
     winrt::fire_and_forget startAsync() {
+        auto strong = get_strong();
         streams::app::AppConfig cfg;
         cfg.server = XBOX_BOUND_SERVER;
         if (cfg.server.empty()) {
@@ -177,7 +287,7 @@ private:
                 cfg.server = *stored.value;
             }
         }
-        cfg.brand_name = XBOX_BRAND_NAME;
+        cfg.brand_name = std::string(streams::paint::brand::name);
         cfg.seed = TimerPort::randomSeedHex();
         auto langs = winrt::Windows::Globalization::ApplicationLanguages::Languages();
         if (langs.Size() > 0) {
@@ -194,6 +304,7 @@ private:
     }
 
     winrt::fire_and_forget dispatchHttpAsync(streams::app::HttpRequest req) {
+        auto strong = get_strong();
         const std::string url = (req.path.rfind("http://", 0) == 0 ||
                                  req.path.rfind("https://", 0) == 0)
                                     ? req.path
@@ -205,6 +316,7 @@ private:
     }
 
     winrt::fire_and_forget dispatchStoreAsync(streams::app::StoreOp op) {
+        auto strong = get_strong();
         StoreResult res;
         switch (op.kind) {
         case streams::app::StoreOp::Kind::Get:
@@ -225,6 +337,7 @@ private:
     }
 
     winrt::fire_and_forget fetchImageAsync(std::string url) {
+        auto strong = get_strong();
         HttpResponse resp = co_await http_.requestAsync("GET", url, {}, {}, kMaxImageDecodedBytes);
         std::lock_guard<std::mutex> lock(mu_);
         done_images_.push_back({std::move(url),
@@ -257,12 +370,18 @@ private:
 
     void drainCompletedAsync(std::int64_t now_ms, std::int64_t mono_ms) {
         std::optional<streams::app::AppConfig> start_cfg;
+        bool do_resume = false;
         std::deque<DoneHttp> http_batch;
         std::deque<DoneStore> store_batch;
         std::deque<DoneImage> img_batch;
         std::deque<DonePlayer> player_batch;
+        std::deque<streams::app::MediaControlCmd> media_batch;
         {
             std::lock_guard<std::mutex> lock(mu_);
+            if (pending_resume_) {
+                do_resume = true;
+                pending_resume_ = false;
+            }
             if (pending_start_.has_value()) {
                 start_cfg = std::move(pending_start_);
                 pending_start_.reset();
@@ -271,10 +390,18 @@ private:
             store_batch.swap(done_store_);
             img_batch.swap(done_images_);
             player_batch.swap(done_player_);
+            media_batch.swap(pending_media_cmds_);
         }
 
         if (start_cfg.has_value()) {
             app_->start(*start_cfg, now_ms, mono_ms);
+        }
+        if (do_resume && app_) {
+            sound_.onResume();
+            app_->onResume(now_ms, mono_ms);
+        }
+        for (streams::app::MediaControlCmd cmd : media_batch) {
+            app_->onMediaControl(cmd, now_ms, mono_ms);
         }
         for (auto &h : http_batch) {
             if (!h.resp.error.empty() || h.resp.status <= 0) {
@@ -304,7 +431,10 @@ private:
 
     void drainOutbox() {
         auto &out = app_->outbox();
-        if (out.exit_requested) {
+        if (out.sound != streams::app::SoundCue::None) {
+            sound_.play(out.sound);
+        }
+        if (out.exit_requested || out.back_unhandled) {
             closed_ = true;
             CoreApplication::Exit();
             out.clear();
@@ -403,6 +533,7 @@ private:
 
     CoreWindow window_{nullptr};
     bool closed_ = false;
+    std::atomic<bool> suspended_{false};
 
     D2DPainter painter_;
     InputBridge input_;
@@ -411,14 +542,23 @@ private:
     SecretStore secrets_;
     TimerPort timers_;
     VideoPort video_;
+    DisplayController display_;
+    SoundPlayer sound_;
     std::unique_ptr<streams::app::App> app_;
 
     std::mutex mu_;
     std::optional<streams::app::AppConfig> pending_start_;
+    bool pending_resume_ = false;
+    winrt::event_token suspending_token_{};
+    winrt::event_token resuming_token_{};
+    winrt::event_token size_token_{};
+    winrt::event_token visibility_token_{};
+    winrt::event_token closed_token_{};
     std::deque<DoneHttp> done_http_;
     std::deque<DoneStore> done_store_;
     std::deque<DoneImage> done_images_;
     std::deque<DonePlayer> done_player_;
+    std::deque<streams::app::MediaControlCmd> pending_media_cmds_;
 
     std::unordered_set<std::string> in_flight_images_;
     std::unordered_set<std::string> loaded_images_;

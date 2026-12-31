@@ -538,6 +538,7 @@ void App::keepScreenBody(const std::string &path, const std::string &body, std::
     } else if (path.rfind("/v1/screens/", 0) == 0) {
         if (auto scr = bridge_->decodeScreen(body)) {
             screen_ = std::move(*scr);
+            last_screen_loaded_wall_ms_ = now_ms;
             if (offline_timer_active_) {
                 const std::string current = currentBrowseScreenName();
                 if (streams::help::screenHere(route_ ? route_->target : "",
@@ -670,6 +671,9 @@ void App::onSecretDone(const std::string &id, const std::optional<std::string> &
 
 void App::onPlayerEvent(std::uint32_t generation, const PlayerEvent &event, std::int64_t now_ms,
                         std::int64_t mono_ms) {
+    if (event.has_video_width) {
+        watch_hdr_ = (event.video_width >= 3840);
+    }
     if (event.kind == PlayerEvent::Kind::Position) {
         const std::int64_t pos = static_cast<std::int64_t>(event.time_ms);
         const std::int64_t dur =
@@ -710,6 +714,201 @@ void App::onVisibility(bool visible, std::int64_t now_ms, std::int64_t mono_ms) 
     vis.flag = visible;
     batch.push_back(std::move(vis));
     deliver(std::move(batch), now_ms, mono_ms);
+}
+
+void App::onSuspend(std::int64_t now_ms, std::int64_t mono_ms) {
+    // UWP suspend budget is ~5 seconds (`SuspendingDeferral`):
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-suspend
+    // Immediately flush the current playback position, pause playback, stop active video output,
+    // cancel transient UI timers, and tell the core the app is hidden.
+    suspended_ = true;
+    suspended_at_wall_ms_ = now_ms;
+    cancelTimer(kTimerBrowseDetail);
+    cancelTimer(kTimerWatchHide);
+    cancelTimer(kTimerWatchSeekSettle);
+    cancelTimer(kTimerSearchDebounce);
+
+    std::vector<CoreEventMsg> batch;
+    if (activeScreen() == ActiveScreen::Watch && !watch_.failed()) {
+        if (watch_.positionMs() > 0 || watch_.lengthMs() > 0) {
+            CoreEventMsg pos_ev;
+            pos_ev.kind = CoreEventMsg::Kind::Driver;
+            pos_ev.driver_generation = watch_generation_;
+            pos_ev.driver_event.kind = PlayerEvent::Kind::Position;
+            pos_ev.driver_event.time_ms =
+                static_cast<std::uint64_t>(std::max<std::int64_t>(0, watch_.positionMs()));
+            if (watch_.lengthMs() > 0) {
+                pos_ev.driver_event.has_duration = true;
+                pos_ev.driver_event.duration_ms = static_cast<std::uint64_t>(watch_.lengthMs());
+            }
+            batch.push_back(std::move(pos_ev));
+        }
+        CoreEventMsg pause_ev;
+        pause_ev.kind = CoreEventMsg::Kind::Action;
+        pause_ev.action.kind = CoreActionMsg::Kind::Pause;
+        batch.push_back(std::move(pause_ev));
+
+        PlayerOp pop;
+        pop.kind = PlayerOp::Kind::Pause;
+        outbox_.player.push_back(pop);
+    }
+    CoreEventMsg vis;
+    vis.kind = CoreEventMsg::Kind::Visibility;
+    vis.flag = false;
+    batch.push_back(std::move(vis));
+    deliver(std::move(batch), now_ms, mono_ms);
+}
+
+void App::onResume(std::int64_t now_ms, std::int64_t mono_ms) {
+    // UWP Resume & Quick Resume:
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/resume-an-app
+    // Keep the viewer on the same page and focus, check session freshness with the core (so a
+    // signed-out session routes cleanly to sign in), and refresh rows if they are stale.
+    const std::int64_t away_ms =
+        (suspended_at_wall_ms_ > 0 && now_ms > suspended_at_wall_ms_)
+            ? (now_ms - suspended_at_wall_ms_)
+            : 0;
+    suspended_ = false;
+    suspended_at_wall_ms_ = 0;
+    updateTodayFromNowMs(now_ms);
+    last_touch_mono_ms_ = mono_ms;
+
+    std::vector<CoreEventMsg> batch;
+    CoreEventMsg vis;
+    vis.kind = CoreEventMsg::Kind::Visibility;
+    vis.flag = true;
+    batch.push_back(std::move(vis));
+    CoreEventMsg act_ev;
+    act_ev.kind = CoreEventMsg::Kind::Activity;
+    batch.push_back(std::move(act_ev));
+    deliver(std::move(batch), now_ms, mono_ms);
+
+    // Determine staleness against the active screen's server TTL (bounded by `kResumeStaleMs`).
+    std::int64_t stale_ms = kResumeStaleMs;
+    if (screen_.has_value() && screen_->ttl_s > 0) {
+        stale_ms = std::min<std::int64_t>(kResumeStaleMs,
+                                          static_cast<std::int64_t>(screen_->ttl_s) * 1000LL);
+    }
+    const std::int64_t age_ms =
+        (last_screen_loaded_wall_ms_ > 0 && now_ms > last_screen_loaded_wall_ms_)
+            ? (now_ms - last_screen_loaded_wall_ms_)
+            : away_ms;
+
+    const ActiveScreen scr = activeScreen();
+    if (inside_ && (away_ms >= stale_ms || age_ms >= stale_ms)) {
+        if (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
+            scr == ActiveScreen::Title || scr == ActiveScreen::Episodes) {
+            swap(here_, now_ms, mono_ms);
+            refreshNotifications(now_ms, mono_ms);
+        }
+    }
+    outbox_.needs_redraw = true;
+}
+
+bool App::keepScreenAwake() const {
+    return !suspended_ && activeScreen() == ActiveScreen::Watch && !watch_.paused() &&
+           !watch_.failed();
+}
+
+DisplayModeRequest App::desiredDisplayMode() const {
+    DisplayModeRequest req;
+    if (suspended_ || activeScreen() != ActiveScreen::Watch || watch_.failed()) {
+        return req; // active=false -> host restores console HDMI mode and releases HDCP
+    }
+    req.active = true;
+    req.hdcp_required = true;
+    req.hdr = watch_hdr_;
+    // Cinema films without episode structure benefit from 24 Hz cadence when TV supports it.
+    if (!watch_.play().has_episode && !watch_.live()) {
+        req.refresh_hz = 24.0;
+    }
+    return req;
+}
+
+MediaControlState App::mediaControlState() const {
+    MediaControlState st;
+    if (suspended_ || activeScreen() != ActiveScreen::Watch || watch_.failed()) {
+        return st;
+    }
+    st.active = true;
+    st.playing = !watch_.paused();
+    st.can_seek = watch_.canSeek() && watch_.lengthMs() > 0;
+    st.can_next = watch_.play().has_next_episode;
+    st.title = watch_.play().name;
+    if (st.title.empty() && detail_.has_value() && detail_->title.value == watch_.play().title) {
+        st.title = detail_->name;
+    }
+    return st;
+}
+
+void App::onMediaControl(MediaControlCmd cmd, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (suspended_ || activeScreen() != ActiveScreen::Watch || watch_.failed()) {
+        return;
+    }
+    updateTodayFromNowMs(now_ms);
+    last_touch_mono_ms_ = mono_ms;
+    switch (cmd) {
+    case MediaControlCmd::Play:
+        if (watch_.paused()) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Unpause;
+            act(std::move(a), now_ms, mono_ms);
+            PlayerOp pop;
+            pop.kind = PlayerOp::Kind::Play;
+            outbox_.player.push_back(pop);
+            syncWatchControlsTimers(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+        }
+        break;
+    case MediaControlCmd::Pause:
+        if (!watch_.paused()) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Pause;
+            act(std::move(a), now_ms, mono_ms);
+            PlayerOp pop;
+            pop.kind = PlayerOp::Kind::Pause;
+            outbox_.player.push_back(pop);
+            syncWatchControlsTimers(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+        }
+        break;
+    case MediaControlCmd::PlayPause:
+        onMediaControl(watch_.paused() ? MediaControlCmd::Play : MediaControlCmd::Pause, now_ms,
+                       mono_ms);
+        break;
+    case MediaControlCmd::Stop:
+        pressWatch(streams::remote::Word::Back, now_ms, mono_ms);
+        break;
+    case MediaControlCmd::SkipForward:
+        pressWatch(streams::remote::Word::PageRight, now_ms, mono_ms);
+        break;
+    case MediaControlCmd::SkipBack:
+        pressWatch(streams::remote::Word::PageLeft, now_ms, mono_ms);
+        break;
+    case MediaControlCmd::Next:
+        if (watch_.play().has_next_episode) {
+            const auto &ep = watch_.play().next_episode;
+            const std::string path = titlePathFromKey(watch_.play().title);
+            swap(std::string(contract::Address::watch) + path + "/" + std::to_string(ep.season) +
+                     "/" + std::to_string(ep.episode),
+                 now_ms, mono_ms);
+        }
+        break;
+    case MediaControlCmd::Previous:
+        if (watch_.canSeek()) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Seek;
+            a.to_ms = 0;
+            act(std::move(a), now_ms, mono_ms);
+            PlayerOp pop;
+            pop.kind = PlayerOp::Kind::Seek;
+            pop.to_ms = 0;
+            outbox_.player.push_back(pop);
+            syncWatchControlsTimers(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+        }
+        break;
+    }
 }
 
 void App::onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono_ms) {
@@ -1725,6 +1924,8 @@ void App::enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms) {
 // ------------------------------------------------------------------------------- Watch
 
 void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
+    watch_hdr_ = false;
+    watch_.settleSeek();
     if (session_scope_.has_value()) {
         ask("/v1/profiles/me/settings",
             [this](int status, const std::string &body) {
@@ -1847,7 +2048,23 @@ void App::closeProfileMenu() {
 
 // ------------------------------------------------------------------------------- Input Dispatch
 
+void App::setInputSource(streams::remote::InputSource source) {
+    if (input_source_ != source) {
+        input_source_ = source;
+        outbox_.needs_redraw = true;
+    }
+}
+
+void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms,
+                streams::remote::InputSource source) {
+    setInputSource(source);
+    press(word, now_ms, mono_ms);
+}
+
 void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    outbox_.back_unhandled = false;
+    outbox_.sound = SoundCue::None;
+
     // Activity throttle (`Host.kt:238-243`): only send Activity every 10s so focus moves stay
     // zero-allocation and do not step the core on every key press.
     if (core_open_ && mono_ms - last_touch_mono_ms_ >= kTouchEveryMs) {
@@ -1858,69 +2075,126 @@ void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mo
     }
 
     const ActiveScreen scr = activeScreen();
-    // Mirror Left/Right in RTL on every screen except Watch (`Television.kt:57`, `Watch.kt:452`).
+    const bool prev_menu = profile_menu_open_;
+    const bool had_redraw = outbox_.needs_redraw;
+    const std::size_t prev_http_count = outbox_.http.size();
+    outbox_.needs_redraw = false;
+
+    // Mirror Left/Right (and PageLeft/PageRight) in RTL on every screen except Watch
+    // (`Television.kt:57`, `Watch.kt:452`).
     const streams::remote::Word w =
         (rtl_ && scr != ActiveScreen::Watch) ? streams::remote::turn(word) : word;
 
-    if (profile_menu_open_ && (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
-                               scr == ActiveScreen::Search)) {
-        pressProfileMenu(w, now_ms, mono_ms);
-        return;
+    // Global Xbox Y shortcut: open Search from any signed-in page except Watch and keyboards
+    // (https://help.netflix.com/en/node/23889, Microsoft Gamepad & Remote interactions).
+    if (w == streams::remote::Word::Search) {
+        const bool keyboard_open =
+            (scr == ActiveScreen::DoorSignIn) || (scr == ActiveScreen::Search) ||
+            (scr == ActiveScreen::Settings && settings_.askingStepUp()) ||
+            (scr == ActiveScreen::ProfileGate);
+        if (inside_ && scr != ActiveScreen::Watch && scr != ActiveScreen::Waiting &&
+            scr != ActiveScreen::Lost && scr != ActiveScreen::Problem &&
+            scr != ActiveScreen::DoorLanding && !keyboard_open) {
+            if (profile_menu_open_) closeProfileMenu();
+            go(std::string(contract::Address::search), now_ms, mono_ms);
+        }
+    } else if (profile_menu_open_ && (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
+                                      scr == ActiveScreen::Search)) {
+        if (w == streams::remote::Word::TopBar) {
+            closeProfileMenu();
+        } else {
+            pressProfileMenu(w, now_ms, mono_ms);
+        }
+    } else {
+        switch (scr) {
+        case ActiveScreen::Lost:
+            pressLost(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Waiting:
+            if (w == streams::remote::Word::Back) {
+                if (!trail_.empty() || (route_.has_value() && route_->target == "title")) {
+                    back(now_ms, mono_ms);
+                } else {
+                    outbox_.back_unhandled = true;
+                }
+            }
+            break;
+        case ActiveScreen::DoorLanding:
+            pressDoorLanding(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::DoorSignIn:
+            pressDoorSignIn(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::ProfileGate:
+            pressProfileGate(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Browse:
+        case ActiveScreen::Empty:
+            pressBrowse(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Title:
+        case ActiveScreen::Episodes:
+            pressTitle(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Reminder:
+            pressReminder(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Search:
+            pressSearch(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Notifications:
+            pressNotifications(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Settings:
+            pressSettings(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Help:
+            pressHelp(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Watch:
+            pressWatch(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Problem:
+            pressProblem(w, now_ms, mono_ms);
+            break;
+        }
     }
 
-    switch (scr) {
-    case ActiveScreen::Lost:
-        pressLost(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Waiting:
-        if (w == streams::remote::Word::Back && route_.has_value() && route_->target == "title") {
-            back(now_ms, mono_ms);
+    const bool changed = outbox_.needs_redraw;
+    outbox_.needs_redraw = had_redraw || changed;
+
+    // Navigation sound cues: strictly silent inside Watch and when console UI sounds are muted.
+    const ActiveScreen after_scr = activeScreen();
+    if (!sound_enabled_ || scr == ActiveScreen::Watch) {
+        outbox_.sound = SoundCue::None;
+    } else if (!prev_menu && profile_menu_open_) {
+        outbox_.sound = SoundCue::Open;
+    } else if (prev_menu && !profile_menu_open_) {
+        outbox_.sound = SoundCue::Close;
+    } else if (w == streams::remote::Word::Back) {
+        if (!outbox_.back_unhandled && (after_scr != scr || changed)) {
+            outbox_.sound = SoundCue::Back;
         }
-        break;
-    case ActiveScreen::DoorLanding:
-        pressDoorLanding(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::DoorSignIn:
-        pressDoorSignIn(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::ProfileGate:
-        pressProfileGate(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Browse:
-    case ActiveScreen::Empty:
-        pressBrowse(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Title:
-    case ActiveScreen::Episodes:
-        pressTitle(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Reminder:
-        pressReminder(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Search:
-        pressSearch(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Notifications:
-        pressNotifications(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Settings:
-        pressSettings(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Help:
-        pressHelp(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Watch:
-        pressWatch(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Problem:
-        pressProblem(w, now_ms, mono_ms);
-        break;
+    } else if (w == streams::remote::Word::Ok) {
+        if (after_scr != scr || changed || outbox_.http.size() != prev_http_count) {
+            outbox_.sound = SoundCue::Choose;
+        }
+    } else if (after_scr != scr) {
+        outbox_.sound = SoundCue::Open;
+    } else if (changed) {
+        outbox_.sound = SoundCue::Move;
     }
 }
 
 void App::pressLost(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     if (word == streams::remote::Word::Ok) {
         retryCore(now_ms, mono_ms);
+    } else if (word == streams::remote::Word::Back) {
+        if (!trail_.empty()) {
+            back(now_ms, mono_ms);
+        } else {
+            outbox_.back_unhandled = true;
+        }
     }
 }
 
@@ -1943,7 +2217,12 @@ void App::pressDoorLanding(streams::remote::Word word, std::int64_t now_ms, std:
         }
         break;
     case streams::door::Did::Leaves:
+        outbox_.back_unhandled = true;
+        break;
     case streams::door::Did::Nothing:
+        if (word == streams::remote::Word::Back && landing_.page() == 0) {
+            outbox_.back_unhandled = true;
+        }
         break;
     }
 }
@@ -1994,6 +2273,9 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
     case streams::gate::Did::Went:
         if (inside_) {
             back(now_ms, mono_ms);
+        } else {
+            // Initial profile chooser at startup: leave B to the system rather than trapping.
+            outbox_.back_unhandled = true;
         }
         outbox_.needs_redraw = true;
         break;
@@ -2221,7 +2503,21 @@ void App::pressProfileMenu(streams::remote::Word word, std::int64_t now_ms, std:
 
 void App::pressBrowse(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     BrowsePageState *st = activeBrowseState();
-    if (!st) return;
+    if (!st) {
+        if (word == streams::remote::Word::Back) {
+            if (!trail_.empty()) back(now_ms, mono_ms);
+            else outbox_.back_unhandled = true;
+        }
+        return;
+    }
+
+    if (word == streams::remote::Word::Options) {
+        // Xbox Menu button: open the focused title's page (Play, My List, rating, More Info).
+        if (const auto *card = st->place.chosenCard()) {
+            go(titleAddressFromKey(card->key), now_ms, mono_ms);
+        }
+        return;
+    }
 
     if (word == streams::remote::Word::Ok) {
         using Chose = streams::place::Place::Chose;
@@ -2260,11 +2556,14 @@ void App::pressBrowse(streams::remote::Word word, std::int64_t now_ms, std::int6
     const int prev_row = st->place.row();
     const bool moved = st->place.press(word);
     if (!moved) {
-        // Back from the top of any non-Home browse page goes Home; on Home it stays open
-        // (`Browse.kt:308-315`).
-        if (word == streams::remote::Word::Back && st->current_screen != "home" &&
-            st->current_screen != "kids") {
-            go(std::string(contract::Address::home), now_ms, mono_ms);
+        // Unified B rule: at the top of any non-Home browse page, B goes Home; at the top of Home
+        // on its own tab, B is left unhandled for the Xbox shell to leave the app.
+        if (word == streams::remote::Word::Back) {
+            if (st->current_screen != "home" && st->current_screen != "kids") {
+                go(std::string(contract::Address::home), now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
         }
         return;
     }
@@ -2289,6 +2588,34 @@ void App::pressTitle(streams::remote::Word word, std::int64_t now_ms, std::int64
     TitlePageState *st = activeTitleState();
     if (!st) {
         if (word == streams::remote::Word::Back) back(now_ms, mono_ms);
+        return;
+    }
+
+    if (word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) {
+        // Xbox LT/RT: page episodes or More-Like-This rows by a screen step.
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        const int count = (st->title.page() == streams::title::Page::Episodes) ? 3 : 2;
+        bool moved_any = false;
+        for (int i = 0; i < count; ++i) {
+            if (st->title.press(step) == streams::title::Did::Moved) moved_any = true;
+            else break;
+        }
+        if (moved_any) {
+            if (st->title.page() == streams::title::Page::Episodes &&
+                st->title.episodes() && st->title.episodes()->asking() != st->fetched_season) {
+                fetchSeasonIfNeeded(*st, now_ms, mono_ms);
+            }
+            outbox_.needs_redraw = true;
+        }
+        return;
+    }
+
+    if (word == streams::remote::Word::Options &&
+        st->title.page() == streams::title::Page::More && st->title.posters()) {
+        if (const auto *card = st->title.posters()->open()) {
+            go(titleAddressFromKey(card->key), now_ms, mono_ms);
+        }
         return;
     }
 
@@ -2402,11 +2729,33 @@ void App::pressReminder(streams::remote::Word word, std::int64_t now_ms, std::in
         }
         break;
     case streams::remote::Word::Right:
+    default:
         break;
     }
 }
 
 void App::pressSearch(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (word == streams::remote::Word::Options &&
+        search_.zone() == streams::search::Zone::Results) {
+        const auto &results = search_.results();
+        const int at = search_.result();
+        if (at >= 0 && static_cast<std::size_t>(at) < results.size()) {
+            go(titleAddressFromKey(results[static_cast<std::size_t>(at)].key), now_ms, mono_ms);
+        }
+        return;
+    }
+    if ((word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) &&
+        search_.zone() == streams::search::Zone::Results) {
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        bool moved_any = false;
+        for (int i = 0; i < 2; ++i) {
+            if (search_.press(step, words_, rtl_) == streams::search::Did::Moved) moved_any = true;
+            else break;
+        }
+        if (moved_any) outbox_.needs_redraw = true;
+        return;
+    }
     const auto did = search_.press(word, words_, rtl_);
     switch (did) {
     case streams::search::Did::Moved:
@@ -2496,6 +2845,17 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
         }
         return;
     }
+    if (word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) {
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        bool moved_any = false;
+        for (int i = 0; i < 3; ++i) {
+            if (notifications_.press(step)) moved_any = true;
+            else break;
+        }
+        if (moved_any) outbox_.needs_redraw = true;
+        return;
+    }
     if (notifications_.press(word)) {
         if (!notifications_busy_ && notifications_.wantsMore() &&
             notifications_.feed().more && !notifications_.feed().cursor.empty()) {
@@ -2525,6 +2885,18 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
 
 void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     using SD = streams::settings::Settings::Did;
+    if ((word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) &&
+        !settings_.askingStepUp() && !settings_.confirming()) {
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        bool moved_any = false;
+        for (int i = 0; i < 4; ++i) {
+            if (settings_.press(step, words_) == SD::Moved) moved_any = true;
+            else break;
+        }
+        if (moved_any) outbox_.needs_redraw = true;
+        return;
+    }
     const auto did = settings_.press(word, words_);
     switch (did) {
     case SD::Moved:
@@ -2738,6 +3110,15 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
         retryCore(now_ms, mono_ms);
         break;
     case streams::help::Did::Nothing:
+        if (word == streams::remote::Word::Back) {
+            if (!trail_.empty()) {
+                back(now_ms, mono_ms);
+            } else if (inside_ && here_ != std::string(contract::Address::home)) {
+                go(std::string(contract::Address::home), now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
+        }
         break;
     }
 }
@@ -2850,9 +3231,24 @@ void App::pressProblem(streams::remote::Word word, std::int64_t now_ms, std::int
         outbox_.needs_redraw = true;
         break;
     case streams::help::Did::Leaves:
-        back(now_ms, mono_ms);
+        if (!trail_.empty()) {
+            back(now_ms, mono_ms);
+        } else if (inside_ && here_ != std::string(contract::Address::home)) {
+            go(std::string(contract::Address::home), now_ms, mono_ms);
+        } else {
+            outbox_.back_unhandled = true;
+        }
         break;
     default:
+        if (word == streams::remote::Word::Back) {
+            if (!trail_.empty()) {
+                back(now_ms, mono_ms);
+            } else if (inside_ && here_ != std::string(contract::Address::home)) {
+                go(std::string(contract::Address::home), now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
+        }
         break;
     }
 }
@@ -2869,6 +3265,7 @@ const streams::scene::Frame &App::render(std::int64_t /*now_ms*/, std::int64_t m
     ctx_.today = today_;
     ctx_.rtl = (scr == ActiveScreen::Watch) ? false : rtl_;
     ctx_.time_ms = mono_ms;
+    ctx_.show_controller_hints = (input_source_ == streams::remote::InputSource::Controller);
 
     switch (scr) {
     case ActiveScreen::Waiting:

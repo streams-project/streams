@@ -313,6 +313,11 @@ public:
     // pixels of its tiles -- so the second row down is the first the viewer cannot see at all.
     static constexpr int Reach = 2;
 
+    // Xbox LB/RB row page step (4 visible tiles across an open TV row: 1 open + 3 closed, matching
+    // `paint::Grid::ACROSS`) and LT/RT screen page step (2 rows per screen).
+    static constexpr int RowPage = 4;
+    static constexpr int ScreenPage = 2;
+
 private:
     // The page above the rows: the hero when there is one, the bar when there is not.
     // `Browse.kt:77`.
@@ -331,6 +336,12 @@ private:
     int row_ = 0;
     int tab_ = -1;
     int button_ = 0;
+
+    // Saved focus for `Word::TopBar` (View button) to toggle to the top bar and return cleanly.
+    bool has_saved_ = false;
+    Where saved_where_ = Where::Hero;
+    int saved_row_ = 0;
+    int saved_button_ = 0;
 
     RowMemory columns_;
 };

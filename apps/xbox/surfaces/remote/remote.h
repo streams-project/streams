@@ -23,17 +23,41 @@
 
 namespace streams::remote {
 
-// What a remote can say, in the order `Remote.kt:26` names them. A screen answers true when it
-// used the word, exactly as on a television.
-enum class Word : std::uint8_t { Up, Down, Left, Right, Ok, Back };
+// Which input device produced the most recent press: an Xbox media remote / keyboard (`Remote`)
+// or an Xbox controller (`Controller`). Used purely to decide whether the subtle `Y` icon hint
+// beside Search is shown; every screen stays fully usable with either device.
+enum class InputSource : std::uint8_t {
+    Remote = 0,
+    Controller,
+};
 
-// Left and right swapped, for a right to left page. The same swap as `Remote.kt:39`: it happens
-// once, here, so no screen counts in two directions. The player keeps its own left to right way.
+// What a remote or controller can say. The first six (`Up`..`Back`) match `Remote.kt:26` and are
+// the whole required grammar: every screen is reachable with nothing more than the D-pad, A and B.
+// The remaining seven (`Search`..`Options`) are optional Xbox shortcuts per Microsoft's Gamepad &
+// Remote guidance (https://learn.microsoft.com/en-us/windows/uwp/ui-input/gamepad-and-remote-interactions)
+// and Netflix on Xbox (https://help.netflix.com/en/node/23889).
+enum class Word : std::uint8_t {
+    Up,
+    Down,
+    Left,
+    Right,
+    Ok,
+    Back,
+    Search,    // Y: open Search from anywhere except Watch and keyboards
+    PageLeft,  // LB: page row left, or skip back in Watch (mirrored in RTL)
+    PageRight, // RB: page row right, or skip forward in Watch (mirrored in RTL)
+    PageUp,    // LT: page screen up
+    PageDown,  // RT: page screen down
+    TopBar,    // View: toggle focus to the top bar and back to where focus was
+    Options,   // Menu: open the options of the focused title
+};
+
+// Left and right swapped (including `PageLeft` and `PageRight`), for a right to left page. The
+// same swap as `Remote.kt:39`: it happens once, here, so no screen counts in two directions. The
+// player keeps its own left to right way.
 Word turn(Word word);
 
-// The buttons this surface knows by name. The four of the D-pad and A and B say words; the rest are
-// named so that a reading of the pad can say "nothing here" about them rather than drop them
-// silently.
+// The buttons this surface knows by name. `X`, `LeftThumb`, and `RightThumb` stay silent.
 enum class Button : std::uint8_t {
     DPadUp,
     DPadDown,
@@ -47,20 +71,28 @@ enum class Button : std::uint8_t {
     Menu,
     LeftShoulder,
     RightShoulder,
+    LeftTrigger,
+    RightTrigger,
     LeftThumb,
     RightThumb,
 };
 
-// The word a button says, or false when it says none. The whole mapping of the surface:
+// The word a button says, or false when it says none.
 //
 //     UP DOWN LEFT RIGHT   D-pad, and the left stick
 //     OK                   A          (Select on the Xbox remote control)
 //     BACK                 B          (Back on the Xbox remote control)
+//     SEARCH               Y          (Xbox controller shortcut)
+//     PAGE LEFT / RIGHT    LB / RB    (page row sideways / seek in player)
+//     PAGE UP / DOWN       LT / RT    (page screen up / down)
+//     TOP BAR              View       (controller & media remote)
+//     OPTIONS              Menu       (controller & media remote)
+//     (silent)             X, LeftThumb, RightThumb
 //
-// Verified against Microsoft's own mapping table for Xbox: the arrow keys map to the D-pad and the
-// left stick, Spacebar and Enter to A and to the remote's Select, Escape to B and to the remote's
-// Back, and the remote control carries no X, Y, stick, trigger or bumper at all.
-// https://learn.microsoft.com/en-us/windows/uwp/ui-input/gamepad-and-remote-interactions (2026-11-11)
+// Verified against Microsoft's mapping table and Netflix on Xbox:
+// https://learn.microsoft.com/en-us/windows/uwp/ui-input/gamepad-and-remote-interactions (2026-12-31)
+// https://learn.microsoft.com/en-us/windows/apps/design/devices/designing-for-tv (2026-12-31)
+// https://help.netflix.com/en/node/23889 (2026-12-31)
 bool wordOf(Button button, Word &word);
 
 // The bits of `XINPUT_GAMEPAD.wButtons`, which is the one button layout Microsoft writes down with
@@ -93,8 +125,7 @@ std::uint16_t bitOf(Button button);
 // a direction is held, and a direction can repeat in the same frame another button goes down.
 class Heard {
 public:
-    // Six is every word at once, which cannot happen, so nothing is ever dropped.
-    static constexpr int Room = 6;
+    static constexpr int Room = 13;
 
     void add(Word word);
     int count() const { return count_; }
@@ -117,6 +148,10 @@ class Repeat {
 public:
     static constexpr std::int64_t Hold = 500;
     static constexpr std::int64_t Gap = 120;
+    // After `AccelerateAfter` repeats in one unbroken hold, step at `FastGap` so crossing a long
+    // row feels crisp and unhurried at the start without bogging down mid-row.
+    static constexpr int AccelerateAfter = 4;
+    static constexpr std::int64_t FastGap = 65;
 
     // True when the word should be said now. `held` false means nothing is pushed, which disarms
     // the repeat; a different direction starts over, so rolling from right to down steps once.
@@ -125,6 +160,7 @@ public:
 private:
     bool on_ = false;
     Word word_ = Word::Up;
+    int repeats_ = 0;
     std::int64_t next_ms_ = 0;
 };
 
@@ -136,23 +172,48 @@ private:
 // https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput (ms.date
 // 2025-07-14, read 2026-11-12). `Rest` is lower than `Push` on purpose: a stick that has spoken
 // must fall back under `Rest` before it speaks again, so a hand resting at the edge of the dead
-// zone cannot shiver a row back and forth. `Rest` is a choice, not a measurement.
+// zone cannot shiver a row back and forth. `ReboundMs` guards against a released thumbstick's
+// return spring briefly overshooting past the middle into the opposite direction.
 class Stick {
 public:
     static constexpr int Push = 7849;
     static constexpr int Rest = 5000;
     static constexpr int Full = 32767;
+    static constexpr std::int64_t ReboundMs = 60;
 
     // The direction this reading pushes, or false for none. Positive y is up and positive x is
     // right, as the XINPUT_GAMEPAD reference states. The larger axis wins, so a diagonal says one
-    // word and never two.
-    bool pushed(int x, int y, Word &word);
+    // word and never two. Passing `mono_ms >= 0` enables the opposite-direction spring rebound
+    // guard when a flicked stick snaps back through the middle.
+    bool pushed(int x, int y, std::int64_t mono_ms, Word &word);
+    bool pushed(int x, int y, Word &word) { return pushed(x, y, -1, word); }
 
 private:
     // The direction a reading points, with no dead zone in it.
     bool holdsOn(int x, int y, Word &word) const;
+    static bool isOpposite(Word a, Word b);
 
     bool spoken_ = false;
+    Word last_word_ = Word::Up;
+    bool has_release_ = false;
+    Word released_word_ = Word::Up;
+    std::int64_t released_at_ms_ = 0;
+};
+
+// One analogue trigger (0..255 in `XINPUT_GAMEPAD.bLeftTrigger` / `bRightTrigger`).
+// `Push` is `XINPUT_GAMEPAD_TRIGGER_THRESHOLD` (30), verified from Microsoft's XINPUT_GAMEPAD
+// reference: https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_gamepad
+// Hysteresis (`Rest` = 15) keeps a resting finger on the trigger edge from firing twice.
+class Trigger {
+public:
+    static constexpr std::uint8_t Push = 30;
+    static constexpr std::uint8_t Rest = 15;
+
+    // True on the single press edge when the trigger crosses `Push` from rest.
+    bool pressed(std::uint8_t value);
+
+private:
+    bool held_ = false;
 };
 
 // One controller, read once a frame. It carries what the last frame held, so a press is a press and
@@ -163,16 +224,23 @@ public:
     // A right to left page swaps left and right once, here.
     void rightToLeft(bool on) { turned_ = on; }
 
-    // `buttons` is an XINPUT_GAMEPAD.wButtons reading, `x` and `y` the left stick's two axes, and
-    // `mono_ms` the monotonic time the core is stepped with. OK and BACK are press edges and never
-    // repeat: a held A must not open a title twice.
-    Heard frame(std::uint16_t buttons, int x, int y, std::int64_t mono_ms);
+    // `buttons` is an XINPUT_GAMEPAD.wButtons reading, `x` and `y` the left stick's two axes,
+    // `left_trigger` and `right_trigger` the two triggers (0..255), and `mono_ms` monotonic time.
+    // Non-directional buttons and triggers are press edges and never repeat.
+    Heard frame(std::uint16_t buttons, int x, int y, std::uint8_t left_trigger,
+                std::uint8_t right_trigger, std::int64_t mono_ms);
+
+    Heard frame(std::uint16_t buttons, int x, int y, std::int64_t mono_ms) {
+        return frame(buttons, x, y, 0, 0, mono_ms);
+    }
 
 private:
     std::uint16_t before_ = 0;
     bool turned_ = false;
     Stick stick_;
     Repeat repeat_;
+    Trigger left_trigger_;
+    Trigger right_trigger_;
 };
 
 } // namespace streams::remote

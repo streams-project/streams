@@ -6,9 +6,11 @@
 #ifndef STREAMS_XBOX_WINDOWS_PORTS_H
 #define STREAMS_XBOX_WINDOWS_PORTS_H
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,11 +21,17 @@
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <winrt/Windows.Graphics.Display.Core.h>
 #include <winrt/Windows.Media.Playback.h>
+#include <winrt/Windows.Media.Protection.h>
+#include <winrt/Windows.Media.h>
 #include <winrt/Windows.Security.Credentials.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.System.Display.h>
 #include <winrt/Windows.Web.Http.Filters.h>
 #include <winrt/Windows.Web.Http.h>
+
+#include "../app/protocol.h"
 
 namespace streams::xbox {
 
@@ -113,19 +121,26 @@ private:
 
 // Video playback backed by `Windows::Media::Playback::MediaPlayer` in frame-server mode
 // (`IsVideoFrameServerEnabled = true`, copying each frame into an `ID3D11Texture2D` surface so
-// `D2DPainter` can composite the player UI overlay on top).
+// `D2DPainter` can composite the player UI overlay on top), plus SystemMediaTransportControls:
+// https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/system-media-transport-controls
 class VideoPort {
 public:
     struct Callbacks {
         std::function<void(std::uint32_t generation)> on_first_frame;
         std::function<void(std::uint32_t generation)> on_ended;
         std::function<void(std::uint32_t generation, std::string error_class)> on_error;
+        std::function<void(streams::app::MediaControlCmd cmd)> on_media_control;
     };
 
     VideoPort() = default;
+    ~VideoPort() { shutdown(); }
+
+    VideoPort(const VideoPort &) = delete;
+    VideoPort &operator=(const VideoPort &) = delete;
 
     HRESULT initialize(ID3D11Device *d3d_device, std::uint32_t width = 1920,
                        std::uint32_t height = 1080);
+    void shutdown();
     void setCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
 
     void open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms = 0);
@@ -135,6 +150,7 @@ public:
     void setRate(double rate);
     void setVolume(double volume);
     void stop();
+    void syncMediaControls(const streams::app::MediaControlState &state);
 
     bool active() const { return active_; }
     std::uint32_t generation() const { return generation_; }
@@ -144,15 +160,60 @@ public:
 
 private:
     winrt::Windows::Media::Playback::MediaPlayer player_{nullptr};
+    winrt::Windows::Media::SystemMediaTransportControls smtc_{nullptr};
     Microsoft::WRL::ComPtr<ID3D11Texture2D> frame_texture_;
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface frame_surface_{nullptr};
     winrt::event_token frame_token_{};
+    winrt::event_token opened_token_{};
     winrt::event_token ended_token_{};
     winrt::event_token failed_token_{};
+    winrt::event_token smtc_token_{};
     Callbacks callbacks_;
+    streams::app::MediaControlState last_smtc_{};
     std::uint32_t generation_ = 0;
+    std::uint64_t pending_start_at_ms_ = 0;
     bool active_ = false;
     bool saw_first_frame_ = false;
+};
+
+// Console display & content-protection manners:
+//  * `DisplayRequest` keeps the screen awake strictly while playing (balanced 1:1 RequestActive /
+//    RequestRelease): https://learn.microsoft.com/en-us/uwp/api/windows.system.display.displayrequest
+//  * `HdmiDisplayInformation` switches HDR/refresh rate for active playback and restores the
+//    saved mode on exit/suspend:
+//    https://learn.microsoft.com/en-us/uwp/api/windows.graphics.display.core.hdmidisplayinformation
+//  * `HdcpSession` requests HDCP during active playback and releases it on exit/suspend:
+//    https://learn.microsoft.com/en-us/uwp/api/windows.media.protection.hdcpsession
+class DisplayController {
+public:
+    DisplayController() = default;
+    ~DisplayController() {
+        if (alive_) alive_->store(false);
+        releaseAll();
+    }
+
+    DisplayController(const DisplayController &) = delete;
+    DisplayController &operator=(const DisplayController &) = delete;
+
+    void setKeepAwake(bool keep_awake);
+    void applyMode(const streams::app::DisplayModeRequest &req);
+    void releaseAll();
+
+private:
+    winrt::fire_and_forget switchHdmiAsync(streams::app::DisplayModeRequest req);
+    winrt::fire_and_forget restoreHdmiAsync();
+    winrt::fire_and_forget setHdcpAsync(bool required);
+
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
+    winrt::Windows::System::Display::DisplayRequest display_request_{nullptr};
+    bool awake_held_ = false;
+
+    winrt::Windows::Graphics::Display::Core::HdmiDisplayMode saved_hdmi_mode_{nullptr};
+    bool hdmi_switched_ = false;
+    streams::app::DisplayModeRequest last_mode_{};
+
+    winrt::Windows::Media::Protection::HdcpSession hdcp_session_{nullptr};
+    bool hdcp_held_ = false;
 };
 
 } // namespace streams::xbox

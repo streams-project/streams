@@ -325,6 +325,8 @@ Did Keys::press(Word word) {
             return Did::Went;
         case Word::Ok:
             break;
+        default:
+            return Did::Nothing;
     }
     switch (at.press) {
         case Press::Letter:

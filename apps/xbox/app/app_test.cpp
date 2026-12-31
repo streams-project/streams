@@ -64,8 +64,10 @@ public:
     int open_count = 0;
     bool closed = false;
     std::vector<CoreActionMsg> actions;
+    std::vector<PlayerEvent> driver_events;
     std::vector<std::string> addresses;
     std::map<std::string, std::string> http_replies;
+    bool signed_out_on_activity = false;
 
     bool open(const CoreConfigMsg &cfg) override {
         open_called = !cfg.contract_date.empty() && !cfg.seed.empty();
@@ -87,6 +89,14 @@ public:
                 handleAction(ev.id, ev.action, out);
             } else if (ev.kind == CoreEventMsg::Kind::HttpDone) {
                 handleHttpDone(ev, out);
+            } else if (ev.kind == CoreEventMsg::Kind::Driver) {
+                driver_events.push_back(ev.driver_event);
+            } else if (ev.kind == CoreEventMsg::Kind::Activity && signed_out_on_activity) {
+                signed_out_on_activity = false;
+                if (!out.view.has_value()) out.view.emplace();
+                CoreRoute r;
+                r.target = "sign_in";
+                out.view->route = r;
             }
         }
         return out;
@@ -702,6 +712,354 @@ int main() {
         rtl_app.press(Word::Right, 1700000000000LL + rt, rt);
         ok(rtl_app.landing().at() == streams::door::Stop::SignIn,
            "RTL mirrors Right to logical Left on non-Watch screen");
+    }
+
+    // ------------------------------------------------------------------ Xbox shortcuts (Point 1)
+    // Every screen above was reached strictly with {Up, Down, Left, Right, Ok, Back}, proving
+    // every shortcut below is a pure second way.
+    {
+        // Back on Browse Home (app is currently on Browse after Search Back).
+        ok(app.activeScreen() == ActiveScreen::Browse, "shortcuts start on Browse");
+        // Move into row 1 (tv:20) and test View toggle to TopBar and back to exact row & col.
+        while (app.currentBrowsePlace() &&
+               (app.currentBrowsePlace()->where() != streams::place::Place::Where::Row ||
+                app.currentBrowsePlace()->row() < 1)) {
+            app.press(Word::Down, 1700000000000LL + t, t);
+        }
+        const int r0 = app.currentBrowsePlace()->row();
+        const int c0 = app.currentBrowsePlace()->column();
+        app.press(Word::TopBar, 1700000000000LL + t, t);
+        ok(app.currentBrowsePlace()->where() == streams::place::Place::Where::Top,
+           "View (Word::TopBar) jumps from Browse row to TopBar");
+        app.press(Word::TopBar, 1700000000000LL + t, t);
+        ok(app.currentBrowsePlace()->where() == streams::place::Place::Where::Row &&
+               app.currentBrowsePlace()->row() == r0 && app.currentBrowsePlace()->column() == c0,
+           "View again returns to the exact same Browse row and tile");
+
+        // Menu (Word::Options) on a focused tile opens that title's options page (Title).
+        app.press(Word::Options, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Title,
+           "Menu (Word::Options) on a focused tile opens Title page");
+
+        // Y (Word::Search) from Title opens Search; Y while on Search (keyboard open) stays put.
+        app.press(Word::Search, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Search, "Y (Word::Search) opens Search from Title");
+        app.press(Word::Search, 1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Search,
+           "Y does not re-trigger Search when Search keyboard is already open");
+        app.press(Word::Back, 1700000000000LL + t, t); // Search -> Title
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Title, "Back from Y-opened Search returns to Title");
+
+        // Open Watch from Title (line 0 = Play), verify Y is ignored in Watch, and LB/RB seek.
+        app.press(Word::Up, 1700000000000LL + t, t);   // ensure line 0 (Play)
+        app.press(Word::Ok, 1700000000000LL + t, t);   // Play
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "Play enters Watch for shortcut check");
+        PlayerEvent pos_ev;
+        pos_ev.kind = PlayerEvent::Kind::Position;
+        pos_ev.time_ms = 60000;
+        pos_ev.has_duration = true;
+        pos_ev.duration_ms = 600000;
+        app.onPlayerEvent(1, pos_ev, 1700000000000LL + t, t);
+        app.press(Word::Search, 1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "Y (Word::Search) is ignored inside Watch");
+
+        app.press(Word::PageRight, 1700000000000LL + t, t); // RB skips forward 10 s
+        ok(app.watch().displayedPositionMs() == 60000 + streams::watch::SeekMs,
+           "RB (Word::PageRight) skips forward by SeekMs in Watch");
+        app.press(Word::PageLeft, 1700000000000LL + t, t); // LB skips back 10 s
+        ok(app.watch().displayedPositionMs() == 60000,
+           "LB (Word::PageLeft) skips back by SeekMs in Watch");
+        app.press(Word::Back, 1700000000000LL + t, t); // Watch -> Title
+        pumpHttp(app, routes, t);
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        pumpHttp(app, routes, t);
+    }
+
+    // ------------------------------------------------------------------ Unified B rule (Point 2)
+    // Closes what is open, then goes back, then to the top bar, and at the top of Home on its own
+    // tab leaves B unhandled (`outbox().back_unhandled == true`) so the console leaves the app.
+    // Never a trap, never two steps for one press.
+    {
+        // On Browse row 1: B steps to Hero (1 step, handled).
+        ok(app.activeScreen() == ActiveScreen::Browse &&
+               app.currentBrowsePlace()->where() == streams::place::Place::Where::Row,
+           "B test starts on Browse row");
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.outbox().back_unhandled &&
+               app.currentBrowsePlace()->where() == streams::place::Place::Where::Hero,
+           "B from Browse row steps once to Hero (handled)");
+        // B from Hero steps to TopBar (1 step, handled).
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.outbox().back_unhandled &&
+               app.currentBrowsePlace()->where() == streams::place::Place::Where::Top,
+           "B from Hero steps once to TopBar (handled)");
+        // Wander to Who, open ProfileMenu -> B closes ProfileMenu (1 step, handled).
+        app.press(Word::Left, 1700000000000LL + t, t); // Tab 0 -> Search
+        app.press(Word::Left, 1700000000000LL + t, t); // Search -> Who
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        ok(app.profileMenuOpen(), "ProfileMenu opened for B overlay check");
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.profileMenuOpen() && !app.outbox().back_unhandled &&
+               app.currentBrowsePlace()->tab() == streams::place::Feed::WHO_TAB,
+           "B closes ProfileMenu in one step without moving bar focus");
+        // B while focused on Who returns focus to Home's own tab first (1 step, handled).
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.outbox().back_unhandled && app.currentBrowsePlace()->tab() == 0,
+           "B from wandered TopBar focus returns to Home tab (1 step, handled)");
+        // B at the top of Home on its own tab leaves B to the system!
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(app.outbox().back_unhandled && app.activeScreen() == ActiveScreen::Browse,
+           "B at the top of Home leaves back_unhandled=true for the system");
+
+        // DoorLanding page 0 also leaves B to the system (never traps).
+        auto b_door = std::make_unique<FakeBridge>();
+        b_door->respond_to_start = true;
+        App door_app(std::move(b_door));
+        std::int64_t dt = 1000;
+        door_app.start(cfg, 1700000000000LL + dt, dt);
+        pumpHttp(door_app, routes, dt);
+        ok(door_app.activeScreen() == ActiveScreen::DoorLanding, "door app at DoorLanding");
+        door_app.press(Word::Back, 1700000000000LL + dt, dt);
+        ok(door_app.outbox().back_unhandled,
+           "B on DoorLanding page 0 leaves back_unhandled=true for the system");
+    }
+
+    // -------------------------------------------------------- Console lifecycle (Point 3)
+    // Leaving to Xbox Home, coming back, and Quick Resume:
+    //  * Watch flushes position + pauses on suspend;
+    //  * Short resume keeps page & focus with no redundant fetch;
+    //  * Long Quick Resume refreshes stale rows while keeping exact page & tile focus;
+    //  * Signed-out session on resume goes cleanly to SignIn / DoorLanding.
+    {
+        // 3a. Move to row 1 col 0 (`tv:20`), open Title -> Play -> report position -> suspend.
+        while (app.currentBrowsePlace() &&
+               (app.currentBrowsePlace()->where() != streams::place::Place::Where::Row ||
+                app.currentBrowsePlace()->row() < 1)) {
+            app.press(Word::Down, 1700000000000LL + t, t);
+        }
+        app.press(Word::Ok, 1700000000000LL + t, t); // Title (already focused on Play)
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Watch
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "lifecycle test enters Watch");
+        PlayerEvent pe;
+        pe.kind = PlayerEvent::Kind::Position;
+        pe.time_ms = 95000;
+        pe.has_duration = true;
+        pe.duration_ms = 600000;
+        app.onPlayerEvent(1, pe, 1700000000000LL + t, t);
+
+        const std::size_t actions_before_susp = fb->actions.size();
+        const std::size_t drivers_before_susp = fb->driver_events.size();
+        app.clearOutbox();
+        app.onSuspend(1700000000000LL + t, t);
+        bool saw_pause_action = false;
+        for (std::size_t i = actions_before_susp; i < fb->actions.size(); ++i) {
+            if (fb->actions[i].kind == CoreActionMsg::Kind::Pause) saw_pause_action = true;
+        }
+        bool saw_pos_flush = false;
+        for (std::size_t i = drivers_before_susp; i < fb->driver_events.size(); ++i) {
+            if (fb->driver_events[i].kind == PlayerEvent::Kind::Position &&
+                fb->driver_events[i].time_ms == 95000) {
+                saw_pos_flush = true;
+            }
+        }
+        bool saw_player_pause = false;
+        for (const auto &pop : app.outbox().player) {
+            if (pop.kind == PlayerOp::Kind::Pause) saw_player_pause = true;
+        }
+        ok(saw_pos_flush && saw_pause_action && saw_player_pause,
+           "onSuspend in Watch flushes position (95000 ms) and pauses both core and video player");
+
+        // Resume Watch after 20 s -> stays in Watch.
+        t += 20000;
+        app.onResume(1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "short resume stays on Watch");
+
+        // Return to Browse row 1 col 0 (`tv:20`).
+        app.press(Word::Back, 1700000000000LL + t, t); // Watch -> Title
+        pumpHttp(app, routes, t);
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Browse &&
+               app.currentBrowsePlace()->row() == 1 && app.currentBrowsePlace()->column() == 0,
+           "back on Browse row 1 col 0 before Quick Resume check");
+
+        // 3b. Short suspend (10 s < TTL) on Browse -> resumes on same row/col with no refetch.
+        app.onSuspend(1700000000000LL + t, t);
+        app.clearOutbox();
+        t += 10000;
+        app.onResume(1700000000000LL + t, t);
+        ok(app.outbox().http.empty() && app.currentBrowsePlace()->row() == 1 &&
+               app.currentBrowsePlace()->column() == 0,
+           "short resume keeps same Browse focus with no redundant HTTP refresh");
+
+        // 3c. Long Quick Resume (10 min > TTL) -> refreshes rows while preserving exact row & col!
+        app.onSuspend(1700000000000LL + t, t);
+        app.clearOutbox();
+        t += 10 * 60 * 1000;
+        app.onResume(1700000000000LL + t, t);
+        bool asked_refresh = !app.outbox().http.empty();
+        pumpHttp(app, routes, t);
+        ok(asked_refresh && app.activeScreen() == ActiveScreen::Browse &&
+               app.currentBrowsePlace()->row() == 1 && app.currentBrowsePlace()->column() == 0,
+           "Quick Resume after stale interval refreshes rows and keeps exact focus");
+
+        // -------------------------------------------------------- Media manners (Point 4)
+        // Before Watch: screen sleep allowed, HDMI/HDCP inactive, SMTC inactive.
+        ok(!app.keepScreenAwake() && !app.desiredDisplayMode().active &&
+               !app.mediaControlState().active,
+           "Browse keeps screen awake off, HDMI/HDCP off, and SMTC inactive");
+
+        // Enter Watch on tv:20.
+        app.press(Word::Ok, 1700000000000LL + t, t); // Title
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Watch
+        pumpHttp(app, routes, t);
+        PlayerEvent pe2;
+        pe2.kind = PlayerEvent::Kind::Position;
+        pe2.time_ms = 50000;
+        pe2.has_duration = true;
+        pe2.duration_ms = 600000;
+        pe2.has_video_width = true;
+        pe2.video_width = 3840;
+        app.onPlayerEvent(1, pe2, 1700000000000LL + t, t);
+        ok(app.keepScreenAwake() && app.desiredDisplayMode().active &&
+               app.desiredDisplayMode().hdr && app.desiredDisplayMode().hdcp_required &&
+               app.mediaControlState().active && app.mediaControlState().playing &&
+               app.mediaControlState().can_seek,
+           "playing Watch activates DisplayRequest, HDMI HDR/HDCP mode, and playing SMTC");
+
+        // SMTC Pause -> pauses playback and releases DisplayRequest (keepScreenAwake == false),
+        // while keeping HDMI/HDCP active until Watch exits or suspends.
+        app.onMediaControl(MediaControlCmd::Pause, 1700000000000LL + t, t);
+        ok(app.watch().paused() && !app.keepScreenAwake() && !app.mediaControlState().playing &&
+               app.desiredDisplayMode().active,
+           "SMTC Pause pauses playback and releases screen wake lock");
+
+        // SMTC Play -> resumes playback and re-acquires DisplayRequest.
+        app.onMediaControl(MediaControlCmd::Play, 1700000000000LL + t, t);
+        ok(!app.watch().paused() && app.keepScreenAwake() && app.mediaControlState().playing,
+           "SMTC Play unpauses playback and restores screen wake lock");
+
+        // SMTC SkipForward / SkipBack -> seeks by SeekMs.
+        app.onMediaControl(MediaControlCmd::SkipForward, 1700000000000LL + t, t);
+        ok(app.watch().displayedPositionMs() == 50000 + streams::watch::SeekMs,
+           "SMTC SkipForward skips forward by SeekMs");
+        app.onMediaControl(MediaControlCmd::SkipBack, 1700000000000LL + t, t);
+        ok(app.watch().displayedPositionMs() == 50000, "SMTC SkipBack skips back by SeekMs");
+
+        // Suspend during Watch -> releases DisplayRequest, HDMI mode, HDCP, and SMTC immediately!
+        app.onSuspend(1700000000000LL + t, t);
+        ok(!app.keepScreenAwake() && !app.desiredDisplayMode().active &&
+               !app.desiredDisplayMode().hdcp_required && !app.mediaControlState().active,
+           "onSuspend releases screen wake lock, restores HDMI mode, drops HDCP, and disables SMTC");
+        t += 5000;
+        app.onResume(1700000000000LL + t, t);
+
+        // SMTC Stop -> exits Watch and restores HDMI/HDCP/awake/SMTC to inactive!
+        app.onMediaControl(MediaControlCmd::Stop, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Title && !app.keepScreenAwake() &&
+               !app.desiredDisplayMode().active && !app.mediaControlState().active,
+           "SMTC Stop leaves Watch and restores display mode, HDCP, wake lock, and SMTC");
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        pumpHttp(app, routes, t);
+
+        // -------------------------------------------------------- Navigation sounds (Point 5)
+        // Browse move -> Move; ProfileMenu open/close -> Open/Close; OK on tile -> Choose;
+        // Back -> Back; inside Watch -> strictly None; sound disabled -> strictly None.
+        app.press(Word::Right, 1700000000000LL + t, t);
+        ok(app.outbox().sound == SoundCue::Move, "Browse focus move emits SoundCue::Move");
+        app.press(Word::Left, 1700000000000LL + t, t); // back to col 0 (tv:20)
+        app.press(Word::Ok, 1700000000000LL + t, t);   // Title
+        ok(app.outbox().sound == SoundCue::Choose, "OK on Browse tile emits SoundCue::Choose");
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Watch
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Pause inside Watch
+        ok(app.outbox().sound == SoundCue::None, "press inside Watch emits no UI sound");
+        app.press(Word::PageRight, 1700000000000LL + t, t);
+        ok(app.outbox().sound == SoundCue::None, "seek inside Watch emits no UI sound");
+        app.press(Word::Back, 1700000000000LL + t, t); // Watch -> Title
+        ok(app.outbox().sound == SoundCue::None, "Back inside Watch emits no UI sound");
+        pumpHttp(app, routes, t);
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        ok(app.outbox().sound == SoundCue::Back, "Back from Title emits SoundCue::Back");
+        pumpHttp(app, routes, t);
+
+        // Open/Close ProfileMenu emit Open and Close cues.
+        app.press(Word::TopBar, 1700000000000LL + t, t); // Jump to TopBar
+        app.press(Word::Left, 1700000000000LL + t, t);   // Search
+        app.press(Word::Left, 1700000000000LL + t, t);   // Who
+        app.press(Word::Ok, 1700000000000LL + t, t);     // Open ProfileMenu
+        ok(app.profileMenuOpen() && app.outbox().sound == SoundCue::Open,
+           "opening ProfileMenu emits SoundCue::Open");
+        app.press(Word::Back, 1700000000000LL + t, t);   // Close ProfileMenu
+        ok(!app.profileMenuOpen() && app.outbox().sound == SoundCue::Close,
+           "closing ProfileMenu emits SoundCue::Close");
+        app.press(Word::TopBar, 1700000000000LL + t, t); // Return to Row 1
+
+        // Muted console sounds suppress every cue.
+        app.setSoundEnabled(false);
+        app.press(Word::Right, 1700000000000LL + t, t);
+        ok(app.outbox().sound == SoundCue::None, "disabled sound suppresses Move cue");
+        app.setSoundEnabled(true);
+
+        // Same-frame focus move (Point 6): pressing Left updates the rendered focused tile index
+        // in the very next render() call with zero frame lag.
+        const auto &before_f = app.render(1700000000000LL + t, t);
+        int focused_before = -1;
+        for (const auto &c : before_f.commands()) {
+            if (c.focused && c.role == streams::scene::Role::Tile) {
+                focused_before = c.index;
+                break;
+            }
+        }
+        app.press(Word::Left, 1700000000000LL + t, t);
+        const auto &after_f = app.render(1700000000000LL + t, t);
+        int focused_after = -1;
+        for (const auto &c : after_f.commands()) {
+            if (c.focused && c.role == streams::scene::Role::Tile) {
+                focused_after = c.index;
+                break;
+            }
+        }
+        ok(focused_before >= 0 && focused_after >= 0 && focused_after != focused_before,
+           "focus moves in the exact same frame as the press (zero frame lag)");
+
+        // Controller Y hint toggle (Point 7): hidden by default / on remote input, shown beside
+        // Search only while last press came from a controller, hidden again on remote press.
+        auto hasYHint = [](const streams::scene::Frame &fr) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && c.role == streams::scene::Role::Badge &&
+                    c.index == streams::place::Feed::SEARCH_TAB && fr.view(c.span) == "Y") {
+                    return true;
+                }
+            }
+            return false;
+        };
+        ok(!app.controllerHintsVisible() && !hasYHint(app.render(1700000000000LL + t, t)),
+           "Y controller hint is hidden by default before controller input");
+        app.press(Word::Right, 1700000000000LL + t, t, streams::remote::InputSource::Controller);
+        ok(app.controllerHintsVisible() && hasYHint(app.render(1700000000000LL + t, t)),
+           "controller press shows icon-only Y hint beside Search");
+        app.press(Word::Left, 1700000000000LL + t, t, streams::remote::InputSource::Remote);
+        ok(!app.controllerHintsVisible() && !hasYHint(app.render(1700000000000LL + t, t)),
+           "remote press hides Y hint again");
+
+        // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
+        app.onSuspend(1700000000000LL + t, t);
+        app.clearOutbox();
+        t += 15 * 60 * 1000;
+        fb->signed_out_on_activity = true;
+        app.onResume(1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::DoorSignIn,
+           "Quick Resume with signed-out session routes cleanly to Sign In");
     }
 
     if (g_failures > 0) {

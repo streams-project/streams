@@ -15,6 +15,7 @@
 #include "Contract.hpp"
 #include "../surfaces/remote/gate.h"
 #include "../surfaces/remote/watch.h"
+#include "sound.h"
 
 namespace streams::app {
 
@@ -136,7 +137,9 @@ struct Outbox {
     std::vector<TimerOp> timers;
     std::vector<PlayerOp> player;
     bool exit_requested = false;
+    bool back_unhandled = false;
     bool needs_redraw = false;
+    SoundCue sound = SoundCue::None;
 
     void clear() {
         http.clear();
@@ -145,7 +148,9 @@ struct Outbox {
         timers.clear();
         player.clear();
         exit_requested = false;
+        back_unhandled = false;
         needs_redraw = false;
+        sound = SoundCue::None;
     }
 
     void reserveTypical() {
@@ -158,6 +163,51 @@ struct Outbox {
 };
 
 // ------------------------------------------------------------------------------- Host Input Events
+
+// System Media Transport Controls commands from the Xbox media remote or console Guide:
+// https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/system-media-transport-controls
+enum class MediaControlCmd : std::uint8_t {
+    Play,
+    Pause,
+    PlayPause,
+    Stop,
+    SkipForward,
+    SkipBack,
+    Next,
+    Previous,
+};
+
+// Desired HDMI display & HDCP content-protection state driven purely by active playback.
+// Restored (`active = false`) on Watch exit and console suspend:
+// https://learn.microsoft.com/en-us/uwp/api/windows.graphics.display.core.hdmidisplayinformation
+// https://learn.microsoft.com/en-us/uwp/api/windows.media.protection.hdcpsession
+struct DisplayModeRequest {
+    bool active = false;
+    bool hdr = false;
+    double refresh_hz = 0.0; // 0.0 = keep console default; e.g. 24.0 / 50.0 / 60.0
+    bool hdcp_required = false;
+
+    bool operator==(const DisplayModeRequest &o) const {
+        return active == o.active && hdr == o.hdr && refresh_hz == o.refresh_hz &&
+               hdcp_required == o.hdcp_required;
+    }
+    bool operator!=(const DisplayModeRequest &o) const { return !(*this == o); }
+};
+
+// Playback metadata & transport status mirrored to SystemMediaTransportControls.
+struct MediaControlState {
+    bool active = false;
+    bool playing = false;
+    bool can_seek = false;
+    bool can_next = false;
+    std::string title;
+
+    bool operator==(const MediaControlState &o) const {
+        return active == o.active && playing == o.playing && can_seek == o.can_seek &&
+               can_next == o.can_next && title == o.title;
+    }
+    bool operator!=(const MediaControlState &o) const { return !(*this == o); }
+};
 
 struct PlayerEvent {
     enum class Kind : std::uint8_t { FirstFrame, Position, Stalled, Ended, Tracks, Error };

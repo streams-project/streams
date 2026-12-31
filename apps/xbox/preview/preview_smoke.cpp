@@ -74,6 +74,28 @@ int main(int argc, char **argv) {
     assert(streams::preview::composeSheet(png_path, png_path, sheet_path, "Smoke Sheet"));
     assert(checkPngDimensions(sheet_path, 1916, 616));
     std::cout << "  composed 1916x616 comparison sheet ok: " << sheet_path << "\n";
+
+    // Also render TopBar controller Y-hint on vs off (remote) proof pictures.
+    auto renderHintProof = [&](bool controller_on, const std::string &path) {
+        Context hctx = ctx;
+        hctx.show_controller_hints = controller_on;
+        Frame hf;
+        hf.fillRect(CanvasRect, 0.0f, paint::Ink::BACK, Role::Background);
+        drawTopBar(hf, feed, 0, hctx);
+        hf.text({130.0f, 200.0f, 1400.0f, 54.0f},
+                controller_on ? "Controller Input Active" : "Media Remote Input Active", 44.0f,
+                Weight::Bold, kWhite, 1, Align::Start, VAlign::Center, false, false, Role::Heading);
+        hf.text({130.0f, 268.0f, 1400.0f, 40.0f},
+                controller_on ? "Y button hint appears beside Search (icon only)"
+                              : "No controller hint shown on remote input",
+                30.0f, Weight::Normal, paint::Ink::MUTED, 1, Align::Start, VAlign::Center, false,
+                false, Role::Body);
+        assert(streams::preview::renderPng(hf, path));
+        assert(checkPngDimensions(path, 1920, 1080));
+    };
+    renderHintProof(true, out_dir + "/y-hint-controller.png");
+    renderHintProof(false, out_dir + "/y-hint-remote.png");
+    std::cout << "  rendered Y-hint controller/remote proof PNGs ok\n";
     std::cout << "preview_smoke passed\n";
     return 0;
 }

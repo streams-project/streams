@@ -29,6 +29,9 @@ void drawProgressBar(Frame &frame, Rect card_rect, int percent, bool wide_card) 
 }
 
 void drawRankNumeral(Frame &frame, float x, float y, int rank) {
+    // Owner decision (2026-12-31): the big Top 10 row numerals are ALWAYS drawn in ASCII 0-9
+    // ("1".."10") with `rtl = false` (so "10" always reads 1 then 0) in every language including
+    // Arabic, while the row itself still runs right-to-left.
     if (rank <= 0) return;
     Rect r{x, y, static_cast<float>(paint::Top10::RANK_WIDE),
            static_cast<float>(paint::Top10::RANK_HIGH)};
