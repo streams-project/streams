@@ -891,6 +891,7 @@ pub fn Watch() -> impl IntoView {
     });
 
     stage.on_load(move |element| {
+        player::preload();
         player::attach(&element, shared);
         let style = caption_style.get_untracked();
         player::caption_style(

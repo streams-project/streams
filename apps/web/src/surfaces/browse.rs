@@ -2096,6 +2096,11 @@ pub fn Browse() -> impl IntoView {
             .screen
             .with(|screen| screen.as_ref().is_some_and(|screen| !nothing_found(screen)))
     });
+    Effect::new(move |_| {
+        if !searching.get() && has_rows.get() {
+            crate::ports::player::preload_after_paint();
+        }
+    });
     let games = RwSignal::new(None::<Result<Screen, ()>>);
     let games_nonce = RwSignal::new(0_u64);
     let on_games = Memo::new(move |_| shared.route.with(|r| games_screen_open(r.as_ref())));

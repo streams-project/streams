@@ -576,6 +576,7 @@ fn DetailsDialog(
     let shared = expect_context::<Shared>();
     let panel = NodeRef::<Article>::new();
     focus::trap_modal_contained(panel);
+    crate::ports::player::preload();
     let current_title = Memo::new(move |_| shown.with(|d| d.as_ref().map(|d| d.title)));
     Effect::new(move |prev: Option<Option<TitleKey>>| {
         let now = current_title.get();
