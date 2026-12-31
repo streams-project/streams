@@ -1654,6 +1654,91 @@ final class MacTests: XCTestCase {
         )
     }
 
+    func testMacLoudnessReturnsToWhereTheSliderLastRested() {
+        var sound = MacLoudness()
+        sound.slide(to: 60)
+        sound.rest()
+        for level in [40, 12, 1, 0] { sound.slide(to: level) }
+        sound.rest()
+        XCTAssertEqual(sound.level, 0)
+        sound.flip()
+        XCTAssertEqual(sound.level, 60)
+        sound.flip()
+        XCTAssertEqual(sound.level, 0)
+        sound.flip()
+        XCTAssertEqual(sound.level, 60)
+    }
+
+    @MainActor
+    func testMacWatchUnmuteAfterSlidingToZeroIsHeard() throws {
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        shell.seen.language = "en"
+        shell.seen.rtl = false
+        shell.seen.lengthMs = 120_000
+        shell.seen.positionMs = 10_000
+        shell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 101)
+            $0.state = .playing
+        }
+        shell.seen.route = RouteTarget(target: .watch, title: TitleKey(kind: .movie, id: 101))
+
+        let size = CGSize(width: 1200, height: 700)
+        let hosting = NSHostingView(rootView: MacWatchView(shell: shell, seen: shell.seen).frame(width: size.width, height: size.height))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hosting
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        hosting.layoutSubtreeIfNeeded()
+
+        func volumeLevels() -> [UInt32] {
+            shell.fakePlayer.commands.compactMap {
+                if case .volume(let v) = $0.op { return v.percent }
+                return nil
+            }
+        }
+
+        // Opening a film must tell the shared player the volume shown.
+        XCTAssertEqual(volumeLevels().last, 100, "opening a film must send initial volume to player")
+
+        // Pull the real NSSlider down to zero, then click the speaker button directly beside it.
+        func findSlider(in view: NSView) -> NSSlider? {
+            if let slider = view as? NSSlider { return slider }
+            for sub in view.subviews {
+                if let found = findSlider(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let slider = try XCTUnwrap(findSlider(in: hosting), "volume NSSlider must exist at 1200pt width")
+        slider.doubleValue = 0
+        _ = slider.sendAction(slider.action, to: slider.target)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(volumeLevels().last, 0, "sliding to zero must silence the player")
+
+        let sliderInWindow = slider.convert(slider.bounds, to: nil)
+        let spot = NSPoint(x: sliderInWindow.minX - 24, y: sliderInWindow.midY)
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: kind, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            window.sendEvent(event)
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertGreaterThan(volumeLevels().last ?? 0, 0, "Unmute after pulling volume to zero must restore audible volume")
+        XCTAssertEqual(volumeLevels().last, 100)
+        XCTAssertEqual(slider.doubleValue, slider.maxValue, accuracy: 0.01)
+    }
+
     @MainActor
     func testRowAndPageLoadMoreThresholdsAndDeduplication() async throws {
         // Two-window prefetch rule for vertical page scroll.

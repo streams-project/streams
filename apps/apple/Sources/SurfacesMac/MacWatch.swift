@@ -74,6 +74,27 @@ func activeMacWatchOffer(play: PlayView?, positionMs: Int64) -> MacWatchOffer? {
     return nil
 }
 
+/// How loud the film is, and the level it comes back to after silence.
+///
+/// A slider pulled to zero passes every level on its way, so what it passes is not kept: only
+/// where it rests above zero is.
+struct MacLoudness: Equatable {
+    private(set) var level = 100
+    private var kept = 100
+
+    /// The level under a moving drag or key press.
+    mutating func slide(to next: Int) { level = min(100, max(0, next)) }
+
+    /// The drag or adjustment has settled.
+    mutating func rest() { if level > 0 { kept = level } }
+
+    /// The speaker: silence, or the last level that could be heard.
+    mutating func flip() {
+        rest()
+        level = level > 0 ? 0 : kept
+    }
+}
+
 struct MacWatchView: SwiftUI.View {
     @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
@@ -85,8 +106,7 @@ struct MacWatchView: SwiftUI.View {
     @State private var showTracks = false
     @State private var showSpeed = false
     @State private var showReport = false
-    @State private var volume = 100
-    @State private var muted = false
+    @State private var sound = MacLoudness()
     @State private var dragging = false
     @State private var scrubMs: Double = 0
     @State private var scrubberHovered = false
@@ -291,6 +311,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .ignoresSafeArea()
+        // One player serves every film and keeps its own level, so it is told the one shown here.
+        .onAppear { applyVolume() }
         #if canImport(AppKit) && !canImport(UIKit)
         .onAppear {
             installKeyMonitor()
@@ -445,21 +467,23 @@ struct MacWatchView: SwiftUI.View {
         shell.act(.setRate(ActionSetRate(percent: playbackRates[nextIdx])))
     }
 
+    private func applyVolume() {
+        shell.player.command(DriverCommand.with {
+            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(sound.level) }
+        })
+    }
+
     private func toggleMute() {
         wake()
-        muted.toggle()
-        shell.player.command(DriverCommand.with {
-            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(muted ? 0 : volume) }
-        })
+        sound.flip()
+        applyVolume()
     }
 
     private func stepVolume(_ delta: Int) {
         wake()
-        volume = min(max(volume + delta, 0), 100)
-        muted = volume == 0
-        shell.player.command(DriverCommand.with {
-            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(muted ? 0 : volume) }
-        })
+        sound.slide(to: sound.level + delta)
+        sound.rest()
+        applyVolume()
     }
 
     private func toggleFullScreen() {
@@ -840,27 +864,31 @@ struct MacWatchView: SwiftUI.View {
 
                         HStack(spacing: 6) {
                             cinemaIconButton(
-                                muted || volume == 0 ? "icon_muted" : "icon_speaker",
+                                sound.level == 0 ? "icon_muted" : "icon_speaker",
                                 size: 22,
                                 id: "watch.mute",
-                                label: macFallbackWord(seen, "player.unmute", "Mute")
+                                label: macFallbackWord(
+                                    seen,
+                                    sound.level == 0 ? "player.unmute" : "player.audio",
+                                    sound.level == 0 ? "Unmute" : "Audio"
+                                )
                             ) {
                                 toggleMute()
                             }
                             if !compact {
                                 Slider(
                                     value: Binding(
-                                        get: { muted ? 0 : Double(volume) },
+                                        get: { Double(sound.level) },
                                         set: { next in
                                             wake()
-                                            volume = Int(next)
-                                            muted = volume == 0
-                                            shell.player.command(DriverCommand.with {
-                                                $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(volume) }
-                                            })
+                                            sound.slide(to: Int(next.rounded()))
+                                            applyVolume()
                                         }
                                     ),
-                                    in: 0...100
+                                    in: 0...100,
+                                    onEditingChanged: { editing in
+                                        if !editing { sound.rest() }
+                                    }
                                 )
                                 .frame(width: 72)
                                 .tint(.white)
