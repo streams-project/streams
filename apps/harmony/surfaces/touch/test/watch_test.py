@@ -183,6 +183,19 @@ def suite_choices() -> None:
        "ICON_CHECK" in row and "ACCENT" not in row)
 
 
+def suite_cards() -> None:
+    print("== an episode card over the player says how long it runs and can keep it")
+    code = no_comments((TOUCH / "Watch.ets").read_text(encoding="utf-8"))
+    card = code[code.index("episodeCard(detail: TitleDetail") : code.index("trackPickerSheet() {")]
+    ok("the card says how long the episode runs", "'title.length.minutes'), 'm', ep.runtime_min" in card)
+    ok("the arrow is drawn only where the title may be kept", "if (this.keeps) {" in card and "DownloadArrow({" in card)
+    ok("the arrow is outside what the card says and does, so it is a control of its own",
+       card.find("DownloadArrow({") > card.find(".accessibilityGroup(true)") > 0)
+    ok("what is already kept opens its sheet over the player", "DownloadSheet({" in code)
+    ok("opening the episodes asks whether they may be kept",
+       "this.readKeeping();" in code[code.index("private openEpisodes()") : code.index("private closeEpisodes(")])
+
+
 def suite_places() -> None:
     print("== the numeral of a Top 10 row")
     code = no_comments((TOUCH / "Tiles.ets").read_text(encoding="utf-8"))
@@ -278,7 +291,7 @@ def suite_runtime() -> None:
     )
 
     request_methods = []
-    for name in ("readEpisodes", "syncSidecarCues"):
+    for name in ("readEpisodes", "syncSidecarCues", "readKeeping"):
         method = re.search(rf"^  private {name}\([^\n]*\): void \{{.*?^  \}}", watch_src, flags=re.M | re.S)
         assert method is not None, name
         source = method.group().replace("private ", "").replace("): void", ")")
@@ -415,6 +428,7 @@ const pending = [];
 function good(status) { return status >= 200 && status <= 299; }
 function readSeason(body) { return body; }
 function readSubtitleBody(body) { return body; }
+function readDownloadOffer(body) { return body; }
 const requests = Object.assign(new Requests(), {
   seen: { play: { active_subtitle_file: 'a' } }, detail: { title: 'tv:42' },
   shell: { ask: (path, reply) => pending.push({ path, reply }) },
@@ -443,6 +457,21 @@ pending[3].reply(200, { episodes: [{ number: 1 }] });
 check('a late season response cannot replace the selected season', pending[4].path === '/v1/titles/tv/42/seasons/2'
   && requests.season === 2 && requests.episodes[0].number === 4 && !requests.seasonLoading);
 
+requests.shell.downloads = {};
+requests.seen.downloads = { items: [] };
+pending.length = 0;
+requests.readKeeping();
+pending[0].reply(200, { total_bytes: 9 });
+check('the player asks whether this series may be kept, and keeps it only on a yes',
+  pending[0].path === '/v1/titles/tv/42/download' && requests.keeps === true);
+requests.readKeeping();
+pending[1].reply(200, {});
+check('an offer with no size offers no arrow', requests.keeps === false);
+requests.keeps = true;
+requests.shell.downloads = undefined;
+requests.readKeeping();
+check('an app with nowhere to keep a file asks nothing and offers none', pending.length === 2 && requests.keeps === false);
+
 console.log(JSON.stringify(results));
 """
     )
@@ -458,6 +487,7 @@ console.log(JSON.stringify(results));
 def main() -> int:
     suite_wiring()
     suite_choices()
+    suite_cards()
     suite_places()
     suite_sides()
     suite_runtime()

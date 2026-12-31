@@ -9,12 +9,12 @@
 //
 import { accessibility } from '@kit.AccessibilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
-import { Cue, Episode, PlayView, SeasonSummary, SubtitleLanguage, TimeWindow, TitleDetail, Track } from '../../contract/contract';
+import { Cue, DownloadView, Episode, PlayView, SeasonSummary, SubtitleLanguage, TimeWindow, TitleDetail, Track } from '../../contract/contract';
 import {
   nextSubtitleFileAction, pauseAction, playAction, seekAction, selectAudioAction,
   selectTextAction, setRateAction, stopAction, unpauseAction,
 } from '../../contract/effects';
-import { good, readSeason, readSubtitleBody, readTitle } from '../../contract/read';
+import { good, readDownloadOffer, readSeason, readSubtitleBody, readTitle } from '../../contract/read';
 import { Seen, Shell } from '../../ports/Ports';
 import {
   ICON_BACK, ICON_BACK_10, ICON_CHECK, ICON_EPISODES, ICON_FORWARD_10, ICON_LOCKED, ICON_NEXT, ICON_PAUSE,
@@ -23,6 +23,7 @@ import {
 import { REPORT_HEADING, reportOffered } from './ReportRules';
 import { ReportSheet } from './ReportSheet';
 import { watchEpisodeAddress, wide } from './Pick';
+import { DownloadArrow, DownloadSheet } from './Downloads';
 import { Art } from './Pictures';
 import { fill, lead, number, word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
@@ -310,6 +311,9 @@ export struct Watch {
   @Local showTracks: boolean = false;
   @Local showSpeed: boolean = false;
   @Local showEpisodes: boolean = false;
+  /** The server says whether this series' episodes may be kept here. */
+  @Local keeps: boolean = false;
+  @Local downloadSheetItem: DownloadView | null = null;
   @Local showReport: boolean = false;
   @Local detail: TitleDetail | null = null;
   @Local season: number = 0;
@@ -343,6 +347,10 @@ export struct Watch {
       }
       if (!this.showEpisodes) {
         return false;
+      }
+      if (this.downloadSheetItem !== null) {
+        this.downloadSheetItem = null;
+        return true;
       }
       this.closeEpisodes(true);
       return true;
@@ -443,11 +451,13 @@ export struct Watch {
     }
     this.clearHide();
     this.readEpisodes(episode.season);
+    this.readKeeping();
   }
 
   private closeEpisodes(resume: boolean): void {
     this.seasonRequest += 1;
     this.showEpisodes = false;
+    this.downloadSheetItem = null;
     if (resume && this.resumeAfterEpisodes) {
       this.shell.act(unpauseAction());
     }
@@ -474,6 +484,19 @@ export struct Watch {
       this.episodes = found?.episodes ?? [];
       this.seasonRefused = found === null;
       this.seasonLoading = false;
+    });
+  }
+
+  private readKeeping(): void {
+    this.keeps = false;
+    const detail = this.detail;
+    if (detail === null || this.shell.downloads === undefined || this.seen.downloads === null) {
+      return;
+    }
+    const path = '/v1/titles/' + detail.title.replace(':', '/') + '/download';
+    this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
+      const offer = good(status) ? readDownloadOffer(body) : null;
+      this.keeps = offer !== null && offer.total_bytes !== undefined;
     });
   }
 
@@ -737,6 +760,21 @@ export struct Watch {
 
       if (this.showEpisodes && this.detail !== null) {
         this.episodesPanel(this.detail!)
+        if (this.downloadSheetItem !== null) {
+          DownloadSheet({
+            shell: this.shell,
+            seen: this.seen,
+            item: this.downloadSheetItem,
+            play: () => {
+              if (this.downloadSheetItem !== null) {
+                this.shell.openDownload(this.downloadSheetItem.key, () => {});
+              }
+            },
+            close: () => {
+              this.downloadSheetItem = null;
+            },
+          })
+        }
       }
 
       if (this.showReport && !this.locked) {
@@ -1321,48 +1359,71 @@ export struct Watch {
 
   @Builder
   episodeCard(detail: TitleDetail, ep: Episode) {
-    Column({ space: WATCH_EPISODE_CONTENT_GAP }) {
-      Stack() {
-        Art({ url: wide(ep.images, this.getUIContext().vp2px(WATCH_EPISODE_CARD_WIDE)), wide: WATCH_EPISODE_CARD_WIDE, high: WATCH_EPISODE_CARD_HIGH, pictures: this.shell.pictures })
-          .accessibilityLevel(SKIP_ALL)
-        if (!this.isCurrentEpisode(ep)) {
-          Image(ICON_PLAY).width(WATCH_ACTION_ICON).height(WATCH_ACTION_ICON).fillColor(INK).accessibilityLevel(SKIP_ALL)
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Column({ space: WATCH_EPISODE_CONTENT_GAP }) {
+        Stack() {
+          Art({ url: wide(ep.images, this.getUIContext().vp2px(WATCH_EPISODE_CARD_WIDE)), wide: WATCH_EPISODE_CARD_WIDE, high: WATCH_EPISODE_CARD_HIGH, pictures: this.shell.pictures })
+            .accessibilityLevel(SKIP_ALL)
+          if (!this.isCurrentEpisode(ep)) {
+            Image(ICON_PLAY).width(WATCH_ACTION_ICON).height(WATCH_ACTION_ICON).fillColor(INK).accessibilityLevel(SKIP_ALL)
+          }
+        }
+        .width(WATCH_EPISODE_CARD_WIDE)
+        .height(WATCH_EPISODE_CARD_HIGH)
+        .borderRadius(CORNER_CARD)
+        .border({ width: this.isCurrentEpisode(ep) ? 2 : 0, color: INK })
+        .clip(true)
+        Text(number(ep.number) + '. ' + ep.name)
+          .textAlign(lead(this.seen, number(ep.number) + '. ' + ep.name))
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(WATCH_OPTION_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          // Room for the arrow, which lies over the card as a control of its own.
+          .padding({ end: LengthMetrics.vp(this.keeps ? BAR_BOX : 0) })
+        if (ep.runtime_min !== undefined && ep.runtime_min > 0) {
+          Text(fill(word(this.seen, 'title.length.minutes'), 'm', ep.runtime_min))
+            .fontFamily(brandFont(this.seen))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontColor(MUTED)
+        }
+        if ((ep.overview ?? '').length > 0) {
+          Text(ep.overview ?? '')
+            .textAlign(lead(this.seen, ep.overview ?? ''))
+            .fontFamily(brandFont(this.seen))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontColor(MUTED)
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
       .width(WATCH_EPISODE_CARD_WIDE)
-      .height(WATCH_EPISODE_CARD_HIGH)
-      .borderRadius(CORNER_CARD)
-      .border({ width: this.isCurrentEpisode(ep) ? 2 : 0, color: INK })
-      .clip(true)
-      Text(number(ep.number) + '. ' + ep.name)
-        .textAlign(lead(this.seen, number(ep.number) + '. ' + ep.name))
-        .fontFamily(brandFont(this.seen, 700))
-        .fontSize(WATCH_OPTION_TYPE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      if ((ep.overview ?? '').length > 0) {
-        Text(ep.overview ?? '')
-          .textAlign(lead(this.seen, ep.overview ?? ''))
-          .fontFamily(brandFont(this.seen))
-          .fontSize(WATCH_CLOCK_TYPE)
-          .fontColor(MUTED)
-          .maxLines(3)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .alignItems(HorizontalAlign.Start)
+      .onClick(() => {
+        const here = this.isCurrentEpisode(ep);
+        this.closeEpisodes(here);
+        if (!here) {
+          this.shell.swap(watchEpisodeAddress(detail.title, this.season, ep.number));
+        }
+      })
+      .accessibilityGroup(true)
+      .accessibilitySelected(this.isCurrentEpisode(ep))
+      if (this.keeps) {
+        DownloadArrow({
+          shell: this.shell,
+          seen: this.seen,
+          data: detail,
+          season: this.season,
+          episode: ep,
+          openSheet: (item: DownloadView) => {
+            this.downloadSheetItem = item;
+          },
+        })
+          .margin({ top: WATCH_EPISODE_CARD_HIGH + WATCH_EPISODE_CONTENT_GAP })
       }
     }
-    .width(WATCH_EPISODE_CARD_WIDE)
-    .alignItems(HorizontalAlign.Start)
-    .onClick(() => {
-      const here = this.isCurrentEpisode(ep);
-      this.closeEpisodes(here);
-      if (!here) {
-        this.shell.swap(watchEpisodeAddress(detail.title, this.season, ep.number));
-      }
-    })
-    .accessibilityGroup(true)
-    .accessibilitySelected(this.isCurrentEpisode(ep))
   }
 
   @Builder
