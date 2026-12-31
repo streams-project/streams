@@ -78,8 +78,13 @@ export function cardOf(detail: TitleDetail, episode?: Episode, widthPx: number =
   return card;
 }
 
-export function episodeMark(episode: EpisodeRef): string {
-  return 'S' + number(episode.season) + ':E' + number(episode.episode);
+export function episodeMark(seen: Seen, episode: EpisodeRef): string {
+  const season = fill(word(seen, 'title.season.number'), 'n', episode.season);
+  const ep = fill(word(seen, 'title.episode'), 'n', episode.episode);
+  if (season.length > 0 && ep.length > 0) {
+    return season + ' · ' + ep;
+  }
+  return season.length > 0 ? season : ep;
 }
 
 /** A size as the phone's own settings count it: decimal MB/GB, tenths only in GB under 10. */
@@ -259,6 +264,7 @@ export struct DownloadSheet {
         .width('100%')
         .height('100%')
         .backgroundColor(argb(BLACK, 0.65))
+        .accessibilityLevel(SKIP_ALL)
         .onClick(() => this.close())
 
       Column() {
@@ -336,7 +342,8 @@ export struct DownloadSheet {
       return this.item.card.name;
     }
     const epName = this.item.card.episode_name ?? '';
-    return epName.length > 0 ? episodeMark(ep) + ' ' + epName : episodeMark(ep);
+    const mark = episodeMark(this.seen, ep);
+    return epName.length > 0 ? mark + ' ' + epName : mark;
   }
 
   private act(op: DownloadOp): void {
@@ -532,9 +539,17 @@ export struct DownloadsScreen {
   @Local failedToOpen: boolean = false;
 
   aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      this.handleBack();
+      return true;
+    }, 'downloads');
     if (this.startEditing && savedItems(this.seen).length > 0) {
       this.editing = true;
     }
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'downloads');
   }
 
   @Monitor('seen')
@@ -1106,7 +1121,7 @@ export struct DownloadsScreen {
       return fill(word(this.seen, 'title.episodes.count'), 'n', held.length);
     }
     if (this.isSeriesGroup(held) && ep !== undefined) {
-      return episodeMark(ep);
+      return episodeMark(this.seen, ep);
     }
     const parts: string[] = [];
     if (ep !== undefined) {
@@ -1210,7 +1225,7 @@ export struct DownloadButton {
     const ep = this.which();
     if (held === null) {
       return ep !== undefined
-        ? fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(ep))
+        ? fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(this.seen, ep))
         : word(this.seen, 'player.download');
     }
     if (held.state === 'done') {
@@ -1246,7 +1261,7 @@ export struct DownloadArrow {
       }
     })
     .accessibilityGroup(true)
-    .accessibilityText(fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(this.which())))
+    .accessibilityText(fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(this.seen, this.which())))
     .accessibilityDescription(this.held() !== null ? stateWords(this.seen, this.held()!) : '')
   }
 
@@ -1283,7 +1298,15 @@ export struct LocalWatch {
   @Require @Param path: string;
   @Param topInset: number = 0;
 
+  aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      this.shell.closeLocalPlayback();
+      return true;
+    }, 'local-watch');
+  }
+
   aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'local-watch');
     this.shell.player.command(localCloseCommand());
   }
 

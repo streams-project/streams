@@ -8,7 +8,7 @@ import { downloadsWifiOnlyAction, signOutAction } from '../../contract/effects';
 import { encodeConfirm, good, readAccount, readDeviceList } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { StorageBar } from './Downloads';
-import { READ_ANYWAY } from './Heard';
+import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
   ICON_CAST, ICON_DOWNLOAD, ICON_PERSON, ICON_QUESTION,
 } from './Icons';
@@ -95,10 +95,32 @@ export struct SettingsScreen {
 
   aboutToAppear(): void {
     this.stack = [this.initialPage];
+    this.shell.holdBack?.(() => this.handleSystemBack(), 'settings');
     this.loadInitial();
     if (this.initialPage === SETTINGS_PAGE_DEVICES && canManageAccount(this.seen)) {
       this.loadDevices();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'settings');
+  }
+
+  private handleSystemBack(): boolean {
+    if (this.confirm !== CONFIRM_NONE) {
+      this.confirm = CONFIRM_NONE;
+      this.pendingDevice = null;
+      return true;
+    }
+    if (this.stepUp !== STEP_NONE) {
+      this.cancelStepUp();
+      return true;
+    }
+    if (this.stack.length > 1 || this.initialPage !== SETTINGS_PAGE_APP) {
+      this.popPage();
+      return true;
+    }
+    return false;
   }
 
   private currentPage(): number {
@@ -369,6 +391,7 @@ export struct SettingsScreen {
       .width('100%')
       .height('100%')
       .padding({ top: LengthMetrics.vp(this.topInset) })
+      .accessibilityLevel(this.confirm === CONFIRM_NONE ? 'auto' : SKIP_ALL)
 
       if (this.confirm !== CONFIRM_NONE) {
         this.confirmOverlay()
@@ -656,7 +679,7 @@ export struct SettingsScreen {
             .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(warn ? argb(JOIN, 0.85) : SECOND_INK)
+            .fontColor(warn ? JOIN : SECOND_INK)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
@@ -803,6 +826,7 @@ export struct SettingsScreen {
         .width('100%')
         .height('100%')
         .backgroundColor(argb(BLACK, 0.78))
+        .accessibilityLevel(SKIP_ALL)
         .onClick(() => {
           this.confirm = CONFIRM_NONE;
           this.pendingDevice = null;

@@ -271,6 +271,8 @@ export class Seen {
   words: Record<string, string> = {};
   /** Built-in words carried inside the app for offline cold-start before the server answers. */
   offlineWords: Record<string, string> = {};
+  /** Language key matching [offlineWords] for cold-start plural/digit rules before [language] arrives. */
+  offlineLanguage: string = '';
   /** The language those words are in. */
   language: string = '';
   /** True when that language runs right to left: the interface mirrors, the player never does. */
@@ -337,6 +339,7 @@ export class Seen {
     made.active = this.active;
     made.words = this.words;
     made.offlineWords = this.offlineWords;
+    made.offlineLanguage = this.offlineLanguage;
     made.language = this.language;
     made.rtl = this.rtl;
     made.detail = this.detail;
@@ -433,10 +436,11 @@ export interface Shell {
   /** Open a verified local download for playback, calling `onError` if unavailable or expired. */
   openDownload(key: string, onError: () => void): void;
   /**
-   * Hands the system's own Back to the page in view, which says whether it used it. A page that
-   * opens others over itself takes it as it appears and gives null as it leaves.
+   * Hands the system's own Back to the page in view, which says whether it used it. A page or
+   * overlay that mounts over another scopes its handler with [owner] so disappearing does not
+   * clear another layer's handler.
    */
-  readonly holdBack?: (used: (() => boolean) | null) => void;
+  readonly holdBack?: (used: (() => boolean) | null, owner?: string) => void;
   /** Close local offline playback. */
   closeLocalPlayback(): void;
   /** Report a local playback failure and close local playback. */

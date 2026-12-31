@@ -123,6 +123,16 @@ function trimmedEnd(address: string): string {
   return address.substring(0, end);
 }
 
+interface BackHandlerEntry {
+  owner: string;
+  fn: () => boolean;
+}
+
+interface OfflineBook {
+  lang: string;
+  words: Record<string, string>;
+}
+
 export class Host implements Shell {
   readonly seen: Seen = new Seen();
   private readonly watchers: ((seen: Seen) => void)[] = [];
@@ -156,10 +166,13 @@ export class Host implements Shell {
   // Carried for the screens in the same way.
   readonly sharing: Sharing;
   readonly downloads?: Downloads;
-  /** The page in view, asked first when the system's Back is used. */
-  private backUsed: (() => boolean) | null = null;
-  readonly holdBack = (used: (() => boolean) | null): void => {
-    this.backUsed = used;
+  /** Scoped Back stack from oldest presenter to newest overlay. */
+  private backStack: BackHandlerEntry[] = [];
+  readonly holdBack = (used: (() => boolean) | null, owner: string = 'default'): void => {
+    this.backStack = this.backStack.filter((entry: BackHandlerEntry) => entry.owner !== owner);
+    if (used !== null) {
+      this.backStack.push({ owner, fn: used });
+    }
   };
   private readonly offlineWordsByLanguage: Record<string, Record<string, string>>;
   private readonly machine: Machine;
@@ -202,7 +215,11 @@ export class Host implements Shell {
     this.seen.appVersion = bundleVersion.length > 0 ? bundleVersion : version;
     this.seen.softwareVersion = this.machine.softwareVersion !== undefined ? this.machine.softwareVersion() : '';
     this.seen.deviceModel = this.machine.deviceModel !== undefined ? this.machine.deviceModel() : '';
-    this.seen.offlineWords = this.pickOfflineWords(this.machine.language() ?? DEFAULT_LANGUAGE);
+    const cold = this.pickOfflineEntry(this.machine.language() ?? DEFAULT_LANGUAGE);
+    this.seen.offlineLanguage = cold.lang;
+    this.seen.offlineWords = cold.words;
+    this.seen.rtl = cold.words['language.dir'] === 'rtl'
+      || cold.lang === 'ar' || cold.lang === 'fa' || cold.lang === 'he' || cold.lang === 'iw';
     this.network.watch((online: boolean) => {
       this.seen.offline = !online;
       this.changed();
@@ -347,8 +364,10 @@ export class Host implements Shell {
 
   /** Used by the native page Back action. A root page leaves Back to the system. */
   systemBack(): boolean {
-    if (this.backUsed !== null && this.backUsed()) {
-      return true;
+    for (let i = this.backStack.length - 1; i >= 0; i--) {
+      if (this.backStack[i].fn()) {
+        return true;
+      }
     }
     if (this.seen.route?.target === 'watch') {
       this.act(stopAction());
@@ -522,17 +541,17 @@ export class Host implements Shell {
     }, LOCAL_PLAYBACK_CHECK_MS);
   }
 
-  private pickOfflineWords(language: string): Record<string, string> {
+  private pickOfflineEntry(language: string): OfflineBook {
     const exact = this.offlineWordsByLanguage[language];
     if (exact !== undefined) {
-      return exact;
+      return { lang: language, words: exact };
     }
     const base = language.split('-')[0];
     const short = this.offlineWordsByLanguage[base];
     if (short !== undefined) {
-      return short;
+      return { lang: base, words: short };
     }
-    return this.offlineWordsByLanguage[DEFAULT_LANGUAGE] ?? {};
+    return { lang: DEFAULT_LANGUAGE, words: this.offlineWordsByLanguage[DEFAULT_LANGUAGE] ?? {} };
   }
 
   /**
@@ -678,7 +697,9 @@ export class Host implements Shell {
           words[key] = read.texts[key].replace('{brand}', brand);
         }
         this.seen.words = words;
-        this.seen.offlineWords = this.pickOfflineWords(read.lang);
+        const cold = this.pickOfflineEntry(read.lang);
+        this.seen.offlineLanguage = cold.lang;
+        this.seen.offlineWords = cold.words;
         this.seen.language = read.lang;
         this.seen.rtl = read.dir === 'rtl';
         this.changed();

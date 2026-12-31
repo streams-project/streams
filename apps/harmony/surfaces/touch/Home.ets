@@ -113,7 +113,24 @@ export struct Home {
 
   aboutToAppear(): void {
     this.store = new DetailStore(this.shell);
+    this.shell.holdBack?.(() => this.handleBack(), 'home');
     this.build_page();
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'home');
+  }
+
+  private handleBack(): boolean {
+    if (this.categories) {
+      this.categories = false;
+      return true;
+    }
+    if (this.gridOf !== null) {
+      this.gridOf = null;
+      return true;
+    }
+    return false;
   }
 
   @Monitor('seen')
@@ -188,6 +205,7 @@ export struct Home {
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
+      Stack({ alignContent: Alignment.Top }) {
       // The billboard's colour behind the top of the page, held to the shared Android/iPhone
       // ambient wash: horizontal (start, end) + vertical fade to pure black + scroll fade-out.
       if (!this.onMine() && !this.onPopular() && this.washGone < 1) {
@@ -434,6 +452,10 @@ export struct Home {
         pictures: this.pictures,
         bottomInset: this.bottomInset,
       })
+      }
+      .width('100%')
+      .height('100%')
+      .accessibilityLevel(this.categories || this.gridOf !== null ? SKIP_ALL : 'auto')
 
       if (this.categories) {
         this.genreList()

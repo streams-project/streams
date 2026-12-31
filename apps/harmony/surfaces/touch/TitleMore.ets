@@ -5,7 +5,7 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { TitleDetail } from '../../contract/contract';
 import { Seen } from '../../ports/Ports';
 import { AgeTicket } from './AgeTicket';
-import { SKIP_ALL } from './Heard';
+import { SKIP_ALL, SKIP_ONE } from './Heard';
 import { isSeriesKey } from './Pick';
 import { argb, brandFont, CORNER_BUTTON, INK, MUTED, round, SHEET_FILL } from './Theme';
 import {
@@ -81,6 +81,7 @@ export struct TitleMore {
     .height('100%')
     .backgroundColor(SHEET_FILL)
     .onClick(() => {})
+    .accessibilityLevel(SKIP_ONE)
   }
 
   @Builder

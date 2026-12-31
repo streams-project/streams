@@ -81,6 +81,10 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== Settings About metadata and Arabic storage legend order"
     node apps/harmony/surfaces/touch/test/settings_test.mjs
+
+    echo
+    echo "== review-words High and Medium Harmony rules"
+    node apps/harmony/surfaces/touch/test/review_words_test.mjs
 fi
 
 echo

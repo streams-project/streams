@@ -22,9 +22,12 @@ export class Speaking {
 
   /** Both, from the words a run has read. The root screen calls this once per change. */
   static read(seen: Seen): void {
+    const lang = seen.language.length > 0 ? seen.language : (seen.offlineLanguage ?? '');
     const digits = seen.words['language.digits'] ?? seen.offlineWords['language.digits'];
-    Speaking.digits = digits === undefined || digits.length === 0 ? 'latn' : digits;
-    Speaking.code = seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
+    Speaking.digits = digits === undefined || digits.length === 0
+      ? (lang === 'ar' ? 'arab' : (lang === 'fa' ? 'arabext' : 'latn'))
+      : digits;
+    Speaking.code = lang.length === 0 || lang === 'en' ? 'en-GB' : lang;
   }
 }
 
@@ -91,7 +94,8 @@ export function number(value: number | string): string {
 }
 
 function dayLanguage(seen: Seen): string {
-  return seen.language.length === 0 || seen.language === 'en' ? 'en-GB' : seen.language;
+  const lang = seen.language.length > 0 ? seen.language : (seen.offlineLanguage ?? '');
+  return lang.length === 0 || lang === 'en' ? 'en-GB' : lang;
 }
 
 /** A day the server sent as `2027-01-14`, as the interface's language writes it: 14 January. */
@@ -205,8 +209,9 @@ export function pluralOf(n: number, lang: string): string {
 export function counted(seen: Seen, base: string, n: number): string {
   const forms: string[] = [pluralOf(n, Speaking.code), 'other', 'many', 'one'];
   for (const form of forms) {
-    const found = seen.words[base + '.' + form];
-    if (found !== undefined) {
+    const key = base + '.' + form;
+    const found = seen.words[key] ?? seen.offlineWords[key];
+    if (found !== undefined && found.length > 0) {
       return fill(found, 'n', n);
     }
   }
