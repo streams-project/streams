@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,15 +14,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import contract.v1.Tile
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -88,4 +95,67 @@ class RankTest {
         }
         compose.onAllNodesWithContentDescription("\u2068\u0661\u0660\u2069").assertCountEquals(1)
     }
+
+    @Test
+    fun `every place is whole, stands at its tile's side and is drawn by its edge alone`() {
+        var rank by mutableStateOf(1)
+        var way by mutableStateOf(LayoutDirection.Ltr)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides way) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    RankNumeral(rank, Modifier.align(AbsoluteAlignment.TopLeft).absolutePadding(left = 20.dp, top = 20.dp).size(78.dp, 103.dp))
+                }
+            }
+        }
+        val dot = 2
+        for (each in 1..10) {
+            compose.runOnIdle { rank = each; way = LayoutDirection.Ltr }
+            val ltrBmp = page()
+            compose.runOnIdle { rank = each; way = LayoutDirection.Rtl }
+            val rtlBmp = page()
+            fun line(bmp: Bitmap, x: Int, y: Int) = android.graphics.Color.red(bmp.getPixel(x, y)) > 70
+            for ((rtl, on) in listOf(false to ltrBmp, true to rtlBmp)) {
+                val across = (0 until on.width).filter { x -> (0 until 300).any { y -> line(on, x, y) } }
+                val down = (0 until 300).filter { y -> (0 until on.width).any { x -> line(on, x, y) } }
+                val said = "$each, ${if (rtl) "right to left" else "left to right"}"
+                assertTrue("$said is cut at its start: ${across.first()}", across.first() >= 20 * dot)
+                assertTrue("$said is cut at its end: ${across.last()}", across.last() < 98 * dot)
+                assertEquals("$said stands at its tile", if (rtl) 20 * dot else 98 * dot, if (rtl) across.first() else across.last() + 1, 3)
+                assertEquals("$said is as high as its box", 103 * dot, down.last() + 1 - down.first(), 5)
+                if (each == 4) {
+                    val y = down.first() + (down.last() - down.first()) / 8
+                    assertEquals("lines crossed near the top of the 4", 2, (1 until on.width).count { x -> line(on, x, y) && !line(on, x - 1, y) })
+                }
+            }
+            // Same drawing shifted horizontally, never mirrored ("10" still reads 1 then 0).
+            val ltrAcross = (0 until ltrBmp.width).filter { x -> (0 until 300).any { y -> line(ltrBmp, x, y) } }
+            val rtlAcross = (0 until rtlBmp.width).filter { x -> (0 until 300).any { y -> line(rtlBmp, x, y) } }
+            val down = (0 until 300).filter { y -> (0 until ltrBmp.width).any { x -> line(ltrBmp, x, y) } }
+            val shift = ltrAcross.first() - rtlAcross.first()
+            var sameShifted = 0
+            var sameMirrored = 0
+            var total = 0
+            for (y in down.first()..down.last() step 4) {
+                for (x in rtlAcross.first()..rtlAcross.last()) {
+                    val shiftedX = x + shift
+                    val mirroredX = ltrAcross.last() - (x - rtlAcross.first())
+                    if (shiftedX in 0 until ltrBmp.width && mirroredX in 0 until ltrBmp.width) {
+                        val rtlPx = line(rtlBmp, x, y)
+                        total++
+                        if (rtlPx == line(ltrBmp, shiftedX, y)) sameShifted++
+                        if (rtlPx == line(ltrBmp, mirroredX, y)) sameMirrored++
+                    }
+                }
+            }
+            assertTrue("$each must keep its unmirrored shape right to left ($sameShifted/$total)",
+                sameShifted * 10 >= total * 9)
+            if (each != 8) {
+                assertTrue("$each must not mirror right to left (shifted=$sameShifted, mirrored=$sameMirrored)",
+                    sameShifted > sameMirrored)
+            }
+        }
+    }
+
+    private fun assertEquals(said: String, wanted: Int, found: Int, within: Int) =
+        assertTrue("$said: wanted $wanted, found $found", kotlin.math.abs(wanted - found) <= within)
 }
