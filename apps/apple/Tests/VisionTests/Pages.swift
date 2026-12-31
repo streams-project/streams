@@ -54,6 +54,16 @@ final class PagesTests: XCTestCase {
 
     // MARK: - Profiles
 
+    func testFiveProfilesFitIncludingTheAddButton() {
+        for page in [Page(760, 620), Page(windowLeast.width, windowLeast.height)] {
+            let size = ProfileTile.size(for: page)
+            let tile = AddProfileTile(word: "Add Profile", page: page, size: size) {}
+            let width = ImageRenderer(content: tile).cgImage?.width ?? 0
+            XCTAssertGreaterThanOrEqual(CGFloat(width), Reach.target)
+            XCTAssertLessThanOrEqual(CGFloat(width * 5) + 4 * page.of(32), page.inner)
+        }
+    }
+
     func testAProfileSaysItsNameItsLockAndItsPencil() {
         let shell = aBrowsingShell()
         var locked = person("Sam", "p2")

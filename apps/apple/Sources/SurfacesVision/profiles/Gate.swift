@@ -53,7 +53,8 @@ struct Gate: SwiftUI.View {
     }
 
     private func choose(_ page: Page, _ limits: GateLimits) -> some SwiftUI.View {
-        let size = ProfileTile.size(for: page)
+        let places = seen.profiles.count + (seen.profiles.count < limits.profiles ? 1 : 0)
+        let size = ProfileTile.size(for: page, places: places)
         return ZStack(alignment: .topLeading) {
             ScrollView {
                 VStack(spacing: page.of(40)) {
@@ -123,8 +124,11 @@ struct ProfileTile: SwiftUI.View {
     var editing = false
     let act: () -> Void
 
-    static func size(for page: Page) -> CGFloat {
-        min(max(page.of(240), 132), 188)
+    static func size(for page: Page, places: Int = 5) -> CGFloat {
+        // Leave room for Add Profile and the four points around each face.
+        let count = CGFloat(min(max(places, 1), 5))
+        let room = (page.inner - (count - 1) * page.of(32)) / count - 8
+        return min(page.of(240), 188, room.rounded(.down))
     }
 
     var body: some SwiftUI.View {
