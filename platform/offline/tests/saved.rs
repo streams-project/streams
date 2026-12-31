@@ -627,3 +627,83 @@ fn wifi_only_reaches_an_expired_download_restarted_by_a_renewed_grant() {
     );
     assert!(!phone.told[0].2.as_ref().unwrap().wifi_only);
 }
+
+#[test]
+fn a_stale_transfer_of_another_profile_does_not_request_a_grant_under_the_active_profile() {
+    let mut phone = Phone::started(true);
+    phone.ask(DownloadOp::Add, film(7));
+    phone.report(film(7), TransferState::Running, Some(100));
+
+    // Switch to another profile while p1's transfer is still moving on the host.
+    phone.session = Wire::Proto.write(&KeptSession {
+        refresh_token: "rt".into(),
+        user_id: "u1".into(),
+        email: "a@b.example".into(),
+        profile: Some("p2".into()),
+        kids: false,
+        seen_ms: None,
+    });
+    phone.restart();
+    assert!(phone.asked.is_empty());
+    assert!(phone.told.is_empty());
+
+    // Host reports p1's transfer went stale while p2 is active.
+    phone.send(vec![Event {
+        id: None,
+        body: EventBody::Transfer {
+            key: key_of(SCOPE, film(7), None),
+            state: TransferState::Stale,
+            bytes: None,
+        },
+    }]);
+    assert!(
+        phone.asked.is_empty(),
+        "p2 must not ask /v1/downloads for p1's title: {:?}",
+        phone.asked
+    );
+    assert!(
+        phone.told.is_empty(),
+        "p2's grant must not restart p1's transfer: {:?}",
+        phone.told
+    );
+
+    // Switching back to p1 asks for p1's fresh grant under p1's own session.
+    phone.session = Some(session());
+    phone.restart();
+    assert_eq!(phone.asked.len(), 1);
+    assert_eq!(phone.asked[0].title, film(7));
+    assert_eq!(phone.ops(), [TransferOp::Start]);
+}
+
+#[test]
+fn a_stale_transfer_before_entering_a_profile_does_not_arm_a_zero_wake() {
+    let mut phone = Phone::started(true);
+    phone.ask(DownloadOp::Add, film(7));
+    phone.report(film(7), TransferState::Running, Some(100));
+
+    // Restart signed in on the profile picker (no active profile scope).
+    phone.session = Wire::Proto.write(&KeptSession {
+        refresh_token: "rt".into(),
+        user_id: "u1".into(),
+        email: "a@b.example".into(),
+        profile: None,
+        kids: false,
+        seen_ms: None,
+    });
+    phone.restart();
+    assert!(!phone.signed_in);
+
+    let out = phone.step(vec![Event {
+        id: None,
+        body: EventBody::Transfer {
+            key: key_of(SCOPE, film(7), None),
+            state: TransferState::Stale,
+            bytes: None,
+        },
+    }]);
+    assert_ne!(
+        out.next_wake_ms,
+        Some(0),
+        "a stale transfer with no active profile must not spin next_wake_ms at 0"
+    );
+}

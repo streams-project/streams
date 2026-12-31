@@ -61,6 +61,8 @@ const fn moving(state: DownloadState) -> bool {
 #[derive(Default)]
 pub struct Saved {
     kept: KeptDownloads,
+    /// The profile whose grants may be requested right now.
+    scope: Option<String>,
     /// Keys that need a grant, the next one first.
     wants: VecDeque<String>,
     /// The key a grant was asked for.
@@ -136,6 +138,7 @@ impl Saved {
     /// Another profile is in use. Its files that are not whole are asked for first, then each
     /// whole one once, for its end date and because the rules may have changed.
     pub fn enter(&mut self, scope: Option<&str>) {
+        self.scope = scope.map(String::from);
         self.wants.clear();
         self.asking = None;
         self.not_before = 0;
@@ -166,11 +169,17 @@ impl Saved {
 
     /// The next request for a grant, when one can go.
     pub fn next_ask(&mut self, mono_ms: u64) -> Option<(String, DownloadAsk)> {
+        let scope = self.scope.as_deref()?;
         if self.asking.is_some() || mono_ms < self.not_before {
             return None;
         }
         while let Some(key) = self.wants.pop_front() {
-            if let Some(held) = self.find(&key) {
+            if let Some(held) = self
+                .kept
+                .items
+                .iter()
+                .find(|held| held.item.key == key && held.scope == scope)
+            {
                 let ask = DownloadAsk {
                     title: held.item.title,
                     episode: held.item.episode.clone(),
@@ -360,12 +369,13 @@ impl Saved {
             _ => bytes,
         };
         self.show |= bytes.is_some();
-        let Some(held) = self.find(&key) else {
+        let Some(held) = self.kept.items.iter_mut().find(|held| held.item.key == key) else {
             if state != TransferState::Gone {
                 out.push(told(TransferOp::Remove, key));
             }
             return;
         };
+        let same_scope = self.scope.as_deref() == Some(held.scope.as_str());
         let was = held.item.state;
         if let Some(bytes) = bytes {
             held.item.bytes = bytes;
@@ -391,13 +401,17 @@ impl Saved {
                 DownloadState::Done
             }
             TransferState::Stale | TransferState::Gone if moving(was) => {
-                let asked = self.stale.entry(key.clone()).or_default();
-                *asked += 1;
-                if *asked > STALE_MAX {
-                    DownloadState::Failed
-                } else {
-                    self.want(&key);
+                if !same_scope {
                     DownloadState::Queued
+                } else {
+                    let asked = self.stale.entry(key.clone()).or_default();
+                    *asked += 1;
+                    if *asked > STALE_MAX {
+                        DownloadState::Failed
+                    } else {
+                        self.want(&key);
+                        DownloadState::Queued
+                    }
                 }
             }
             TransferState::NoRoom => DownloadState::NoRoom,
@@ -428,8 +442,10 @@ impl Saved {
 
     /// Sign out, or another account: nothing of the last one stays.
     pub fn clear(&mut self, out: &mut Vec<EffectBody>) {
+        self.scope = None;
         self.wants.clear();
         self.asking = None;
+        self.not_before = 0;
         self.files.clear();
         self.stale.clear();
         if self.kept.items.is_empty() {
