@@ -269,6 +269,13 @@ private final class Answers: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private final class HeldDownload: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 /// The line of transfers against a server that answers what the test says.
 final class BackgroundDownloadsTests: XCTestCase {
     private var folder: URL!
@@ -340,6 +347,39 @@ final class BackgroundDownloadsTests: XCTestCase {
     func testWhatAFileWaitsForIsSaid() {
         XCTAssertEqual(run([(200, bytes)], file(wifiOnly: true), key: "k1", reach: .metered, until: [.waitingWifi]).0, [.waitingWifi])
         XCTAssertEqual(run([(200, bytes)], file(), key: "k2", reach: .none, until: [.waitingConnection]).0, [.waitingConnection])
+    }
+
+    func testResumeSurvivesDelayedPauseCancellation() async {
+        nonisolated(unsafe) var finishPause: (@Sendable (Data?) -> Void)?
+        let port = BackgroundDownloads(
+            files: KeptFiles(folder: folder, now: { 1_000 }, room: { (10 << 30, 64 << 30) }),
+            cancel: { task, done in
+                task.cancel()
+                finishPause = done
+            }
+        ) { _ in
+            let made = URLSessionConfiguration.ephemeral
+            made.protocolClasses = [HeldDownload.self]
+            return made
+        }
+        let started = expectation(description: "initial transfer awaits Wi-Fi")
+        let resumed = expectation(description: "replacement sees the connection change")
+        port.reached(.metered)
+        port.listen { _, state, _ in
+            if state == .waitingWifi { started.fulfill() }
+            if state == .waitingConnection { resumed.fulfill() }
+        }
+        port.start("k", file(wifiOnly: true))
+        await fulfillment(of: [started], timeout: 2)
+        port.pause("k")
+        port.reached(.free)
+        port.start("k", file(wifiOnly: true))
+        _ = await port.ready("k")
+        XCTAssertNotNil(finishPause)
+        finishPause?(nil)
+        port.reached(.none)
+        await fulfillment(of: [resumed], timeout: 2)
+        port.remove("k")
     }
 }
 #endif
