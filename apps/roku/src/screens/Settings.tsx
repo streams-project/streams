@@ -855,7 +855,7 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
         <group>
           <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
           <label
-            text={say(words(), KEY.profileEdit)}
+    const code = picking() === "subtitle_language" ? (settings().subtitle_language ?? OFF) : audioLanguage();
             translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
             width={SCREEN_WIDE - SUB_EDGE * 2}
             horizAlign={lineStart(rtl())}
