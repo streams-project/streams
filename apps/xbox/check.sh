@@ -281,6 +281,26 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
 "$out/status_scene"
 
 echo
+echo "== screen rules audit: safe area (96/54 px) and minimum sizes (64/30/24 px) across all screens"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/door.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/title.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
+    apps/xbox/surfaces/remote/watch.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/door_scene.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/browse_scene.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/settings_scene.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/watch_scene.cpp \
+    apps/xbox/scene/status_scene.cpp \
+    apps/xbox/scene/screen_rules_test.cpp -o "$out/screen_rules_test"
+"$out/screen_rules_test"
+
+echo
 echo "== procedural navigation sounds: duration, quiet level, zero endpoints, distinct waveforms"
 $cxx -std=c++20 -Wall -Wextra apps/xbox/app/sound.cpp apps/xbox/app/sound_test.cpp -o "$out/sound_test"
 "$out/sound_test"

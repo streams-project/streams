@@ -592,4 +592,26 @@ Two smaller things, recorded because they were looked at and are not what they s
    (note 223 open item 7). Both new files answer *what* the remote is on and neither says a word;
    the word belongs above them. Unblocked by the drawing, which is a Windows machine.
 
+## Screen rules audit against Microsoft's Designing-for-TV guidance
+
+`apps/xbox/scene/screen_rules_test.cpp` (run by `./apps/xbox/check.sh`) audits all 20 rendered
+screen states against Microsoft's Designing-for-TV rules at 1920x1080 (`200%` scale):
+- **Safe area (`paint::Safe`):** 96 px left/right (48 epx), 54 px top/bottom (27 epx)
+- **Minimum interactive control:** 64 px (32 epx)
+- **Minimum reading text:** 30 px (15 epx)
+- **Minimum small text:** 24 px (12 epx)
+
+Where our matched TV family (`apps/android/surfaces/tv`, `apps/apple/Sources/SurfacesTelevision`,
+and Netflix TV measurements) intentionally sits below Microsoft's recommendation, Xbox preserves
+family parity without altering those numbers alone and enforces the family floor via
+`screen_rules_test.cpp`:
+
+| Rule | Microsoft target (1080p) | TV-family places under target (preserved for parity) |
+|---|---|---|
+| Safe area (horizontal) | 96 px (`x in 96..1824`) | `PAGE_EDGE = 72 px` on TopBar, Browse rows, Title, Episodes, Search, TrackPanel; `ProfileMenu` drawer card at `x = 50 px`; Help/Settings menu rail at `x = 94 px`; ProfileGate feature title right edge `1856 px` |
+| Safe area (vertical) | 54 px (`y in 54..1026`) | TopBar at `y = 36 px` (avatar `44 px`, `Y` hint `49 px`); `ProfileMenu` header card at `y = 26 px`; `TitleSummary` logo box top `y = 26 px` (bottom-aligned title); `ProfileGate` bottom metadata at `bottom = 1028 px` |
+| Smallest control | 64 px | TopBar avatar `48x48 px`; Search letter keys `62x62 px`; SignIn keyboard keys `63x63 px` (`Done`/`Cancel` `62 px`); vertical menu rows (`Title`, `Episodes`, `Settings`, `Help`, `Reminder`) `63 px`; SignIn / Search / Watch compact chips & rating pills `54..62 px` |
+| Reading body text | 30 px | Fact metadata lines (`Browse`, `DoorLanding`, `Title`, `Episodes`) `24 px`; SignIn & ProfileGate helper lines `26 px`; Title synopsis, Help facts & Watch rating hint `28 px` |
+| Small text | 24 px | TopBar 48 px avatar initial (`48 * 0.46 = 22 px`), Title credits (`22 px`), `AgeTicket` maturity pill (`20 px`) |
+
 Licensed under either of MIT or Apache 2.0, at your option.
