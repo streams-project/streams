@@ -13,6 +13,8 @@ import {
   type AnchorNodeDescriptor,
   type AnchorNodeImplementation,
 } from "@roku-sdk/rsg-ts";
+import { getAppInfo } from "@roku-sdk/runtime/app-info";
+import { getDeviceInfo } from "@roku-sdk/runtime/device-info";
 import { getRegistry } from "@roku-sdk/runtime/registry";
 import { Match, Show, Switch, createResource, createSignal, onMount } from "@roku-sdk/solid";
 
@@ -22,13 +24,14 @@ import {
   ServerPictures,
   TimerClock,
   VideoBridgePlayer,
+  machineOf,
 } from "./adapters";
 import { SERVER_PARAMETER } from "./door";
 import { Host } from "./host";
 import { RokuNetwork, type StartBinaryTask } from "./adapters-network";
 import { binaryTasks } from "./adapters/BinaryTasks";
 import { COLOUR, SCREEN_HIGH, SCREEN_WIDE } from "./numbers";
-import type { Pictures, Seen, Shell, Store, VideoSurfacePort } from "./ports";
+import { NO_MACHINE, type Machine, type Pictures, type Seen, type Shell, type Store, type VideoSurfacePort } from "./ports";
 import { Browse } from "./screens/Browse";
 import { Door } from "./screens/Door";
 import { Gate } from "./screens/Gate";
@@ -47,9 +50,11 @@ export function App(props: {
   shell: Shell;
   player?: VideoSurfacePort | undefined;
   pictures?: Pictures | undefined;
+  machine?: Machine | undefined;
 }) {
   const seen = () => props.shell.seen();
   const target = () => seen().route?.target ?? null;
+  const machine = () => props.machine ?? NO_MACHINE;
   const pics = props.pictures ?? new ServerPictures(() => seen().server);
   return (
     <group>
@@ -79,7 +84,7 @@ export function App(props: {
             <TitlePage shell={props.shell} />
           </Match>
           <Match when={target() === "screen" && seen().route?.screen === "help"}>
-            <Help shell={props.shell} />
+            <Help shell={props.shell} machine={machine()} />
           </Match>
           <Match when={target() === "screen" && seen().route?.screen === "notifications"}>
             <Notifications shell={props.shell} />
@@ -88,7 +93,7 @@ export function App(props: {
             <Search shell={props.shell} />
           </Match>
           <Match when={target() === "screen" && seen().route?.screen === "settings"}>
-            <Settings shell={props.shell} />
+            <Settings shell={props.shell} machine={machine()} />
           </Match>
           <Match when={target() === "not_found"}>
             <Problem shell={props.shell} kind="not_found" />
@@ -113,6 +118,7 @@ export function Root(props: {
   shell: Shell;
   player?: VideoSurfacePort | undefined;
   pictures?: Pictures | undefined;
+  machine?: Machine | undefined;
   keyEvent?: RemoteKeyEvent | null | undefined;
   focusActive?: boolean | undefined;
   setHandledKeys?: ((keys: Record<string, boolean>) => void) | undefined;
@@ -124,7 +130,7 @@ export function Root(props: {
       focusActive={props.focusActive ?? true}
       setHandledKeys={(keys) => props.setHandledKeys?.(keys)}
     >
-      <App shell={props.shell} player={props.player} pictures={props.pictures} />
+      <App shell={props.shell} player={props.player} pictures={props.pictures} machine={props.machine} />
     </RootFocusBoundary>
   );
 }
@@ -145,6 +151,15 @@ export function reactiveShell(host: Host): Shell {
     speak: (language) => host.speak(language),
     after: (ms, run) => host.after(ms, run),
   };
+}
+
+/** What the firmware says this app and this Roku are. It may have nothing to say, and Get Help still opens. */
+function firmwareMachine(): Machine {
+  try {
+    return machineOf(getAppInfo(), getDeviceInfo());
+  } catch {
+    return NO_MACHINE;
+  }
 }
 
 /** Builds the channel host once its launch parameters and store are available. */
@@ -206,6 +221,7 @@ const ChannelSceneImpl: AnchorNodeImplementation<typeof ChannelSceneDescriptor> 
         <Root
           shell={shell}
           player={player}
+          machine={firmwareMachine()}
           keyEvent={inputs.keyEvent as RemoteKeyEvent | null}
           focusActive={typeof inputs.focusActive === "boolean" ? inputs.focusActive : true}
           setHandledKeys={outputs.handledKeys as (keys: Record<string, boolean>) => void}

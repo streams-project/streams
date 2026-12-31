@@ -259,6 +259,15 @@ export interface Launch {
   parameters(): Record<string, string>;
 }
 
+/** What this app and this Roku are, as the firmware names them. Empty when it does not say. */
+export interface Machine {
+  readonly appVersion: string;
+  readonly software: string;
+  readonly model: string;
+}
+
+export const NO_MACHINE: Machine = { appVersion: "", software: "", model: "" };
+
 /**
  * The one way out of a screen. A port of the `Shell` of `Ports.kt:213-243`, cut to what the screens
  * in this folder call.

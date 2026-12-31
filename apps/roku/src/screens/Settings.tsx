@@ -25,7 +25,7 @@ import {
   lineStart,
 } from "../numbers";
 import { LANGUAGE_GRID, SETTINGS_LAYOUT, black, white } from "../parts";
-import type { Shell } from "../ports";
+import type { Machine, Shell } from "../ports";
 import {
   GRID_LINES,
   OFF,
@@ -64,7 +64,7 @@ type LanguageLine = "audio_language" | "subtitle_language";
 
 const DEFAULT_SETTINGS: ProfileSettings = { autoplay_next: true, autoplay_previews: true };
 
-export function Settings(props: { shell: Shell }) {
+export function Settings(props: { shell: Shell; machine: Machine }) {
   const [challenge, setChallenge] = createSignal(false);
   const [error, setError] = createSignal("");
   const [verified, setVerified] = createSignal(false);
@@ -91,6 +91,7 @@ export function Settings(props: { shell: Shell }) {
       fallback={
         <SettingsView
           shell={props.shell}
+          machine={props.machine}
           verified={verified()}
           challenge={() => {
             setError("");
@@ -122,7 +123,7 @@ interface RightRow {
   onActivate: () => void;
 }
 
-function SettingsView(props: { shell: Shell; verified: boolean; challenge: () => void }) {
+function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean; challenge: () => void }) {
   const seen = () => props.shell.seen();
   const rtl = () => seen().rtl;
   const words = () => seen().words;
@@ -709,7 +710,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         <Show when={currentSection() === "about"}>
           <group translation={[SETTINGS_LAYOUT.rowInsetX, 0]}>
             <label
-              text={`${seen().brand}  ·  ${say(words(), KEY.helpAppVersion)}: 1.0`}
+              text={`${seen().brand}  ·  ${say(words(), KEY.helpAppVersion)}: ${props.machine.appVersion}`}
               width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
               horizAlign={lineStart(rtl())}
               font={scaledFont("medium", false, scale())}

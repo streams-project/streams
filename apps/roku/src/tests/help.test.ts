@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { HELP_LAYOUT, LOST_LAYOUT, NOTIFICATIONS_LAYOUT, SETTINGS_LAYOUT, helpPaneOf } from "../parts";
+import { machineOf } from "../adapters";
+import { HELP_LAYOUT, LOST_LAYOUT, NOTIFICATIONS_LAYOUT, SETTINGS_LAYOUT, helpLinesOf, helpPaneOf } from "../parts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
@@ -19,6 +20,32 @@ const BASE_INPUT = {
   supportEmail: "",
   checked: null,
 };
+
+describe("Get Help says what the app and the Roku are, and offers what the other televisions do", () => {
+  it("shows Member to a Kids profile, and keeps only Settings from it", () => {
+    const grown = helpLinesOf(true, false);
+    expect(grown).toEqual([
+      "back", "member", "device", "network", "centre", "settings", "contact", "check", "reload", "sign_out",
+    ]);
+    expect(helpLinesOf(true, true)).toEqual(grown.filter((line) => line !== "settings"));
+    expect(helpLinesOf(false, false)).toEqual(["back", "device", "network", "centre", "contact", "check", "reload"]);
+  });
+
+  it("names the version, system and model the firmware gives, and nothing when it gives none", () => {
+    const device = {
+      model: "4670X",
+      modelDisplayName: "Roku Express 4K+",
+      osVersion: { major: "16", minor: "0", revision: "4", build: "2981" },
+    };
+    expect(machineOf({ version: "1.0.1" }, device)).toEqual({
+      appVersion: "1.0.1",
+      software: "Roku OS 16.0.4",
+      model: "Roku Express 4K+",
+    });
+    expect(machineOf(null, { ...device, modelDisplayName: "" }).model).toBe("4670X");
+    expect(machineOf(null, null)).toEqual({ appVersion: "", software: "", model: "" });
+  });
+});
 
 describe("Get Help right pane matches Android TV and Apple TV without a surrounding box", () => {
   it("stacks Member, Device, and Network as bold-head + muted-value facts, never inline colons", () => {

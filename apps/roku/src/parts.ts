@@ -291,6 +291,20 @@ export type HelpLineId =
   | "reload"
   | "sign_out";
 
+/**
+ * The lines of Get Help for this viewer: Member and Sign Out need an account, and Settings is not
+ * offered to a Kids profile (`GetHelp.kt:80-88`, `GetHelp.swift:90-97`).
+ */
+export function helpLinesOf(signedIn: boolean, kids: boolean): HelpLineId[] {
+  const out: HelpLineId[] = ["back"];
+  if (signedIn) out.push("member");
+  out.push("device", "network", "centre");
+  if (signedIn && !kids) out.push("settings");
+  out.push("contact", "check", "reload");
+  if (signedIn) out.push("sign_out");
+  return out;
+}
+
 export interface HelpFact {
   readonly head: string;
   readonly value: string;

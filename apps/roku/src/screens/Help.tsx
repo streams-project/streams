@@ -40,13 +40,14 @@ import {
 import {
   HELP_LAYOUT,
   black,
+  helpLinesOf,
   helpPaneOf,
   white,
   type HelpFact,
   type HelpLineId,
   type HelpPane,
 } from "../parts";
-import type { Shell } from "../ports";
+import type { Machine, Shell } from "../ports";
 import { KEY, fill, say } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
@@ -84,7 +85,7 @@ function flattenSections(sections: HelpSection[]): string[] {
   return out;
 }
 
-export function Help(props: { shell: Shell }) {
+export function Help(props: { shell: Shell; machine: Machine }) {
   const seen = () => props.shell.seen();
   const rtl = () => seen().rtl;
   const words = () => seen().words;
@@ -93,19 +94,11 @@ export function Help(props: { shell: Shell }) {
 
   const person = createMemo(() => {
     const all = seen().profiles;
-    return all.find((p) => p.id === seen().active) ?? null;
+    return all.find((p) => p.id === seen().active) ?? all[0] ?? null;
   });
   const signedIn = createMemo(() => seen().profiles.length > 0);
 
-  const lines = createMemo<LineId[]>(() => {
-    const out: LineId[] = ["back"];
-    if (person()?.kids === false) out.push("member");
-    out.push("device", "network", "centre");
-    if (person()?.kids === false) out.push("settings");
-    out.push("contact", "check", "reload");
-    if (signedIn()) out.push("sign_out");
-    return out;
-  });
+  const lines = createMemo<LineId[]>(() => helpLinesOf(signedIn(), person()?.kids === true));
 
   const [at, setAt] = createSignal(1);
   const [account, setAccount] = createSignal<Account | null>(null);
@@ -128,7 +121,7 @@ export function Help(props: { shell: Shell }) {
   const [docScroll, setDocScroll] = createSignal(0);
 
   onMount(() => {
-    if (person()?.kids === false) {
+    if (signedIn()) {
       props.shell.ask(ROUTE.account(), (status, body) => {
         if (status >= 200 && status <= 299) {
           try {
@@ -305,7 +298,7 @@ export function Help(props: { shell: Shell }) {
         runNetworkCheck();
         return;
       case "reload":
-        props.shell.retry();
+        props.shell.go(ADDRESS.START);
         return;
       case "sign_out":
         setSignOutChoice(1);
@@ -423,9 +416,7 @@ export function Help(props: { shell: Shell }) {
       profileName: person()?.name ?? "",
       accountEmail: account()?.email ?? "",
       languageName: languageName(),
-      appVersion: "1.0",
-      software: "Roku OS",
-      model: "Roku",
+      ...props.machine,
       server: seen().server,
       supportEmail: supportEmail(),
       checked: checked(),
