@@ -1,52 +1,40 @@
-// UWP Xbox entry point wiring `streams::Core`, the screen state machines (`surfaces/remote/`),
-// the platform-free scene builders (`scene/`), and the Direct2D/DirectWrite painter (`windows/`).
+// Thin UWP Xbox host handing window, gamepad, HTTP, async file store, vault, clock, video,
+// and Direct2D painter to `streams::app::App`.
 //
-// Platform rules followed from Microsoft's UWP Xbox documentation:
-//  - `ApplicationView::SetDesiredBoundsMode(UseCoreWindow)`: fills the full 1920x1080 panel;
-//    our scene builders enforce television safe margins (`paint::Safe`).
-//  - Pure `IFrameworkView` + Direct2D never activates XAML mouse mode (if embedded in XAML, set
-//    `Application::Current().RequiresPointerMode(ApplicationRequiresPointerMode::WhenRequested)`).
-//  - `SystemNavigationManager::BackRequested` is claimed by `InputBridge` so the app owns Back.
-//  - One reusable `streams::scene::Frame` is pre-allocated at start-up so focus movement runs
-//    with zero heap allocations.
+// Holds no screen logic, no English words, no server address, and zero blocking `.get()` calls on
+// the STA window thread.
 //
 // NOTE: Written against Microsoft's UWP C++/WinRT docs. Not compiled on macOS (no Windows SDK).
 #include <cstdint>
+#include <deque>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Globalization.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
-#include "../host/core_host.h"
-#include "../scene/browse_scene.h"
-#include "../scene/door_scene.h"
-#include "../scene/episodes_scene.h"
-#include "../scene/gate_scene.h"
-#include "../scene/help_scene.h"
-#include "../scene/notifications_scene.h"
-#include "../scene/scene.h"
-#include "../scene/search_scene.h"
-#include "../scene/settings_scene.h"
-#include "../scene/status_scene.h"
-#include "../scene/title_scene.h"
-#include "../scene/watch_scene.h"
-#include "../surfaces/remote/door.h"
-#include "../surfaces/remote/gate.h"
-#include "../surfaces/remote/help.h"
-#include "../surfaces/remote/notifications.h"
-#include "../surfaces/remote/place.h"
-#include "../surfaces/remote/remote.h"
-#include "../surfaces/remote/search.h"
-#include "../surfaces/remote/settings.h"
-#include "../surfaces/remote/title.h"
-#include "../surfaces/remote/watch.h"
+#include "../app/app.h"
+#include "../app/core_wire_bridge.h"
 #include "d2d_painter.h"
 #include "input.h"
 #include "ports.h"
+
+#ifndef XBOX_BOUND_SERVER
+#define XBOX_BOUND_SERVER ""
+#endif
+
+#ifndef XBOX_BRAND_NAME
+#define XBOX_BRAND_NAME ""
+#endif
 
 namespace streams::xbox {
 
@@ -56,39 +44,18 @@ using winrt::Windows::ApplicationModel::Core::IFrameworkView;
 using winrt::Windows::ApplicationModel::Core::IFrameworkViewSource;
 using winrt::Windows::UI::Core::CoreProcessEventsOption;
 using winrt::Windows::UI::Core::CoreWindow;
+using winrt::Windows::UI::Core::VisibilityChangedEventArgs;
 using winrt::Windows::UI::Core::WindowSizeChangedEventArgs;
 using winrt::Windows::UI::ViewManagement::ApplicationView;
 using winrt::Windows::UI::ViewManagement::ApplicationViewBoundsMode;
 
-enum class ActiveScreen : std::uint8_t {
-    Waiting,
-    DoorLanding,
-    DoorSignIn,
-    ProfileGate,
-    Browse,
-    Title,
-    Episodes,
-    Search,
-    Notifications,
-    Settings,
-    Help,
-    Watch,
-    Empty,
-    Problem,
-    Lost,
-};
-
-struct StreamsView : winrt::implements<StreamsView, IFrameworkView> {
+struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
     void Initialize(const CoreApplicationView &) {
-        // Reserve the single reusable scene buffer once so interaction redraws allocate nothing.
-        frame_.reserve(512, 128, 32768);
-        words_["error.no_server"] = "Cannot connect right now. Check your internet connection.";
-        words_["problem.retry"] = "Try Again";
+        app_ = std::make_unique<streams::app::App>(std::make_unique<streams::app::CoreWireBridge>());
     }
 
     void SetWindow(const CoreWindow &window) {
         window_ = window;
-        // Full 1920x1080 panel on Xbox; `scene/` handles TV-safe bounds itself.
         ApplicationView::GetForCurrentView().SetDesiredBoundsMode(
             ApplicationViewBoundsMode::UseCoreWindow);
 
@@ -98,149 +65,325 @@ struct StreamsView : winrt::implements<StreamsView, IFrameworkView> {
 
         painter_.initialize(winrt::get_unknown(window), w, h);
         video_.initialize(painter_.d3dDevice(), 1920, 1080);
+        video_.setCallbacks({
+            [this](std::uint32_t gen) {
+                streams::app::PlayerEvent ev;
+                ev.kind = streams::app::PlayerEvent::Kind::FirstFrame;
+                enqueuePlayerEvent(gen, std::move(ev));
+            },
+            [this](std::uint32_t gen) {
+                streams::app::PlayerEvent ev;
+                ev.kind = streams::app::PlayerEvent::Kind::Ended;
+                enqueuePlayerEvent(gen, std::move(ev));
+            },
+            [this](std::uint32_t gen, std::string err) {
+                streams::app::PlayerEvent ev;
+                ev.kind = streams::app::PlayerEvent::Kind::Error;
+                ev.error_class = std::move(err);
+                enqueuePlayerEvent(gen, std::move(ev));
+            },
+        });
         input_.attach(window);
 
         window.SizeChanged([this](const CoreWindow &, const WindowSizeChangedEventArgs &args) {
             painter_.resize(static_cast<std::uint32_t>(args.Size().Width),
                             static_cast<std::uint32_t>(args.Size().Height));
         });
+        window.VisibilityChanged([this](const CoreWindow &, const VisibilityChangedEventArgs &args) {
+            if (app_) {
+                app_->onVisibility(args.Visible(), TimerPort::wallMs(), TimerPort::nowMs());
+                drainOutbox();
+            }
+        });
         window.Closed([this](const CoreWindow &, const auto &) { closed_ = true; });
     }
 
-    void Load(const winrt::hstring &) {
-        // Verify Core ABI before opening once CoreConfig is read from storage / defaults.
-        (void)streams::Core::abi();
-    }
+    void Load(const winrt::hstring &) { startAsync(); }
 
     void Run() {
         window_.Activate();
         std::vector<streams::remote::Word> words_this_frame;
         std::vector<std::uint64_t> due_timers;
+        std::int64_t last_position_report_ms = 0;
 
         while (!closed_) {
             window_.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
-            const std::int64_t now_ms = TimerPort::nowMs();
+            const std::int64_t now_ms = TimerPort::wallMs();
+            const std::int64_t mono_ms = TimerPort::nowMs();
 
-            input_.poll(now_ms, words_this_frame);
+            drainCompletedAsync(now_ms, mono_ms);
+
+            input_.poll(mono_ms, words_this_frame);
             for (streams::remote::Word w : words_this_frame) {
-                dispatchWord(ctx_.rtl && screen_ != ActiveScreen::Watch ? streams::remote::turn(w)
-                                                                        : w);
+                app_->press(w, now_ms, mono_ms);
             }
 
-            timers_.drainDue(now_ms, due_timers);
-            ctx_.words = &words_;
-            ctx_.server = server_;
-            ctx_.brand = brand_;
-            ctx_.time_ms = now_ms;
-
-            if (screen_ == ActiveScreen::Watch && video_.active()) {
-                watch_.tick(video_.positionMs(), video_.durationMs());
+            timers_.drainDue(mono_ms, due_timers);
+            for (std::uint64_t tid : due_timers) {
+                app_->onTimer(tid, now_ms, mono_ms);
             }
 
-            buildActiveScene();
-            painter_.paint(frame_,
-                           screen_ == ActiveScreen::Watch ? video_.currentFrameSurface() : nullptr);
+            if (video_.active() && mono_ms - last_position_report_ms >= 250) {
+                last_position_report_ms = mono_ms;
+                streams::app::PlayerEvent pos;
+                pos.kind = streams::app::PlayerEvent::Kind::Position;
+                pos.time_ms = static_cast<std::uint64_t>(std::max<std::int64_t>(0, video_.positionMs()));
+                const std::int64_t dur = video_.durationMs();
+                if (dur > 0) {
+                    pos.has_duration = true;
+                    pos.duration_ms = static_cast<std::uint64_t>(dur);
+                }
+                app_->onPlayerEvent(video_.generation(), pos, now_ms, mono_ms);
+            }
+
+            drainOutbox();
+            if (closed_) break;
+
+            const auto &frame = app_->render(now_ms, mono_ms);
+            requestMissingPictures(frame);
+            painter_.paint(frame, app_->videoActive() ? video_.currentFrameSurface() : nullptr);
         }
     }
 
     void Uninitialize() {
         video_.stop();
-        core_.close();
+        if (app_) app_->stop();
     }
 
 private:
-    void dispatchWord(streams::remote::Word w) {
-        switch (screen_) {
-        case ActiveScreen::DoorLanding:
-            landing_.press(w);
+    struct DoneHttp {
+        std::string id;
+        HttpResponse resp;
+    };
+    struct DoneStore {
+        std::string id;
+        StoreResult res;
+    };
+    struct DoneImage {
+        std::string url;
+        std::string bytes;
+    };
+    struct DonePlayer {
+        std::uint32_t generation = 0;
+        streams::app::PlayerEvent event;
+    };
+
+    winrt::fire_and_forget startAsync() {
+        streams::app::AppConfig cfg;
+        cfg.server = XBOX_BOUND_SERVER;
+        if (cfg.server.empty()) {
+            const auto stored = co_await store_.readAsync("server_url");
+            if (stored.ok && stored.value.has_value()) {
+                cfg.server = *stored.value;
+            }
+        }
+        cfg.brand_name = XBOX_BRAND_NAME;
+        cfg.seed = TimerPort::randomSeedHex();
+        auto langs = winrt::Windows::Globalization::ApplicationLanguages::Languages();
+        if (langs.Size() > 0) {
+            cfg.initial_language = winrt::to_string(langs.GetAt(0));
+        }
+
+        std::lock_guard<std::mutex> lock(mu_);
+        pending_start_ = std::move(cfg);
+    }
+
+    void enqueuePlayerEvent(std::uint32_t generation, streams::app::PlayerEvent ev) {
+        std::lock_guard<std::mutex> lock(mu_);
+        done_player_.push_back({generation, std::move(ev)});
+    }
+
+    winrt::fire_and_forget dispatchHttpAsync(streams::app::HttpRequest req) {
+        const std::string url = (req.path.rfind("http://", 0) == 0 ||
+                                 req.path.rfind("https://", 0) == 0)
+                                    ? req.path
+                                    : (app_->server() + req.path);
+        HttpResponse resp = co_await http_.requestAsync(req.method, url, req.headers, req.body,
+                                                        kMaxApiDecodedBytes);
+        std::lock_guard<std::mutex> lock(mu_);
+        done_http_.push_back({std::move(req.id), std::move(resp)});
+    }
+
+    winrt::fire_and_forget dispatchStoreAsync(streams::app::StoreOp op) {
+        StoreResult res;
+        switch (op.kind) {
+        case streams::app::StoreOp::Kind::Get:
+            res = co_await store_.readAsync(op.key);
             break;
-        case ActiveScreen::DoorSignIn:
-            sign_in_.press(w);
+        case streams::app::StoreOp::Kind::Put:
+            res = co_await store_.writeAsync(op.key, op.value);
             break;
-        case ActiveScreen::ProfileGate:
-            gate_.press(w);
+        case streams::app::StoreOp::Kind::Delete:
+            res = co_await store_.removeAsync(op.key);
             break;
-        case ActiveScreen::Browse:
-            place_.press(w);
+        case streams::app::StoreOp::Kind::List:
+            res = co_await store_.listAsync(op.key);
             break;
-        case ActiveScreen::Title:
-        case ActiveScreen::Episodes:
-            title_.press(w);
-            break;
-        case ActiveScreen::Search:
-            search_.press(w, words_, ctx_.rtl);
-            break;
-        case ActiveScreen::Notifications:
-            notifications_.press(w);
-            break;
-        case ActiveScreen::Settings:
-            settings_.press(w, words_);
-            break;
-        case ActiveScreen::Help:
-            help_.press(w, words_);
-            break;
-        case ActiveScreen::Watch:
-            watch_.press(w, words_);
-            break;
-        case ActiveScreen::Problem:
-            problem_.press(w);
-            break;
-        case ActiveScreen::Waiting:
-        case ActiveScreen::Empty:
-        case ActiveScreen::Lost:
-            break;
+        }
+        std::lock_guard<std::mutex> lock(mu_);
+        done_store_.push_back({std::move(op.id), std::move(res)});
+    }
+
+    winrt::fire_and_forget fetchImageAsync(std::string url) {
+        HttpResponse resp = co_await http_.requestAsync("GET", url, {}, {}, kMaxImageDecodedBytes);
+        std::lock_guard<std::mutex> lock(mu_);
+        done_images_.push_back({std::move(url),
+                                (resp.status >= 200 && resp.status <= 299 && !resp.truncated_over_cap)
+                                    ? std::move(resp.body)
+                                    : std::string()});
+    }
+
+    void requestMissingPictures(const streams::scene::Frame &frame) {
+        for (const auto &cmd : frame.commands()) {
+            if (cmd.kind != streams::scene::Kind::Picture) continue;
+            const std::string_view sv = frame.view(cmd.span);
+            if (sv.empty()) continue;
+            std::string url(sv);
+            if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
+                if (url.front() == '/' && !app_->server().empty()) {
+                    url = app_->server() + url;
+                } else {
+                    continue;
+                }
+            }
+            if (loaded_images_.find(url) != loaded_images_.end() ||
+                in_flight_images_.find(url) != in_flight_images_.end()) {
+                continue;
+            }
+            in_flight_images_.insert(url);
+            fetchImageAsync(std::move(url));
         }
     }
 
-    void buildActiveScene() {
-        frame_.reset();
-        switch (screen_) {
-        case ActiveScreen::Waiting:
-            streams::scene::buildWaitingScene(frame_, feed_, ctx_);
-            break;
-        case ActiveScreen::DoorLanding:
-            streams::scene::buildDoorLanding(frame_, {&landing_, nullptr, 0, 320, {}}, ctx_);
-            break;
-        case ActiveScreen::DoorSignIn:
-            streams::scene::buildSignInScene(frame_, {&sign_in_, {}, {}}, ctx_);
-            break;
-        case ActiveScreen::ProfileGate:
-            streams::scene::buildGateScene(frame_, {&gate_, nullptr, {}}, ctx_);
-            break;
-        case ActiveScreen::Browse:
-            streams::scene::buildBrowseScene(frame_, {&place_, nullptr, 320, 0, nullptr, nullptr},
-                                             ctx_);
-            break;
-        case ActiveScreen::Title:
-            streams::scene::buildTitleScene(frame_, {&title_, false, false}, ctx_);
-            break;
-        case ActiveScreen::Episodes:
-            streams::scene::buildEpisodesScene(frame_, {&title_.detail(), title_.episodes()}, ctx_);
-            break;
-        case ActiveScreen::Search:
-            streams::scene::buildSearchScene(frame_, {&search_, nullptr}, ctx_);
-            break;
-        case ActiveScreen::Notifications:
-            streams::scene::buildNotificationsScene(frame_, {&notifications_}, ctx_);
-            break;
-        case ActiveScreen::Settings:
-            streams::scene::buildSettingsScene(frame_, {&settings_}, ctx_);
-            break;
-        case ActiveScreen::Help:
-            streams::scene::buildHelpScene(frame_, {&help_}, ctx_);
-            break;
-        case ActiveScreen::Watch:
-            streams::scene::buildWatchScene(frame_, {&watch_, nullptr, nullptr, {}, {}, {}}, ctx_);
-            break;
-        case ActiveScreen::Empty:
-            streams::scene::buildEmptyScene(frame_, &feed_, feed_.active, empty_message_, ctx_);
-            break;
-        case ActiveScreen::Problem:
-            streams::scene::buildProblemScene(frame_, problem_, words_, ctx_);
-            break;
-        case ActiveScreen::Lost:
-            streams::scene::buildLostScene(frame_, server_, words_, &words_, ctx_);
-            break;
+    void drainCompletedAsync(std::int64_t now_ms, std::int64_t mono_ms) {
+        std::optional<streams::app::AppConfig> start_cfg;
+        std::deque<DoneHttp> http_batch;
+        std::deque<DoneStore> store_batch;
+        std::deque<DoneImage> img_batch;
+        std::deque<DonePlayer> player_batch;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            if (pending_start_.has_value()) {
+                start_cfg = std::move(pending_start_);
+                pending_start_.reset();
+            }
+            http_batch.swap(done_http_);
+            store_batch.swap(done_store_);
+            img_batch.swap(done_images_);
+            player_batch.swap(done_player_);
+        }
+
+        if (start_cfg.has_value()) {
+            app_->start(*start_cfg, now_ms, mono_ms);
+        }
+        for (auto &h : http_batch) {
+            if (!h.resp.error.empty() || h.resp.status <= 0) {
+                app_->onHttpFailed(h.id, h.resp.fail_reason, now_ms, mono_ms);
+            } else {
+                std::map<std::string, std::string> hdrs;
+                if (!h.resp.etag.empty()) hdrs["etag"] = h.resp.etag;
+                app_->onHttpDone(h.id, h.resp.status, hdrs, h.resp.body, now_ms, mono_ms);
+            }
+        }
+        for (auto &s : store_batch) {
+            app_->onStoreDone(s.id, s.res.value, s.res.keys, !s.res.ok, now_ms, mono_ms);
+        }
+        for (auto &img : img_batch) {
+            in_flight_images_.erase(img.url);
+            loaded_images_.insert(img.url);
+            if (!img.bytes.empty()) {
+                painter_.uploadBitmap(img.url,
+                                      reinterpret_cast<const std::uint8_t *>(img.bytes.data()),
+                                      img.bytes.size());
+            }
+        }
+        for (auto &p : player_batch) {
+            app_->onPlayerEvent(p.generation, p.event, now_ms, mono_ms);
+        }
+    }
+
+    void drainOutbox() {
+        auto &out = app_->outbox();
+        if (out.exit_requested) {
+            closed_ = true;
+            CoreApplication::Exit();
+            out.clear();
+            return;
+        }
+
+        auto http_ops = std::move(out.http);
+        auto store_ops = std::move(out.store);
+        auto secret_ops = std::move(out.secret);
+        auto timer_ops = std::move(out.timers);
+        auto player_ops = std::move(out.player);
+        out.clear();
+
+        for (auto &t : timer_ops) {
+            if (t.kind == streams::app::TimerOp::Kind::Set) {
+                timers_.schedule(t.id, t.delay_ms);
+            } else {
+                timers_.cancel(t.id);
+            }
+        }
+        for (auto &p : player_ops) {
+            switch (p.kind) {
+            case streams::app::PlayerOp::Kind::Open:
+                video_.open(p.url, p.generation, p.start_at_ms);
+                break;
+            case streams::app::PlayerOp::Kind::Play:
+                video_.play();
+                break;
+            case streams::app::PlayerOp::Kind::Pause:
+                video_.pause();
+                break;
+            case streams::app::PlayerOp::Kind::Seek:
+                video_.seekMs(static_cast<std::int64_t>(p.to_ms));
+                break;
+            case streams::app::PlayerOp::Kind::Rate:
+                video_.setRate(static_cast<double>(p.percent) / 100.0);
+                break;
+            case streams::app::PlayerOp::Kind::Volume:
+                video_.setVolume(static_cast<double>(p.percent) / 100.0);
+                break;
+            case streams::app::PlayerOp::Kind::Close:
+                video_.stop();
+                break;
+            case streams::app::PlayerOp::Kind::SelectAudio:
+            case streams::app::PlayerOp::Kind::SelectText:
+            case streams::app::PlayerOp::Kind::SetSubtitleLift:
+            case streams::app::PlayerOp::Kind::SetSubtitleLook:
+                break;
+            }
+        }
+        for (auto &sec : secret_ops) {
+            const std::int64_t now_ms = TimerPort::wallMs();
+            const std::int64_t mono_ms = TimerPort::nowMs();
+            switch (sec.kind) {
+            case streams::app::SecretOp::Kind::Get:
+                app_->onSecretDone(sec.id, secrets_.read(sec.name), false, now_ms, mono_ms);
+                break;
+            case streams::app::SecretOp::Kind::Put: {
+                const bool wrote = secrets_.write(sec.name, sec.value);
+                app_->onSecretDone(sec.id, std::nullopt, !wrote, now_ms, mono_ms);
+                break;
+            }
+            case streams::app::SecretOp::Kind::Delete:
+                secrets_.remove(sec.name);
+                app_->onSecretDone(sec.id, std::nullopt, false, now_ms, mono_ms);
+                break;
+            }
+        }
+        for (auto &s : store_ops) {
+            dispatchStoreAsync(std::move(s));
+        }
+        for (auto &h : http_ops) {
+            dispatchHttpAsync(std::move(h));
+        }
+        // Any synchronous `Secret` completion may have queued further outbox work.
+        if (!app_->outbox().http.empty() || !app_->outbox().store.empty() ||
+            !app_->outbox().secret.empty() || !app_->outbox().timers.empty() ||
+            !app_->outbox().player.empty()) {
+            drainOutbox();
         }
     }
 
@@ -254,34 +397,21 @@ private:
     SecretStore secrets_;
     TimerPort timers_;
     VideoPort video_;
-    streams::Core core_;
+    std::unique_ptr<streams::app::App> app_;
 
-    streams::scene::Frame frame_;
-    streams::scene::Context ctx_;
-    std::map<std::string, std::string> words_;
-    std::string server_;
-    std::string brand_ = "Streams";
-    std::string empty_message_;
+    std::mutex mu_;
+    std::optional<streams::app::AppConfig> pending_start_;
+    std::deque<DoneHttp> done_http_;
+    std::deque<DoneStore> done_store_;
+    std::deque<DoneImage> done_images_;
+    std::deque<DonePlayer> done_player_;
 
-    ActiveScreen screen_ = ActiveScreen::Waiting;
-    streams::place::Feed feed_;
-    streams::door::Landing landing_;
-    streams::door::SignIn sign_in_;
-    streams::gate::Gate gate_{{}, 5, 4, false};
-    streams::place::Place place_{feed_, 0};
-    streams::title::Detail title_detail_;
-    streams::title::Title title_{title_detail_, 4};
-    streams::search::Search search_;
-    streams::notifications::Spot notifications_;
-    streams::settings::Settings settings_{"en"};
-    streams::help::GetHelp help_;
-    streams::watch::Play play_;
-    streams::watch::Watch watch_{play_};
-    streams::help::Problem problem_{streams::help::ProblemKind::Offline};
+    std::unordered_set<std::string> in_flight_images_;
+    std::unordered_set<std::string> loaded_images_;
 };
 
-struct StreamsViewSource : winrt::implements<StreamsViewSource, IFrameworkViewSource> {
-    IFrameworkView CreateView() { return winrt::make<StreamsView>(); }
+struct TelevisionViewSource : winrt::implements<TelevisionViewSource, IFrameworkViewSource> {
+    IFrameworkView CreateView() { return winrt::make<TelevisionView>(); }
 };
 
 } // namespace streams::xbox
@@ -289,6 +419,6 @@ struct StreamsViewSource : winrt::implements<StreamsViewSource, IFrameworkViewSo
 int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     winrt::init_apartment();
     winrt::Windows::ApplicationModel::Core::CoreApplication::Run(
-        winrt::make<streams::xbox::StreamsViewSource>());
+        winrt::make<streams::xbox::TelevisionViewSource>());
     return 0;
 }

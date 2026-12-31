@@ -25,6 +25,7 @@ set(CONTRACT_INC "${REPO_ROOT}/platform/contract/generated/types")
 set(BRIDGE_INC "${REPO_ROOT}/platform/bridges/c")
 set(BRIDGE_LIB "${REPO_ROOT}/target/x86_64-pc-windows-msvc/native/bridge_c.lib"
     CACHE FILEPATH "Path to the x64 static library built from platform/bridges/c")
+set(XBOX_BOUND_SERVER "" CACHE STRING "Bound server URL compiled into the Xbox package")
 
 # Generate brand_shape.h from brand.json into the build directory.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -41,8 +42,12 @@ add_executable(streams_xbox WIN32
     "${BRAND_SHAPE_H}"
     # Core C boundary
     "${XBOX_ROOT}/host/core_host.cpp"
-    # Protobuf wire reader
+    # Protobuf wire reader & schema-table codec
     "${XBOX_ROOT}/wire/proto_reader.cpp"
+    "${XBOX_ROOT}/wire/proto_codec.cpp"
+    # Platform-free app controller and native core wire bridge
+    "${XBOX_ROOT}/app/app.cpp"
+    "${XBOX_ROOT}/app/core_wire_bridge.cpp"
     # Remote input grammar, tokens, state machines, and contract reading
     "${XBOX_ROOT}/surfaces/remote/remote.cpp"
     "${XBOX_ROOT}/surfaces/remote/paint.cpp"
@@ -86,6 +91,10 @@ target_include_directories(streams_xbox PRIVATE
     "${BRIDGE_INC}"
     "${CONTRACT_INC}"
     "${XBOX_ROOT}/wire"
+)
+
+target_compile_definitions(streams_xbox PRIVATE
+    XBOX_BOUND_SERVER="${XBOX_BOUND_SERVER}"
 )
 
 target_compile_options(streams_xbox PRIVATE /W4 /await /bigobj)

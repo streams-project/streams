@@ -1,5 +1,6 @@
 // WinRT platform ports for the Xbox UWP host: HTTP (gzip + unpacked size cap + ETag),
-// local file store, PasswordVault secrets, monotonic timer queue, and MediaPlayer frame-server.
+// asynchronous local file store (no `.get()` blocking on the STA window thread), PasswordVault
+// secrets, monotonic/wall clocks + timer queue, cryptographic seed, and MediaPlayer frame-server.
 //
 // NOTE: Written against Microsoft's UWP C++/WinRT documentation. Not compiled on macOS.
 #ifndef STREAMS_XBOX_WINDOWS_PORTS_H
@@ -35,9 +36,16 @@ struct HttpResponse {
     int status = 0;
     std::string etag;
     std::string content_type;
-    std::vector<std::uint8_t> body;
+    std::string body;
     bool truncated_over_cap = false;
     std::string error;
+    std::string fail_reason; // "offline", "timeout", "tls", "cancelled"
+};
+
+struct StoreResult {
+    bool ok = false;
+    std::optional<std::string> value;
+    std::vector<std::string> keys;
 };
 
 // HTTP client backed by `Windows::Web::Http::HttpClient` + `HttpBaseProtocolFilter`
@@ -48,21 +56,24 @@ public:
 
     winrt::Windows::Foundation::IAsyncOperation<HttpResponse> requestAsync(
         std::string method, std::string url, std::map<std::string, std::string> headers,
-        std::vector<std::uint8_t> body, std::size_t max_decoded_bytes = kMaxApiDecodedBytes);
+        std::string body, std::size_t max_decoded_bytes = kMaxApiDecodedBytes);
 
 private:
     winrt::Windows::Web::Http::Filters::HttpBaseProtocolFilter filter_{};
     winrt::Windows::Web::Http::HttpClient client_{nullptr};
 };
 
-// Persistent key-value file store under `ApplicationData::Current().LocalFolder()`.
+// Asynchronous persistent key-value file store under `ApplicationData::Current().LocalFolder()`.
+// Every operation uses `co_await` and never blocks the UWP STA window thread with `.get()`.
 class FileStore {
 public:
     FileStore();
 
-    std::optional<std::string> read(std::string_view key) const;
-    bool write(std::string_view key, std::string_view bytes) const;
-    void remove(std::string_view key) const;
+    winrt::Windows::Foundation::IAsyncOperation<StoreResult> readAsync(std::string key) const;
+    winrt::Windows::Foundation::IAsyncOperation<StoreResult> writeAsync(std::string key,
+                                                                        std::string bytes) const;
+    winrt::Windows::Foundation::IAsyncOperation<StoreResult> removeAsync(std::string key) const;
+    winrt::Windows::Foundation::IAsyncOperation<StoreResult> listAsync(std::string prefix) const;
 
 private:
     winrt::Windows::Storage::StorageFolder folder_{nullptr};
@@ -80,7 +91,7 @@ private:
     winrt::Windows::Security::Credentials::PasswordVault vault_{};
 };
 
-// Monotonic clock (`GetTickCount64`) and scheduled one-shot timers for Core steps.
+// Monotonic (`GetTickCount64`) and wall clocks, cryptographic seed, and one-shot timer queue.
 class TimerPort {
 public:
     struct Pending {
@@ -89,6 +100,8 @@ public:
     };
 
     static std::int64_t nowMs();
+    static std::int64_t wallMs();
+    static std::string randomSeedHex();
 
     void schedule(std::uint64_t id, std::int64_t delay_ms);
     void cancel(std::uint64_t id);
@@ -103,17 +116,28 @@ private:
 // `D2DPainter` can composite the player UI overlay on top).
 class VideoPort {
 public:
+    struct Callbacks {
+        std::function<void(std::uint32_t generation)> on_first_frame;
+        std::function<void(std::uint32_t generation)> on_ended;
+        std::function<void(std::uint32_t generation, std::string error_class)> on_error;
+    };
+
     VideoPort() = default;
 
     HRESULT initialize(ID3D11Device *d3d_device, std::uint32_t width = 1920,
                        std::uint32_t height = 1080);
-    void open(std::string_view url);
+    void setCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
+
+    void open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms = 0);
     void play();
     void pause();
     void seekMs(std::int64_t position_ms);
+    void setRate(double rate);
+    void setVolume(double volume);
     void stop();
 
     bool active() const { return active_; }
+    std::uint32_t generation() const { return generation_; }
     std::int64_t positionMs() const;
     std::int64_t durationMs() const;
     ID3D11Texture2D *currentFrameSurface() const { return active_ ? frame_texture_.Get() : nullptr; }
@@ -123,7 +147,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture2D> frame_texture_;
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface frame_surface_{nullptr};
     winrt::event_token frame_token_{};
+    winrt::event_token ended_token_{};
+    winrt::event_token failed_token_{};
+    Callbacks callbacks_;
+    std::uint32_t generation_ = 0;
     bool active_ = false;
+    bool saw_first_frame_ = false;
 };
 
 } // namespace streams::xbox

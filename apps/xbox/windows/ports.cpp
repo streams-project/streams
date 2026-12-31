@@ -1,12 +1,17 @@
 // WinRT platform port implementations for Xbox UWP.
+// All `FileStore` and `HttpPort` operations are asynchronous coroutines (`co_await`), never
+// blocking the STA window thread with `.get()`.
 #include "ports.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Core.h>
+#include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Web.Http.Headers.h>
 
@@ -19,11 +24,12 @@ using winrt::Windows::Foundation::Uri;
 using winrt::Windows::Media::Core::MediaSource;
 using winrt::Windows::Media::Playback::MediaPlayer;
 using winrt::Windows::Security::Credentials::PasswordCredential;
+using winrt::Windows::Security::Cryptography::CryptographicBuffer;
 using winrt::Windows::Storage::ApplicationData;
 using winrt::Windows::Storage::CreationCollisionOption;
 using winrt::Windows::Storage::FileIO;
+using winrt::Windows::Storage::StorageFile;
 using winrt::Windows::Storage::Streams::Buffer;
-using winrt::Windows::Storage::Streams::DataReader;
 using winrt::Windows::Storage::Streams::IBuffer;
 using winrt::Windows::Storage::Streams::IInputStream;
 using winrt::Windows::Storage::Streams::InputStreamOptions;
@@ -38,9 +44,9 @@ hstring toHString(std::string_view utf8) { return winrt::to_hstring(utf8); }
 std::string toUtf8(const hstring &hs) { return winrt::to_string(hs); }
 
 // Restricts storage keys to safe file names inside `LocalFolder`.
-hstring safeFileName(std::string_view key) {
+std::string safeStem(std::string_view key) {
     std::string clean;
-    clean.reserve(key.size() + 4);
+    clean.reserve(key.size());
     for (unsigned char c : key) {
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
             c == '-' || c == '_' || c == '.') {
@@ -50,9 +56,10 @@ hstring safeFileName(std::string_view key) {
         }
     }
     if (clean.empty()) clean = "state";
-    clean += ".dat";
-    return toHString(clean);
+    return clean;
 }
+
+hstring safeFileName(std::string_view key) { return toHString(safeStem(key) + ".dat"); }
 
 } // namespace
 
@@ -67,12 +74,11 @@ HttpPort::HttpPort() {
 
 IAsyncOperation<HttpResponse> HttpPort::requestAsync(
     std::string method, std::string url, std::map<std::string, std::string> headers,
-    std::vector<std::uint8_t> body, std::size_t max_decoded_bytes) {
+    std::string body, std::size_t max_decoded_bytes) {
     HttpResponse result;
     try {
         HttpRequestMessage req(HttpMethod(toHString(method)), Uri(toHString(url)));
         for (const auto &[k, v] : headers) {
-            // Never override Accept-Encoding manually so `AutomaticDecompression` stays active.
             if (k == "Accept-Encoding" || k == "accept-encoding") continue;
             req.Headers().TryAppendWithoutValidation(toHString(k), toHString(v));
         }
@@ -110,6 +116,7 @@ IAsyncOperation<HttpResponse> HttpPort::requestAsync(
                     result.body.clear();
                     result.truncated_over_cap = true;
                     result.error = "response_exceeds_decoded_cap";
+                    result.fail_reason = "offline";
                     break;
                 }
                 const std::size_t off = result.body.size();
@@ -119,6 +126,7 @@ IAsyncOperation<HttpResponse> HttpPort::requestAsync(
         }
     } catch (const winrt::hresult_error &e) {
         result.error = toUtf8(e.message());
+        result.fail_reason = "offline";
     }
     co_return result;
 }
@@ -127,46 +135,79 @@ IAsyncOperation<HttpResponse> HttpPort::requestAsync(
 
 FileStore::FileStore() : folder_(ApplicationData::Current().LocalFolder()) {}
 
-std::optional<std::string> FileStore::read(std::string_view key) const {
+IAsyncOperation<StoreResult> FileStore::readAsync(std::string key) const {
+    StoreResult res;
     try {
-        auto item = folder_.TryGetItemAsync(safeFileName(key)).get();
-        if (!item) return std::nullopt;
-        auto file = item.as<winrt::Windows::Storage::StorageFile>();
-        IBuffer buf = FileIO::ReadBufferAsync(file).get();
+        auto item = co_await folder_.TryGetItemAsync(safeFileName(key));
+        if (!item) {
+            res.ok = true;
+            co_return res;
+        }
+        auto file = item.as<StorageFile>();
+        IBuffer buf = co_await FileIO::ReadBufferAsync(file);
         std::string out(buf.Length(), '\0');
         if (buf.Length() > 0) {
             std::memcpy(out.data(), buf.data(), buf.Length());
         }
-        return out;
+        res.ok = true;
+        res.value = std::move(out);
     } catch (...) {
-        return std::nullopt;
+        res.ok = false;
     }
+    co_return res;
 }
 
-bool FileStore::write(std::string_view key, std::string_view bytes) const {
+IAsyncOperation<StoreResult> FileStore::writeAsync(std::string key, std::string bytes) const {
+    StoreResult res;
     try {
-        auto file = folder_.CreateFileAsync(safeFileName(key), CreationCollisionOption::ReplaceExisting)
-                        .get();
+        auto file = co_await folder_.CreateFileAsync(safeFileName(key),
+                                                     CreationCollisionOption::ReplaceExisting);
         Buffer buf(static_cast<std::uint32_t>(bytes.size()));
         buf.Length(static_cast<std::uint32_t>(bytes.size()));
         if (!bytes.empty()) {
             std::memcpy(buf.data(), bytes.data(), bytes.size());
         }
-        FileIO::WriteBufferAsync(file, buf).get();
-        return true;
+        co_await FileIO::WriteBufferAsync(file, buf);
+        res.ok = true;
     } catch (...) {
-        return false;
+        res.ok = false;
     }
+    co_return res;
 }
 
-void FileStore::remove(std::string_view key) const {
+IAsyncOperation<StoreResult> FileStore::removeAsync(std::string key) const {
+    StoreResult res;
     try {
-        auto item = folder_.TryGetItemAsync(safeFileName(key)).get();
+        auto item = co_await folder_.TryGetItemAsync(safeFileName(key));
         if (item) {
-            item.DeleteAsync().get();
+            co_await item.DeleteAsync();
         }
+        res.ok = true;
     } catch (...) {
+        res.ok = false;
     }
+    co_return res;
+}
+
+IAsyncOperation<StoreResult> FileStore::listAsync(std::string prefix) const {
+    StoreResult res;
+    try {
+        const std::string clean_prefix = prefix.empty() ? std::string() : safeStem(prefix);
+        auto files = co_await folder_.GetFilesAsync();
+        for (const auto &file : files) {
+            std::string name = toUtf8(file.Name());
+            if (name.size() > 4 && name.compare(name.size() - 4, 4, ".dat") == 0) {
+                name.resize(name.size() - 4);
+                if (clean_prefix.empty() || name.rfind(clean_prefix, 0) == 0) {
+                    res.keys.push_back(std::move(name));
+                }
+            }
+        }
+        res.ok = true;
+    } catch (...) {
+        res.ok = false;
+    }
+    co_return res;
 }
 
 // ------------------------------------------------------------------------------------ SecretStore
@@ -202,6 +243,24 @@ void SecretStore::remove(std::string_view key) const {
 // ------------------------------------------------------------------------------------ TimerPort
 
 std::int64_t TimerPort::nowMs() { return static_cast<std::int64_t>(GetTickCount64()); }
+
+std::int64_t TimerPort::wallMs() {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+}
+
+std::string TimerPort::randomSeedHex() {
+    IBuffer buf = CryptographicBuffer::GenerateRandom(16);
+    std::string hex;
+    hex.reserve(32);
+    const auto *raw = buf.data();
+    char pair[3];
+    for (std::uint32_t i = 0; i < buf.Length(); ++i) {
+        std::snprintf(pair, sizeof(pair), "%02x", static_cast<unsigned int>(raw[i]));
+        hex.append(pair, 2);
+    }
+    return hex;
+}
 
 void TimerPort::schedule(std::uint64_t id, std::int64_t delay_ms) {
     cancel(id);
@@ -264,13 +323,30 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
             if (frame_surface_) {
                 sender.CopyFrameToVideoSurface(frame_surface_);
             }
+            if (!saw_first_frame_) {
+                saw_first_frame_ = true;
+                if (callbacks_.on_first_frame) callbacks_.on_first_frame(generation_);
+            }
+        });
+    ended_token_ = player_.MediaEnded(
+        [this](const MediaPlayer &, const winrt::Windows::Foundation::IInspectable &) {
+            if (callbacks_.on_ended) callbacks_.on_ended(generation_);
+        });
+    failed_token_ = player_.MediaFailed(
+        [this](const MediaPlayer &, const winrt::Windows::Media::Playback::MediaPlayerFailedEventArgs &) {
+            if (callbacks_.on_error) callbacks_.on_error(generation_, "media");
         });
     return S_OK;
 }
 
-void VideoPort::open(std::string_view url) {
+void VideoPort::open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms) {
     if (!player_ || url.empty()) return;
+    generation_ = generation;
+    saw_first_frame_ = false;
     player_.Source(MediaSource::CreateFromUri(Uri(toHString(url))));
+    if (start_at_ms > 0) {
+        player_.PlaybackSession().Position(std::chrono::milliseconds(start_at_ms));
+    }
     active_ = true;
 }
 
@@ -288,12 +364,21 @@ void VideoPort::seekMs(std::int64_t position_ms) {
     player_.PlaybackSession().Position(std::chrono::milliseconds(clamped));
 }
 
+void VideoPort::setRate(double rate) {
+    if (player_) player_.PlaybackSession().PlaybackRate(rate);
+}
+
+void VideoPort::setVolume(double volume) {
+    if (player_) player_.Volume(std::clamp(volume, 0.0, 1.0));
+}
+
 void VideoPort::stop() {
     if (player_) {
         player_.Pause();
         player_.Source(nullptr);
     }
     active_ = false;
+    saw_first_frame_ = false;
 }
 
 std::int64_t VideoPort::positionMs() const {
