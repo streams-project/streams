@@ -1848,6 +1848,8 @@ void App::closeProfileMenu() {
 // ------------------------------------------------------------------------------- Input Dispatch
 
 void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    outbox_.back_unhandled = false;
+
     // Activity throttle (`Host.kt:238-243`): only send Activity every 10s so focus moves stay
     // zero-allocation and do not step the core on every key press.
     if (core_open_ && mono_ms - last_touch_mono_ms_ >= kTouchEveryMs) {
@@ -1894,8 +1896,12 @@ void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mo
         pressLost(w, now_ms, mono_ms);
         break;
     case ActiveScreen::Waiting:
-        if (w == streams::remote::Word::Back && route_.has_value() && route_->target == "title") {
-            back(now_ms, mono_ms);
+        if (w == streams::remote::Word::Back) {
+            if (!trail_.empty() || (route_.has_value() && route_->target == "title")) {
+                back(now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
         }
         break;
     case ActiveScreen::DoorLanding:
@@ -1942,6 +1948,12 @@ void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mo
 void App::pressLost(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     if (word == streams::remote::Word::Ok) {
         retryCore(now_ms, mono_ms);
+    } else if (word == streams::remote::Word::Back) {
+        if (!trail_.empty()) {
+            back(now_ms, mono_ms);
+        } else {
+            outbox_.back_unhandled = true;
+        }
     }
 }
 
@@ -1964,7 +1976,12 @@ void App::pressDoorLanding(streams::remote::Word word, std::int64_t now_ms, std:
         }
         break;
     case streams::door::Did::Leaves:
+        outbox_.back_unhandled = true;
+        break;
     case streams::door::Did::Nothing:
+        if (word == streams::remote::Word::Back && landing_.page() == 0) {
+            outbox_.back_unhandled = true;
+        }
         break;
     }
 }
@@ -2015,6 +2032,9 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
     case streams::gate::Did::Went:
         if (inside_) {
             back(now_ms, mono_ms);
+        } else {
+            // Initial profile chooser at startup: leave B to the system rather than trapping.
+            outbox_.back_unhandled = true;
         }
         outbox_.needs_redraw = true;
         break;
@@ -2242,7 +2262,13 @@ void App::pressProfileMenu(streams::remote::Word word, std::int64_t now_ms, std:
 
 void App::pressBrowse(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     BrowsePageState *st = activeBrowseState();
-    if (!st) return;
+    if (!st) {
+        if (word == streams::remote::Word::Back) {
+            if (!trail_.empty()) back(now_ms, mono_ms);
+            else outbox_.back_unhandled = true;
+        }
+        return;
+    }
 
     if (word == streams::remote::Word::Options) {
         // Xbox Menu button: open the focused title's page (Play, My List, rating, More Info).
@@ -2289,11 +2315,14 @@ void App::pressBrowse(streams::remote::Word word, std::int64_t now_ms, std::int6
     const int prev_row = st->place.row();
     const bool moved = st->place.press(word);
     if (!moved) {
-        // Back from the top of any non-Home browse page goes Home; on Home it stays open
-        // (`Browse.kt:308-315`).
-        if (word == streams::remote::Word::Back && st->current_screen != "home" &&
-            st->current_screen != "kids") {
-            go(std::string(contract::Address::home), now_ms, mono_ms);
+        // Unified B rule: at the top of any non-Home browse page, B goes Home; at the top of Home
+        // on its own tab, B is left unhandled for the Xbox shell to leave the app.
+        if (word == streams::remote::Word::Back) {
+            if (st->current_screen != "home" && st->current_screen != "kids") {
+                go(std::string(contract::Address::home), now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
         }
         return;
     }
@@ -2840,6 +2869,15 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
         retryCore(now_ms, mono_ms);
         break;
     case streams::help::Did::Nothing:
+        if (word == streams::remote::Word::Back) {
+            if (!trail_.empty()) {
+                back(now_ms, mono_ms);
+            } else if (inside_ && here_ != std::string(contract::Address::home)) {
+                go(std::string(contract::Address::home), now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
+        }
         break;
     }
 }
@@ -2952,9 +2990,24 @@ void App::pressProblem(streams::remote::Word word, std::int64_t now_ms, std::int
         outbox_.needs_redraw = true;
         break;
     case streams::help::Did::Leaves:
-        back(now_ms, mono_ms);
+        if (!trail_.empty()) {
+            back(now_ms, mono_ms);
+        } else if (inside_ && here_ != std::string(contract::Address::home)) {
+            go(std::string(contract::Address::home), now_ms, mono_ms);
+        } else {
+            outbox_.back_unhandled = true;
+        }
         break;
     default:
+        if (word == streams::remote::Word::Back) {
+            if (!trail_.empty()) {
+                back(now_ms, mono_ms);
+            } else if (inside_ && here_ != std::string(contract::Address::home)) {
+                go(std::string(contract::Address::home), now_ms, mono_ms);
+            } else {
+                outbox_.back_unhandled = true;
+            }
+        }
         break;
     }
 }

@@ -15,7 +15,8 @@ using winrt::Windows::UI::Core::CoreWindow;
 using winrt::Windows::UI::Core::KeyEventArgs;
 using winrt::Windows::UI::Core::SystemNavigationManager;
 
-void InputBridge::attach(const CoreWindow &window) {
+void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
+    on_back_ = std::move(on_back);
     // Xbox media remote and keyboard arrive as VirtualKey events per Microsoft's mapping table:
     // arrows -> D-pad, Enter/Space -> Select/A, Escape -> Back/B.
     key_down_token_ = window.KeyDown([this](const CoreWindow &, const KeyEventArgs &args) {
@@ -90,13 +91,19 @@ void InputBridge::attach(const CoreWindow &window) {
         }
     });
 
-    // Microsoft UWP Xbox doc: B on gamepad / Back on media remote triggers BackRequested when
-    // unhandled. Claim it explicitly so Back navigates inside the app rather than suspending.
+    // Microsoft UWP navigation guidance: handle `BackRequested` while the app can close an overlay,
+    // step back, or return to the top bar, and leave `args.Handled(false)` at the top of Home so
+    // the console shell leaves the app cleanly.
+    // https://learn.microsoft.com/en-us/windows/uwp/design/basics/navigation-history-and-backwards-navigation
     auto nav = SystemNavigationManager::GetForCurrentView();
     back_token_ = nav.BackRequested([this](const winrt::Windows::Foundation::IInspectable &,
                                            const BackRequestedEventArgs &args) {
-        args.Handled(true);
-        queued_.push_back(streams::remote::Word::Back);
+        if (on_back_) {
+            args.Handled(on_back_());
+        } else {
+            args.Handled(true);
+            queued_.push_back(streams::remote::Word::Back);
+        }
     });
 }
 

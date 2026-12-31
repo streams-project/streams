@@ -769,6 +769,55 @@ int main() {
         pumpHttp(app, routes, t);
     }
 
+    // ------------------------------------------------------------------ Unified B rule (Point 2)
+    // Closes what is open, then goes back, then to the top bar, and at the top of Home on its own
+    // tab leaves B unhandled (`outbox().back_unhandled == true`) so the console leaves the app.
+    // Never a trap, never two steps for one press.
+    {
+        // On Browse row 1: B steps to Hero (1 step, handled).
+        ok(app.activeScreen() == ActiveScreen::Browse &&
+               app.currentBrowsePlace()->where() == streams::place::Place::Where::Row,
+           "B test starts on Browse row");
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.outbox().back_unhandled &&
+               app.currentBrowsePlace()->where() == streams::place::Place::Where::Hero,
+           "B from Browse row steps once to Hero (handled)");
+        // B from Hero steps to TopBar (1 step, handled).
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.outbox().back_unhandled &&
+               app.currentBrowsePlace()->where() == streams::place::Place::Where::Top,
+           "B from Hero steps once to TopBar (handled)");
+        // Wander to Who, open ProfileMenu -> B closes ProfileMenu (1 step, handled).
+        app.press(Word::Left, 1700000000000LL + t, t); // Tab 0 -> Search
+        app.press(Word::Left, 1700000000000LL + t, t); // Search -> Who
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        ok(app.profileMenuOpen(), "ProfileMenu opened for B overlay check");
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.profileMenuOpen() && !app.outbox().back_unhandled &&
+               app.currentBrowsePlace()->tab() == streams::place::Feed::WHO_TAB,
+           "B closes ProfileMenu in one step without moving bar focus");
+        // B while focused on Who returns focus to Home's own tab first (1 step, handled).
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(!app.outbox().back_unhandled && app.currentBrowsePlace()->tab() == 0,
+           "B from wandered TopBar focus returns to Home tab (1 step, handled)");
+        // B at the top of Home on its own tab leaves B to the system!
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(app.outbox().back_unhandled && app.activeScreen() == ActiveScreen::Browse,
+           "B at the top of Home leaves back_unhandled=true for the system");
+
+        // DoorLanding page 0 also leaves B to the system (never traps).
+        auto b_door = std::make_unique<FakeBridge>();
+        b_door->respond_to_start = true;
+        App door_app(std::move(b_door));
+        std::int64_t dt = 1000;
+        door_app.start(cfg, 1700000000000LL + dt, dt);
+        pumpHttp(door_app, routes, dt);
+        ok(door_app.activeScreen() == ActiveScreen::DoorLanding, "door app at DoorLanding");
+        door_app.press(Word::Back, 1700000000000LL + dt, dt);
+        ok(door_app.outbox().back_unhandled,
+           "B on DoorLanding page 0 leaves back_unhandled=true for the system");
+    }
+
     if (g_failures > 0) {
         std::printf("%d of %d failed\n", g_failures, g_checks);
         return 1;

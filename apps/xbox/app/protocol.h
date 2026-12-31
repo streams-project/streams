@@ -136,6 +136,7 @@ struct Outbox {
     std::vector<TimerOp> timers;
     std::vector<PlayerOp> player;
     bool exit_requested = false;
+    bool back_unhandled = false;
     bool needs_redraw = false;
 
     void clear() {
@@ -145,6 +146,7 @@ struct Outbox {
         timers.clear();
         player.clear();
         exit_requested = false;
+        back_unhandled = false;
         needs_redraw = false;
     }
 

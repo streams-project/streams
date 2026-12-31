@@ -83,7 +83,15 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
                 enqueuePlayerEvent(gen, std::move(ev));
             },
         });
-        input_.attach(window);
+        input_.attach(window, [this]() -> bool {
+            if (!app_) return false;
+            const std::int64_t now_ms = TimerPort::wallMs();
+            const std::int64_t mono_ms = TimerPort::nowMs();
+            app_->press(streams::remote::Word::Back, now_ms, mono_ms);
+            const bool handled = !app_->outbox().back_unhandled;
+            drainOutbox();
+            return handled;
+        });
 
         window.SizeChanged([this](const CoreWindow &, const WindowSizeChangedEventArgs &args) {
             painter_.resize(static_cast<std::uint32_t>(args.Size().Width),
@@ -304,7 +312,7 @@ private:
 
     void drainOutbox() {
         auto &out = app_->outbox();
-        if (out.exit_requested) {
+        if (out.exit_requested || out.back_unhandled) {
             closed_ = true;
             CoreApplication::Exit();
             out.clear();

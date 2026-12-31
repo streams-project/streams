@@ -9,6 +9,7 @@
 #define STREAMS_XBOX_WINDOWS_INPUT_H
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include <winrt/Windows.Gaming.Input.h>
@@ -21,11 +22,15 @@ namespace streams::xbox {
 
 class InputBridge {
 public:
+    using BackHandler = std::function<bool()>;
+
     InputBridge() = default;
 
     // Binds `CoreWindow::KeyDown` (for Xbox media remote / keyboard) and
-    // `SystemNavigationManager::BackRequested` (so the app owns Back navigation).
-    void attach(const winrt::Windows::UI::Core::CoreWindow &window);
+    // `SystemNavigationManager::BackRequested` (delegating to `on_back`, which returns true when
+    // the app consumed Back and false at the top of Home so the Xbox shell leaves the app).
+    // https://learn.microsoft.com/en-us/windows/uwp/design/basics/navigation-history-and-backwards-navigation
+    void attach(const winrt::Windows::UI::Core::CoreWindow &window, BackHandler on_back = {});
 
     // Polls connected gamepads via `Windows::Gaming::Input::Gamepad::Gamepads()` and drains any
     // queued key/back events into `out_words` for this frame (`now_ms` monotonic milliseconds).
@@ -37,6 +42,7 @@ public:
 private:
     streams::remote::Pad pad_;
     std::vector<streams::remote::Word> queued_;
+    BackHandler on_back_;
     winrt::event_token key_down_token_{};
     winrt::event_token back_token_{};
 };
