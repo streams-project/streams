@@ -176,7 +176,6 @@ export const WORDS: { readonly [type: string]: { readonly [value: string]: strin
     "IMAGE_ROLE_STILL": "still",
     "IMAGE_ROLE_AVATAR": "avatar",
     "IMAGE_ROLE_ART": "art",
-    "IMAGE_ROLE_CARD": "card",
   },
   "contract.v1.InputKind": {
     "INPUT_KIND_TOUCH": "touch",

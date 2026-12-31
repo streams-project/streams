@@ -622,7 +622,6 @@ extension ImageRole {
         case .still: return "still"
         case .avatar: return "avatar"
         case .art: return "art"
-        case .card: return "card"
         default: return ""
         }
     }
@@ -636,7 +635,6 @@ extension ImageRole {
         case "still": self = .still
         case "avatar": self = .avatar
         case "art": self = .art
-        case "card": self = .card
         default: return nil
         }
     }

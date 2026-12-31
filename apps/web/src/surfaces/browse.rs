@@ -850,14 +850,9 @@ pub(super) fn Card(
             row_tile_css_wide(vw)
         };
         let target = drawn_px(css_wide, dpr);
-        // Where the name stands under every picture, the picture itself says none.
-        let roles = if named {
-            &CARD_ROLES[1..]
-        } else {
-            &CARD_ROLES[..]
-        };
-        tile_images.with_value(|images| image_for_width(images, roles, target))
+        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, target))
     });
+    // Where the name stands under every picture, nothing is written over it.
     let bare = Memo::new(move |_| {
         !named
             && picture.with(|picture| {

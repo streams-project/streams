@@ -1256,7 +1256,7 @@ export interface Image {
 }
 
 /** What an image is for. */
-export type ImageRole = "poster" | "backdrop" | "logo" | "still" | "avatar" | "art" | "card" | (string & {});
+export type ImageRole = "poster" | "backdrop" | "logo" | "still" | "avatar" | "art" | (string & {});
 
 /** Input a device has. */
 export type InputKind = "touch" | "pointer" | "keyboard" | "remote" | "gamepad" | "rotary" | (string & {});

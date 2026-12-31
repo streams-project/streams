@@ -3887,7 +3887,6 @@ public struct ImageRole: RawRepresentable, Codable, Hashable, Sendable {
     public static let still = ImageRole(rawValue: "still")
     public static let avatar = ImageRole(rawValue: "avatar")
     public static let art = ImageRole(rawValue: "art")
-    public static let card = ImageRole(rawValue: "card")
 }
 
 /// Input a device has.

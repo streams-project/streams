@@ -7384,7 +7384,6 @@ struct ImageRole {
     static constexpr std::string_view still = "still";
     static constexpr std::string_view avatar = "avatar";
     static constexpr std::string_view art = "art";
-    static constexpr std::string_view card = "card";
 
     static ImageRole read(const Json::Value& document) {
         return ImageRole{Json::as_text(document)};

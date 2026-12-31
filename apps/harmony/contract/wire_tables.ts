@@ -7069,8 +7069,7 @@ export const ENUMS: Record<string, Record<string, string | null>> = {
     "3": "logo",
     "4": "still",
     "5": "avatar",
-    "6": "art",
-    "7": "card"
+    "6": "art"
   },
   "contract.v1.InputKind": {
     "0": null,

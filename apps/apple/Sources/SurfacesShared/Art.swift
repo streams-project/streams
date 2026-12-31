@@ -37,12 +37,11 @@ public func logo(_ images: [Contract.Image]?, pixels: Int = .max) -> String? {
 
 /// The existing artwork preferences for wide cards, posters and the profile gate.
 public enum PictureKind: Equatable, Sendable {
-    case wide, titledCard, tall, gate
+    case wide, tall, gate
 
     private var roles: [ImageRole] {
         switch self {
         case .wide: [.backdrop, .still, .poster]
-        case .titledCard: [.card, .backdrop, .still, .poster]
         case .tall: [.poster, .backdrop, .still]
         case .gate: [.art, .poster, .backdrop, .still]
         }

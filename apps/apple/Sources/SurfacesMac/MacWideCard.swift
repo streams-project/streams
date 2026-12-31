@@ -49,15 +49,14 @@ struct MacWideCard: SwiftUI.View {
     @Environment(\.displayScale) private var scale
 
     static func needsName(_ images: [Contract.Image]) -> Bool {
-        !images.contains { $0.role == .card } && macPosterOnly(images) == nil
+        macPosterOnly(images) == nil
     }
 
     var body: some SwiftUI.View {
-        let embedded = tile.images.contains { $0.role == .card }
-        let poster = !embedded && macPosterOnly(tile) != nil
+        let poster = macPosterOnly(tile) != nil
         return ZStack(alignment: .bottomLeading) {
             Raised
-            Art(pictures, images: tile.images, box: box, kind: .titledCard, fit: poster, fallbackBox: fallbackBox)
+            Art(pictures, images: tile.images, box: box, fit: poster, fallbackBox: fallbackBox)
 
             if Self.needsName(tile.images) {
                 let layout = MacWideCardLayout(box: box, page: page, hasBadge: hasBadge)

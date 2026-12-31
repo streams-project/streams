@@ -131,18 +131,14 @@ pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String,
     image_for_width(images, roles, u32::MAX)
 }
 
-/// The pictures a wide card at rest may show, the best first: the one with the title's name on it.
-pub const CARD_ROLES: [ImageRole; 4] = [
-    ImageRole::Card,
-    ImageRole::Backdrop,
-    ImageRole::Still,
-    ImageRole::Poster,
-];
+/// The pictures a wide card may show, the best first. None of the wide ones carries the title's
+/// name: the card draws its lettering, always in the same place.
+pub const CARD_ROLES: [ImageRole; 3] = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
 
 /// Whether a picture of this role already says which title it is of.
 #[must_use]
 pub const fn says_its_name(role: ImageRole) -> bool {
-    matches!(role, ImageRole::Card | ImageRole::Poster)
+    matches!(role, ImageRole::Poster)
 }
 
 /// The title's lettering, or its name, in the foot of a card whose picture says neither. A reader
@@ -1027,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_takes_the_picture_that_says_its_name_and_is_told_otherwise() {
+    fn a_card_takes_the_clean_wide_picture_and_is_told_unless_a_poster_stands_in() {
         use contract::screen::{Image, ImageRole};
 
         let img = |role: ImageRole, url: &str, width: Option<u32>| Image {
@@ -1040,16 +1036,12 @@ mod tests {
             img(ImageRole::Backdrop, "/w780/b.jpg", Some(780)),
             img(ImageRole::Backdrop, "/w500/b.jpg", Some(500)),
         ];
-        let mut named = bare.clone();
-        named.push(img(ImageRole::Card, "/w780/c.jpg", Some(780)));
-        named.push(img(ImageRole::Card, "/w500/c.jpg", Some(500)));
         let of = |images: &[Image], wide| {
             super::image_for_width(images, &super::CARD_ROLES, wide)
                 .map(|(url, role)| (url, super::says_its_name(role)))
         };
-        assert_eq!(of(&named, 684), Some((String::from("/w780/c.jpg"), true)));
-        assert_eq!(of(&named, 342), Some((String::from("/w500/c.jpg"), true)));
         assert_eq!(of(&bare, 684), Some((String::from("/w780/b.jpg"), false)));
+        assert_eq!(of(&bare, 342), Some((String::from("/w500/b.jpg"), false)));
         assert_eq!(
             of(&bare[..1], 684),
             Some((String::from("/w342/p.jpg"), true))

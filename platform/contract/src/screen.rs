@@ -107,8 +107,6 @@ words! {
         Avatar,
         /// A tall picture of the title with no words on it, to fill a portrait screen.
         Art,
-        /// A wide picture with the title's name on it, for a wide tile, which draws no name over it.
-        Card,
     }
 }
 

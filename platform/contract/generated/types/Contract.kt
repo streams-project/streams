@@ -1873,7 +1873,6 @@ value class ImageRole(val value: String) {
         val STILL = ImageRole("still")
         val AVATAR = ImageRole("avatar")
         val ART = ImageRole("art")
-        val CARD = ImageRole("card")
     }
 }
 

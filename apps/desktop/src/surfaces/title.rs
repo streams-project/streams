@@ -724,7 +724,7 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
         );
         if let Some((url, role)) = super::browse::image_for_width(
             &tile.images,
-            &super::browse::CARD_ROLES,
+            &super::browse::TILE_ART,
             scene.window.drawn_px(rect.wide),
         ) {
             scene.add(

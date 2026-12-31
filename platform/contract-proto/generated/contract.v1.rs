@@ -338,8 +338,6 @@ pub enum ImageRole {
     Avatar = 5,
     /// A tall picture of the title with no words on it, to fill a portrait screen.
     Art = 6,
-    /// A wide picture with the title's name on it, for a wide tile, which draws no name over it.
-    Card = 7,
 }
 impl ImageRole {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -355,7 +353,6 @@ impl ImageRole {
             Self::Still => "IMAGE_ROLE_STILL",
             Self::Avatar => "IMAGE_ROLE_AVATAR",
             Self::Art => "IMAGE_ROLE_ART",
-            Self::Card => "IMAGE_ROLE_CARD",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -368,7 +365,6 @@ impl ImageRole {
             "IMAGE_ROLE_STILL" => Some(Self::Still),
             "IMAGE_ROLE_AVATAR" => Some(Self::Avatar),
             "IMAGE_ROLE_ART" => Some(Self::Art),
-            "IMAGE_ROLE_CARD" => Some(Self::Card),
             _ => None,
         }
     }

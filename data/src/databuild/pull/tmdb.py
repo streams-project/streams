@@ -69,7 +69,6 @@ CREATE TABLE IF NOT EXISTS titles (
   network_logos TEXT, spoken_languages TEXT, collection TEXT, tv_type TEXT, seasons INTEGER,
   episodes INTEGER, status TEXT, adult INTEGER, imdb_id TEXT, videos TEXT, translations TEXT,
   source TEXT, fetched_at INTEGER, art_path TEXT, shops TEXT, extra INTEGER,
-  card_path TEXT,
   PRIMARY KEY (media_type, id));
 CREATE TABLE IF NOT EXISTS seasons (
   id INTEGER, season_number INTEGER, name TEXT, overview TEXT, air_date TEXT, poster_path TEXT,
@@ -88,21 +87,10 @@ COLUMNS = (
     "genres vote_average vote_count popularity poster_path backdrop_path logo_path directors "
     "creators cast_members crew keywords certs origin_country production_companies company_logos "
     "networks network_logos spoken_languages collection tv_type seasons episodes status adult "
-    "imdb_id videos translations source fetched_at art_path shops extra "
-    "card_path"
+    "imdb_id videos translations source fetched_at art_path shops extra"
 ).split()
 # Columns added after the first pull files were made, with their type. Opening a file adds them.
-ADDED_COLUMNS = (
-    ("art_path", "TEXT"),
-    ("shops", "TEXT"),
-    ("extra", "INTEGER"),
-    ("card_path", "TEXT"),
-)
-
-
-# A tile's own picture: at least this wide, and wider than it is tall by this much.
-CARD_WIDTH = 780
-CARD_SHAPE = 1.5
+ADDED_COLUMNS = (("art_path", "TEXT"), ("shops", "TEXT"), ("extra", "INTEGER"))
 
 
 def _j(value: Any) -> str:
@@ -135,20 +123,6 @@ def _best(pictures: list[dict[str, Any]]) -> str:
         key=lambda x: (x.get("vote_average") or 0, x.get("vote_count") or 0, x.get("width") or 0),
     )
     return best["file_path"]
-
-
-def pick_card(backdrops: list[dict[str, Any]]) -> str | None:
-    """A wide picture with the title's English name on it, for a tile that says nothing itself.
-    None when no wide picture carries the name."""
-    named = [
-        x
-        for x in backdrops
-        if x.get("iso_639_1") == "en"
-        and x.get("file_path")
-        and (x.get("width") or 0) >= CARD_WIDTH
-        and (x.get("width") or 0) >= CARD_SHAPE * (x.get("height") or 1)
-    ]
-    return _best(named) if named else None
 
 
 def pick_backdrop(first: str | None, backdrops: list[dict[str, Any]]) -> str | None:
@@ -279,7 +253,6 @@ def parse_title(
         backdrop_path=pick_backdrop(doc.get("backdrop_path"), backdrops),
         logo_path=pick_logo((doc.get("images") or {}).get("logos", [])),
         art_path=pick_art((doc.get("images") or {}).get("posters", [])),
-        card_path=pick_card(backdrops),
         cast_members=_j(cast),
         crew=_j(
             [

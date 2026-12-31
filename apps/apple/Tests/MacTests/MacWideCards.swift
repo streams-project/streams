@@ -22,25 +22,23 @@ private final class WideCardPictures: Pictures, @unchecked Sendable {
 }
 
 final class MacWideCards: XCTestCase {
-    func testCardWidthAndRoleOrderKeepOtherArtworkChoicesClean() throws {
+    func testAWideCardTakesTheCleanPictureAtItsOwnWidth() throws {
         let images = [
             Contract.Image(role: .poster, url: "poster"),
             Contract.Image(role: .still, url: "still"),
             Contract.Image(role: .backdrop, url: "backdrop", width: 1280),
-            Contract.Image(role: .card, url: "card780", width: 780),
-            Contract.Image(role: .card, url: "card500", width: 500),
+            Contract.Image(role: .backdrop, url: "backdrop780", width: 780),
+            Contract.Image(role: .backdrop, url: "backdrop500", width: 500),
         ]
         let box = CGSize(width: 263, height: 263 * 9 / 16)
-        XCTAssertEqual(PictureKind.titledCard.request(in: images, box: box, scale: 1)?.url, "card500")
-        XCTAssertEqual(PictureKind.titledCard.request(in: images, box: box, scale: 2)?.url, "card780")
-        XCTAssertEqual(PictureKind.titledCard.url(in: images, pixels: 2000), "card780")
-        XCTAssertEqual(PictureKind.titledCard.url(in: Array(images.prefix(3))), "backdrop")
-        XCTAssertEqual(PictureKind.titledCard.url(in: Array(images.prefix(2))), "still")
-        XCTAssertEqual(PictureKind.titledCard.url(in: Array(images.prefix(1))), "poster")
+        XCTAssertEqual(PictureKind.wide.request(in: images, box: box, scale: 1)?.url, "backdrop500")
+        XCTAssertEqual(PictureKind.wide.request(in: images, box: box, scale: 2)?.url, "backdrop780")
+        XCTAssertEqual(PictureKind.wide.url(in: images, pixels: 2000), "backdrop")
+        XCTAssertEqual(PictureKind.wide.url(in: Array(images.prefix(3))), "backdrop")
+        XCTAssertEqual(PictureKind.wide.url(in: Array(images.prefix(2))), "still")
+        XCTAssertEqual(PictureKind.wide.url(in: Array(images.prefix(1))), "poster")
         XCTAssertEqual(wide(images), "backdrop")
         XCTAssertEqual(tall(images), "poster")
-        XCTAssertEqual(ImageRole(word: "card"), .card)
-        XCTAssertEqual(ImageRole.card.rawValue, 7)
 
         let future = Contract.Image(role: .UNRECOGNIZED(99), url: "future")
         let decoded = try Contract.Image(serializedBytes: future.serializedData())
@@ -50,14 +48,12 @@ final class MacWideCards: XCTestCase {
     }
 
     @MainActor
-    func testCardAndPosterSkipTheOverlayAndFailedLogoKeepsTheName() async throws {
+    func testAPosterSkipsTheOverlayAndAFailedLogoKeepsTheName() async throws {
         let backdrop = Contract.Image(role: .backdrop, url: "backdrop")
         let logo = Contract.Image(role: .logo, url: "logo")
-        let card = Contract.Image(role: .card, url: "card")
         let poster = Contract.Image(role: .poster, url: "poster")
         let box = CGSize(width: 256, height: 144)
         for (images, wanted, name) in [
-            ([card, backdrop, logo], Set(["card"]), false),
             ([poster, logo], Set(["poster"]), false),
             ([backdrop, logo], Set(["backdrop", "logo"]), true),
             ([backdrop], Set(["backdrop"]), true),

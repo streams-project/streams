@@ -26,8 +26,6 @@ pub struct CatalogItem {
     pub logo_path: Option<Box<str>>,
     /// A poster with no words on it, for a tall screen. Absent when every poster carries text.
     pub art_path: Option<Box<str>>,
-    /// A wide picture with the title's name on it, for a wide tile.
-    pub card_path: Option<Box<str>>,
     pub vote_average: f32,
     pub popularity: f32,
     pub is_anime: bool,

@@ -99,8 +99,6 @@ enum ImageRole {
   IMAGE_ROLE_AVATAR = 5;
   // A tall picture of the title with no words on it, to fill a portrait screen.
   IMAGE_ROLE_ART = 6;
-  // A wide picture with the title's name on it, for a wide tile, which draws no name over it.
-  IMAGE_ROLE_CARD = 7;
 }
 
 // What the line under a title's logo on the profile chooser tells.

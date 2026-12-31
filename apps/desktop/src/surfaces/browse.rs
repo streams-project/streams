@@ -1073,20 +1073,11 @@ pub(super) fn title_address(tile: &Tile) -> String {
     )
 }
 
-/// The pictures a wide card at rest may show, best first: the one with the title's name on it.
-/// Matches `CARD_ROLES` in `apps/web/src/surfaces/mod.rs`.
-pub(super) const CARD_ROLES: [ImageRole; 4] = [
-    ImageRole::Card,
-    ImageRole::Backdrop,
-    ImageRole::Still,
-    ImageRole::Poster,
-];
-
 /// Whether a picture of this role already carries the title's name on it.
 /// Matches `says_its_name` in `apps/web/src/surfaces/mod.rs`.
 #[must_use]
 pub(super) const fn says_its_name(role: ImageRole) -> bool {
-    matches!(role, ImageRole::Card | ImageRole::Poster)
+    matches!(role, ImageRole::Poster)
 }
 
 /// Geometry and typography for `.card-told` on wide cards at rest, number for number with
@@ -1170,7 +1161,9 @@ pub(super) fn draw_wide_card_overlay(scene: &mut Scene, rect: Rect, tile: &Tile,
     }
 }
 
-/// The pictures a clean backdrop surface (hover card, search grid, hero) may wear, best first.
+/// The pictures a wide card may wear, best first. None of the wide ones carries the title's name:
+/// the card draws its lettering, always in the same place. Matches `CARD_ROLES` in
+/// `apps/web/src/surfaces/mod.rs`.
 pub(super) const TILE_ART: [ImageRole; 3] =
     [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
 
@@ -1282,7 +1275,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             .saying(tile.name.clone()),
     );
     if let Some((url, role)) =
-        image_for_width(&tile.images, &CARD_ROLES, scene.window.drawn_px(rect.wide))
+        image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
     {
         scene.add(
             Part::picture(rect, Corner::Card, url)
@@ -1486,7 +1479,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
             }
             (&POSTER_ART[..], poster)
         } else {
-            (&CARD_ROLES[..], rect)
+            (&TILE_ART[..], rect)
         };
         let target_px = scene.window.drawn_px(rect.wide);
         if let Some((url, _)) = place
@@ -3316,47 +3309,15 @@ mod tests {
     }
 
     #[test]
-    fn wide_cards_draw_card_alone_else_logo_or_two_line_name_matching_web_sheet() {
+    fn wide_cards_draw_logo_or_two_line_name_matching_web_sheet() {
         use super::{
-            CARD_LOGO_MAX_HIGH_SHARE, CARD_LOGO_MAX_WIDE_SHARE, CARD_ROLES, CARD_TITLE_LINE_RATIO,
+            CARD_LOGO_MAX_HIGH_SHARE, CARD_LOGO_MAX_WIDE_SHARE, CARD_TITLE_LINE_RATIO,
             CARD_TITLE_MAX, CARD_TITLE_MIN, CARD_TITLE_SHADE, CARD_TITLE_VW, CARD_TOLD_BADGE_PAD,
-            CARD_TOLD_PAD_SHARE, WideCardOverlay, image_for_width, says_its_name,
-            wide_card_overlay,
+            CARD_TOLD_PAD_SHARE, WideCardOverlay, says_its_name, wide_card_overlay,
         };
         use crate::surfaces::scene::{Ink, Mark, Rect, Scene, ScrimDir};
         use contract::screen::{BadgeKind, ImageRole, SectionKind, Tile};
 
-        // Step 1: tile with ImageRole::Card (500 & 780) + Backdrop + Logo draws Card alone.
-        let tile_with_card = Tile {
-            title: contract::TitleKey::parse("movie:9").unwrap(),
-            name: String::from("Named Artwork"),
-            images: vec![
-                contract::screen::Image {
-                    role: ImageRole::Backdrop,
-                    url: String::from("https://img.example/w780/b9.jpg"),
-                    width: Some(780),
-                },
-                contract::screen::Image {
-                    role: ImageRole::Card,
-                    url: String::from("https://img.example/w500/c9.jpg"),
-                    width: Some(500),
-                },
-                contract::screen::Image {
-                    role: ImageRole::Card,
-                    url: String::from("https://img.example/w780/c9.jpg"),
-                    width: Some(780),
-                },
-                contract::screen::Image {
-                    role: ImageRole::Logo,
-                    url: String::from("https://img.example/logo/9.png"),
-                    width: Some(320),
-                },
-            ],
-            tags: Vec::new(),
-            badges: Vec::new(),
-            percent: None,
-            episode: None,
-        };
         let tile_with_logo = Tile {
             title: contract::TitleKey::parse("movie:10").unwrap(),
             name: String::from("Harbor Signal"),
@@ -3432,22 +3393,7 @@ mod tests {
             episode: None,
         };
 
-        // Pure role selection checks (all 3 steps + right-sized Card widths).
-        assert_eq!(
-            image_for_width(&tile_with_card.images, &CARD_ROLES, 263),
-            Some((
-                String::from("https://img.example/w500/c9.jpg"),
-                ImageRole::Card
-            ))
-        );
-        assert_eq!(
-            image_for_width(&tile_with_card.images, &CARD_ROLES, 525),
-            Some((
-                String::from("https://img.example/w780/c9.jpg"),
-                ImageRole::Card
-            ))
-        );
-        assert!(says_its_name(ImageRole::Card));
+        // Pure role selection checks.
         assert!(says_its_name(ImageRole::Poster));
         assert!(!says_its_name(ImageRole::Backdrop));
         assert!(!says_its_name(ImageRole::Still));
@@ -3467,28 +3413,7 @@ mod tests {
         let expected_size = (window.wide * CARD_TITLE_VW).clamp(CARD_TITLE_MIN, CARD_TITLE_MAX);
         let expected_line = expected_size * CARD_TITLE_LINE_RATIO;
 
-        // Step 1: ImageRole::Card draws artwork alone with NO shade, NO logo, NO text overlay.
-        let mut s_card = Scene::new(crate::surfaces::Face::Browse, window);
-        super::tile_at(
-            &surface,
-            &mut s_card,
-            rect,
-            &tile_with_card,
-            SectionKind::Row,
-        );
-        assert!(s_card.parts.iter().any(|p| matches!(
-            &p.mark,
-            Mark::Picture { url } if url == "https://img.example/w780/c9.jpg"
-        )));
-        assert!(
-            !s_card.parts.iter().any(|p| matches!(
-                p.mark,
-                Mark::Scrim { .. } | Mark::Lettering { .. } | Mark::Words { .. }
-            )),
-            "Card artwork already carries the title and must not draw shade, logo, or text"
-        );
-
-        // Poster-only tile also says its name and gets no overlay.
+        // Poster-only tile says its name and gets no overlay.
         let mut s_poster = Scene::new(crate::surfaces::Face::Browse, window);
         super::tile_at(
             &surface,
@@ -3502,7 +3427,7 @@ mod tests {
             Mark::Scrim { .. } | Mark::Lettering { .. } | Mark::Words { .. }
         )));
 
-        // Step 2: backdrop + bottom Ink::Background shade + logo box <= 60% x 34% of padded box;
+        // Step 1: backdrop + bottom Ink::Background shade + logo box <= 60% x 34% of padded box;
         // New badge lifts bottom padding to 36 px.
         let mut s_logo = Scene::new(crate::surfaces::Face::Browse, window);
         super::tile_at(
@@ -3538,7 +3463,7 @@ mod tests {
             assert_eq!(else_as, &(expected_size, 700, expected_line));
         }
 
-        // Step 3: backdrop + bottom shade + 2-line title text at clamp(13, 1.1vw, 18), 5% inset.
+        // Step 2: backdrop + bottom shade + 2-line title text at clamp(13, 1.1vw, 18), 5% inset.
         let mut s_text = Scene::new(crate::surfaces::Face::Browse, window);
         super::tile_at(
             &surface,

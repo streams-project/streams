@@ -24,7 +24,6 @@ from databuild.pull.tmdb import (
     parse_title,
     pick_art,
     pick_backdrop,
-    pick_card,
     pick_logo,
     season_numbers,
 )
@@ -229,7 +228,7 @@ def test_art_is_the_best_poster_with_no_words():
     assert parse_title("movie", doc, ("en-US",), 0)["art_path"] == "/plain-high.jpg"
 
 
-def test_card_is_the_best_wide_picture_with_the_english_name():
+def test_the_picture_behind_the_name_has_no_words_when_there_is_one():
     def wide(path, language, rating=1.0, width=1920, height=1080):
         return {
             "iso_639_1": language,
@@ -242,25 +241,18 @@ def test_card_is_the_best_wide_picture_with_the_english_name():
     pictures = [
         wide("/plain.jpg", None, 9.0),
         wide("/french.jpg", "fr", 8.0),
-        wide("/small.jpg", "en", 7.0, 700, 394),
-        wide("/tall.jpg", "en", 7.0, 1000, 1500),
         wide("/named-low.jpg", "en", 2.0),
         wide("/named.jpg", "en", 5.0),
     ]
-    assert pick_card(pictures) == "/named.jpg"
-    assert pick_card(pictures[:4]) is None
-    assert pick_card([]) is None
-    # The picture behind the name has no words on it when there is such a picture.
     assert pick_backdrop("/named.jpg", pictures) == "/plain.jpg"
     assert pick_backdrop("/other.jpg", pictures) == "/other.jpg"
-    assert pick_backdrop("/named.jpg", pictures[4:]) == "/named.jpg"
+    assert pick_backdrop("/named.jpg", pictures[2:]) == "/named.jpg"
     assert pick_backdrop(None, pictures) == "/plain.jpg"
     assert pick_backdrop(None, []) is None
     doc = movie_doc()
     doc["images"]["backdrops"] = pictures
     doc["backdrop_path"] = "/named-low.jpg"
-    row = parse_title("movie", doc, ("en-US",), 0)
-    assert (row["card_path"], row["backdrop_path"]) == ("/named.jpg", "/plain.jpg")
+    assert parse_title("movie", doc, ("en-US",), 0)["backdrop_path"] == "/plain.jpg"
 
 
 def test_an_old_pull_file_gains_the_art_column(tmp_path):
@@ -269,9 +261,7 @@ def test_an_old_pull_file_gains_the_art_column(tmp_path):
     old.commit()
     old.close()
     db = open_pull(tmp_path / "pull.db")
-    assert {"art_path", "card_path"} <= {
-        row[1] for row in db.execute("PRAGMA table_info(titles)")
-    }
+    assert "art_path" in {row[1] for row in db.execute("PRAGMA table_info(titles)")}
 
 
 def test_film_row_holds_the_old_facts_and_the_new_pulls():

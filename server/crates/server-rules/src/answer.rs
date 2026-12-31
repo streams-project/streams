@@ -292,7 +292,7 @@ pub struct ImageSizes {
     pub still: String,
     pub logo: String,
     pub avatar: String,
-    /// The sizes a tile's backdrop is offered in beside its own, and its card picture in.
+    /// The sizes a tile's backdrop is offered in beside its own.
     pub tile: Vec<String>,
 }
 
@@ -359,8 +359,6 @@ pub struct Images {
     other: Option<Place>,
     /// Where a tile's backdrop is narrower than the full one.
     narrower: Vec<Place>,
-    /// Where a tile's card picture is, the widest first.
-    card: Vec<Place>,
 }
 
 impl Images {
@@ -399,12 +397,6 @@ impl Images {
             logo: under(&sizes.logo),
             avatar: under(&sizes.avatar),
             other: under("w780"),
-            card: sizes
-                .tile
-                .iter()
-                .filter_map(|size| under(size))
-                .filter(|place| place.width.is_some())
-                .collect(),
             narrower: sizes
                 .tile
                 .iter()
@@ -458,16 +450,9 @@ impl Images {
     }
 
     /// The pictures of a tile. A tile is drawn at many sizes, so its backdrop is offered in
-    /// several widths. The full one stays first, for a client that takes the first of a role. Its
-    /// card picture is never the full size: only a tile shows it.
+    /// several widths. The full one stays first, for a client that takes the first of a role.
     fn of_tile(&self, item: &CatalogItem) -> Vec<Image> {
         let mut images = self.of_title(item);
-        if let Some(path) = item.card_path.as_deref() {
-            images.extend(self.card.iter().map(|place| Image {
-                width: place.width,
-                ..place.image(ImageRole::Card, path)
-            }));
-        }
         let role = ImageRole::Backdrop;
         if self.narrower.is_empty() {
             return images;
@@ -925,29 +910,6 @@ mod tests {
         };
         assert_eq!(of(&one), [(None, at("w1280"))]);
         assert!(Images::new(None).of_tile(&item).is_empty());
-    }
-
-    #[test]
-    fn only_a_tile_carries_the_picture_with_the_name_on_it() {
-        let item = CatalogItem {
-            backdrop_path: Some("/b.jpg".into()),
-            card_path: Some("/c.jpg".into()),
-            ..crate::eligibility::tests::item(&[], &[], false, 0)
-        };
-        let images = Images::new(Some("https://images.example/t"));
-        let cards = |pictures: Vec<Image>| {
-            pictures
-                .into_iter()
-                .filter(|image| image.role == ImageRole::Card)
-                .map(|image| (image.width, image.url))
-                .collect::<Vec<_>>()
-        };
-        let at = |size: &str| format!("https://images.example/t/{size}/c.jpg");
-        assert_eq!(
-            cards(images.of_tile(&item)),
-            [(Some(780), at("w780")), (Some(500), at("w500"))]
-        );
-        assert_eq!(cards(images.of_title(&item)), []);
     }
 
     #[test]
