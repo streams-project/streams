@@ -426,7 +426,7 @@ fn DetailsBody(
         });
     };
     view! {
-        <div class="panel-art">
+        <div class="panel-art" inert=move || report_open.get()>
             {move || picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())).map(|(url, role)| {
                 let fail_for = url.clone();
                 view! {
@@ -490,7 +490,7 @@ fn DetailsBody(
                 </button>
             })}
         </div>
-        <div class="panel-body">
+        <div class="panel-body" inert=move || report_open.get()>
             <div class="panel-facts">
                 <div class="panel-about">
                     <p class="tags">
@@ -576,6 +576,7 @@ fn DetailsDialog(
     let shared = expect_context::<Shared>();
     let panel = NodeRef::<Article>::new();
     focus::trap_modal_contained(panel);
+    crate::ports::player::preload();
     let current_title = Memo::new(move |_| shown.with(|d| d.as_ref().map(|d| d.title)));
     Effect::new(move |prev: Option<Option<TitleKey>>| {
         let now = current_title.get();
@@ -602,6 +603,7 @@ fn DetailsDialog(
         <div
             class="scrim"
             class:leaving=move || leaving.get()
+            inert=move || leaving.get()
             aria-hidden=move || leaving.get().then_some("true")
             node_ref=scrim
             on:click=move |_| close.run(())
@@ -618,6 +620,7 @@ fn DetailsDialog(
             >
                 <button
                     class="close plain"
+                    inert=move || report_open.get()
                     aria-label=txt(shared, "say.close")
                     on:click=move |_| close.run(())
                 >
@@ -644,7 +647,7 @@ fn DetailsDialog(
 }
 
 #[component]
-pub fn Details() -> impl IntoView {
+pub fn Details(modal_open: RwSignal<bool>) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let report_open = RwSignal::new(false);
     let rating_open = RwSignal::new(false);
@@ -656,10 +659,8 @@ pub fn Details() -> impl IntoView {
     let opener = StoredValue::new_local(None::<web_sys::HtmlElement>);
 
     let restore_opener = move || {
-        if let Some(el) = opener.try_update_value(Option::take).flatten()
-            && el.is_connected()
-        {
-            let _ = el.focus();
+        if let Some(el) = opener.try_update_value(Option::take).flatten() {
+            focus::restore(el);
         }
     };
 
@@ -682,6 +683,7 @@ pub fn Details() -> impl IntoView {
                     opener.set_value(active);
                     open.set(true);
                 }
+                modal_open.set(true);
                 if shown.with_untracked(|prev| prev.as_ref().map(|d| d.title))
                     != detail.as_ref().map(|d| d.title)
                 {
@@ -693,6 +695,7 @@ pub fn Details() -> impl IntoView {
         } else if open.get_untracked() {
             report_open.set(false);
             rating_open.set(false);
+            modal_open.set(false);
             let immediate = matches!(
                 route.target,
                 Target::Watch | Target::Start | Target::SignIn | Target::Profiles
@@ -718,6 +721,7 @@ pub fn Details() -> impl IntoView {
     });
 
     on_cleanup(move || {
+        let _ = modal_open.try_set(false);
         let _ = close_timer.try_update_value(Option::take);
     });
 

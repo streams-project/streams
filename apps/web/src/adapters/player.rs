@@ -147,3 +147,13 @@ pub fn fullscreen() {
 pub fn caption_style(size: &str, color: &str, background: &str) {
     call("cueStyle", &[size.into(), color.into(), background.into()]);
 }
+
+/// Warm the HLS player script in the background once Home's first drawing has finished.
+pub fn preload_after_paint() {
+    call("preloadAfterPaint", &[]);
+}
+
+/// Warm the HLS player script immediately (for example on opening a title or Watch directly).
+pub fn preload() {
+    call("preload", &[]);
+}

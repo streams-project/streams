@@ -5,6 +5,7 @@
   const MAX_RECOVERIES = 2;
   let hls = null;
   let hlsPromise = null;
+  let preloadScheduled = false;
   // One element for the life of the page. Browsers let a video start by itself only once a press
   // has touched it, and a play starts after a network answer, so a new element would stay paused.
   const video = document.createElement("video");
@@ -147,7 +148,7 @@
     return Boolean(window.MediaSource || window.ManagedMediaSource);
   }
 
-  function loadHls() {
+  function loadHls(lowPriority) {
     if (window.Hls) return Promise.resolve(window.Hls);
     if (!canUseMse()) return Promise.resolve(null);
     if (hlsPromise) return hlsPromise;
@@ -160,6 +161,7 @@
       const script = document.createElement("script");
       script.src = "/hls.light.min.js";
       script.async = true;
+      if (lowPriority) script.fetchPriority = "low";
       script.onload = function () { resolve(window.Hls || null); };
       script.onerror = function () {
         hlsPromise = null;
@@ -168,6 +170,59 @@
       head.appendChild(script);
     });
     return hlsPromise;
+  }
+
+  // Defer background HLS preload until the first screen's eager artwork has painted so it never
+  // competes with Home's first drawing on slow links.
+  function preloadAfterPaint() {
+    if (preloadScheduled || window.Hls || hlsPromise || !canUseMse()) return;
+    preloadScheduled = true;
+    const onFrame = typeof window.requestAnimationFrame === "function"
+      ? window.requestAnimationFrame.bind(window)
+      : function (fn) { setTimeout(fn, 0); };
+    const onIdle = typeof window.requestIdleCallback === "function"
+      ? function (fn) { window.requestIdleCallback(fn, { timeout: 1500 }); }
+      : function (fn) { setTimeout(fn, 0); };
+
+    function kick() {
+      onFrame(function () {
+        onIdle(function () {
+          loadHls(true);
+        });
+      });
+    }
+
+    onFrame(function () {
+      if (window.Hls || hlsPromise) return;
+      const list = typeof document.querySelectorAll === "function"
+        ? document.querySelectorAll('.hero-img, .row img[loading="eager"]')
+        : [];
+      const pending = [];
+      for (let i = 0; i < list.length; i += 1) {
+        if (!list[i].complete) pending.push(list[i]);
+      }
+      if (pending.length === 0) {
+        kick();
+        return;
+      }
+      let remaining = pending.length;
+      let fired = false;
+      function done() {
+        if (fired) return;
+        fired = true;
+        clearTimeout(cap);
+        kick();
+      }
+      const cap = setTimeout(done, 8000);
+      function one() {
+        remaining -= 1;
+        if (remaining <= 0) done();
+      }
+      for (let i = 0; i < pending.length; i += 1) {
+        pending[i].addEventListener("load", one, { once: true });
+        pending[i].addEventListener("error", one, { once: true });
+      }
+    });
   }
 
   function attachNativeTrackListeners(list) {
@@ -307,6 +362,8 @@
     detach: function () {
       report = function () {};
     },
+    preload: function () { return loadHls(true); },
+    preloadAfterPaint: preloadAfterPaint,
     muted: function () { return Boolean(video.muted); },
     setMuted: function (flag) { video.muted = Boolean(flag); },
     unmute: function () { video.muted = false; },

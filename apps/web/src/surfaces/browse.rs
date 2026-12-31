@@ -48,6 +48,64 @@ const NOTHING_FOUND: &str = "search.empty";
 /// Minimum rows mounted on the very first paint before idle/scroll/resize/focus raises the window.
 const INITIAL_ROWS: usize = 3;
 
+type LayoutWrite = Box<dyn FnOnce()>;
+type LayoutRead = Box<dyn FnOnce() -> Option<LayoutWrite>>;
+
+/// Batches layout reads and DOM writes into one read phase followed by one write phase per
+/// animation frame, so rapid scroll or resize events never interleave reads and writes.
+#[derive(Default)]
+struct LayoutQueue {
+    scheduled: bool,
+    reads: Vec<LayoutRead>,
+}
+
+impl LayoutQueue {
+    fn enqueue(&mut self, read: LayoutRead) -> bool {
+        self.reads.push(read);
+        if self.scheduled {
+            false
+        } else {
+            self.scheduled = true;
+            true
+        }
+    }
+
+    fn take_pending(&mut self) -> Vec<LayoutRead> {
+        self.scheduled = false;
+        std::mem::take(&mut self.reads)
+    }
+
+    /// Run every queued layout read before running any deferred DOM writes.
+    fn flush_batch(reads: Vec<LayoutRead>) {
+        let mut writes = Vec::with_capacity(reads.len());
+        for read in reads {
+            if let Some(write) = read() {
+                writes.push(write);
+            }
+        }
+        for write in writes {
+            write();
+        }
+    }
+}
+
+thread_local! {
+    static LAYOUT_QUEUE: std::cell::RefCell<LayoutQueue> =
+        std::cell::RefCell::new(LayoutQueue::default());
+}
+
+/// Queue a layout read for the next animation frame. All queued reads run back-to-back before any
+/// returned write closures so scrolling triggers at most one layout pass per frame.
+fn schedule_layout_read(read: impl FnOnce() -> Option<LayoutWrite> + 'static) {
+    let needs_frame = LAYOUT_QUEUE.with(|queue| queue.borrow_mut().enqueue(Box::new(read)));
+    if needs_frame {
+        request_animation_frame(|| {
+            let reads = LAYOUT_QUEUE.with(|queue| queue.borrow_mut().take_pending());
+            LayoutQueue::flush_batch(reads);
+        });
+    }
+}
+
 /// Compute how many rows should be mounted for a viewport `(viewport_w, viewport_h)` at vertical
 /// scroll `scroll_y`, given whether the page begins with a hero billboard.
 ///
@@ -677,14 +735,24 @@ fn AccountMenu(signed_in: Memo<bool>) -> impl IntoView {
 pub(super) fn Top(#[prop(optional)] bare: bool) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let scrolled = RwSignal::new(false);
+    let scroll_pending = StoredValue::new(false);
     on_window(leptos::ev::scroll, move |_| {
-        let y = web_sys::window()
-            .and_then(|w| w.scroll_y().ok())
-            .unwrap_or(0.0);
-        let next = y > 8.0;
-        if scrolled.get_untracked() != next {
-            scrolled.set(next);
+        if scroll_pending.get_value() {
+            return;
         }
+        scroll_pending.set_value(true);
+        schedule_layout_read(move || {
+            let _ = scroll_pending.try_set_value(false);
+            let y = web_sys::window()
+                .and_then(|w| w.scroll_y().ok())
+                .unwrap_or(0.0);
+            let next = y > 8.0;
+            Some(Box::new(move || {
+                if scrolled.try_get_untracked().is_some_and(|was| was != next) {
+                    let _ = scrolled.try_set(next);
+                }
+            }))
+        });
     });
     let signed_in = Memo::new(move |_| {
         shared.session.with(|session| {
@@ -954,26 +1022,93 @@ pub(super) fn Card(
 /// A Continue Watching tile: the art with its progress, and the two controls the phone draws under
 /// it. `browse/Rows.kt:306-410`.
 #[component]
-fn ContinueCard(tile: Tile) -> impl IntoView {
+fn ContinueCard(tile: Tile, #[prop(default = None)] on_hide: Option<Callback<()>>) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let menu = RwSignal::new(false);
     let gone = RwSignal::new(false);
+    let trigger = NodeRef::<leptos::html::Button>::new();
+    let list = NodeRef::<leptos::html::Div>::new();
     let keyed = tile.title;
     let details = title_address(keyed);
     let remove = move || {
         let _ = menu.try_set(false);
         let _ = gone.try_set(true);
+        if let Some(on_hide) = on_hide {
+            on_hide.run(());
+        }
         host::act(Action::Command {
             command: Command::Hide { title: keyed },
         });
     };
+    // Match AccountMenu and GenreMenu: outside press closes, open moves keyboard in, arrows walk
+    // the menu, Tab closes, and Escape closes back to the trigger.
+    on_window(leptos::ev::pointerdown, move |event| {
+        if !menu.get_untracked() {
+            return;
+        }
+        let pressed = event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Node>().ok());
+        let on_trigger = trigger
+            .get_untracked()
+            .is_some_and(|btn| btn.contains(pressed.as_ref()));
+        let in_list = list
+            .get_untracked()
+            .is_some_and(|el| el.contains(pressed.as_ref()));
+        if !on_trigger && !in_list {
+            menu.set(false);
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(list) = list.get() {
+            focus::walk(&list, focus::Walk::First);
+        }
+    });
+    let keys = move |event: leptos::ev::KeyboardEvent| {
+        let Some(list) = list.get_untracked() else {
+            let on_trigger = trigger.get_untracked().is_some_and(|btn| {
+                event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                    .is_some_and(|node| btn.is_same_node(Some(&node)))
+            });
+            if on_trigger && matches!(event.key().as_str(), "ArrowDown" | "ArrowUp") {
+                event.prevent_default();
+                menu.set(true);
+            }
+            return;
+        };
+        let walk = match event.key().as_str() {
+            "ArrowDown" => focus::Walk::Next,
+            "ArrowUp" => focus::Walk::Back,
+            "Home" => focus::Walk::First,
+            "End" => focus::Walk::Last,
+            "Escape" => {
+                event.prevent_default();
+                event.stop_propagation();
+                menu.set(false);
+                if let Some(trigger) = trigger.get_untracked() {
+                    let _ = trigger.focus();
+                }
+                return;
+            }
+            "Tab" => {
+                menu.set(false);
+                return;
+            }
+            _ => return,
+        };
+        event.prevent_default();
+        focus::walk(&list, walk);
+    };
     view! {
         {move || (!gone.get()).then(|| { let tile = tile.clone(); let details = details.clone(); view! {
-            <div class="going">
+            <div class="going" on:keydown=keys>
                 <Card tile=tile remove=Some(Callback::new(move |()| remove()))/>
                 <div class="going-row">
                     <button
                         class="plain"
+                        type="button"
                         aria-label=txt(shared, "common.more_info")
                         on:click=move |_| host::go(&details)
                     >
@@ -981,7 +1116,10 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
                     </button>
                     <button
                         class="plain"
+                        type="button"
+                        node_ref=trigger
                         aria-label=txt(shared, "say.more_options")
+                        aria-haspopup="menu"
                         aria-expanded=move || if menu.get() { "true" } else { "false" }
                         on:click=move |_| menu.update(|open| *open = !*open)
                     >
@@ -989,8 +1127,13 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
                     </button>
                 </div>
                 {move || menu.get().then(|| view! {
-                    <div class="going-menu" role="menu">
-                        <button class="plain" role="menuitem" on:click=move |_| remove()>
+                    <div
+                        class="going-menu"
+                        role="menu"
+                        node_ref=list
+                        aria-label=txt(shared, "say.more_options")
+                    >
+                        <button class="plain" type="button" role="menuitem" on:click=move |_| remove()>
                             {label_text(shared, "row.continue.remove")}
                         </button>
                     </div>
@@ -1254,26 +1397,35 @@ fn controls(scrolled: f64, seen: f64, whole: f64) -> (bool, bool) {
     (scrolled > 0.0, scrolled + seen < whole - 1.0)
 }
 
+/// Arrow visibility for an un-scrolled row (`scroll_left == 0`), computed from tile count and the
+/// breakpoint step so mounting or resizing rows performs no DOM layout read and leaves off-screen
+/// `content-visibility: auto` rows skipped.
+fn initial_controls(tile_count: usize, viewport_w: f64) -> (bool, bool) {
+    (false, tile_count > super::empty::tiles_across(viewport_w))
+}
+
 #[component]
 fn Row(
     section: Section,
     depth: Depth,
+    open_whole: Callback<Section>,
     #[prop(default = 0)] row_index: usize,
     #[prop(default = None)] reveal: Option<RwSignal<usize>>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let ranked = section.kind == SectionKind::Ranked;
     let going = section.kind == SectionKind::Continue;
-    let whole = RwSignal::new(false);
     let more = section.cursor.is_some();
     let name = section.title.clone().unwrap_or_default();
     let read = section.clone();
+    let read_stand = section.clone();
     let opened = section.clone();
     let scrolled = section.clone();
     let strip = NodeRef::<leptos::html::Div>::new();
     let paging = RwSignal::new(None::<RowMove>);
     let revealed = Memo::new(move |_| reveal.is_none_or(|r| row_index < r.get()));
     let row_sig = depth.row_signal(&section.id);
+    let hidden_count = RwSignal::new(0_usize);
     let stop_paging = move || {
         if paging.get_untracked().is_some()
             && let Some(strip) = strip.get()
@@ -1282,36 +1434,49 @@ fn Row(
             let _ = strip.remove_attribute("data-paging");
         }
     };
-    let stand = RwSignal::new((false, false));
-    let measure = move || {
-        if let Some(strip) = strip.get_untracked() {
+    let stand = RwSignal::new(initial_controls(section.tiles.len(), host::viewport_width()));
+    let measure_pending = StoredValue::new(false);
+    let scroll_pending = StoredValue::new(false);
+    let schedule_measure = move || {
+        if measure_pending.get_value() {
+            return;
+        }
+        measure_pending.set_value(true);
+        schedule_layout_read(move || {
+            let _ = measure_pending.try_set_value(false);
+            let strip = strip.get_untracked()?;
+            if !strip.is_connected() {
+                return None;
+            }
             let next = controls(
                 f64::from(strip.scroll_left()).abs(),
                 f64::from(strip.client_width()),
                 f64::from(strip.scroll_width()),
             );
-            if stand.get_untracked() != next {
-                stand.set(next);
-            }
-        }
+            Some(Box::new(move || {
+                if stand.try_get_untracked().is_some_and(|was| was != next) {
+                    let _ = stand.try_set(next);
+                }
+            }))
+        });
     };
     Effect::new(move |_| {
         if !revealed.get() {
             return;
         }
-        strip.track();
+        let (vw, _) = display_metrics();
         row_sig.track();
-        // Read after the row and any newly appended tiles are in the document.
-        request_animation_frame(move || {
-            if stand.try_get_untracked().is_some() {
-                measure();
+        let hidden = hidden_count.get();
+        stop_paging();
+        if !stand.get_untracked().0 {
+            let count = depth.held(&read_stand).saturating_sub(hidden);
+            let next = initial_controls(count, vw);
+            if stand.get_untracked() != next {
+                stand.set(next);
             }
-        });
-    });
-    on_window(leptos::ev::resize, move |_| {
-        if revealed.get_untracked() {
-            stop_paging();
-            measure();
+        } else {
+            // Only rows already scrolled horizontally need a DOM measure after resize or append.
+            schedule_measure();
         }
     });
     let page = move |back: bool| {
@@ -1372,9 +1537,10 @@ fn Row(
             return view! { <h2>{name}</h2> }.into_any();
         }
         let says = filled(shared, "say.see_all", "row", &name).unwrap_or_else(|| name.clone());
+        let opened = opened.clone();
         view! {
             <h2>
-                <button class="see-all" aria-label=says on:click=move |_| whole.set(true)>
+                <button class="see-all" aria-label=says on:click=move |_| open_whole.run(opened.clone())>
                     {name.clone()}
                     // The chevron says the name is a control. It is a mark and not words, so it is
                     // a decoration and the words above carry where it goes
@@ -1432,31 +1598,42 @@ fn Row(
                         on:wheel=move |_| stop_paging()
                         on:pointerdown=move |_| stop_paging()
                         on:focusin=move |_| stop_paging()
-                        on:scroll=move |event| {
-                            let Some(strip) = event.target().and_then(|target| {
-                                target.dyn_into::<web_sys::Element>().ok()
-                            }) else {
-                                return;
-                            };
-                            // In tiles, which is the unit the phone states this trigger in: the row's
-                            // whole length over how many tiles are in it is one tile's pitch, and the
-                            // tiles left to travel are read against `tiles_ahead` of what is on screen.
-                            let held = depth.held(&scrolled) as f64;
-                            let whole = f64::from(strip.scroll_width());
-                            if held <= 0.0 || whole <= 0.0 {
+                        on:scroll=move |_| {
+                            if scroll_pending.get_value() {
                                 return;
                             }
-                            let pitch = whole / held;
-                            let seen = f64::from(strip.client_width());
-                            let at = f64::from(strip.scroll_left()).abs();
-                            let next = controls(at, seen, whole);
-                            if stand.get_untracked() != next {
-                                stand.set(next);
-                            }
-                            let left = (whole - at - seen) / pitch;
-                            if left <= tiles_ahead(seen / pitch) as f64 {
-                                depth.reach(&scrolled);
-                            }
+                            scroll_pending.set_value(true);
+                            let scrolled = scrolled.clone();
+                            schedule_layout_read(move || {
+                                let _ = scroll_pending.try_set_value(false);
+                                let strip = strip.get_untracked()?;
+                                if !strip.is_connected() {
+                                    return None;
+                                }
+                                // In tiles, which is the unit the phone states this trigger in:
+                                // the row's whole length over how many tiles are in it is one
+                                // tile's pitch, and the tiles left to travel are read against
+                                // `tiles_ahead` of what is on screen.
+                                let held = depth.held(&scrolled) as f64;
+                                let whole = f64::from(strip.scroll_width());
+                                if held <= 0.0 || whole <= 0.0 {
+                                    return None;
+                                }
+                                let pitch = whole / held;
+                                let seen = f64::from(strip.client_width());
+                                let at = f64::from(strip.scroll_left()).abs();
+                                let next = controls(at, seen, whole);
+                                let left = (whole - at - seen) / pitch;
+                                let need_more = left <= tiles_ahead(seen / pitch) as f64;
+                                Some(Box::new(move || {
+                                    if stand.try_get_untracked().is_some_and(|was| was != next) {
+                                        let _ = stand.try_set(next);
+                                    }
+                                    if need_more {
+                                        depth.reach(&scrolled);
+                                    }
+                                }))
+                            });
                         }
                     >
                         <For
@@ -1467,7 +1644,10 @@ fn Row(
                             {
                                 let (rank, eager, tile) = entry.value;
                                 if going {
-                                    view! { <ContinueCard tile=tile/> }.into_any()
+                                    let on_hide = Callback::new(move |()| {
+                                        let _ = hidden_count.try_update(|n| *n += 1);
+                                    });
+                                    view! { <ContinueCard tile=tile on_hide=Some(on_hide)/> }.into_any()
                                 } else {
                                     view! { <Card tile=tile rank=rank eager=eager/> }.into_any()
                                 }
@@ -1498,13 +1678,6 @@ fn Row(
                     </div>
                 }.into_any()
             }}
-            {move || whole.get().then(|| view! {
-                <WholeRow
-                    section=opened.clone()
-                    depth=depth
-                    close=Callback::new(move |()| whole.set(false))
-                />
-            })}
         </section>
     }
 }
@@ -1566,6 +1739,7 @@ fn games_screen_open(route: Option<&contract::core_msg::RouteTarget>) -> bool {
 fn draw(
     section: Section,
     depth: Depth,
+    open_whole: Callback<Section>,
     row_index: usize,
     reveal: Option<RwSignal<usize>>,
 ) -> AnyView {
@@ -1597,7 +1771,7 @@ fn draw(
                 }
             })
             .into_any(),
-        _ => view! { <Row section=section depth=depth row_index=row_index reveal=reveal/> }.into_any(),
+        _ => view! { <Row section=section depth=depth open_whole=open_whole row_index=row_index reveal=reveal/> }.into_any(),
     }
 }
 
@@ -1635,6 +1809,13 @@ impl Page {
             cursor,
             asking: false,
         });
+    }
+
+    /// True when another page of rows can be requested on scroll.
+    fn can_load_more(self) -> bool {
+        self.reading
+            .try_with_untracked(|reading| !reading.asking && reading.cursor.is_some())
+            .unwrap_or(false)
     }
 
     /// Read the next part of this page, unless one is already on its way or there is none.
@@ -1894,6 +2075,8 @@ pub fn Browse() -> impl IntoView {
     let depth = Depth::new();
     let page = Page::new();
     let peek = Peek::new();
+    let whole_row = RwSignal::new(None::<Section>);
+    let open_whole = Callback::new(move |section: Section| whole_row.set(Some(section)));
     // Mount Hero + first 3 poster rows on first paint; once idle (and on scroll, resize, or
     // keyboard focus), raise to cover the viewport so no placeholder sits in view at rest.
     let reveal = RwSignal::new(INITIAL_ROWS);
@@ -1959,35 +2142,61 @@ pub fn Browse() -> impl IntoView {
         }
         page_stamp(shared)
     });
-    let raise_reveal = move || {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let y = window.scroll_y().unwrap_or(0.0);
-        let vw = window
-            .inner_width()
-            .ok()
-            .and_then(|w| w.as_f64())
-            .unwrap_or(1440.0);
-        let vh = window
-            .inner_height()
-            .ok()
-            .and_then(|h| h.as_f64())
-            .unwrap_or(900.0);
-        let Some(has_hero) = shared.screen.with_untracked(|screen| {
-            screen.as_ref().map(|screen| {
-                screen
-                    .sections
-                    .iter()
-                    .any(|s| s.kind.drawn_as() == SectionKind::Hero && !s.tiles.is_empty())
-            })
-        }) else {
-            return;
-        };
-        let needed = rows_needed(y, vw, vh, has_hero);
-        if needed > reveal.try_get_untracked().unwrap_or(usize::MAX) {
-            let _ = reveal.try_set(needed);
+    let scroll_pending = StoredValue::new(false);
+    let want_more = StoredValue::new(false);
+    let schedule_page_check = move |check_more: bool| {
+        if check_more {
+            want_more.set_value(true);
         }
+        if scroll_pending.get_value() {
+            return;
+        }
+        scroll_pending.set_value(true);
+        schedule_layout_read(move || {
+            let _ = scroll_pending.try_set_value(false);
+            let check_more = want_more.try_get_value().unwrap_or(false);
+            let _ = want_more.try_set_value(false);
+            let window = web_sys::window()?;
+            let y = window.scroll_y().unwrap_or(0.0);
+            let vw = window
+                .inner_width()
+                .ok()
+                .and_then(|w| w.as_f64())
+                .unwrap_or(1440.0);
+            let vh = window
+                .inner_height()
+                .ok()
+                .and_then(|h| h.as_f64())
+                .unwrap_or(900.0);
+            let has_hero = shared.screen.try_with_untracked(|screen| {
+                screen.as_ref().map(|screen| {
+                    screen
+                        .sections
+                        .iter()
+                        .any(|s| s.kind.drawn_as() == SectionKind::Hero && !s.tiles.is_empty())
+                })
+            })??;
+            let needed = rows_needed(y, vw, vh, has_hero);
+            // Read document height in the read phase before `reveal` mutates the DOM, and skip it
+            // altogether when no further page cursor exists.
+            let load_more = if check_more && page.can_load_more() {
+                let total = window
+                    .document()
+                    .and_then(|d| d.document_element())
+                    .map_or(0.0, |e| f64::from(e.scroll_height()));
+                near_end(y, vh, total)
+            } else {
+                false
+            };
+            Some(Box::new(move || {
+                if needed > reveal.try_get_untracked().unwrap_or(usize::MAX) {
+                    let _ = reveal.try_set(needed);
+                }
+                if load_more {
+                    page.more();
+                }
+            }))
+        });
     };
     Effect::new(move |_| {
         stamp.track();
@@ -1997,34 +2206,22 @@ pub fn Browse() -> impl IntoView {
                 .with_untracked(|screen| screen.as_ref().and_then(|screen| screen.cursor.clone())),
         );
         depth.start();
+        whole_row.set(None);
         reveal.set(INITIAL_ROWS);
-        idle_reveal.set_value(Timeout::set(0, raise_reveal));
+        idle_reveal.set_value(Timeout::set(0, move || schedule_page_check(false)));
     });
-    on_window(leptos::ev::resize, move |_| raise_reveal());
-    on_window(leptos::ev::scroll, move |_| {
-        raise_reveal();
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let y = window.scroll_y().unwrap_or(0.0);
-        let seen = window
-            .inner_height()
-            .ok()
-            .and_then(|h| h.as_f64())
-            .unwrap_or(0.0);
-        let total = window
-            .document()
-            .and_then(|d| d.document_element())
-            .map_or(0.0, |e| f64::from(e.scroll_height()));
-        if near_end(y, seen, total) {
-            page.more();
-        }
-    });
+    on_window(leptos::ev::resize, move |_| schedule_page_check(false));
+    on_window(leptos::ev::scroll, move |_| schedule_page_check(true));
     let searching = shared.search.open;
     let has_rows = Memo::new(move |_| {
         shared
             .screen
             .with(|screen| screen.as_ref().is_some_and(|screen| !nothing_found(screen)))
+    });
+    Effect::new(move |_| {
+        if !searching.get() && has_rows.get() {
+            crate::ports::player::preload_after_paint();
+        }
     });
     let games = RwSignal::new(None::<Result<Screen, ()>>);
     let games_nonce = RwSignal::new(0_u64);
@@ -2106,6 +2303,7 @@ pub fn Browse() -> impl IntoView {
         out
     });
     view! {
+        <div class="modal-host" inert=move || whole_row.with(Option::is_some)>
         <a class="skip-link" href="#main-content">{txt(shared, "nav.home")}</a>
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
@@ -2119,7 +2317,7 @@ pub fn Browse() -> impl IntoView {
                         .into_iter()
                         .filter(drawable)
                         .enumerate()
-                        .map(|(i, section)| draw(section, depth, i, None))
+                        .map(|(i, section)| draw(section, depth, open_whole, i, None))
                         .collect_view()
                         .into_any(),
                     Some(_) => view! {
@@ -2182,7 +2380,7 @@ pub fn Browse() -> impl IntoView {
                         key=|entry| (entry.id.clone(), entry.rev)
                         let:entry
                     >
-                        {draw(entry.value.1, depth, entry.value.0, Some(reveal))}
+                        {draw(entry.value.1, depth, open_whole, entry.value.0, Some(reveal))}
                     </For>
                 }
                 .into_any(),
@@ -2190,6 +2388,14 @@ pub fn Browse() -> impl IntoView {
             <super::ops::OpsEntry/>
         </main>
         <PeekCard peek=peek/>
+        </div>
+        {move || whole_row.get().map(|section| view! {
+            <WholeRow
+                section=section
+                depth=depth
+                close=Callback::new(move |()| whole_row.set(None))
+            />
+        })}
     }
 }
 
@@ -2254,6 +2460,96 @@ mod tests {
             label: String::from("Label"),
             screen,
             genre: genre.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn layout_queue_runs_all_reads_before_any_writes_and_batches_one_frame() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let mut queue = super::LayoutQueue::default();
+        let trace = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+
+        let t1 = Rc::clone(&trace);
+        assert!(queue.enqueue(Box::new(move || {
+            t1.borrow_mut().push("read-1");
+            let t = Rc::clone(&t1);
+            Some(Box::new(move || t.borrow_mut().push("write-1")))
+        })));
+        let t2 = Rc::clone(&trace);
+        assert!(!queue.enqueue(Box::new(move || {
+            t2.borrow_mut().push("read-2");
+            let t = Rc::clone(&t2);
+            Some(Box::new(move || t.borrow_mut().push("write-2")))
+        })));
+        let t3 = Rc::clone(&trace);
+        assert!(!queue.enqueue(Box::new(move || {
+            t3.borrow_mut().push("read-3");
+            None
+        })));
+
+        let batch = queue.take_pending();
+        super::LayoutQueue::flush_batch(batch);
+        assert_eq!(
+            *trace.borrow(),
+            vec!["read-1", "read-2", "read-3", "write-1", "write-2"]
+        );
+        // Taking cleared `scheduled`, so the next frame schedules cleanly again.
+        assert!(queue.enqueue(Box::new(|| None)));
+    }
+
+    #[test]
+    fn unscrolled_rows_and_scroll_handlers_skip_offscreen_layout() {
+        assert_eq!(super::initial_controls(5, 1440.0), (false, false));
+        assert_eq!(super::initial_controls(6, 1440.0), (false, true));
+        assert_eq!(super::initial_controls(2, 390.0), (false, false));
+        assert_eq!(super::initial_controls(3, 390.0), (false, true));
+        assert_eq!(super::initial_controls(7, 1920.0), (false, false));
+        assert_eq!(super::initial_controls(8, 1920.0), (false, true));
+
+        let css = flat(&source(SITE));
+        let row_rule = css
+            .split_once(".row { padding: calc(var(--unit) * 4) 0;")
+            .expect(".row rule")
+            .1
+            .split_once("& h2 {")
+            .expect(".row heading")
+            .0;
+        assert!(
+            row_rule.contains("content-visibility: auto;")
+                && row_rule.contains("contain-intrinsic-block-size: auto"),
+            "rows must opt into content-visibility: auto with intrinsic block sizing"
+        );
+        let code = source("apps/web/src/surfaces/browse.rs");
+        let prod = code.split_once("#[cfg(test)]").expect("tests").0;
+        assert!(prod.contains("page.can_load_more()"));
+        assert!(prod.contains("schedule_layout_read"));
+    }
+
+    #[test]
+    fn continue_watching_options_menu_supports_keyboard_escape_and_outside_close() {
+        let code = source("apps/web/src/surfaces/browse.rs");
+        let card = code
+            .split_once("fn ContinueCard(")
+            .expect("ContinueCard")
+            .1
+            .split_once("#[component]\nfn Hero(")
+            .expect("Hero follows ContinueCard")
+            .0;
+        for needed in [
+            r#"aria-haspopup="menu""#,
+            "focus::walk",
+            "leptos::ev::pointerdown",
+            r#""ArrowDown""#,
+            r#""ArrowUp""#,
+            r#""Escape""#,
+            r#""Tab""#,
+        ] {
+            assert!(
+                card.contains(needed),
+                "ContinueCard menu missing {needed}"
+            );
         }
     }
 
