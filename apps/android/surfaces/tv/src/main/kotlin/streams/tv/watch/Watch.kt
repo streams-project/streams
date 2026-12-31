@@ -102,7 +102,7 @@ private const val WORDS_LOW = 0f
 private const val WORDS_HIGH = 0.2f
 
 private enum class Reach { TOP, RATE, BAR, TRACKS }
-private enum class Control { BACK, RESTART, NEXT, REPORT }
+private enum class Control { BACK, RESTART, NEXT, EPISODES, REPORT }
 
 /**
  * The key a top control's word is under. Written once because it is asked for twice -- by the
@@ -113,6 +113,7 @@ private fun wordOf(control: Control): String = when (control) {
     Control.BACK -> "player.back"
     Control.RESTART -> "player.restart"
     Control.NEXT -> "player.next"
+    Control.EPISODES -> "title.episodes"
     Control.REPORT -> REPORT_HEADING
 }
 
@@ -169,6 +170,7 @@ private fun TopIcons(controls: List<Control>, focus: Int, words: Map<String, Str
                         Control.BACK -> R.drawable.icon_back
                         Control.RESTART -> R.drawable.icon_restart
                         Control.NEXT -> R.drawable.icon_next
+                        Control.EPISODES -> R.drawable.icon_episodes
                         Control.REPORT -> R.drawable.icon_report
                     },
                 ),
@@ -335,6 +337,9 @@ fun Watch(shell: Shell, seen: Seen) {
     var aim by remember { mutableStateOf<Long?>(null) }
     val panel = remember { TrackPanelState() }
     val report = remember { ReportState() }
+    // The episodes over the film, which waits for them. They close when the film moves on.
+    var browsing by remember(play?.title, play?.episode) { mutableStateOf(false) }
+    var waited by remember(play?.title, play?.episode) { mutableStateOf(false) }
     val context = LocalContext.current
     val episode = play?.takeIf { it.hasEpisode() }?.episode
     val side = remember(play?.title, episode) { SideWords() }
@@ -348,12 +353,13 @@ fun Watch(shell: Shell, seen: Seen) {
         add(Control.BACK)
         if (!live) add(Control.RESTART)
         if (!live && next != null) add(Control.NEXT)
+        if (!live && play?.hasEpisode() == true && (detail?.seasonsCount ?: 0) > 0) add(Control.EPISODES)
         if (reportOffered(seen.profiles.size, words)) add(Control.REPORT)
     }
     val topIndex = top.coerceIn(0, controls.lastIndex)
-    LaunchedEffect(awake, paused, panel.open, report.open) {
+    LaunchedEffect(awake, paused, panel.open, report.open, browsing) {
         shown = true
-        if (!paused && !panel.open && !report.open) {
+        if (!paused && !panel.open && !report.open && !browsing) {
             delay(SHOWN_MS)
             shown = false
             zone = Reach.BAR
@@ -448,6 +454,19 @@ fun Watch(shell: Shell, seen: Seen) {
         shell.send("POST", "/v1/reports", body) { status, _ -> answered(status in 200..299) }
     }
 
+    fun browse() {
+        waited = play?.state == PlayState.PLAY_STATE_PLAYING
+        if (waited) shell.act(ActionPause)
+        browsing = true
+    }
+
+    /** Back to the film, playing again if it was playing when the episodes opened. */
+    fun stopBrowsing() {
+        browsing = false
+        if (waited) shell.act(ActionUnpause)
+        awake += 1
+    }
+
     fun press(word: Word): Boolean {
         if (report.open) {
             report.press(word, ::sendReport)
@@ -539,6 +558,7 @@ fun Watch(shell: Shell, seen: Seen) {
                     Control.BACK -> leave()
                     Control.RESTART -> if (!live) shell.act(ActionSeek(toMs = 0))
                     Control.NEXT -> if (!live) goNext()
+                    Control.EPISODES -> browse()
                     Control.REPORT -> report.show()
                 }
                 else -> Unit
@@ -548,7 +568,7 @@ fun Watch(shell: Shell, seen: Seen) {
     }
 
     fun mediaKey(key: Key): Boolean {
-        if (report.open || panel.open || asking || failed) return false
+        if (browsing || report.open || panel.open || asking || failed) return false
         return when (key) {
             Key.MediaPlayPause -> { awake += 1; toggle(); true }
             Key.MediaPlay -> { awake += 1; shell.act(ActionUnpause); true }
@@ -610,7 +630,7 @@ fun Watch(shell: Shell, seen: Seen) {
             .onPreviewKeyEvent { event ->
                 !covered && event.type == KeyEventType.KeyDown && mediaKey(event.key)
             }
-            .remote(true, saying.orEmpty(), @DontMemoize { press(it) }),
+            .remote(!browsing, saying.orEmpty(), @DontMemoize { press(it) }),
     ) {
         AndroidView({ shell.player.picture(it) as View }, Modifier.fillMaxSize())
         when (play?.state) {
@@ -681,6 +701,22 @@ fun Watch(shell: Shell, seen: Seen) {
         if (panel.open) TrackPanel(panel, seen, sideTracks)
         if (report.open) report.Panel(words)
         if (asking) StillAsking(words, stay)
+        val series = detail
+        if (browsing && series != null) {
+            val playingNow = play?.episode
+            val here = play?.title?.text?.replace(':', '/')
+            Episodes(
+                shell,
+                seen,
+                series,
+                on = playingNow,
+                open = { address ->
+                    // Choosing the one that is playing goes back to it rather than starting it again.
+                    if (address == "${Address.WATCH}$here/${playingNow?.season}/${playingNow?.episode}") stopBrowsing() else shell.swap(address)
+                },
+                leave = ::stopBrowsing,
+            )
+        }
     }
     }
 }

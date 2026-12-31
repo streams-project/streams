@@ -53,6 +53,9 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** Where the screen was told to travel, in order. "back" for a step back. */
     val went = mutableListOf<String>()
 
+    /** Those of them that took this screen's place. */
+    val swapped = mutableListOf<String>()
+
     /** How many times the screen asked to retry the bound server. */
     var retries = 0
 
@@ -139,7 +142,10 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** A test that brings its own reel gets it; every other gets the one above. */
     override val reel: Reel get() = filmReel ?: viewReel
     override fun go(address: String) { went += address }
-    override fun swap(address: String) { went += address }
+    override fun swap(address: String) {
+        went += address
+        swapped += address
+    }
     override fun back() { went += "back" }
     override fun retry() { retries += 1 }
     override fun act(action: Action) { acted += action }
