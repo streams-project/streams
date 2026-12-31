@@ -459,7 +459,11 @@ void drawFacts(Frame &frame, float logical_x, float logical_y, float max_w,
     if (!age_label.empty()) {
         float ticket_w = measureAgeTicketWidth(age_label, age_type);
         float gap = drew_any ? age_gap : 0.0f;
-        if (max_w <= 0.0f || cursor + gap + ticket_w <= right_limit) {
+        if (max_w > 0.0f && drew_any && cursor + gap + ticket_w > right_limit) {
+            // Wrap ticket onto the next line inside narrow sidebars (`Facts.kt` FlowRow).
+            drawAgeTicket(frame, logical_x, logical_y + line_h + 8.0f, age_label, age_tone,
+                          age_type, ctx.rtl);
+        } else {
             drawAgeTicket(frame, cursor + gap, logical_y, age_label, age_tone, age_type, ctx.rtl);
         }
     }
@@ -501,6 +505,54 @@ void drawLowPill(Frame &frame, float logical_y, std::string_view label, bool foc
     frame.fillRect(r, 30.5f, focused ? kWhite : paint::Ink::white(16), Role::Pill, index, focused);
     frame.text(r, label, 30.0f, Weight::Bold, focused ? paint::Ink::BACK : kWhite, 1, Align::Center,
                VAlign::Center, true, rtl);
+}
+
+void drawPosterGrid(Frame &frame, const std::vector<streams::place::Feed::Card> &tiles, int focus,
+                    float logical_left, float top_y, const Context &ctx) {
+    if (tiles.empty()) return;
+    namespace G = paint::Grid;
+    constexpr float step_x = static_cast<float>(G::WIDE + G::GAP_X);
+    constexpr float step_y = static_cast<float>(G::HIGH + G::GAP_Y);
+    float card_r = static_cast<float>(paint::Corner::card());
+
+    int line = std::max(focus, 0) / G::ACROSS;
+    float scroll_y = static_cast<float>(line) * step_y;
+
+    frame.pushClip({0.0f, top_y, static_cast<float>(paint::Ref::W),
+                    static_cast<float>(paint::Ref::H) - top_y},
+                   0.0f);
+
+    for (int i = 0; i < static_cast<int>(tiles.size()); ++i) {
+        int row = i / G::ACROSS;
+        if (row < line - 1 || row > line + 2) continue; // Off-screen rows culled.
+        int col = i % G::ACROSS;
+        float x = logical_left + static_cast<float>(col) * step_x;
+        float y = top_y + static_cast<float>(row) * step_y - scroll_y;
+        Rect r = mirrorX({x, y, static_cast<float>(G::WIDE), static_cast<float>(G::HIGH)}, ctx.rtl);
+        if (!r.intersects(CanvasRect)) continue;
+
+        const auto &tile = tiles[static_cast<std::size_t>(i)];
+        bool on = (i == focus);
+        frame.pushClip(r, card_r);
+        frame.fillRect(r, card_r, paint::Ink::RAISED, Role::Tile, i, on);
+        if (!tile.tall.empty()) {
+            frame.picture(r, tile.tall, Crop::Cover, 0.0f, 1.0f, paint::Ink::RAISED, Role::None, i);
+        } else {
+            frame.text({r.x + 18.0f, r.bottom() - 100.0f, r.w - 36.0f, 84.0f}, tile.name, 26.0f,
+                       Weight::Bold, paint::Ink::white(90), 3, Align::Start, VAlign::Bottom, true,
+                       ctx.rtl, Role::None, i);
+        }
+        if (!tile.badges.empty()) {
+            drawBadges(frame, x + 12.0f, y + static_cast<float>(G::HIGH) - 46.0f, tile.badges, ctx);
+        }
+        frame.popClip();
+
+        if (on) {
+            frame.strokeRect(r, card_r, kWhite, 4.0f, Role::FocusRing, i, true);
+        }
+    }
+
+    frame.popClip();
 }
 
 } // namespace streams::scene

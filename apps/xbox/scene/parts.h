@@ -92,6 +92,11 @@ void drawTickGrid(Frame &frame, const std::vector<std::string_view> &labels, int
 void drawLowPill(Frame &frame, float logical_y, std::string_view label, bool focused, bool rtl,
                  std::int32_t index = -1);
 
+// Draws the 4-across scrolling portrait poster grid shared by More Like This and Search
+// (`title/PosterGrid.kt`: 296x414, gaps 10x10, culls rows outside [line-1, line+2]).
+void drawPosterGrid(Frame &frame, const std::vector<streams::place::Feed::Card> &tiles, int focus,
+                    float logical_left, float top_y, const Context &ctx);
+
 } // namespace streams::scene
 
 #endif // STREAMS_XBOX_SCENE_PARTS_H

@@ -12,6 +12,7 @@
 #include "../scene/gate_scene.h"
 #include "../scene/parts.h"
 #include "../scene/scene.h"
+#include "../scene/title_scene.h"
 #include "mac_painter.h"
 
 namespace {
@@ -254,6 +255,51 @@ int main(int argc, char **argv) {
         buildBrowseScene(frame, {&place, &hero_story, 320, 0, &menu, &cur}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "04c-browse-profile-menu", "gtv-10-settings.png",
                        "04c · Browse — Profile Menu Overlay");
+    }
+
+    // 6. Title Page — Summary, More Like This, Reminder
+    {
+        streams::title::Detail detail;
+        detail.key = "mv:pappen";
+        detail.name = "Pappen Meadjar";
+        detail.overview =
+            "An invented story about Pappen Meadjar that only exists for tests of this server.";
+        detail.genres = {"Drama"};
+        detail.year = 2023;
+        detail.runtime_min = 100;
+        detail.age_label = "15+";
+        detail.age_tone = "adult";
+        for (int i = 0; i < 8; ++i) {
+            streams::place::Feed::Card c;
+            c.key = "mv:m" + std::to_string(i);
+            c.name = "Title " + std::to_string(i + 1);
+            detail.more.push_back(c);
+        }
+
+        streams::title::Title title(detail, streams::paint::Grid::ACROSS);
+        frame.reset();
+        buildTitleScene(frame, {&title, false, false}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "05-title-summary", "gtv-05-title.png",
+                       "05 · Title Page — Summary");
+
+        detail.name = "Amtor Orchbel";
+        detail.genres = {"Action"};
+        detail.year = 2001;
+        detail.runtime_min = 45;
+        detail.age_label = "TV-14";
+        detail.age_tone = "teen";
+        streams::title::Title ml(detail, streams::paint::Grid::ACROSS);
+        ml.press(streams::remote::Word::Down);
+        ml.press(streams::remote::Word::Ok);
+        frame.reset();
+        buildTitleScene(frame, {&ml, false, false}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "05b-title-morelike", "gtv-15b-morelike-fixed.png",
+                       "05b · Title Page — More Like This");
+
+        frame.reset();
+        buildReminderScene(frame, {"Coming Horizon", "Arriving 14 January", "", false, 0}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "05c-title-reminder", "",
+                       "05c · Title Page — Reminder Panel");
     }
 
     return 0;
