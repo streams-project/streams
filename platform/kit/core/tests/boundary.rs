@@ -106,7 +106,10 @@ use serde_json::{Value, json};
 /// end, and what the profile before asked for is not kept for the next one. Without it a grown up's
 /// queued commands could be written to a Kids profile. It first measured 2_845; three loops over
 /// the held requests became one, and one walk over the answers on their way serves sign out too.
-const SIZE_CEILING: u64 = 545_277;
+///
+/// 2026-12-31: from 545_277, for 491 bytes: the answer to a play names the episode that plays, so
+/// Play on a series takes one request and not two. The bytes read, check and keep that one field.
+const SIZE_CEILING: u64 = 545_768;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -134,7 +137,8 @@ const SIZE_CEILING: u64 = 545_277;
 /// shift written above `SIZE_CEILING`; no `CardArt` code or data reaches `core.wasm`.
 /// 2026-12-31: from 156_984, for the two fixes written above `SIZE_CEILING`.
 /// 2026-12-31: from 157_020, for 880 bytes, for the switch of profile written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 157_900;
+/// 2026-12-31: from 157_900, for 96 bytes, for the episode of a play written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 157_996;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

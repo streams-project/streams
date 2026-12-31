@@ -488,6 +488,11 @@ impl Player {
         play.autoplay_next = answer.autoplay_next;
         play.audio_default = answer.audio_default;
         play.subtitle_default = answer.subtitle_default;
+        // First of all that names an episode: a series may be asked for without one, and an older
+        // server names none.
+        if answer.episode.is_some() {
+            play.episode = answer.episode;
+        }
         tick.subtitles = Some((play.title, play.episode.clone()));
         self.start_or_switch(PlayState::Starting, now, deadline_ms, tick);
     }
