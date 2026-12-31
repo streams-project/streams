@@ -20,6 +20,10 @@ final class SettingsShell: Shell {
     /// What each change is answered with.
     var change: (String, String) -> (Int, Data) = { _, _ in (200, Data()) }
     private(set) var sent: [String] = []
+    /// What went with each of them.
+    private(set) var bodies: [Data] = []
+    /// A player, for the one screen here that draws a film.
+    var film: Player?
     private(set) var acted: [Action] = []
     private(set) var asked: [String] = []
 
@@ -31,7 +35,7 @@ final class SettingsShell: Shell {
         }
     }
 
-    var player: Player { fatalError("no screen under test plays") }
+    var player: Player { film ?? { fatalError("no screen under test plays") }() }
     var reel: Reel { fatalError("no screen under test reels") }
     func retry() {}
     func go(_ address: String) {}
@@ -49,6 +53,7 @@ final class SettingsShell: Shell {
     }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
         sent.append("\(method) \(path)")
+        bodies.append(body)
         let (status, body) = change(method, path)
         reply(status, body)
     }
