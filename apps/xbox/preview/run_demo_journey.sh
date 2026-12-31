@@ -10,7 +10,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 cd "$root"
 
 OUT_DIR="${1:-${TMPDIR:-/tmp}/xbox-journey-out}"
-BENCH_FLAG="${2:-}"
+if [ $# -ge 1 ]; then shift; fi
 
 SERVER_PORT="${SERVER_PORT:-18455}"
 PG_PORT="${PG_PORT:-18456}"
@@ -250,4 +250,4 @@ PY
     --out "$OUT_DIR" \
     --stop-server-cmd "$WORK/stop_server.sh" \
     --start-server-cmd "$WORK/start_server.sh" \
-    $BENCH_FLAG
+    "$@"

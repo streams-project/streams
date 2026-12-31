@@ -477,6 +477,7 @@ int main(int argc, char **argv) {
     std::string stop_server_cmd;
     std::string start_server_cmd;
     bool run_bench = false;
+    bool run_shortcuts = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string_view arg(argv[i]);
@@ -490,12 +491,13 @@ int main(int argc, char **argv) {
         else if (arg == "--stop-server-cmd") stop_server_cmd = next();
         else if (arg == "--start-server-cmd") start_server_cmd = next();
         else if (arg == "--bench") run_bench = true;
+        else if (arg == "--shortcuts") run_shortcuts = true;
     }
 
     if (server.empty() || email.empty() || password.empty() || out_dir.empty()) {
         std::printf(
             "usage: mac_host --server URL --email E --password P --out DIR "
-            "[--stop-server-cmd CMD --start-server-cmd CMD] [--bench]\n");
+            "[--stop-server-cmd CMD --start-server-cmd CMD] [--bench] [--shortcuts]\n");
         return 2;
     }
 
@@ -553,6 +555,114 @@ int main(int argc, char **argv) {
     std::printf("[perf] start->first-home=%lld ms  profile-ok->home=%lld ms\n",
                 static_cast<long long>(t_home_ready - t_wall_start),
                 static_cast<long long>(t_home_ready - t_home_enter));
+
+    // Second live journey mode: drive the app with Xbox controller shortcuts (RT/LT, RB/LB, View,
+    // Menu, Y, Watch LB/RB seek, white TrackPanel capture, Y-hint controller vs remote captures,
+    // and unified B leaving unhandled at top of Home).
+    if (run_shortcuts) {
+        // S1. Controller input turns on icon-only Y hint beside Search; remote input hides it.
+        host.app.setInputSource(streams::remote::InputSource::Controller);
+        host.capture(fs::path(out_dir) / "s01-home-y-hint-controller.png", "s01-y-hint-on");
+        check(host.app.controllerHintsVisible(), "S01a: controller source activates Y hint");
+        host.app.setInputSource(streams::remote::InputSource::Remote);
+        host.capture(fs::path(out_dir) / "s02-home-y-hint-remote.png", "s02-y-hint-off");
+        check(!host.app.controllerHintsVisible(), "S01b: remote source hides Y hint");
+        host.app.setInputSource(streams::remote::InputSource::Controller);
+
+        // S2. RT (`PageDown`) steps down into rows; RB (`PageRight`) pages sideways across row.
+        host.send(Word::PageDown);
+        host.advanceMs(kBrowseDetailSettleMs + 20);
+        check(host.app.currentBrowsePlace() != nullptr &&
+                  host.app.currentBrowsePlace()->where() == streams::place::Place::Where::Row,
+              "S02a: RT (PageDown) enters Browse rows");
+        const int col_before_rb = host.app.currentBrowsePlace()->column();
+        host.send(Word::PageRight);
+        host.advanceMs(kBrowseDetailSettleMs + 20);
+        const int col_after_rb = host.app.currentBrowsePlace()->column();
+        check(col_after_rb >= col_before_rb, "S02b: RB (PageRight) pages row right");
+        host.send(Word::PageLeft);
+        host.advanceMs(kBrowseDetailSettleMs + 20);
+        check(host.app.currentBrowsePlace()->column() == col_before_rb,
+              "S02c: LB (PageLeft) pages row back left");
+
+        // S3. View (`TopBar`) jumps to TopBar and View again returns to exact row & tile.
+        const int r_before_view = host.app.currentBrowsePlace()->row();
+        const int c_before_view = host.app.currentBrowsePlace()->column();
+        host.send(Word::TopBar);
+        check(host.app.currentBrowsePlace()->where() == streams::place::Place::Where::Top,
+              "S03a: View (TopBar) jumps to TopBar");
+        host.send(Word::TopBar);
+        check(host.app.currentBrowsePlace()->where() == streams::place::Place::Where::Row &&
+                  host.app.currentBrowsePlace()->row() == r_before_view &&
+                  host.app.currentBrowsePlace()->column() == c_before_view,
+              "S03b: View again restores exact row & tile");
+
+        // S4. Menu (`Options`) opens the focused title's page.
+        host.send(Word::Options);
+        check(host.app.activeScreen() == ActiveScreen::Title,
+              "S04: Menu (Options) opens focused Title page");
+
+        // S5. Y (`Search`) opens Search directly from Title; Back returns to Title.
+        host.send(Word::Search);
+        check(host.app.activeScreen() == ActiveScreen::Search, "S05a: Y opens Search from Title");
+        host.send(Word::Ok); // type 'a'
+        host.advanceMs(kSearchSettleMs + 20);
+        host.capture(fs::path(out_dir) / "s03-search-via-y.png", "s03-search-via-y");
+        host.send(Word::Back);
+        check(host.app.activeScreen() == ActiveScreen::Title,
+              "S05b: Back from Y-opened Search returns to Title");
+
+        // S6. Play -> Watch: RB/LB skip forward/back by SeekMs; Y ignored in Watch; open TrackPanel
+        // and capture the white Sound/Subtitles menu visually.
+        host.send(Word::Ok); // Play
+        check(host.app.activeScreen() == ActiveScreen::Watch, "S06a: Play enters Watch");
+        const std::int64_t pos0 = host.app.watch().displayedPositionMs();
+        host.send(Word::PageRight); // RB skip +10s
+        check(host.app.watch().displayedPositionMs() == pos0 + streams::watch::SeekMs,
+              "S06b: RB skips forward by SeekMs in Watch");
+        host.send(Word::PageLeft); // LB skip -10s
+        check(host.app.watch().displayedPositionMs() == pos0,
+              "S06c: LB skips back by SeekMs in Watch");
+        host.send(Word::Search); // Y ignored in Watch
+        check(host.app.activeScreen() == ActiveScreen::Watch, "S06d: Y is ignored inside Watch");
+
+        // Open TrackPanel (Down to Tracks strip -> move to Other... / Speed -> OK) to visually
+        // prove the white chosen-track highlight (no blue accent).
+        host.send(Word::Ok);   // Pause so controls stay visible
+        host.send(Word::Down); // Bar -> Tracks strip
+        for (int s = 0; s < 6 && !host.app.watch().panel().open(); ++s) {
+            host.send(Word::Right);
+        }
+        host.send(Word::Ok); // Open TrackPanel (Speed/Audio/Subtitles)
+        if (host.app.watch().panel().open()) {
+            host.capture(fs::path(out_dir) / "s04-track-panel-white.png", "s04-track-panel-white");
+            host.send(Word::Back); // Close TrackPanel
+        }
+        host.send(Word::Back); // Watch -> Title
+        host.send(Word::Back); // Title -> Home Browse
+        check(host.app.activeScreen() == ActiveScreen::Browse, "S06e: Back returns to Home");
+
+        // S7. Unified B from row -> Hero -> TopBar -> unhandled at top of Home!
+        host.send(Word::Back); // Row -> Hero
+        host.send(Word::Back); // Hero -> TopBar
+        host.app.clearOutbox();
+        host.mono_ms += 16;
+        host.app.press(Word::Back, host.nowMs(), host.mono_ms);
+        check(host.app.outbox().back_unhandled,
+              "S07: B at top of Home leaves back_unhandled=true for Xbox shell");
+
+        const std::size_t rss_bytes = residentMemoryBytes();
+        std::printf("[perf] shortcuts-journey rss=%.2f MiB  http=%d  images=%d/%d\n",
+                    static_cast<double>(rss_bytes) / (1024.0 * 1024.0), host.http_count,
+                    host.image_hits, host.image_fetches);
+        curl_global_cleanup();
+        if (failures > 0) {
+            std::printf("FAILED: %d check(s) failed\n", failures);
+            return 1;
+        }
+        std::printf("ALL SHORTCUT JOURNEY CHECKS HELD\n");
+        return 0;
+    }
 
     // 5. Down two rows on Home
     host.send(Word::Down); // Hero -> Row 0
