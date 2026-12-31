@@ -1019,6 +1019,7 @@ impl SafePlayAnswer {
             autoplay_next: extras.autoplay_next,
             dropped: extras.dropped,
             more: extras.more,
+            episode: None,
         })
     }
 }
