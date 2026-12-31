@@ -51,7 +51,7 @@ import {
   seekSeconds,
   stillYes,
 } from "./watching";
-import { KEY, fill, number as localizedDigits, say } from "../words";
+import { KEY, fill, number as localizedDigits, say, sayBoth } from "../words";
 import { AgeTicket, Pill, ageTicketWide } from "./Parts";
 import { scaledFont, screenRemote } from "./remote";
 
@@ -102,6 +102,15 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     const now = given();
     return now === undefined ? (seen().detail?.rating ?? null) : now;
   };
+  /** Why the rating just given here was not kept: it goes back to what it was. */
+  const unsaved = createMemo(() => {
+    const lost = seen().unsaved;
+    return lost?.command.command === "rate" && lost.command.title === seen().play?.title ? lost : null;
+  });
+  createEffect(() => {
+    const lost = unsaved();
+    if (lost !== null) setRated(lost.was as Rating | null);
+  });
   const [choiceAt, setChoiceAt] = createSignal(0);
 
   const [panelOpen, setPanelOpen] = createSignal(false);
@@ -654,7 +663,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
       );
     }
     if (zone() === "rate") {
-      return say(words, RATE_BUTTONS[rateAt()]?.key ?? KEY.playerUp);
+      return sayBoth(unsaved()?.why ?? "", say(words, RATE_BUTTONS[rateAt()]?.key ?? KEY.playerUp));
     }
     if (zone() === "tracks") {
       return stripChoices()[choiceAt()]?.word ?? "";
@@ -681,6 +690,8 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     if (w.kind === "credits") return say(words, KEY.playerNext);
     return "";
   };
+
+  const hint = (): string => unsaved()?.why ?? say(seen().words, KEY.playerHint);
 
   const progressRatio = (): number => {
     const len = seen().lengthMs;
@@ -1069,9 +1080,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                   </For>
                 );
               })()}
-              <Show when={say(seen().words, KEY.playerHint) !== ""}>
+              <Show when={hint() !== ""}>
                 <label
-                  text={say(seen().words, KEY.playerHint)}
+                  text={hint()}
                   translation={[120, 676]}
                   width={1200}
                   maxLines={1}

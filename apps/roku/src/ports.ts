@@ -27,8 +27,18 @@ import type {
   Screen,
   TitleDetail,
   Track,
+  Command,
+  Rating,
 } from "./contract";
 import type { Tier } from "./tier";
+
+/** A change the viewer made and the server did not take, with the words that say why. */
+export interface Unsaved {
+  command: Command;
+  /** What stood before: whether a title was in the list, or its rating. Nothing for the others. */
+  was: boolean | Rating | null;
+  why: string;
+}
 
 /**
  * What a screen sees. A port of `Ports.kt:175-211`, with the fields the screens in this folder
@@ -101,6 +111,8 @@ export interface Seen {
   /** Most recent localized notice/error message, with monotonic counter `notices`. */
   notice: string | null;
   notices: number;
+  /** The last change that was not taken. Gone at the next change, and on the next page. */
+  unsaved: Unsaved | null;
   /** Unread notifications count for the top bar bell badge (`/v1/notifications/count`). */
   unreadNotifications: number;
 }
@@ -135,6 +147,7 @@ export const NOTHING_SEEN: Seen = {
   device: null,
   notice: null,
   notices: 0,
+  unsaved: null,
   unreadNotifications: 0,
 };
 

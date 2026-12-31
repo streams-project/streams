@@ -2,7 +2,7 @@
 // Playback, Languages, Subtitles (with live preview), History, Devices, Account (with password step-up),
 // and About. Kids profiles hide Devices and Account.
 
-import { For, Show, createMemo, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
 import type { Account, Command, DeviceSession, Language, ProfileSettings } from "../contract";
@@ -156,13 +156,18 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   const [picking, setPicking] = createSignal<LanguageLine | null>(null);
   const [gridAt, setGridAt] = createSignal(0);
 
+  /** The settings as they stood before the last change, for when it is refused and nothing can be read. */
+  let settingsBefore: ProfileSettings | null = null;
+
   /** Draw the change and send that one setting: the server takes them one at a time. */
   function save(next: Partial<ProfileSettings>, key: SettingKey, value: string): void {
+    setStatusMessage(null);
+    settingsBefore = settings();
     setSettings({ ...settings(), ...next });
     props.shell.act({ action: "command", command: { command: "setting", key, value } });
   }
 
-  onMount(() => {
+  function readSettings(): void {
     props.shell.ask(ROUTE.profileSettings(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
@@ -172,6 +177,23 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         }
       }
     });
+  }
+
+  // A setting the server did not take goes back, and a history that was not cleared is not called so.
+  const unsaved = createMemo(() => seen().unsaved);
+  createEffect(() => {
+    const lost = unsaved();
+    if (lost === null) return;
+    const kept = settingsBefore;
+    if (lost.command.command === "setting") {
+      if (kept !== null) setSettings(kept);
+      readSettings();
+    }
+    setStatusMessage(lost.why);
+  });
+
+  onMount(() => {
+    readSettings();
     props.shell.ask(ROUTE.languages(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {

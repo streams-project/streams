@@ -10,6 +10,7 @@
 import type { Episode, Rating, SeasonSummary, Tile, TitleDetail, TitleKey } from "./contract";
 import { POSTERS_ACROSS, gridMove } from "./focus";
 import type { Word } from "./keys";
+import type { Unsaved } from "./ports";
 import { eligible, type Tier } from "./tier";
 import { KEY, fill, number as formatNumber, say } from "./words";
 
@@ -175,6 +176,14 @@ export class TitleFocus {
       default:
         return { kind: "nothing" };
     }
+  }
+
+  /** A change to this title that the server did not take goes back to what stood before it. */
+  putBack(lost: Unsaved, title: TitleKey): boolean {
+    if (lost.command.command === "list" && lost.command.title === title) this.saved = lost.was === true;
+    else if (lost.command.command === "rate" && lost.command.title === title) this.rating = lost.was as Rating | null;
+    else return false;
+    return true;
   }
 
   /** Pressing a reaction that is already chosen takes it back. (`TitlePage.kt:132-136`) */

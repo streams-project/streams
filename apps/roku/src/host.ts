@@ -19,6 +19,8 @@ import type {
   MovedAddress,
   PlayView,
   Profile,
+  TitleDetail,
+  Rating,
   ProfileLimits,
   ScreenName,
   SignedIn,
@@ -87,7 +89,7 @@ import type { Clock, Launch, Network, Player, Reply, Seen, Shell, Stop, Store } 
 import { NOTHING_SEEN, WIRE_TYPE } from "./ports";
 import { decideRoute, safeNext, type Who } from "./route";
 import { tierOfViewer, type Tier } from "./tier";
-import { KEY } from "./words";
+import { KEY, refusalKey } from "./words";
 
 /** The language this app asks for when nothing else has said one. (`core/Host.kt:89`) */
 export const DEFAULT_LANGUAGE = "en";
@@ -112,6 +114,20 @@ export interface Fittings {
 
 const NOTHING = new Uint8Array(0);
 
+/** A change on its way to the server. */
+interface Waiting {
+  op: CommandOp;
+  command: Command;
+  ageMs: number;
+  attempts: number;
+}
+
+/** What two changes must share for the later one to stand in place of the earlier. */
+function sameThing(command: Command): string {
+  if (command.command === "setting") return `setting ${command.key}`;
+  return "title" in command ? `${command.command} ${command.title}` : command.command;
+}
+
 function isPublicAuthFreePath(path: string): boolean {
   return (
     path === "/v1/hello" ||
@@ -124,13 +140,6 @@ function isPublicAuthFreePath(path: string): boolean {
     path === "/v1/auth/device/code" ||
     path === "/v1/auth/device/token"
   );
-}
-
-/** Why a PIN did not open the profile. Only a 403 says that it was wrong (`PinPanel.kt`). */
-function pinRefusal(status: number): string {
-  if (status === 0) return KEY.errorNoServer;
-  if (status === 403) return KEY.errorPinWrong;
-  return status === 429 ? KEY.errorRateLimited : KEY.errorTryAgain;
 }
 
 export class Host implements Shell {
@@ -199,10 +208,11 @@ export class Host implements Shell {
   /** Lightweight in-flight command queue & retry state, invalidated on profile/server switch. */
   private commandEpoch = 0;
   private opSeq = 0;
-  private pendingCommands: { op: CommandOp; ageMs: number; attempts: number }[] = [];
+  private pendingCommands: Waiting[] = [];
   private commandInFlight = false;
   private commandRetryTimer: Stop | null = null;
-  private lastCommandError: string | null = null;
+  /** What the server last took for a title's place in the list and its rating, by [sameThing]. */
+  private readonly agreed = new Map<string, boolean | Rating | null>();
 
   constructor(
     private readonly fittings: Fittings,
@@ -438,8 +448,16 @@ export class Host implements Shell {
       reading: false,
       lost: false,
       notice: decided.target === "sign_in" || decided.target === "profiles" ? this.state.notice : null,
+      unsaved: null,
     });
     this.read();
+  }
+
+  /** A title as the server has it now, which is what a refused change goes back to. */
+  private arrived(detail: TitleDetail): void {
+    this.agreed.delete(`list ${detail.title}`);
+    this.agreed.delete(`rate ${detail.title}`);
+    this.change({ detail });
   }
 
   private ofServer(path: string, took: (body: Uint8Array) => void): void {
@@ -481,7 +499,7 @@ export class Host implements Shell {
       const [kind, id] = route.title.split(":");
       if (kind === undefined || id === undefined) return;
       return this.fill(ROUTE.title(kind, id), (body) => {
-        this.change({ detail: decodeTitle(body) });
+        this.arrived(decodeTitle(body));
       });
     }
     if (route.target === "watch" && route.title !== undefined) {
@@ -854,7 +872,7 @@ export class Host implements Shell {
     this.send("POST", ROUTE.profileEnter(profileId), encodeProfileEnter(req), (status, body) => {
       if (conn !== this.connection) return;
       if (status < 200 || status > 299) {
-        this.sayNotice(this.errorWordFor(body, pinRefusal(status)));
+        this.sayNotice(this.errorWordFor(body, refusalKey(status, KEY.errorPinWrong)));
         return;
       }
       try {
@@ -1084,7 +1102,7 @@ export class Host implements Shell {
           if (conn !== this.connection || epoch !== this.playEpoch) return;
           if (status >= 200 && status <= 299) {
             try {
-              this.change({ detail: decodeTitle(body) });
+              this.arrived(decodeTitle(body));
             } catch {
               // Ignore detail error while watching.
             }
@@ -1538,11 +1556,30 @@ export class Host implements Shell {
     this.commandInFlight = false;
     this.commandRetryTimer?.stop();
     this.commandRetryTimer = null;
-    this.lastCommandError = null;
+    this.agreed.clear();
   }
 
-  commandError(): string | null {
-    return this.lastCommandError;
+  /** What the screens go back to when a change is refused. */
+  private before(command: Command): boolean | Rating | null {
+    if (command.command !== "list" && command.command !== "rate") return null;
+    const known = this.agreed.get(sameThing(command));
+    if (known !== undefined) return known;
+    const detail = this.state.detail?.title === command.title ? this.state.detail : null;
+    return command.command === "list" ? detail?.in_list === true : (detail?.rating ?? null);
+  }
+
+  private agree(command: Command): void {
+    if (command.command === "list") this.agreed.set(sameThing(command), command.in_list);
+    if (command.command === "rate") this.agreed.set(sameThing(command), command.rating ?? null);
+  }
+
+  /** Say that a change was not taken, unless the viewer has changed the same thing again since. */
+  private sayUnsaved(command: Command, status: number, body: Uint8Array): void {
+    if (command.command === "position") return;
+    if (this.pendingCommands.some((later) => sameThing(later.command) === sameThing(command))) return;
+    if (command.command === "setting") this.loadProfileSettings();
+    const why = this.errorWordFor(body, refusalKey(status, KEY.errorTryAgain));
+    this.change({ unsaved: { command, was: this.before(command), why } });
   }
 
   readonly refusedActions: string[] = [];
@@ -1567,7 +1604,8 @@ export class Host implements Shell {
         if (cmd.command === "setting" && cmd.key === "audio_language") this.profileAudioDefault = cmd.value;
         if (cmd.command === "setting" && cmd.key === "subtitle_language") this.profileSubtitleDefault = cmd.value;
         const op = toCommandOp(opId, cmd, 0);
-        this.pendingCommands.push({ op, ageMs: 0, attempts: 0 });
+        this.pendingCommands.push({ op, command: cmd, ageMs: 0, attempts: 0 });
+        if (cmd.command !== "position" && this.state.unsaved !== null) this.change({ unsaved: null });
         this.flushCommands();
         return;
       }
@@ -1804,7 +1842,6 @@ export class Host implements Shell {
   private flushCommands(): void {
     if (this.commandInFlight || this.pendingCommands.length === 0) return;
     if (this.state.server === "") {
-      this.lastCommandError = "no server configured";
       this.pendingCommands = [];
       return;
     }
@@ -1821,8 +1858,8 @@ export class Host implements Shell {
       if (epoch !== this.commandEpoch || conn !== this.connection) return;
       this.commandInFlight = false;
       if (status >= 200 && status <= 299) {
-        this.lastCommandError = null;
         const settled = new Set<string>();
+        const rejected = new Set<string>();
         try {
           const parsed = body.length > 0 ? decodeCommandAnswer(body) : null;
           if (parsed !== null && Array.isArray(parsed.answers)) {
@@ -1833,6 +1870,7 @@ export class Host implements Shell {
                 answer.outcome === "rejected"
               ) {
                 settled.add(answer.op_id);
+                if (answer.outcome === "rejected") rejected.add(answer.op_id);
               }
             }
           } else {
@@ -1841,19 +1879,25 @@ export class Host implements Shell {
         } catch {
           for (const id of sentIds) settled.add(id);
         }
+        const done = this.pendingCommands.filter((entry) => settled.has(entry.op.op_id));
         this.pendingCommands = this.pendingCommands.filter((entry) => !settled.has(entry.op.op_id));
+        for (const entry of done) {
+          if (rejected.has(entry.op.op_id)) this.sayUnsaved(entry.command, status, NOTHING);
+          else this.agree(entry.command);
+        }
         if (this.pendingCommands.length > 0) this.flushCommands();
         return;
       }
       const retryable = status === 0 || status === 429 || status >= 500;
       if (!retryable) {
-        this.lastCommandError = `command rejected (${status})`;
         this.pendingCommands = this.pendingCommands.filter((entry) => !sentIds.has(entry.op.op_id));
+        for (const entry of batchEntries) this.sayUnsaved(entry.command, status, body);
         if (this.pendingCommands.length > 0) this.flushCommands();
         return;
       }
       const delayMs = 1_000;
-      const keep: { op: CommandOp; ageMs: number; attempts: number }[] = [];
+      const keep: Waiting[] = [];
+      const given: Command[] = [];
       for (const entry of this.pendingCommands) {
         if (!sentIds.has(entry.op.op_id)) {
           keep.push(entry);
@@ -1863,14 +1907,16 @@ export class Host implements Shell {
         if (nextAttempts < 3) {
           keep.push({
             op: entry.op,
+            command: entry.command,
             ageMs: entry.ageMs + delayMs,
             attempts: nextAttempts,
           });
         } else {
-          this.lastCommandError = `command failed after ${nextAttempts} attempts (${status})`;
+          given.push(entry.command);
         }
       }
       this.pendingCommands = keep;
+      for (const command of given) this.sayUnsaved(command, status, body);
       if (this.pendingCommands.length > 0 && this.commandRetryTimer === null) {
         this.commandRetryTimer = this.fittings.clock.after(delayMs, () => {
           if (epoch !== this.commandEpoch || conn !== this.connection) return;

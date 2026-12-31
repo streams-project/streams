@@ -751,6 +751,76 @@ describe("a change the viewer made", () => {
     }
   });
 
+  /** Refuse the change now in flight, as often as the host asks. */
+  function refuseAll(all: ReturnType<typeof running>, status: number): void {
+    for (let i = 0; i < 3; i += 1) {
+      if (!(status === 0 ? all.network.nothing("/v1/commands") : all.network.answer("/v1/commands", status, ""))) return;
+      all.clock.pass();
+    }
+  }
+  const words = (): Record<string, string> => (JSON.parse(ENGLISH) as { texts: Record<string, string> }).texts;
+
+  it("is said when the server did not take it, with what stood before", () => {
+    const said: [number, string][] = [
+      [0, "error.no_server"],
+      [400, "error.try_again"],
+      [429, "error.rate_limited"],
+    ];
+    for (const [status, key] of said) {
+      const all = running();
+      expect(all.seen().unsaved).toBe(null);
+      all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
+      expect(all.seen().unsaved).toBe(null);
+      refuseAll(all, status);
+      expect(all.seen().unsaved).toEqual({
+        command: { command: "list", in_list: true, title: "movie:1001" },
+        was: false,
+        why: words()[key] ?? "",
+      });
+    }
+  });
+
+  it("goes back to the last value the server took, not to the one the page opened with", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "rate", rating: "up", title: "movie:1001" } });
+    all.network.answer("/v1/commands", 200, "");
+    all.host.act({ action: "command", command: { command: "rate", rating: "down", title: "movie:1001" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe("up");
+  });
+
+  it("is not called refused when the viewer has changed it again since", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
+    all.host.act({ action: "command", command: { command: "list", in_list: false, title: "movie:1001" } });
+    all.network.answer("/v1/commands", 400, "");
+    expect(all.seen().unsaved).toBe(null);
+    all.network.answer("/v1/commands", 200, "");
+    expect(all.seen().unsaved).toBe(null);
+  });
+
+  it("is said once: the next change and the next page start clean", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "clear_history" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.command.command).toBe("clear_history");
+    all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
+    expect(all.seen().unsaved).toBe(null);
+    refuseAll(all, 400);
+    all.host.go(ADDRESS.SETTINGS);
+    expect(all.seen().unsaved).toBe(null);
+  });
+
+  it("says nothing about the place in a film, which nobody asked to save", () => {
+    const all = running();
+    all.host.act({
+      action: "command",
+      command: { command: "position", title: "movie:1001", position_s: 1, duration_s: 9, watch_session_id: "w" },
+    });
+    refuseAll(all, 0);
+    expect(all.seen().unsaved).toBe(null);
+  });
+
   it("names an action this host cannot carry out rather than dropping it", () => {
     const all = running();
     const before = all.network.asked.length;

@@ -114,6 +114,16 @@ export function number(value: string | number, digits: string): string {
 }
 
 /** The keys this surface asks for. */
+/**
+ * Why something asked of the server did not happen, as a key of `strings/`. Only a 403 says that what
+ * was typed is `wrong`. (`pinRefusal` in `PinPanel.kt`)
+ */
+export function refusalKey(status: number, wrong: string): string {
+  if (status === 0) return KEY.errorNoServer;
+  if (status === 403) return wrong;
+  return status === 429 ? KEY.errorRateLimited : KEY.errorTryAgain;
+}
+
 export const KEY = {
   navHome: "nav.home",
   navSearch: "nav.search",

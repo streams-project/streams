@@ -4,7 +4,7 @@
 // A port of `TitlePage.kt`, `Episodes.kt`, and `MoreLike.kt`, aligned with `side-title.jpg` and
 // `05-episodes-screen-1920x1080.jpg`.
 
-import { For, Match, Show, Switch, createSignal } from "@roku-sdk/solid";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "@roku-sdk/solid";
 
 import { ROUTE, watchAddress } from "../api";
 import { logo, wide } from "../art";
@@ -112,6 +112,14 @@ function TitleSummary(props: {
     });
   }
 
+  // A refused rating or My List goes back to what it was, and the page says why until the next change.
+  const unsaved = createMemo(() => seen().unsaved);
+  createEffect(() => {
+    const lost = unsaved();
+    if (lost !== null && props.focus.putBack(lost, props.held.title)) bump();
+  });
+  const why = (): string => unsaved()?.why ?? "";
+
   function read(word: Word): boolean {
     const at = props.focus;
     const deed = at.press(word);
@@ -156,11 +164,11 @@ function TitleSummary(props: {
       void moved();
       const words = seen().words;
       if (props.focus.part === "reactions") {
-        return say(words, FACES[props.focus.reaction]?.word ?? "");
+        return sayBoth(why(), say(words, FACES[props.focus.reaction]?.word ?? ""));
       }
       const here = props.focus.here;
       if (here === null) return props.held.name;
-      return sayBoth(lineWord(here, props.held, props.focus.saved, words), props.held.name);
+      return sayBoth(why(), sayBoth(lineWord(here, props.held, props.focus.saved, words), props.held.name));
     },
   });
 
@@ -397,6 +405,20 @@ function TitleSummary(props: {
               );
             }}
           </For>
+          <Show when={why() !== ""}>
+            <label
+              text={why()}
+              translation={[
+                across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
+                TITLE_MENU.y + linesOf(props.held, seen().tier, blocked()).length * (LINE_HIGH + LINE_GAP) + 12,
+              ]}
+              width={TITLE_STORY.wide}
+              horizAlign={lineStart(rtl())}
+              maxLines={1}
+              font={scaledFont("small", false, scale())}
+              color={COLOUR.muted}
+            />
+          </Show>
         </group>
       </Show>
     </group>

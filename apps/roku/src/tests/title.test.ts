@@ -105,6 +105,20 @@ describe("the remote on a title's page", () => {
     expect(new TitleFocus(film()).press("left")).toEqual({ kind: "back" });
   });
 
+  it("goes back to what the server has when a rating or My List is refused, and only on its own page", () => {
+    const focus = new TitleFocus(film({ in_list: false, rating: "up" }));
+    const title = film().title;
+    focus.saved = true;
+    focus.rating = "down";
+    expect(focus.putBack({ command: { command: "list", in_list: true, title: "movie:0" }, was: false, why: "" }, title)).toBe(false);
+    expect(focus.saved).toBe(true);
+    expect(focus.putBack({ command: { command: "list", in_list: true, title }, was: false, why: "" }, title)).toBe(true);
+    expect(focus.saved).toBe(false);
+    expect(focus.rating).toBe("down");
+    expect(focus.putBack({ command: { command: "rate", rating: "down", title }, was: "up", why: "" }, title)).toBe(true);
+    expect(focus.rating).toBe("up");
+  });
+
   it("moves along the three ratings on Left and Right, and stops at each end", () => {
     const focus = new TitleFocus(film());
     focus.press("up");
