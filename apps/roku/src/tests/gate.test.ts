@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Profile } from "../contract";
-import { GateFocus, ProfileMenuFocus, gateLineText } from "../focus";
+import { GateFocus, ProfileMenuFocus, gateColumn, gateLineText } from "../focus";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
@@ -16,7 +16,7 @@ const PROFILES: Profile[] = [
   { id: "p3", name: "Kids", kids: true, has_pin: false, main: false, language: "en" },
 ];
 
-describe("GateFocus vertical TV column and PIN modal", () => {
+describe("GateFocus vertical TV column", () => {
   it("moves vertically through profiles and enters an unlocked profile on OK", () => {
     const gate = new GateFocus();
     expect(gate.press("up", PROFILES, false)).toEqual({ kind: "none" });
@@ -28,29 +28,43 @@ describe("GateFocus vertical TV column and PIN modal", () => {
     expect(gate.press("back", PROFILES, true)).toEqual({ kind: "back" });
   });
 
-  it("opens PIN modal for a locked profile, collects 4 digits, supports delete, and submits", () => {
+  it("asks for the PIN of a locked profile, whether it is opened or changed", () => {
     const gate = new GateFocus();
     gate.press("down", PROFILES, false); // Samir (has_pin: true)
-    expect(gate.press("ok", PROFILES, false)).toEqual({ kind: "moved" });
-    expect(gate.locked?.id).toBe("p2");
+    expect(gate.press("ok", PROFILES, false)).toEqual({ kind: "pin", person: PROFILES[1], edit: false });
+    gate.press("left", PROFILES, false);
+    expect(gate.press("ok", PROFILES, false)).toEqual({ kind: "pin", person: PROFILES[1], edit: true });
+  });
 
-    // Enter '1', '2', delete '2', then '2', '3', '4'
-    gate.press("ok", PROFILES, false); // '1'
+  it("changes a profile from the pencil on its left, and leaves the pencil with any other move", () => {
+    const gate = new GateFocus();
+    gate.press("left", PROFILES, false);
+    expect(gate.pencil).toBe(true);
+    expect(gate.press("ok", PROFILES, false)).toEqual({ kind: "edit", person: PROFILES[0] });
     gate.press("right", PROFILES, false);
-    gate.press("ok", PROFILES, false); // '2'
-    expect(gate.pin).toBe("12");
-    for (let i = 0; i < 9; i++) gate.press("right", PROFILES, false); // key 10 = delete
-    gate.press("ok", PROFILES, false);
-    expect(gate.pin).toBe("1");
+    expect(gate.pencil).toBe(false);
+    gate.press("left", PROFILES, false);
+    gate.press("down", PROFILES, false);
+    expect(gate.pencil).toBe(false);
+  });
 
-    for (let i = 0; i < 9; i++) gate.press("left", PROFILES, false); // back to '2'
-    gate.press("ok", PROFILES, false); // '12'
-    gate.press("right", PROFILES, false);
-    gate.press("ok", PROFILES, false); // '123'
-    gate.press("right", PROFILES, false);
-    const submit = gate.press("ok", PROFILES, false); // '1234'
-    expect(submit).toEqual({ kind: "enter", person: PROFILES[1], pin: "1234" });
-    expect(gate.locked).toBeNull();
+  it("offers Add Profile under the last one while there is room for another", () => {
+    const gate = new GateFocus();
+    for (let i = 0; i < 5; i++) gate.press("down", PROFILES, false, false);
+    expect(gate.at).toBe(2);
+    gate.press("down", PROFILES, false, true);
+    expect(gate.at).toBe(3);
+    expect(gate.press("left", PROFILES, false, true)).toEqual({ kind: "none" });
+    expect(gate.press("ok", PROFILES, false, true)).toEqual({ kind: "add" });
+    gate.hold(3, false);
+    expect(gate.at).toBe(2);
+  });
+
+  it("scrolls the column from the fifth row, as the other televisions do", () => {
+    expect(gateColumn(4, 0).map((row) => row.y)).toEqual([168, 388, 544, 700]);
+    expect(gateColumn(6, 3).map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(gateColumn(6, 5).map((row) => row.index)).toEqual([2, 3, 4, 5]);
+    expect(gateColumn(6, 5)[3]).toEqual({ index: 5, y: 168 + 3 * 156, focused: true });
   });
 
   it("formats GateLine variants without leaving raw placeholders", () => {

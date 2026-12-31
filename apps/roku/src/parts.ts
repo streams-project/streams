@@ -59,6 +59,77 @@ export function faceColour(person?: { kids?: boolean } | null): string {
   return person?.kids === true ? COLOUR.join : COLOUR.accent;
 }
 
+/** The corner of a face plate, a share of its side like the art it holds. */
+export function faceRound(size: number): number {
+  return Math.round(size * 0.16);
+}
+
+/** The panel of letters. (`parts/Keyboard.kt`) */
+export const LETTERS = {
+  top: 302,
+  wide: 722,
+  high: 476,
+  insetX: 30,
+  insetY: 29,
+  key: 63,
+  step: 66,
+  icon: 34,
+  pillY: 356,
+  pillHigh: 62,
+  pillWide: 327,
+  doneX: 331,
+} as const;
+
+/** The pages of a profile. (`PageHead.kt`, `Menu.kt`, `EditSteps.kt`, `PinPanel.kt`) */
+export const PROFILE_PAGE = {
+  headY: 74,
+  helpY: 148,
+  headWide: 1000,
+  menuY: 397,
+  lineHigh: 63,
+  lineStep: 69,
+  ageX: 157,
+  ageY: 690,
+  /** Under a menu of five lines. */
+  ageLowY: 750,
+  ageWide: 900,
+  doneY: 897,
+  face: 194,
+  pinTop: 180,
+  lockTop: 240,
+  nameUnderFace: 194 + 24,
+  promptUnderFace: 194 + 24 + 66 + 14,
+  boxesUnderPrompt: 194 + 24 + 66 + 14 + 48 + 36,
+  boxesUnderName: 194 + 24 + 66 + 40,
+  box: 96,
+  boxGap: 16,
+} as const;
+
+/** The profile on the right of a page that changes it. (`ProfileCard.kt`) */
+export const PROFILE_CARD = {
+  face: 300,
+  faceX: 1237,
+  faceY: 336,
+  textX: 1085,
+  textY: 676,
+  textWide: 600,
+  underY: 748,
+  small: 122,
+  cornerY: 70,
+  cornerWide: 702,
+} as const;
+
+/** The rows of pictures a profile can wear. (`PictureRows.kt`) */
+export const PICTURES = {
+  x: 395,
+  y: 260,
+  tile: 243,
+  across: 270,
+  down: 311,
+  ahead: 6,
+  rowsShown: 3,
+} as const;
+
 /** Fallback colours when only a raw certificate label arrives without a server-picked tone. */
 export function ageInkOfLabel(label: string): AgeInk {
   switch (label.trim().toUpperCase()) {

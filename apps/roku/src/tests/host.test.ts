@@ -1078,6 +1078,17 @@ describe("hello, visitor access, and profile tiers", () => {
     expect(all.seen().tier).toBe("fifteen");
   });
 
+  it("draws the profiles as they are after a change, and nobody is watching once theirs is gone", () => {
+    const all = running();
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id);
+    all.host.keepProfiles([MAIN_PROFILE, { ...KIDS_PROFILE, name: "Mia" }]);
+    expect(all.seen().profiles.map((one) => one.name)).toEqual([MAIN_PROFILE.name, "Mia"]);
+    expect(all.seen().active).toBe(KIDS_PROFILE.id);
+    all.host.keepProfiles([MAIN_PROFILE]);
+    expect(all.seen().active).toBeNull();
+    expect(all.seen().profiles.length).toBe(1);
+  });
+
   it("drops stale profile limits after switching profiles or re-pointing the server", () => {
     const all = running();
     all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], MAIN_PROFILE.id);

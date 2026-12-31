@@ -20,7 +20,7 @@
 import { Tween } from "@roku-sdk/components";
 import { For, Show, createMemo, untrack, type JSX } from "@roku-sdk/solid";
 
-import type { AgeMark, Badge, TitleDetail } from "../contract";
+import type { AgeMark, Badge, Profile, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { ageOf, facts as factsOf, factsWithoutAge } from "../facts";
 import { COLOUR, ROUND, across, alongLine } from "../numbers";
@@ -33,6 +33,8 @@ import {
   badgeHigh,
   badgePlateWide,
   black,
+  faceColour,
+  faceRound,
 } from "../parts";
 import { textWide, laidOut } from "../type";
 import { KEY } from "../words";
@@ -341,6 +343,53 @@ export function Pill(props: {
         />
       </group>
     </Show>
+  );
+}
+
+/** A profile's picture, or its first letter on its plate until there is one. */
+export function ProfileFace(props: {
+  person: Pick<Profile, "name" | "avatar" | "kids">;
+  size: number;
+  pictureOf: (url: string | null | undefined) => string | null;
+  scale: string;
+}) {
+  return (
+    <group>
+      <rectangle
+        width={props.size}
+        height={props.size}
+        color={faceColour(props.person)}
+        effect={<effect borderRadius={faceRound(props.size)} />}
+      />
+      <Show
+        when={props.pictureOf(props.person.avatar)}
+        keyed
+        fallback={
+          <label
+            text={(props.person.name || "•").slice(0, 1).toUpperCase()}
+            width={props.size}
+            height={props.size}
+            horizAlign="center"
+            vertAlign="center"
+            font={scaledFont(props.size > 130 ? "xlarge" : "large", true, props.scale)}
+            color={COLOUR.text}
+          />
+        }
+      >
+        {(url: string) => (
+          <poster
+            width={props.size}
+            height={props.size}
+            loadWidth={props.size}
+            loadHeight={props.size}
+            loadDisplayMode="scaleToZoom"
+            shaderCompatible={true}
+            effect={<effect borderRadius={faceRound(props.size)} />}
+            uri={url}
+          />
+        )}
+      </Show>
+    </group>
   );
 }
 

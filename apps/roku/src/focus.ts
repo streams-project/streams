@@ -13,7 +13,7 @@
 import type { GateLine, NavItem, Profile, Screen, Section, Tile, TitleKey } from "./contract";
 import { KEY, comingDayWords, fill, number as formatNumber, say, type CalendarParts } from "./words";
 import type { Word } from "./keys";
-import { REACH } from "./numbers";
+import { REACH, SCREEN_HIGH } from "./numbers";
 
 /** The place of the search button, to the left of the first tab. (`TopBar.kt:31`) */
 export const SEARCH_TAB = -2;
@@ -1007,8 +1007,10 @@ export const GATE_LAYOUT = {
   faceSmallX: 225,
   nameX: 420,
   nameY: 72,
+  pencil: 56,
+  pencilX: 111,
+  pencilY: 67,
   backdropX: 480,
-  visibleRows: 5,
 } as const;
 
 /** Measured 1920x1080 Profile Menu card layout anchored over the top-bar avatar (`ProfileMenu.kt`). */
@@ -1111,85 +1113,261 @@ export class ProfileMenuFocus {
 export type GateDid =
   | { kind: "none" }
   | { kind: "moved" }
-  | { kind: "enter"; person: Profile; pin?: string }
+  | { kind: "enter"; person: Profile }
+  | { kind: "pin"; person: Profile; edit: boolean }
+  | { kind: "edit"; person: Profile }
+  | { kind: "add" }
   | { kind: "back" };
 
-export const PIN_DIGITS = 4;
-export const PIN_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
-
-/** Vertical TV Profile Gate + 4-digit PIN state machine (`Profiles.kt`, `side-profiles.jpg`). */
+/** The column of profiles, with the pencil beside the one in focus and Add Profile under the last. (`Profiles.kt`) */
 export class GateFocus {
   at = 0;
-  locked: Profile | null = null;
-  pin = "";
-  pinKeyAt = 0;
+  /** The remote is on the pencil, to the left of the face. */
+  pencil = false;
 
-  press(word: Word, profiles: readonly Profile[], canBack: boolean): GateDid {
-    if (this.locked !== null) {
-      switch (word) {
-        case "back":
-          this.locked = null;
-          this.pin = "";
-          return { kind: "moved" };
-        case "left":
-          if (this.pinKeyAt > 0) this.pinKeyAt -= 1;
-          return { kind: "moved" };
-        case "right":
-          if (this.pinKeyAt < 11) this.pinKeyAt += 1;
-          return { kind: "moved" };
-        case "ok":
-          if (this.pinKeyAt < 10) {
-            const digit = PIN_KEYS[this.pinKeyAt] ?? "0";
-            this.pin = (this.pin + digit).slice(0, PIN_DIGITS);
-            if (this.pin.length === PIN_DIGITS) {
-              const person = this.locked;
-              const entered = this.pin;
-              this.locked = null;
-              this.pin = "";
-              return { kind: "enter", person, pin: entered };
-            }
-            return { kind: "moved" };
-          }
-          if (this.pinKeyAt === 10) {
-            this.pin = this.pin.slice(0, -1);
-            return { kind: "moved" };
-          }
-          this.locked = null;
-          this.pin = "";
-          return { kind: "moved" };
-        default:
-          return { kind: "none" };
-      }
-    }
+  /** Keep the remote on a row that is still there when the list has changed. */
+  hold(count: number, canAdd: boolean): void {
+    this.at = Math.max(0, Math.min(this.at, canAdd ? count : count - 1));
+  }
 
+  press(word: Word, profiles: readonly Profile[], canBack: boolean, canAdd = false): GateDid {
+    const last = canAdd ? profiles.length : profiles.length - 1;
+    const person = profiles[this.at];
     switch (word) {
       case "up":
-        if (this.at > 0) {
-          this.at -= 1;
-          return { kind: "moved" };
-        }
-        return { kind: "none" };
+        if (this.at <= 0) return { kind: "none" };
+        this.at -= 1;
+        this.pencil = false;
+        return { kind: "moved" };
       case "down":
-        if (this.at + 1 < profiles.length) {
-          this.at += 1;
-          return { kind: "moved" };
-        }
-        return { kind: "none" };
-      case "ok": {
-        const person = profiles[this.at];
+        if (this.at >= last) return { kind: "none" };
+        this.at += 1;
+        this.pencil = false;
+        return { kind: "moved" };
+      case "left":
         if (person === undefined) return { kind: "none" };
-        if (person.has_pin) {
-          this.locked = person;
-          this.pin = "";
-          this.pinKeyAt = 0;
-          return { kind: "moved" };
-        }
-        return { kind: "enter", person };
-      }
+        this.pencil = true;
+        return { kind: "moved" };
+      case "right":
+        this.pencil = false;
+        return { kind: "moved" };
+      case "ok":
+        if (person === undefined) return canAdd && this.at === profiles.length ? { kind: "add" } : { kind: "none" };
+        if (person.has_pin) return { kind: "pin", person, edit: this.pencil };
+        return this.pencil ? { kind: "edit", person } : { kind: "enter", person };
       case "back":
         return canBack ? { kind: "back" } : { kind: "none" };
-      default:
-        return { kind: "none" };
     }
+  }
+}
+
+/** One row of the column: a profile, or Add Profile when `index` is past the last of them. */
+export interface GateRow {
+  index: number;
+  y: number;
+  focused: boolean;
+}
+
+/** Where the rows stand. The fourth and every later one scrolls the column by a row. (`Profiles.kt`) */
+export function gateColumn(count: number, at: number): GateRow[] {
+  const from = Math.max(0, at - 3);
+  const out: GateRow[] = [];
+  let y: number = GATE_LAYOUT.columnY;
+  for (let index = from; index < count && y < SCREEN_HIGH; index++) {
+    const focused = index === at;
+    out.push({ index, y, focused });
+    y += (focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall) + GATE_LAYOUT.rowGap;
+  }
+  return out;
+}
+
+/** How many digits a PIN has until the server says. */
+export const PIN_DIGITS = 4;
+
+/** A row of digits turned with Up and Down. (`PinPanel.kt`, `LockSteps.kt`) */
+export class PinFocus {
+  readonly digits: number[];
+  at = 0;
+
+  constructor(count: number = PIN_DIGITS) {
+    this.digits = Array.from({ length: Math.max(1, count) }, () => 0);
+  }
+
+  get pin(): string {
+    return this.digits.join("");
+  }
+
+  /** `turned` is a digit changed. `edge` is Left with nothing further left. */
+  press(word: Word): "moved" | "turned" | "edge" | "done" | "leave" {
+    switch (word) {
+      case "left":
+        if (this.at === 0) return "edge";
+        this.at -= 1;
+        return "moved";
+      case "right":
+        if (this.at < this.digits.length - 1) this.at += 1;
+        return "moved";
+      case "up":
+      case "down":
+        this.digits[this.at] = ((this.digits[this.at] ?? 0) + (word === "up" ? 1 : 9)) % 10;
+        return "turned";
+      case "ok":
+        return "done";
+      case "back":
+        return "leave";
+    }
+  }
+}
+
+// ----------------------------------------------------------------------- the letter keyboard
+
+/** What a key does. A letter key carries its text. (`Keyboard.kt`) */
+export type CapPress =
+  | { kind: "letter"; text: string }
+  | { kind: "shift" | "marks" | "accents" | "space" | "erase" | "cancel" | "done" };
+
+export interface Cap {
+  press: CapPress;
+  column: number;
+  span: number;
+  /** What is written on it, when that is not an icon or a word of the interface. */
+  mark?: string;
+}
+
+const KEY_PAGES = {
+  letters: ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm'"],
+  marks: ["1234567890", "!@#$%^&*()", '_=+[]{};:"', ",.?/\\|~"],
+  accents: ["àáâäãåæçèé", "êëìíîïñòóô", "õöøùúûüýßÿ", "œšžćčđğ"],
+} as const;
+const KEY_COLUMNS = 10;
+
+function capLine(letters: string, from: number, upper: boolean): Cap[] {
+  return Array.from(letters).map((letter, index) => {
+    const text = upper ? letter.toUpperCase() : letter;
+    return { press: { kind: "letter", text }, column: from + index, span: 1, mark: text };
+  });
+}
+
+/** Where the viewer is on the keys, and the text so far. (`Keyboard.kt`) */
+export class KeyboardFocus {
+  page: keyof typeof KEY_PAGES = "letters";
+  upper = false;
+  row = 2;
+  column = 4;
+
+  constructor(
+    public text: string = "",
+    private readonly most: number = Number.MAX_SAFE_INTEGER,
+  ) {}
+
+  rows(): Cap[][] {
+    const page = KEY_PAGES[this.page];
+    return [
+      capLine(page[0], 0, this.upper),
+      capLine(page[1], 0, this.upper),
+      capLine(page[2], 0, this.upper),
+      [{ press: { kind: "shift" }, column: 0, span: 2 }, ...capLine(page[3], 2, this.upper)],
+      [
+        { press: { kind: "marks" }, column: 0, span: 2, mark: "!#$" },
+        { press: { kind: "accents" }, column: 2, span: 2, mark: "àáâ" },
+        { press: { kind: "space" }, column: 4, span: 3 },
+        { press: { kind: "erase" }, column: 7, span: 3 },
+      ],
+      [
+        { press: { kind: "cancel" }, column: 0, span: 5 },
+        { press: { kind: "done" }, column: 5, span: 5 },
+      ],
+    ];
+  }
+
+  /**
+   * The key under the remote. A row that stops short of the last column answers with its last key,
+   * and the painter asks this same question, so the key that lights is the key that answers.
+   */
+  get here(): Cap {
+    const row = this.rows()[this.row] ?? [];
+    return (
+      row.find((cap) => this.column >= cap.column && this.column < cap.column + cap.span) ??
+      row[row.length - 1]!
+    );
+  }
+
+  press(word: Word): "moved" | "typed" | "cancel" | "done" {
+    const cap = this.here;
+    switch (word) {
+      case "up":
+        if (this.row > 0) this.row -= 1;
+        return "moved";
+      case "down":
+        if (this.row < 5) this.row += 1;
+        return "moved";
+      case "left":
+        if (cap.column > 0) this.column = cap.column - 1;
+        return "moved";
+      case "right":
+        if (cap.column + cap.span < KEY_COLUMNS) this.column = cap.column + cap.span;
+        return "moved";
+      case "back":
+        return "cancel";
+      case "ok":
+        break;
+    }
+    const press = cap.press;
+    switch (press.kind) {
+      case "letter":
+        this.type(press.text);
+        this.upper = false;
+        return "typed";
+      case "space":
+        this.type(" ");
+        return "typed";
+      case "erase":
+        this.text = Array.from(this.text).slice(0, -1).join("");
+        return "typed";
+      case "shift":
+        this.upper = !this.upper;
+        return "moved";
+      case "marks":
+      case "accents":
+        this.page = this.page === press.kind ? "letters" : press.kind;
+        return "moved";
+      case "cancel":
+      case "done":
+        return press.kind;
+    }
+  }
+
+  private type(text: string): void {
+    this.text = Array.from(this.text + text).slice(0, this.most).join("");
+  }
+}
+
+// ----------------------------------------------------------------------- the rows of pictures
+
+/** A themed row of pictures, each with where it sits on the server. (`PictureRows.kt`) */
+export interface PictureRow {
+  label: string;
+  pictures: string[];
+}
+
+/** Which picture has focus. Each row remembers its own place. (`PictureRows.kt`) */
+export class PictureFocus {
+  row = 0;
+  private readonly columns = new Map<number, number>();
+
+  column(of: number): number {
+    return this.columns.get(of) ?? 0;
+  }
+
+  press(word: Word, rows: readonly PictureRow[]): void {
+    const at = this.column(this.row);
+    if (word === "up" && this.row > 0) this.row -= 1;
+    else if (word === "down" && this.row < rows.length - 1) this.row += 1;
+    else if (word === "left" && at > 0) this.columns.set(this.row, at - 1);
+    else if (word === "right" && at < (rows[this.row]?.pictures.length ?? 0) - 1) this.columns.set(this.row, at + 1);
+  }
+
+  chosen(rows: readonly PictureRow[]): string | null {
+    return rows[this.row]?.pictures[this.column(this.row)] ?? null;
   }
 }

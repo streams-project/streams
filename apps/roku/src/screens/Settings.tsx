@@ -13,7 +13,6 @@ import {
   decodeProfileSettings,
 } from "../decode";
 import { encodeConfirm } from "../encode";
-import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import {
   COLOUR,
@@ -24,10 +23,9 @@ import {
   across,
   lineStart,
 } from "../numbers";
-import { LANGUAGE_GRID, SETTINGS_LAYOUT, black, white } from "../parts";
+import { SETTINGS_LAYOUT, black, white } from "../parts";
 import type { Machine, Shell } from "../ports";
 import {
-  GRID_LINES,
   OFF,
   SETTINGS_SECTIONS,
   SUBTITLE_YELLOW,
@@ -40,6 +38,7 @@ import {
   type SubtitleStyle,
 } from "./saved";
 import { KEY, momentWords, refusalKey, say, sayBoth } from "../words";
+import { LanguageGrid } from "./LanguageGrid";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont, screenRemote } from "./remote";
@@ -870,59 +869,13 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
             font={scaledFont("small", false, scale())}
             color={COLOUR.muted}
           />
-          <For each={gridList()}>
-            {(one: Language, idx: () => number) => {
-              const on = () => idx() === gridAt();
-              const ink = () => (on() ? COLOUR.background : COLOUR.text);
-              const x = () => LANGUAGE_GRID.columns[Math.floor(idx() / GRID_LINES)] ?? LANGUAGE_GRID.columns[3];
-              const y = () => LANGUAGE_GRID.top + (idx() % GRID_LINES) * LANGUAGE_GRID.step;
-              return (
-                <group translation={[across(x(), LANGUAGE_GRID.wide, rtl()), y()]}>
-                  <Show when={on()}>
-                    <rectangle
-                      width={LANGUAGE_GRID.wide}
-                      height={LANGUAGE_GRID.high}
-                      color={COLOUR.focus}
-                      effect={<effect borderRadius={ROUND.button(LANGUAGE_GRID.high)} />}
-                    />
-                  </Show>
-                  <Show when={idx() === ticked()}>
-                    <poster
-                      width={LANGUAGE_GRID.tick}
-                      height={LANGUAGE_GRID.tick}
-                      translation={[
-                        across(LANGUAGE_GRID.tickX, LANGUAGE_GRID.tick, rtl(), LANGUAGE_GRID.wide),
-                        (LANGUAGE_GRID.high - LANGUAGE_GRID.tick) / 2,
-                      ]}
-                      blendColor={ink()}
-                      uri={icon(ICON.check)}
-                    />
-                  </Show>
-                  <label
-                    text={one.name}
-                    translation={[
-                      across(LANGUAGE_GRID.wordsX, LANGUAGE_GRID.wordsWide, rtl(), LANGUAGE_GRID.wide),
-                      0,
-                    ]}
-                    width={LANGUAGE_GRID.wordsWide}
-                    height={LANGUAGE_GRID.high}
-                    horizAlign={lineStart(rtl())}
-                    vertAlign="center"
-                    maxLines={1}
-                    font={scaledFont("medium", on(), scale())}
-                    color={ink()}
-                  />
-                </group>
-              );
-            }}
-          </For>
-          <Pill
-            word={say(words(), KEY.cancel)}
-            on={gridAt() >= gridList().length}
-            x={across(SUB_EDGE, pillWide(say(words(), KEY.cancel), null, scale()), rtl())}
-            y={LANGUAGE_GRID.cancelY}
-            scale={scale()}
+          <LanguageGrid
+            list={gridList()}
+            at={gridAt()}
+            ticked={ticked()}
+            words={words()}
             rtl={rtl()}
+            scale={scale()}
           />
         </group>
       </Show>

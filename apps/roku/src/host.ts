@@ -825,6 +825,16 @@ export class Host implements Shell {
     }
   }
 
+  keepProfiles(profiles: Profile[]): void {
+    const active = this.state.active;
+    if (active !== null && !profiles.some((one) => one.id === active)) {
+      this.setProfile(profiles, null);
+      return;
+    }
+    this.change({ profiles });
+    this.change({ tier: this.currentTier() });
+  }
+
   private errorWordFor(body: Uint8Array, fallbackKey: string): string {
     try {
       const parsed = body.length > 0 ? decodeErrorBody(body) : null;

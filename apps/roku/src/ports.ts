@@ -287,6 +287,9 @@ export interface Shell {
 
   back(): void;
 
+  /** The profiles as the server now has them, after one was added, changed or removed. */
+  keepProfiles(profiles: Profile[]): void;
+
   /** A command or an effect for the rules to carry out. */
   act(action: Action): void;
 

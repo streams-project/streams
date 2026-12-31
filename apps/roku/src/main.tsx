@@ -145,6 +145,7 @@ export function reactiveShell(host: Host): Shell {
     go: (address) => host.go(address),
     swap: (address) => host.swap(address),
     back: () => host.back(),
+    keepProfiles: (profiles) => host.keepProfiles(profiles),
     act: (action) => host.act(action),
     ask: (path, reply) => host.ask(path, reply),
     send: (method, path, body, reply) => host.send(method, path, body, reply),

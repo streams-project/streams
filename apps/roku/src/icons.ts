@@ -35,6 +35,10 @@ export const ICON = {
   shift: "shift",
   pencil: "pencil",
   locked: "locked",
+  lockOpen: "lock-open",
+  person: "person",
+  face: "face",
+  language: "language",
   question: "question",
   leave: "leave",
 } as const;
