@@ -334,13 +334,14 @@ impl Saved {
                     self.set(&key, DownloadState::Failed);
                 }
             }
-            Answer::Later(wait) => {
+            Answer::Later(wait) if moving(state) || whole => {
                 if moving(state) {
                     self.set(&key, DownloadState::WaitingConnection);
                 }
                 self.wants.push_front(key);
                 self.not_before = mono_ms + wait.unwrap_or(RETRY_AFTER_MS);
             }
+            Answer::Later(_) => {}
         }
     }
 

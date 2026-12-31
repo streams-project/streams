@@ -537,3 +537,60 @@ fn a_host_that_keeps_only_downloads_sends_pages_and_commands_as_with_no_layer() 
     phone.act(Action::Command { command });
     assert_eq!(phone.paths, ["/v1/commands"]);
 }
+
+#[test]
+fn pausing_while_a_grant_is_in_flight_does_not_retry_the_paused_download() {
+    let mut phone = Phone::started(true);
+    let add = Action::Download {
+        op: DownloadOp::Add,
+        title: film(7),
+        episode: None,
+        card: Some(DownloadCard {
+            name: "A film".into(),
+            episode_name: None,
+            image: None,
+            runtime_min: None,
+        }),
+    };
+    let out = phone.step(vec![Event {
+        id: None,
+        body: EventBody::Action { action: add },
+    }]);
+    let grant_id = out
+        .effects
+        .iter()
+        .find_map(|effect| match &effect.body {
+            EffectBody::Http { path, .. } if path == "/v1/downloads" => Some(effect.id.clone()),
+            _ => None,
+        })
+        .expect("grant request in flight");
+
+    // Viewer pauses before the grant request comes back.
+    let pause = Action::Download {
+        op: DownloadOp::Pause,
+        title: film(7),
+        episode: None,
+        card: None,
+    };
+    phone.step(vec![Event {
+        id: None,
+        body: EventBody::Action { action: pause },
+    }]);
+    assert_eq!(phone.states(), [DownloadState::Paused]);
+
+    // The in-flight grant request fails transiently while offline, then the network comes back.
+    phone.send(vec![Event {
+        id: Some(grant_id),
+        body: EventBody::HttpFailed {
+            reason: NoAnswerReason::Offline,
+        },
+    }]);
+    phone.mono += 120_000;
+    phone.network(true);
+    assert_eq!(phone.states(), [DownloadState::Paused]);
+    assert!(
+        phone.asked.is_empty(),
+        "a paused download must not be re-queued for grant retries: {:?}",
+        phone.asked
+    );
+}
