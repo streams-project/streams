@@ -71,11 +71,11 @@ std::string ratingWordFromWatch(streams::watch::Rate rate) {
     return "up";
 }
 
-streams::door::PhoneState phoneStateOf(std::string_view state) {
-    if (state == "ready") return streams::door::PhoneState::Ready;
+streams::door::PhoneState phoneStateOf(std::string_view state, std::string_view user_code) {
     if (state == "denied") return streams::door::PhoneState::Denied;
     if (state == "expired") return streams::door::PhoneState::Expired;
     if (state == "off") return streams::door::PhoneState::Off;
+    if (!user_code.empty()) return streams::door::PhoneState::Ready;
     return streams::door::PhoneState::Waiting;
 }
 
@@ -323,8 +323,9 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
 
     if (view.device_sign_in.has_value()) {
         device_sign_in_ = *view.device_sign_in;
-        sign_in_.setPhone(phoneStateOf(device_sign_in_->state),
-                          device_sign_in_->verification_uri, device_sign_in_->user_code);
+        sign_in_.setPhone(
+            phoneStateOf(device_sign_in_->state, device_sign_in_->user_code),
+            device_sign_in_->verification_uri, device_sign_in_->user_code);
     }
 
     if (view.route.has_value()) {
