@@ -76,7 +76,10 @@ public class SaidTest {
         // the bar and a person who cannot see it has nowhere else to get it, so the bell carries
         // `say.notifications_unread` filled, which had no television caller on either family until
         // this.
-        SPOKEN.put("BarView.java", 10);
+        // One more since 2026-12-31: the brand mark moved from a downloaded `Art` to a bundled
+        // `ImageView` drawn from `opening.json`, so its decoration marking now sits in `BarView`
+        // directly rather than inside `Art`.
+        SPOKEN.put("BarView.java", 11);
         // A row's name, read as what it means and not as a button, once for each of the two rows
         // this file draws.
         SPOKEN.put("RowsView.java", 2);
@@ -100,7 +103,7 @@ public class SaidTest {
             }
         }
         assertEquals(SPOKEN, census);
-        assertEquals("twenty-four readings across six files", 24, total(census));
+        assertEquals("twenty-five readings across six files", 25, total(census));
     }
 
     private static int total(SortedMap<String, Integer> census) {

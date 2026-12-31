@@ -10,6 +10,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import streams.shared.Ink;
+import streams.shared.OpeningKt;
 import streams.shared.R;
 import streams.shared.Says;
 import streams.shared.ThemeKt;
@@ -113,7 +114,7 @@ final class BarView extends RefLayout implements Words.Bound {
     private final View bell;
     private final ImageView chime;
     private final TextView count;
-    private final Art mark;
+    private final ImageView mark;
 
     BarView(Context context, Art.Source pictures) {
         super(context);
@@ -161,9 +162,11 @@ final class BarView extends RefLayout implements Words.Bound {
         addView(count, RefLayout.at(BELL_X + BAR_HIGH - COUNT_HIGH, BAR_MID - BAR_HIGH / 2,
                 RefLayout.WRAP, COUNT_HIGH));
 
-        // `TopBar.kt:117`: the brand's mark at the far end of the bar.
-        mark = new Art(context, pictures, null);
+        // `TopBar.kt:117`: the brand's own mark at the far end of the bar, bundled in the app.
+        mark = new ImageView(context);
         mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mark.setImageBitmap(OpeningKt.brandMarkBitmap(context.getResources(), Ref.px(context, BAR_HIGH)));
+        Says.onto(mark, Says.decoration());
         addView(mark, RefLayout.at(Ref.W - Round.PAGE_EDGE - BAR_HIGH, BAR_MID - BAR_HIGH / 2,
                 BAR_HIGH, BAR_HIGH));
     }
@@ -243,8 +246,6 @@ final class BarView extends RefLayout implements Words.Bound {
             label.setTextColor(on ? Ink.BACK : Color.WHITE);
             Says.onto(label, Says.saysItsWords(on));
         }
-
-        mark.show(feed.server.isEmpty() ? "" : feed.server + "/mark.svg", BAR_HIGH, BAR_HIGH);
     }
 
     /** Mirrors the bar and its nested profile and tab rows so RTL runs in reading order. */

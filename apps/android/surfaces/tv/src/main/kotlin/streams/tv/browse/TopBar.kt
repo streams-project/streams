@@ -20,10 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import coil3.compose.AsyncImage
 import contract.v1.NavItem
 import contract.v1.Profile
 import streams.ports.text
+import streams.shared.BrandMark
 import streams.shared.Back
 import streams.shared.R
 import streams.shared.ref
@@ -116,5 +116,5 @@ fun TopBar(
             Spacer(Modifier.width(8.ref))
         }
     }
-    AsyncImage("$server/mark.svg", null, Modifier.offset((1920 - PAGE_EDGE - BAR_HIGH).ref, (BAR_MID - BAR_HIGH / 2).ref).size(BAR_HIGH.ref))
+    BrandMark(BAR_HIGH.ref, Modifier.offset((1920 - PAGE_EDGE - BAR_HIGH).ref, (BAR_MID - BAR_HIGH / 2).ref))
 }
