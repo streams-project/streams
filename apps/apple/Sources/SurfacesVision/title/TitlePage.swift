@@ -129,14 +129,10 @@ struct TitlePage: SwiftUI.View {
                 RoundButton(icon: "icon_back", says: seen.say("common.back")) { shell.back() }
                     .padding(.bottom, 12)
                 TitleWords(pictures: shell.pictures, data: data, words: seen.words, rtl: seen.rtl, wide: wide, page: page)
-                Reactions(words: seen.words, chosen: rating, pick: rate)
-                    .padding(.leading, page.of(32) + page.of(17) - Reach.target / 2)
-                    .padding(.top, 14)
-                TitleMenu(
-                    data: data, words: seen.words, playing: playWord(data, seen), saved: saved, reminded: reminded, page: page,
-                    play: play, episodes: { down(.episodes) }, more: { down(.more) }, list: list, remind: remind
+                TitleActions(
+                    data: data, words: seen.words, playing: playWord(data, seen), rating: rating, saved: saved, reminded: reminded,
+                    page: page, rate: rate, play: play, episodes: { down(.episodes) }, more: { down(.more) }, list: list, remind: remind
                 )
-                .frame(width: min(max(page.of(570), 340), page.inner))
             }
             .padding(.horizontal, page.edge)
             .padding(.top, 16)
@@ -171,7 +167,7 @@ struct TitleBackdrop: SwiftUI.View {
     var body: some SwiftUI.View {
         let box = CGSize(width: page.width, height: page.height)
         ZStack {
-            Art(pictures, wide(data.images, pixels: pictureWidth(box.width, scale)), box: box, hold: 0.12)
+            Art(pictures, wide(data.images, pixels: pictureWidth(box.width, scale)), box: box, hold: 0)
             TitleShade(page: page)
         }
         .frame(width: page.width, height: page.height)
@@ -238,6 +234,36 @@ struct TitleWords: SwiftUI.View {
                 }
             }
             .frame(maxWidth: wide, alignment: .leading)
+        }
+    }
+}
+
+/// The thumbs, and the list of things to do under them.
+struct TitleActions: SwiftUI.View {
+    let data: TitleDetail
+    let words: [String: String]
+    let playing: String
+    let rating: Rating?
+    let saved: Bool
+    let reminded: Bool
+    let page: Page
+    let rate: (Rating) -> Void
+    let play: () -> Void
+    let episodes: () -> Void
+    let more: () -> Void
+    let list: () -> Void
+    let remind: () -> Void
+
+    var body: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 0) {
+            Reactions(words: words, chosen: rating, pick: rate)
+                .padding(.leading, page.of(32) + page.of(17) - Reach.target / 2)
+                .padding(.vertical, 10)
+            TitleMenu(
+                data: data, words: words, playing: playing, saved: saved, reminded: reminded, page: page,
+                play: play, episodes: episodes, more: more, list: list, remind: remind
+            )
+            .frame(width: min(max(page.of(570), 340), page.inner))
         }
     }
 }

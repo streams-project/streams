@@ -22,18 +22,25 @@ struct SideShade: SwiftUI.View {
     var across = false
     /// True when the picture bleeds to the top of the window and fades seamlessly into `Back`.
     var bleed = false
+    /// Where the longest line of the words ends, as a share of the width.
+    var words: CGFloat = 0.5
 
     var body: some SwiftUI.View {
         ZStack {
             if bleed {
-                LinearGradient(
-                    stops: [
-                        .init(color: Back.opacity(0.62), location: 0),
-                        .init(color: Back.opacity(0.28), location: 0.11),
-                        .init(color: Back.opacity(0), location: 0.20),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
+                // Under the face, the bell and the mark, which stand at one height in every window.
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Back.opacity(0.66), location: 0),
+                            .init(color: Back.opacity(0.52), location: 0.5),
+                            .init(color: Back.opacity(0), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 132)
+                    Spacer(minLength: 0)
+                }
             }
             LinearGradient(
                 stops: bleed
@@ -43,9 +50,22 @@ struct SideShade: SwiftUI.View {
             )
             // A gradient's leading point is always the left one, so the drawing is turned instead.
             .flipsForRightToLeftLayoutDirection(true)
+            if bleed, !across {
+                // The small words are in the lower half; above them the large lettering needs less,
+                // and the picture keeps its light.
+                LinearGradient(stops: underWords(to: words), startPoint: .leading, endPoint: .trailing)
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .mask(LinearGradient(
+                        stops: [.init(color: .clear, location: 0.34), .init(color: .black, location: 0.56)],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+            }
             LinearGradient(
                 stops: bleed
-                    ? [.init(color: Back.opacity(0), location: across ? 0.28 : 0.66), .init(color: Back.opacity(0.75), location: 0.88), .init(color: Back, location: 1)]
+                    ? [
+                        .init(color: Back.opacity(0), location: across ? 0.22 : 0.66), .init(color: Back.opacity(across ? 0.72 : 0), location: across ? 0.54 : 0.66),
+                        .init(color: Back.opacity(0.78), location: 0.88), .init(color: Back, location: 1),
+                    ]
                     : across
                         ? [.init(color: Back.opacity(0), location: 0), .init(color: Back.opacity(0.8), location: 0.6), .init(color: Back.opacity(0.9), location: 1)]
                         : [.init(color: Back.opacity(0), location: 0.55), .init(color: Back.opacity(0.6), location: 1)],
@@ -53,6 +73,23 @@ struct SideShade: SwiftUI.View {
             )
         }
         .decoration()
+    }
+}
+
+/// The hero's picture and the shade over it, with nothing written on them yet.
+struct HeroGround: SwiftUI.View {
+    let pictures: Pictures
+    let images: [Contract.Image]
+    let page: Page
+    @Environment(\.displayScale) private var scale
+
+    var body: some SwiftUI.View {
+        let box = page.hero
+        ZStack {
+            Plate
+            Art(pictures, wide(images, pixels: pictureWidth(box.width, scale)), box: box, hold: 0)
+            SideShade(across: page.narrow, bleed: true, words: (page.edge + page.heroStory) / max(page.width, 1))
+        }
     }
 }
 
@@ -65,16 +102,13 @@ struct Hero: SwiftUI.View {
     let tile: Tile
     let page: Page
     @State private var read: TitleDetail?
-    @Environment(\.displayScale) private var scale
 
     var body: some SwiftUI.View {
         let box = page.hero
         let detail = read?.title == tile.title ? read : store.kept[tile.title]
-        let words = page.narrow ? page.inner : min(page.of(860), page.inner * 0.62)
+        let words = page.heroStory
         ZStack(alignment: .bottomLeading) {
-            Plate
-            Art(shell.pictures, wide(tile.images, pixels: pictureWidth(box.width, scale)), box: box, hold: 0.12)
-            SideShade(across: page.narrow, bleed: true)
+            HeroGround(pictures: shell.pictures, images: tile.images, page: page)
             VStack(alignment: .leading, spacing: page.of(14)) {
                 Lettering(
                     pictures: shell.pictures, images: tile.images + (detail?.images ?? []), name: tile.name,

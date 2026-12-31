@@ -185,13 +185,7 @@ struct Watch: SwiftUI.View {
             default: EmptyView()
             }
             if shown {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 110)
-                    Spacer(minLength: 0)
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 170)
-                }
+                WatchShade()
                 .ignoresSafeArea()
                 .decoration()
             }
@@ -329,6 +323,26 @@ struct Watch: SwiftUI.View {
                 .flatMap { try? TitleDetail(serializedBytes: $0) }
         }
         rated = detail.flatMap { $0.hasRating ? $0.rating : nil }
+    }
+}
+
+/// The shade over the film while its controls are shown.
+struct WatchShade: SwiftUI.View {
+    var body: some SwiftUI.View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 110)
+            Spacer(minLength: 0)
+            // The film's name stands on the film, from 54 to about 106 points above its foot.
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0), .init(color: .black.opacity(0.66), location: 0.56),
+                    .init(color: .black.opacity(0.76), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: 250)
+        }
     }
 }
 

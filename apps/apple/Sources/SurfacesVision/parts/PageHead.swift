@@ -128,6 +128,25 @@ struct Columns<Places: SwiftUI.View, Shown: SwiftUI.View>: SwiftUI.View {
     }
 }
 
+/// Starts a field at the side its page's language starts.
+///
+/// A field left to itself starts at the side of the language the app was built in, whatever the page
+/// says, so an Arabic page had its prompt at the far end from the picture that opens the field. The
+/// side is therefore named outright, and the field is held left to right so that the name means one side.
+private struct LanguageStart: ViewModifier {
+    @Environment(\.layoutDirection) private var way
+
+    func body(content: Content) -> some SwiftUI.View {
+        content
+            .multilineTextAlignment(way == .rightToLeft ? .trailing : .leading)
+            .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+extension SwiftUI.View {
+    func startsWithTheLanguage() -> some SwiftUI.View { modifier(LanguageStart()) }
+}
+
 /// A line to type in, with the system's own keyboard behind it.
 struct Field: SwiftUI.View {
     @Binding var text: String
@@ -146,6 +165,7 @@ struct Field: SwiftUI.View {
         }
         .font(BrandFont.of(page.of(30), 500))
         .foregroundStyle(Ink)
+        .startsWithTheLanguage()
         .textFieldStyle(.plain)
         .autocorrectionDisabled()
         .onSubmit(done)

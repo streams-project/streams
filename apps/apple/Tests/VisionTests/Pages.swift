@@ -88,6 +88,38 @@ final class PagesTests: XCTestCase {
         XCTAssertGreaterThan(tall(face("Grandmother and Grandfather")), tall(face("Sam")) + 12, "a face measures its name as one line")
     }
 
+    /// A field's prompt stands beside the picture that opens the field, in both directions.
+    func testAFieldStartsWhereTheLanguageStarts() {
+        for (way, atRight) in [(LayoutDirection.leftToRight, false), (.rightToLeft, true)] {
+            for (name, view) in [
+                ("search", AnyView(SearchField(text: .constant(""), word: "Search", clearWord: "Delete", page: aPage))),
+                ("a form", AnyView(Field(text: .constant(""), word: "Email", page: aPage))),
+            ] {
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 900, height: 200))
+                window.rootViewController = UIHostingController(rootView: view.background(.black).environment(\.layoutDirection, way))
+                window.rootViewController?.view.backgroundColor = .black
+                window.makeKeyAndVisible()
+                window.layoutIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                defer { window.isHidden = true }
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let picture = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { context in
+                    window.layer.render(in: context.cgContext)
+                }
+                guard let image = picture.cgImage, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+                    return XCTFail("\(name) was not drawn")
+                }
+                // The columns with ink in them: the prompt, and the picture before it where there is one.
+                let inked = (0..<image.width).filter { x in
+                    (0..<image.height).contains { y in bytes[y * image.bytesPerRow + x * image.bitsPerPixel / 8 + 1] > 110 }
+                }
+                guard let first = inked.first, let last = inked.last else { return XCTFail("\(name) shows no prompt") }
+                XCTAssertTrue(atRight ? first > image.width / 2 : last < image.width / 2, "\(name) starts at the wrong side, \(way)")
+            }
+        }
+    }
+
     func testEveryKeyOfThePinPadIsBigEnoughToLookAt() {
         let pad = PinPad(count: 4, words: visionWords, page: aPage, full: { _ in }, typed: .constant("12"))
         let found = heardAtLeast(pad, 12)

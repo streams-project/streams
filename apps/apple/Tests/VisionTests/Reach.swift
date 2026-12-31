@@ -142,6 +142,17 @@ final class ReachTests: XCTestCase {
         )
     }
 
+    /// The thumbs and the white Play line under them are two things and look like two.
+    func testTheThumbsStandClearOfPlay() {
+        let shell = aTitleShell(series: true)
+        let found = heardAtLeast(TitleActions(
+            data: shell.seen.detail!, words: visionWords, playing: "Play", rating: .up, saved: false, reminded: false, page: aPage,
+            rate: { _ in }, play: {}, episodes: {}, more: {}, list: {}, remind: {}
+        ), 5)
+        guard let thumb = saying(found, visionWords["player.up"]!), let play = saying(found, "Play") else { return XCTFail("the parts are not there") }
+        XCTAssertGreaterThanOrEqual(play.frame.minY - thumb.frame.maxY, 8, "the chosen thumb touches Play")
+    }
+
     /// Every control on the player bar and top controls clears the minimum, and none stands on
     /// another, at both standard and narrow window sizes.
     func testEveryControlOnThePlayerIsBigEnoughToLookAt() {
