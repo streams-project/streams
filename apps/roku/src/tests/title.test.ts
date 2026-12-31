@@ -1,6 +1,10 @@
 // A title's page: which lines it has, and what each key does. Needs no SDK and no Roku.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Episode, TitleDetail } from "../contract";
+import { MENU_LINE, REACTION_TIP, tipPlaces } from "../numbers";
 import {
   EpisodesFocus,
   MoreLikeFocus,
@@ -31,6 +35,42 @@ function film(extra: Partial<TitleDetail> = {}): TitleDetail {
 function series(extra: Partial<TitleDetail> = {}): TitleDetail {
   return { name: "s", title: "tv:1", seasons: [{ number: 1, episode_count: 8 }], ...extra };
 }
+
+describe("the numbers of the menu and of the word over a reaction", () => {
+  const TV = join(__dirname, "..", "..", "..", "..", "apps/android/surfaces/tv/src/main/kotlin/streams/tv");
+
+  it("are the other televisions'", () => {
+    const menu = readFileSync(join(TV, "parts/Menu.kt"), "utf8");
+    for (const said of [
+      `.height(${MENU_LINE.high}.ref)`,
+      `spacedBy(${MENU_LINE.gap}.ref)`,
+      `offset(${MENU_LINE.iconX}.ref).size(${MENU_LINE.icon}.ref)`,
+      `if (lines.any { it.icon != null }) ${MENU_LINE.wordsX}`,
+      `end = ${MENU_LINE.wordsEnd}.ref`,
+    ]) {
+      expect({ said, there: menu.includes(said) }).toEqual({ said, there: true });
+    }
+    const reactions = readFileSync(join(TV, "title/Reactions.kt"), "utf8");
+    for (const said of [
+      `(top - ${REACTION_TIP.above}).ref`,
+      `.height(${REACTION_TIP.high}.ref)`,
+      `padding(horizontal = ${REACTION_TIP.inset}.ref)`,
+      `fontSize = ${REACTION_TIP.size}.refType`,
+      `Modifier.size(${REACTION_TIP.pointWide}.ref, ${REACTION_TIP.pointHigh}.ref)`,
+    ]) {
+      expect({ said, there: reactions.includes(said) }).toEqual({ said, there: true });
+    }
+  });
+
+  it("keep the word inside the page and its point under the reaction, in both directions", () => {
+    // The first reaction's middle is at 122: a long word starts at the page's edge, its point does not move.
+    expect(tipPlaces(122, 200, false)).toEqual({ x: 72, point: 114 });
+    expect(tipPlaces(122, 60, false)).toEqual({ x: 92, point: 114 });
+    // The point stays off the round end.
+    expect(tipPlaces(80, 100, false)).toEqual({ x: 72, point: 88 });
+    expect(tipPlaces(1920 - 122, 200, true)).toEqual({ x: 1920 - 72 - 200, point: 1920 - 114 - 16 });
+  });
+});
 
 describe("the menu's lines", () => {
   it("gives a plain film two lines: play, and the list", () => {

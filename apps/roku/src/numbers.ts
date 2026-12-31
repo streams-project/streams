@@ -206,6 +206,24 @@ export const TITLE_CREDITS = { gap: 10, size: 22, line: 30 };
 export const TITLE_REACTIONS = { x: PAGE_EDGE + 18, y: 504 };
 export const TITLE_MENU = { y: 581, wide: 570 };
 
+/** A line of a menu with icons: its height, the space to the next, its icon and its words. (`Menu.kt`) */
+export const MENU_LINE = { high: 63, gap: 6, iconX: 33, icon: 34, wordsX: 90, wordsEnd: 24 } as const;
+
+/** The word over the reaction the remote is on, and the point under it. (`Reactions.kt`) */
+export const REACTION_TIP = { high: 46, above: 66, inset: 22, size: 24, pointWide: 16, pointHigh: 9 } as const;
+
+/**
+ * Where that word and its point stand over the middle of a reaction. The word never starts before
+ * the page's own edge, and the point stays under the straight part of it. Turned round with the page.
+ */
+export function tipPlaces(middle: number, wide: number, rtl: boolean): { x: number; point: number } {
+  const { pointWide } = REACTION_TIP;
+  const from = rtl ? SCREEN_WIDE - middle : middle;
+  const x = Math.max(PAGE_EDGE, Math.round(from - wide / 2));
+  const point = Math.min(x + wide - pointWide * 2, Math.max(x + pointWide, Math.round(from - pointWide / 2)));
+  return { x: across(x, wide, rtl, SCREEN_WIDE), point: across(point, pointWide, rtl, SCREEN_WIDE) };
+}
+
 /** How much larger a corner is on a television than on a phone. (`tv/app/Round.kt:17-20`) */
 const TV_SCALE = 1.5;
 

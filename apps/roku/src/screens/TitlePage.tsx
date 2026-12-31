@@ -14,7 +14,9 @@ import { ICON, RATING_ICONS, icon } from "../icons";
 import type { Word } from "../keys";
 import {
   COLOUR,
+  MENU_LINE,
   PAGE_EDGE,
+  REACTION_TIP,
   ROUND,
   SCREEN_HIGH,
   SCREEN_WIDE,
@@ -28,6 +30,7 @@ import {
   TITLE_STORY,
   across,
   lineStart,
+  tipPlaces,
 } from "../numbers";
 import { white } from "../parts";
 import type { Shell } from "../ports";
@@ -48,15 +51,6 @@ const CLEAR = "0x00000000";
 /** How far apart the three reactions sit, and how big each one is. (`Reactions.kt:48-49`) */
 const REACTION_STEP = 90;
 const REACTION_SIZE = 64;
-const TOOLTIP_HIGH = 42;
-const TOOLTIP_GAP = 12;
-
-/** A line of the menu: its height, icon size, and gap to the next (`Menu.kt`, `side-title.jpg`). */
-const LINE_HIGH = 64;
-const LINE_GAP = 8;
-const LINE_ICON = 32;
-const LINE_INSET = 34;
-const LINE_ICON_GAP = 20;
 
 type SubPage = "summary" | "episodes" | "more";
 
@@ -180,7 +174,7 @@ function TitleSummary(props: {
     const n = Number(scale());
     return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
   };
-  const labelWide = TITLE_MENU.wide - LINE_INSET * 2 - LINE_ICON - LINE_ICON_GAP;
+  const labelWide = TITLE_MENU.wide - MENU_LINE.wordsX - MENU_LINE.wordsEnd;
 
   return (
     <group ref={ref}>
@@ -310,33 +304,36 @@ function TitleSummary(props: {
               const chosen = (): boolean => (moved(), props.focus.rating === face.rating);
               const tipText = (): string => say(seen().words, face.word);
               const tipWide = (): number =>
-                Math.max(120, Math.round(textWide(tipText(), 24) * scaleFactor()) + 36);
+                Math.round(textWide(tipText(), REACTION_TIP.size) * scaleFactor()) + REACTION_TIP.inset * 2;
               const rx = (): number =>
                 across(TITLE_REACTIONS.x + index() * REACTION_STEP, REACTION_SIZE, rtl(), SCREEN_WIDE);
-              const tipX = (): number => {
-                const center = rx() + REACTION_SIZE / 2;
-                const raw = Math.round(center - tipWide() / 2);
-                return Math.max(PAGE_EDGE, Math.min(SCREEN_WIDE - PAGE_EDGE - tipWide(), raw));
-              };
+              const tip = () => tipPlaces(rx() + REACTION_SIZE / 2, tipWide(), rtl());
               return (
                 <group>
-                  {/* White tooltip pill above the focused reaction circle (`side-title.jpg`). */}
+                  {/* The word in white over the reaction the remote is on, pointing at it. (`Reactions.kt`) */}
                   <Show when={on() && tipText() !== ""}>
-                    <group translation={[tipX(), TITLE_REACTIONS.y - TOOLTIP_HIGH - TOOLTIP_GAP]}>
+                    <group translation={[tip().x, TITLE_REACTIONS.y - REACTION_TIP.above]}>
                       <rectangle
                         width={tipWide()}
-                        height={TOOLTIP_HIGH}
+                        height={REACTION_TIP.high}
                         color={COLOUR.focus}
-                        effect={<effect borderRadius={ROUND.button(TOOLTIP_HIGH)} />}
+                        effect={<effect borderRadius={ROUND.button(REACTION_TIP.high)} />}
+                      />
+                      <poster
+                        width={REACTION_TIP.pointWide}
+                        height={REACTION_TIP.pointHigh}
+                        translation={[tip().point - tip().x, REACTION_TIP.high - 1]}
+                        blendColor={COLOUR.focus}
+                        uri="pkg:/images/tip.png"
                       />
                       <label
                         text={tipText()}
                         width={tipWide()}
-                        height={TOOLTIP_HIGH}
+                        height={REACTION_TIP.high}
                         horizAlign="center"
                         vertAlign="center"
                         maxLines={1}
-                        font={scaledFont("small", true, scale())}
+                        font={scaledFont(REACTION_TIP.size, true, scale())}
                         color={COLOUR.background}
                       />
                     </group>
@@ -377,21 +374,21 @@ function TitleSummary(props: {
                 <group
                   translation={[
                     across(PAGE_EDGE, TITLE_MENU.wide, rtl(), SCREEN_WIDE),
-                    TITLE_MENU.y + index() * (LINE_HIGH + LINE_GAP),
+                    TITLE_MENU.y + index() * (MENU_LINE.high + MENU_LINE.gap),
                   ]}
                 >
                   <rectangle
                     width={TITLE_MENU.wide}
-                    height={LINE_HIGH}
+                    height={MENU_LINE.high}
                     color={focused() ? COLOUR.focus : COLOUR.none}
-                    effect={<effect borderRadius={ROUND.button(LINE_HIGH)} />}
+                    effect={<effect borderRadius={ROUND.button(MENU_LINE.high)} />}
                   />
                   <poster
-                    width={LINE_ICON}
-                    height={LINE_ICON}
+                    width={MENU_LINE.icon}
+                    height={MENU_LINE.icon}
                     translation={[
-                      across(LINE_INSET, LINE_ICON, rtl(), TITLE_MENU.wide),
-                      Math.round((LINE_HIGH - LINE_ICON) / 2),
+                      across(MENU_LINE.iconX, MENU_LINE.icon, rtl(), TITLE_MENU.wide),
+                      Math.round((MENU_LINE.high - MENU_LINE.icon) / 2),
                     ]}
                     blendColor={ink()}
                     uri={lineIcon(line, saved())}
@@ -399,11 +396,11 @@ function TitleSummary(props: {
                   <label
                     text={lineWord(line, props.held, saved(), seen().words)}
                     translation={[
-                      across(LINE_INSET + LINE_ICON + LINE_ICON_GAP, labelWide, rtl(), TITLE_MENU.wide),
+                      across(MENU_LINE.wordsX, labelWide, rtl(), TITLE_MENU.wide),
                       0,
                     ]}
                     width={labelWide}
-                    height={LINE_HIGH}
+                    height={MENU_LINE.high}
                     horizAlign={lineStart(rtl())}
                     vertAlign="center"
                     maxLines={1}
@@ -419,7 +416,7 @@ function TitleSummary(props: {
               text={why()}
               translation={[
                 across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
-                TITLE_MENU.y + linesOf(props.held, seen().tier, blocked()).length * (LINE_HIGH + LINE_GAP) + 12,
+                TITLE_MENU.y + linesOf(props.held, seen().tier, blocked()).length * (MENU_LINE.high + MENU_LINE.gap) + 12,
               ]}
               width={TITLE_STORY.wide}
               horizAlign={lineStart(rtl())}
