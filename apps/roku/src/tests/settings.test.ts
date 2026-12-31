@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   GRID_LINES,
   OFF,
+  SETTINGS_SECTIONS,
   gridStep,
   nextStyle,
   pushedUp,
@@ -20,6 +21,17 @@ describe("a changed setting", () => {
     expect(ROUTER).toContain('.route("/v1/profiles/me/settings", get(commands::settings))');
     expect(SCREEN).not.toContain('"PUT"');
     expect(SCREEN).toContain('command: { command: "setting", key, value }');
+  });
+});
+
+describe("the sections of Settings", () => {
+  it("are the seven of the other televisions, in their order, whoever is watching", () => {
+    const rows = readFileSync(join(ROOT, "apps/android/surfaces/tv/src/main/kotlin/streams/tv/settings/SettingsRows.kt"), "utf8");
+    const theirs = [...rows.matchAll(/^    [A-Z]+\("settings\.([a-z]+)"\)/gm)].map((hit) => hit[1]);
+    expect(theirs.length).toBe(7);
+    expect([...SETTINGS_SECTIONS]).toEqual(theirs);
+    // The way in is hidden from a Kids profile and the server refuses it, so the page has no rule of its own.
+    expect(SCREEN).not.toContain("kids");
   });
 });
 

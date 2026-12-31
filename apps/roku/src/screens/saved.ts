@@ -6,6 +6,9 @@
 
 import type { Word } from "../keys";
 
+/** The sections of Settings, the same seven for every profile and in the order of `SettingsRows.kt`. */
+export const SETTINGS_SECTIONS = ["playback", "languages", "subtitles", "history", "devices", "account", "about"] as const;
+
 /** Subtitles off, as a language: the empty one. */
 export const OFF = "";
 

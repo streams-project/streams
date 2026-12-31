@@ -1,6 +1,6 @@
 // Seven-section TV Settings screen (`Settings.kt`, `apps/xbox/surfaces/remote/settings.h`, `android-tv.md`):
 // Playback, Languages, Subtitles (with live preview), History, Devices, Account (with password step-up),
-// and About. Kids profiles hide Devices and Account.
+// and About. A Kids profile is not offered the page (`focus.ts`, `helpLinesOf`); the page itself is the same for all.
 
 import { For, Show, createEffect, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
@@ -29,6 +29,7 @@ import type { Machine, Shell } from "../ports";
 import {
   GRID_LINES,
   OFF,
+  SETTINGS_SECTIONS,
   SUBTITLE_YELLOW,
   gridStep,
   isYellow,
@@ -43,14 +44,7 @@ import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont, screenRemote } from "./remote";
 
-type SectionId =
-  | "playback"
-  | "languages"
-  | "subtitles"
-  | "history"
-  | "devices"
-  | "account"
-  | "about";
+type SectionId = (typeof SETTINGS_SECTIONS)[number];
 
 type ConfirmKind =
   | { kind: "clear_history" }
@@ -129,18 +123,6 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   const words = () => seen().words;
   const scale = () => words()[KEY.textScale] ?? "1";
 
-  const person = createMemo(() => {
-    const all = seen().profiles;
-    return all.find((p) => p.id === seen().active) ?? null;
-  });
-  const canManage = createMemo(() => person()?.kids === false);
-
-  const sections = createMemo<SectionId[]>(() =>
-    canManage()
-      ? ["playback", "languages", "subtitles", "history", "devices", "account", "about"]
-      : ["playback", "languages", "subtitles", "history", "about"],
-  );
-
   const [inPanel, setInPanel] = createSignal(false);
   const [secAt, setSecAt] = createSignal(props.verified ? 5 : 0);
   const [rowAt, setRowAt] = createSignal(0);
@@ -204,26 +186,24 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
         }
       }
     });
-    if (canManage()) {
-      props.shell.ask(ROUTE.account(), (status, body) => {
-        if (status >= 200 && status <= 299) {
-          try {
-            setAccount(decodeAccount(body));
-          } catch {
-            // Keep null.
-          }
+    props.shell.ask(ROUTE.account(), (status, body) => {
+      if (status >= 200 && status <= 299) {
+        try {
+          setAccount(decodeAccount(body));
+        } catch {
+          // Keep null.
         }
-      });
-      props.shell.ask(ROUTE.devices(), (status, body) => {
-        if (status >= 200 && status <= 299) {
-          try {
-            setDevices(decodeDeviceList(body).devices);
-          } catch {
-            // Keep empty.
-          }
+      }
+    });
+    props.shell.ask(ROUTE.devices(), (status, body) => {
+      if (status >= 200 && status <= 299) {
+        try {
+          setDevices(decodeDeviceList(body).devices);
+        } catch {
+          // Keep empty.
         }
-      });
-    }
+      }
+    });
   });
 
   function sectionLabel(id: SectionId): string {
@@ -247,7 +227,7 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   }
 
   const currentSection = createMemo<SectionId>(() => {
-    const list = sections();
+    const list = SETTINGS_SECTIONS;
     return list[Math.min(secAt(), list.length - 1)] ?? "playback";
   });
 
@@ -419,19 +399,16 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
         ];
 
       case "about":
-        // Not on a Kids profile, which has no Account section either.
-        return canManage()
-          ? [
-              {
-                id: "sign_out_everywhere",
-                label: say(w, KEY.settingsSignOutEverywhere),
-                onActivate: () => {
-                  setConfirmPick(1);
-                  setConfirming({ kind: "sign_out_everywhere" });
-                },
-              },
-            ]
-          : [];
+        return [
+          {
+            id: "sign_out_everywhere",
+            label: say(w, KEY.settingsSignOutEverywhere),
+            onActivate: () => {
+              setConfirmPick(1);
+              setConfirming({ kind: "sign_out_everywhere" });
+            },
+          },
+        ];
     }
   });
 
@@ -547,7 +524,7 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
       }
     }
 
-    const list = sections();
+    const list = SETTINGS_SECTIONS;
     const cur = Math.min(secAt(), list.length - 1);
     switch (word) {
       case "back":
@@ -648,9 +625,9 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
 
       {/* Left 7-section rail (`Menu.kt`: x = SUB_EDGE - 36, y = 262, width = 480, height = 63, step = 69) */}
       <group translation={[across(SETTINGS_LAYOUT.railX, SETTINGS_LAYOUT.railWide, rtl()), SETTINGS_LAYOUT.firstLine]}>
-        <For each={sections()}>
+        <For each={SETTINGS_SECTIONS}>
           {(sec: SectionId, idx: () => number) => {
-            const active = () => idx() === Math.min(secAt(), sections().length - 1);
+            const active = () => idx() === Math.min(secAt(), SETTINGS_SECTIONS.length - 1);
             const focused = () => active() && !inPanel();
             return (
               <group translation={[0, idx() * SETTINGS_LAYOUT.railStep]}>
