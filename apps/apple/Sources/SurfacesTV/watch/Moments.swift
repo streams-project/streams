@@ -36,11 +36,13 @@ struct MomentPill: View {
 /// The age rating, once, as play starts.
 struct AgeCard: View {
     let label: String
+    let words: [String: String]
 
     var body: some View {
         HStack(spacing: 22.ref) {
             Rectangle().fill(Accent).frame(width: 6.ref)
-            Text(label).brand(44, 700).foregroundStyle(.white).shadow(color: .black, radius: 6)
+            // The card is a label and no tone, so its rank is the label's own (`Moments.kt`).
+            AgeTicket(shownAge(AgeMark.with { $0.label = label }, words), size: 38)
         }
         .frame(height: 84.ref)
         .offset(x: 96.ref, y: 260.ref)

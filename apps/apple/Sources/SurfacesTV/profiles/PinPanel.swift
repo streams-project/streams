@@ -17,7 +17,7 @@ struct PinBoxes: View {
         HStack(spacing: 16.ref) {
             ForEach(Array(digits.enumerated()), id: \.offset) { index, digit in
                 let on = index == at
-                Text(String(digit))
+                Text(number(digit))
                     .brand(48, 700)
                     .foregroundStyle(on ? Back : .white)
                     .frame(width: 96.ref, height: 96.ref)
@@ -73,14 +73,16 @@ struct PinPanel: View {
             Spacer().frame(height: 24.ref)
             Text(person.name).brand(56, 800).foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
-            Spacer().frame(height: 40.ref)
+            Spacer().frame(height: 14.ref)
+            Text(seen.say("profile.pin.enter")).brand(30).foregroundStyle(Muted)
+            Spacer().frame(height: 36.ref)
             PinBoxes(digits: shown, at: at)
             if let refused {
                 Spacer().frame(height: 28.ref)
                 Text(refused).brand(30).foregroundStyle(Muted)
             }
         }
-        .padding(.top, 200.ref)
+        .padding(.top, 180.ref)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .remote(says: hereIs) { word in
             if digits.count != count { digits = Array(repeating: 0, count: count) }
