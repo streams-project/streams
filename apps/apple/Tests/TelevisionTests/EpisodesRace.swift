@@ -171,7 +171,10 @@ private func remoteOf(_ view: UIView) -> RemoteUIView? {
 private final class HeldShell: Shell {
     let seen: Seen
     var answers: [String: Data] = [:]
-    private(set) var held: [String: (Int, Data) -> Void] = [:]
+    // Two reads of one screen call `ask` from worker threads at once.
+    private let lock = NSLock()
+    private var waiting: [String: (Int, Data) -> Void] = [:]
+    var held: [String: (Int, Data) -> Void] { lock.withLock { waiting } }
     private(set) var went: [String] = []
     let shown = ToldPictures()
     var pictures: Pictures { shown }
@@ -179,7 +182,8 @@ private final class HeldShell: Shell {
     init(seen: Seen) { self.seen = seen }
 
     func release(_ path: String, _ body: Data) {
-        held.removeValue(forKey: path)?(200, body)
+        let reply = lock.withLock { waiting.removeValue(forKey: path) }
+        reply?(200, body)
     }
 
     var player: Player { fatalError("no screen under test plays") }
@@ -190,7 +194,7 @@ private final class HeldShell: Shell {
     func back() {}
     func act(_ action: Action) {}
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
-        if let body = answers[path] { reply(200, body) } else { held[path] = reply }
+        if let body = answers[path] { reply(200, body) } else { lock.withLock { waiting[path] = reply } }
     }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}

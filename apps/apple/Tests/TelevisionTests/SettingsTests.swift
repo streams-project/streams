@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import Contract
+import Foundation
 import Heard
 import Ports
 import Stand
@@ -25,7 +26,11 @@ final class SettingsShell: Shell {
     /// A player, for the one screen here that draws a film.
     var film: Player?
     private(set) var acted: [Action] = []
-    private(set) var asked: [String] = []
+    // `Shell.read` is a nonisolated async method, so two reads of one screen call `ask` from
+    // worker threads at once while the test reads what was asked for on the main actor.
+    private let lock = NSLock()
+    private var askedPaths: [String] = []
+    var asked: [String] { lock.withLock { askedPaths } }
 
     /// The values of the settings the screen asked to keep, in order.
     var kept: [String] {
@@ -46,13 +51,21 @@ final class SettingsShell: Shell {
     func back() {}
     func act(_ action: Action) { acted.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
-        asked.append(path)
-        if holding.contains(path) { held[path] = reply; return }
+        let waits = lock.withLock { () -> Bool in
+            askedPaths.append(path)
+            guard holding.contains(path) else { return false }
+            held[path] = reply
+            return true
+        }
+        if waits { return }
         if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
     func answer(_ path: String, _ body: Data) {
-        holding.remove(path)
-        held.removeValue(forKey: path)?(200, body)
+        let reply = lock.withLock { () -> ((Int, Data) -> Void)? in
+            holding.remove(path)
+            return held.removeValue(forKey: path)
+        }
+        reply?(200, body)
     }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
         sent.append("\(method) \(path)")

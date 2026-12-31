@@ -66,7 +66,11 @@ final class TellingShell: Shell {
     let shown = ToldPictures()
     var pictures: Pictures { shown }
 
-    private(set) var asked: [String] = []
+    // `Shell.read` is a nonisolated async method, so two reads of one screen call `ask` from
+    // worker threads at once while the test reads what was asked for on the main actor.
+    private let lock = NSLock()
+    private var askedPaths: [String] = []
+    var asked: [String] { lock.withLock { askedPaths } }
     private(set) var went: [String] = []
     private(set) var sent: [(method: String, path: String, body: Data)] = []
     private(set) var acted: [Action] = []
@@ -94,7 +98,7 @@ final class TellingShell: Shell {
     func back() { backs += 1 }
     func act(_ action: Action) { acted.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
-        asked.append(path)
+        lock.withLock { askedPaths.append(path) }
         if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
