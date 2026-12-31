@@ -1989,61 +1989,69 @@ body:has(.watch) .notice { bottom: 136px; }
   }
 }
 
-/* A title in a wide window is a page of its own: its picture across the window, melting into the page,
-   and one column under it. Number for number what the Mac (MacTitle.swift) and the desktop window
-   (apps/desktop/src/surfaces/title.rs) draw, and a test in the second reads this block. */
+/* A title in a wide window is a pop-up over the page it was opened from: 930 wide (never wider
+   than the page less 48 each side), 32 from the top, surface ground over 70% black, 16:9 picture
+   fading into surface, 48 inside edge, sticky 36 round cross, More Like This three across. Number
+   for number what the desktop window (apps/desktop/src/surfaces/title.rs) and the Mac
+   (MacTitle.swift) draw, and a test in the first reads this block. */
 @media (min-width: 960px) {
-  .scrim { padding: 0; background: var(--background); }
-  .scrim > .panel { animation: arrive 117ms linear; }
-  .panel { --beside: max(var(--edge), (100% - 1080px) / 2); width: 100%; min-height: 100%; overflow: visible; border-radius: 0; background: none; }
-  /* The way back, which stays where it is whatever runs under it. */
-  .close { position: fixed; top: 18px; inset-inline: var(--edge) auto; display: grid; place-items: center; width: 44px; height: 44px; background: rgb(128 128 128 / 40%);
-    &:hover { background: rgb(128 128 128 / 60%); }
+  html:has(.scrim:not(.leaving)) { overflow: hidden; }
+  .scrim { padding: 0 48px; background: transparent; overscroll-behavior: contain;
+    &::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgb(0 0 0 / 70%); pointer-events: none; animation: modal-scrim-in 300ms cubic-bezier(0.25, 0.1, 0.35, 1) backwards; }
+    &.leaving { pointer-events: none;
+      &::before { animation: modal-scrim-out 250ms linear forwards; }
+    }
+  }
+  .scrim > .panel { transform-origin: center top; animation: modal-in-scale 300ms cubic-bezier(0.21, 0, 0.07, 1) backwards, modal-in-fade 117ms linear backwards; }
+  .scrim.leaving > .panel { animation: modal-out-scale 250ms cubic-bezier(0.21, 0, 0.07, 1) forwards, modal-out-fade 250ms linear forwards; }
+  .panel { position: relative; z-index: 1; display: flow-root; width: min(930px, 100%); min-height: auto; margin: 32px auto; overflow: clip; border-radius: var(--radius-panel); background: var(--surface); box-shadow: 0 24px 64px rgb(0 0 0 / 60%); }
+  /* Round cross, 36, 16 from the top and trailing edge, always reachable while scrolling. */
+  .panel > .close { position: sticky; top: 16px; inset-inline: auto; z-index: 5; display: grid; place-items: center; width: 36px; height: 36px; margin-top: 16px; margin-bottom: -52px; margin-inline: auto 16px; background: var(--surface);
+    &:hover { background: var(--raised); }
     & > span { display: none; }
-    & > .icon { display: block; width: 22px; height: 22px; }
+    & > .icon { display: block; width: 18px; height: 18px; }
   }
-  .panel-art { aspect-ratio: auto; height: min(56.25vw, max(360px, 74vh)); background: none;
-    &::before { inset: 0 0 -1px; background: linear-gradient(to top, var(--background), rgb(from var(--background) r g b / 93.3%) 11%, rgb(from var(--background) r g b / 75%) 22%, rgb(from var(--background) r g b / 50%) 33%, rgb(from var(--background) r g b / 25%) 44%, rgb(from var(--background) r g b / 6.7%) 55%, transparent 66%), linear-gradient(to right, rgb(from var(--background) r g b / 80%), rgb(from var(--background) r g b / 74.6%) 12%, rgb(from var(--background) r g b / 60%) 24%, rgb(from var(--background) r g b / 40%) 36%, rgb(from var(--background) r g b / 20%) 48%, rgb(from var(--background) r g b / 5.4%) 60%, transparent 72%); }
+  .panel-art { aspect-ratio: 16 / 9; height: auto; background: var(--raised);
+    &::before { inset: 0 0 -1px; background: linear-gradient(to top, var(--surface), rgb(from var(--surface) r g b / 93.3%) 9.33%, rgb(from var(--surface) r g b / 75%) 18.67%, rgb(from var(--surface) r g b / 50%) 28%, rgb(from var(--surface) r g b / 25%) 37.33%, rgb(from var(--surface) r g b / 6.7%) 46.67%, transparent 56%); }
   }
-  [dir="rtl"] .panel-art::before { transform: scaleX(-1); }
   .panel-art-img { object-position: top; }
-  .panel-title { padding: 0 var(--beside) 22px;
-    & h1 { max-width: 820px; font-size: 56px; line-height: 66px; }
+  .panel-title { padding: 0 48px 28px;
+    & h1 { max-width: 620px; font-size: 44px; line-height: 52px; }
     & h1.lettered > span { position: absolute; opacity: 0; }
-    & h1.lettered > img { display: block; max-width: 420px; max-height: 132px; }
-    & .row-of-buttons { margin-top: 24px; }
-    & .solid { min-height: 48px; margin-inline-end: 4px; padding: 0 28px; font-size: 17px; }
-    & .disc { width: 44px; height: 44px; }
+    & h1.lettered > img { display: block; max-width: 380px; max-height: 120px; }
+    & .row-of-buttons { margin-top: 20px; }
+    & .solid { min-height: 44px; margin-inline-end: 4px; padding: 0 28px; font-size: 16px; }
+    & .disc { width: 40px; height: 40px; }
     & .tags { margin: 0; font-weight: 500; }
   }
-  .title-report { bottom: 24px; inset-inline-end: var(--beside); width: 44px; height: 44px; }
-  .panel-body { gap: 44px; padding: 6px var(--beside) 56px;
+  .title-report { bottom: 30px; inset-inline-end: 48px; width: 40px; height: 40px; }
+  .panel-body { gap: 36px; padding: 12px 48px 48px;
     & h2 { margin: 0; line-height: 29.5px; }
-    & > .grid { grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: -28px; }
+    & > .grid { grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: -20px; }
   }
-  .panel-facts { gap: 40px; padding-bottom: 0;
+  .panel-facts { gap: 32px; padding-bottom: 0;
     & .tags { color: rgb(from var(--text) r g b / 78%); font-weight: 500; }
     & .age { font-size: 14px; }
-    &:has(.panel-meta) { grid-template-columns: minmax(0, 64fr) minmax(0, 36fr); }
+    &:has(.panel-meta) { grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); }
     &:not(:has(.panel-meta)) { grid-template-columns: 1fr; }
   }
   .panel-about { gap: 14px; }
   .episodes { gap: 0 16px;
     & > h2, & > .pick { align-self: center; margin-bottom: 14px; }
   }
-  .episode { gap: 0; padding: 18px 18px 18px 0; border-top: 1px solid rgb(from var(--text) r g b / 12%); border-radius: 0;
+  .episode { gap: 0; padding-block: 16px; padding-inline: 0 16px; border-top: 1px solid rgb(from var(--text) r g b / 12%); border-radius: 0;
     &:last-child { border-bottom: 1px solid rgb(from var(--text) r g b / 12%); }
     .episode + &::before { content: none; }
   }
-  .episode-number { width: 58px; font-size: 22px; }
-  .episode-thumb { width: 176px; background: var(--raised); }
-  .episode-text { gap: 6px; margin-inline-start: 20px;
-    & small { display: -webkit-box; overflow: hidden; max-width: 640px; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  .episode-number { width: 48px; font-size: 22px; }
+  .episode-thumb { width: 136px; background: var(--raised); }
+  .episode-text { gap: 6px; margin-inline-start: 16px;
+    & small { display: -webkit-box; overflow: hidden; max-width: 560px; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
       &:empty { display: none; }
     }
   }
   .episode-number + .episode-text { margin-inline-start: 0; }
-  .episode-head { align-items: center; gap: 20px;
+  .episode-head { align-items: center; gap: 16px;
     & strong { font-size: 16px; line-height: 20px; }
   }
   .episode-runtime { font-size: 14px; line-height: 20px; }
@@ -2109,7 +2117,15 @@ body:has(.watch) .notice { bottom: 136px; }
 @keyframes peek-shrinks { to { transform: scale(0.66667); } }
 @keyframes peek-seen { from { opacity: 0; } }
 @keyframes peek-gone { to { opacity: 0; } }
+@keyframes modal-scrim-in { from { opacity: 0; } }
+@keyframes modal-scrim-out { to { opacity: 0; } }
+@keyframes modal-in-scale { from { transform: scale(0.8); } }
+@keyframes modal-out-scale { to { transform: scale(0.8); } }
+@keyframes modal-in-fade { from { opacity: 0; } }
+@keyframes modal-out-fade { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .peek { animation: peek-seen 50ms linear backwards; }
   .peek.leaving { animation: peek-gone 150ms linear forwards; }
+  .scrim > .panel { animation: modal-in-fade 117ms linear backwards; }
+  .scrim.leaving > .panel { animation: modal-out-fade 250ms linear forwards; }
 }

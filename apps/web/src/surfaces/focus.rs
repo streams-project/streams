@@ -63,18 +63,14 @@ pub fn walk(root: &web_sys::Element, walk: Walk) {
     }
 }
 
-/// Move focus into `container` on mount, wrap `Tab` / `Shift+Tab` inside it, and restore focus to
-/// the previously focused element on cleanup if it is still connected.
-pub fn trap_modal<E>(container: NodeRef<E>)
+/// Move focus into `container` on mount and wrap `Tab` / `Shift+Tab` inside it. Callers that
+/// manage focus restoration themselves (for example, restoring immediately as a close animation
+/// starts rather than after unmount) use this directly; [`trap_modal`] adds cleanup restoration.
+pub fn trap_modal_contained<E>(container: NodeRef<E>)
 where
     E: leptos::html::ElementType + 'static,
     E::Output: JsCast + Clone + 'static,
 {
-    let opener = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.active_element())
-        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
-
     Effect::new(move |_| {
         let Some(node) = container.get() else {
             return;
@@ -134,6 +130,21 @@ where
             }
         }
     });
+}
+
+/// Move focus into `container` on mount, wrap `Tab` / `Shift+Tab` inside it, and restore focus to
+/// the previously focused element on cleanup if it is still connected.
+pub fn trap_modal<E>(container: NodeRef<E>)
+where
+    E: leptos::html::ElementType + 'static,
+    E::Output: JsCast + Clone + 'static,
+{
+    let opener = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+
+    trap_modal_contained(container);
 
     on_cleanup(move || {
         if let Some(el) = opener

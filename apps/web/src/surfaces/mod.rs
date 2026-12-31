@@ -276,20 +276,38 @@ pub fn grid_tile_css_wide(vw: f64) -> f64 {
     ((vw - 2.0 * margin - (across - 1.0) * 8.0) / across).max(80.0)
 }
 
+/// CSS width of the title details pop-up at viewport width `vw`, matching `.panel` in `style.css`.
+#[must_use]
+pub fn panel_css_wide(vw: f64) -> f64 {
+    if vw >= 960.0 {
+        (vw - 96.0).min(930.0)
+    } else {
+        (vw - 32.0).clamp(160.0, 860.0)
+    }
+}
+
 /// CSS width of a "More Like This" tile inside the details panel at viewport width `vw`.
 #[must_use]
 pub fn like_tile_css_wide(vw: f64) -> f64 {
     if vw < 600.0 {
         ((vw - 48.0 - 16.0) / 2.0).max(80.0)
+    } else if vw < 960.0 {
+        ((panel_css_wide(vw) - 64.0 - 16.0) / 3.0).max(120.0)
     } else {
-        ((vw.min(850.0) - 96.0 - 48.0) / 4.0).max(120.0)
+        ((panel_css_wide(vw) - 96.0 - 32.0) / 3.0).max(120.0)
     }
 }
 
 /// CSS width of an episode thumbnail inside the details panel at viewport width `vw`.
 #[must_use]
 pub fn episode_thumb_css_wide(vw: f64) -> f64 {
-    if vw < 600.0 { 112.0 } else { 144.0 }
+    if vw < 600.0 {
+        112.0
+    } else if vw < 960.0 {
+        144.0
+    } else {
+        136.0
+    }
 }
 
 /// The brand's name, as the server states it.
@@ -477,11 +495,6 @@ pub fn App() -> impl IntoView {
             },
         })
     });
-    let is_title = Memo::new(move |_| {
-        shared
-            .route
-            .with(|route| route.as_ref().is_some_and(|r| r.target == Target::Title))
-    });
     let screen = move || {
         if is_ops.get() {
             return view! { <ops::Ops/> }.into_any();
@@ -506,7 +519,7 @@ pub fn App() -> impl IntoView {
     view! {
         <NoticeBar/>
         {screen}
-        {move || (!is_ops.get() && is_title.get()).then(|| view! { <title::Details/> })}
+        {move || (!is_ops.get()).then(|| view! { <title::Details/> })}
         {move || (!is_ops.get() && shared.gate.get()).then(|| view! { <door::Profiles/> })}
     }
 }
