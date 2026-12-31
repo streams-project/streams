@@ -11,6 +11,7 @@
 #include "../scene/door_scene.h"
 #include "../scene/episodes_scene.h"
 #include "../scene/gate_scene.h"
+#include "../scene/help_scene.h"
 #include "../scene/notifications_scene.h"
 #include "../scene/parts.h"
 #include "../scene/scene.h"
@@ -392,6 +393,22 @@ int main(int argc, char **argv) {
         buildSettingsScene(frame, {&st}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "09-settings-subtitles", "tv-settings-1920x1080.png",
                        "09 · Settings — Subtitles & Preview");
+    }
+
+    // 11. Help (Get Help)
+    {
+        streams::help::GetHelp::Info info;
+        info.signed_in = true;
+        info.profile_name = "Kids";
+        info.kids = true;
+        info.account_email = "tvtest@streams.local";
+        info.language_display = "English";
+        info.server = "http://127.0.0.1:18080";
+        info.can_exit = true;
+        streams::help::GetHelp gh(info);
+        frame.reset();
+        buildHelpScene(frame, {&gh}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "10-help", "gtv-11-help.png", "10 · Get Help");
     }
 
     return 0;

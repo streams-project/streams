@@ -249,6 +249,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     -o "$out/settings_scene"
 "$out/settings_scene"
 
+echo
+echo "== help scene: get help, help centre, article/policy reader, network check"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/help.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/help_scene_test.cpp \
+    -o "$out/help_scene"
+"$out/help_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
