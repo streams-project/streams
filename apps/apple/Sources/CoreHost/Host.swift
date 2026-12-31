@@ -86,6 +86,10 @@ public final class Host: Shell, @unchecked Sendable {
     private var asks: Int = 0
     private var waiting: [String: (Int, Data) -> Void] = [:]
     private var retrying: Set<String> = []
+    private var currentScreenPath: String? = nil
+    private var currentProfile: String? = nil
+    private var currentScope: String? = nil
+    private var activeScreenRequestId: String? = nil
     private var trail: [String] = []
     private var here: String = "/"
     private var wakeWorkItem: DispatchWorkItem? = nil
@@ -401,6 +405,10 @@ public final class Host: Shell, @unchecked Sendable {
         let pending = waiting
         waiting.removeAll()
         retrying.removeAll()
+        currentScreenPath = nil
+        currentProfile = nil
+        currentScope = nil
+        activeScreenRequestId = nil
         for reply in pending.values { reply(0, Data()) }
     }
 
@@ -467,6 +475,23 @@ public final class Host: Shell, @unchecked Sendable {
         }
         if out.hasView {
             let view = out.view
+            let prevPath = currentScreenPath
+            let prevProfile = currentProfile
+            let prevScope = currentScope
+            if view.hasRoute {
+                currentScreenPath = view.route.screenPath
+            }
+            if view.hasSession {
+                currentScope = view.session.hasScope ? view.session.scope : nil
+                if view.session.hasProfile {
+                    currentProfile = view.session.profile
+                } else if view.session.state != .signedIn {
+                    currentProfile = nil
+                }
+            }
+            if currentScreenPath != prevPath || currentProfile != prevProfile || currentScope != prevScope {
+                activeScreenRequestId = nil
+            }
             if view.hasSession && view.session.state == .signedOut && !retrying.isEmpty {
                 let expired = retrying
                 retrying.removeAll()
@@ -474,26 +499,30 @@ public final class Host: Shell, @unchecked Sendable {
                     waiting.removeValue(forKey: id)?(401, Data())
                 }
             }
-            Task { @MainActor in
-                let prev = self.seen.active
-                if let now = self.seen.take(view), now != prev {
-                    self.refreshNotifications()
-                }
-                if view.hasPlay {
-                    let pl = view.play
-                    if let title = self.seen.detail?.name, !title.isEmpty {
-                        let subtitle = pl.hasEpisode ? "S\(pl.episode.season) E\(pl.episode.episode)" : nil
-                        let isPlaying = pl.state == .playing
-                        self.player.updateNowPlaying(
-                            title: title,
-                            subtitle: subtitle,
-                            durationMs: self.seen.lengthMs,
-                            positionMs: self.seen.positionMs,
-                            isPlaying: isPlaying
-                        )
+            // Dispatch on the FIFO main queue so route/session updates always land before any
+            // subsequent screen body decoded on `self.queue`.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let prev = self.seen.active
+                    if let now = self.seen.take(view), now != prev {
+                        self.refreshNotifications()
                     }
+                    if view.hasPlay {
+                        let pl = view.play
+                        if let title = self.seen.detail?.name, !title.isEmpty {
+                            let subtitle = pl.hasEpisode ? "S\(pl.episode.season) E\(pl.episode.episode)" : nil
+                            let isPlaying = pl.state == .playing
+                            self.player.updateNowPlaying(
+                                title: title,
+                                subtitle: subtitle,
+                                durationMs: self.seen.lengthMs,
+                                positionMs: self.seen.positionMs,
+                                isPlaying: isPlaying
+                            )
+                        }
+                    }
+                    self.matchLanguage()
                 }
-                self.matchLanguage()
             }
         }
 
@@ -606,6 +635,14 @@ public final class Host: Shell, @unchecked Sendable {
     ]
 
     private func http(_ id: String, _ effect: Effect.Http) {
+        let requestScope = effect.hasScope ? effect.scope : nil
+        if effect.to == .screen,
+           effect.path.hasPrefix("/v1/screens/"),
+           effect.path == currentScreenPath,
+           requestScope == currentScope
+        {
+            activeScreenRequestId = id
+        }
         let call = Call(
             method: Self.methodWords[effect.method] ?? "GET",
             url: base + effect.path,
@@ -627,7 +664,7 @@ public final class Host: Shell, @unchecked Sendable {
                 let good = (200...299).contains(status)
                 let toScreen = effect.to == .screen && good
                 if toScreen {
-                    self.keepScreen(effect.path, body)
+                    self.keepScreen(id, effect.path, requestScope, body)
                 }
                 let carriedToken = effect.headers.keys.contains {
                     $0.caseInsensitiveCompare("Authorization") == .orderedSame
@@ -652,14 +689,26 @@ public final class Host: Shell, @unchecked Sendable {
         }
     }
 
-    private func keepScreen(_ path: String, _ body: Data) {
+    private func keepScreen(_ id: String, _ path: String, _ scope: String?, _ body: Data) {
         queue.async {
             // Decode wire messages on the host queue. The UI only applies the typed result.
-            let apply: @MainActor (Seen) -> Void
+            let apply: @MainActor @Sendable (Seen) -> Void
             if path.hasPrefix("/v1/nav"), let nav = try? Nav(serializedBytes: body) {
                 apply = { $0.nav = nav.items }
-            } else if path.hasPrefix("/v1/screens/"), let screen = try? Screen(serializedBytes: body) {
-                apply = { $0.screen = screen }
+            } else if path.hasPrefix("/v1/screens/") {
+                guard id == self.activeScreenRequestId,
+                      path == self.currentScreenPath,
+                      scope == self.currentScope,
+                      let screen = try? Screen(serializedBytes: body)
+                else { return }
+                let origin = ScreenOrigin(path: path, profile: self.currentProfile, scope: scope)
+                apply = { seen in
+                    guard seen.route?.screenPath == origin.path,
+                          seen.active == origin.profile,
+                          seen.scope == origin.scope
+                    else { return }
+                    seen.setScreen(screen, origin: origin)
+                }
             } else if path.hasPrefix("/v1/notifications/count"),
                       let count = try? NotificationCount(serializedBytes: body) {
                 apply = { $0.unreadNotifications = Int(count.unread) }
@@ -669,7 +718,11 @@ public final class Host: Shell, @unchecked Sendable {
             } else {
                 return
             }
-            Task { @MainActor in apply(self.seen) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    apply(self.seen)
+                }
+            }
         }
     }
 }

@@ -1574,6 +1574,8 @@ pub(super) fn shows_rows(surface: &Surface) -> bool {
 
 /// How tall the whole page is, which is what a window may be scrolled over.
 pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
+    #[cfg(test)]
+    ROW_MEASUREMENTS.with(|count| count.set(count.get() + 1));
     if surface.downloads_open {
         return downloads::page_high(surface, window);
     }
@@ -1607,6 +1609,11 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
         }
     }
     high
+}
+
+#[cfg(test)]
+std::thread_local! {
+    pub(super) static ROW_MEASUREMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Where a page's first section starts: under the bar for a billboard, which carries its own gap,

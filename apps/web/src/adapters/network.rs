@@ -9,7 +9,10 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{AbortController, RequestInit, Response};
 
 use crate::adapters::timers::Timeout;
-use crate::host::{answer, hand_reply, keep_page, step, window};
+use crate::host::{
+    answer, current_title_request, hand_reply, keep_page, retry_title_request, step, title_path,
+    window,
+};
 
 pub async fn perform(
     id: String,
@@ -21,7 +24,16 @@ pub async fn perform(
     to: BodyTarget,
 ) {
     let carried_token = headers.contains_key("Authorization");
+    let title = to == BodyTarget::Screen && title_path(&path).is_some();
+    if title && !current_title_request(&id) {
+        step(vec![answer(id, EventBody::Cancelled)]);
+        return;
+    }
     let result = send(method, &path, &headers, body, deadline_ms).await;
+    if title && !current_title_request(&id) {
+        step(vec![answer(id, EventBody::Cancelled)]);
+        return;
+    }
     let event = match result {
         Err(reason) => {
             hand_reply(&id, 0, Vec::new());
@@ -35,7 +47,10 @@ pub async fn perform(
             let good = (200..300).contains(&status);
             let to_screen = to == BodyTarget::Screen && good;
             if to_screen {
-                keep_page(&path, &text);
+                keep_page(&id, &path, &text);
+            }
+            if title && status == 401 && carried_token {
+                retry_title_request(&id);
             }
             // The core answers this 401 by refreshing and sending the same id again, so the reply
             // waits for that answer. Sending again from a screen would be a second request.

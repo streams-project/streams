@@ -25,53 +25,10 @@ use super::{
 use crate::host;
 use crate::ports::address;
 use crate::ports::timers::Timeout;
-use crate::state::Shared;
+use crate::state::{CloseAction, Shared};
 
 /// Duration of the pop-up close animation (scale out + fade out + scrim fade out).
 const CLOSE_MS: i32 = 250;
-
-/// What closing the title pop-up via cross, Escape or scrim click should do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CloseAction {
-    /// Step back `steps` history entries to return to the page behind the pop-up.
-    Back(i32),
-    /// The title was opened directly by its own URL: navigate to Home.
-    Home,
-}
-
-/// Tracks the chain of titles opened inside the pop-up (e.g. Browse -> Title A -> More Like This B)
-/// so Back steps to Title A while closing via cross/Escape/scrim returns straight to the page behind.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct TitleTrail {
-    from_app: bool,
-    stack: Vec<TitleKey>,
-}
-
-impl TitleTrail {
-    fn follow(&mut self, target: Target, title: Option<TitleKey>) {
-        if target != Target::Title {
-            self.stack.clear();
-            self.from_app = true;
-            return;
-        }
-        let Some(key) = title else {
-            return;
-        };
-        if self.stack.len() >= 2 && self.stack[self.stack.len() - 2] == key {
-            self.stack.pop();
-        } else if self.stack.last() != Some(&key) {
-            self.stack.push(key);
-        }
-    }
-
-    fn close_action(&self) -> CloseAction {
-        if self.from_app && !self.stack.is_empty() {
-            CloseAction::Back(self.stack.len() as i32)
-        } else {
-            CloseAction::Home
-        }
-    }
-}
 
 fn perform_close(action: CloseAction) {
     match action {
@@ -623,8 +580,6 @@ fn DetailsDialog(
     Effect::new(move |prev: Option<Option<TitleKey>>| {
         let now = current_title.get();
         if let Some(prev) = prev
-            && prev.is_some()
-            && now.is_some()
             && prev != now
         {
             if let Some(el) = scrim.get_untracked() {
@@ -656,7 +611,9 @@ fn DetailsDialog(
                 node_ref=panel
                 role="dialog"
                 aria-modal="true"
-                aria-label=move || shown.with(|d| d.as_ref().map(|d| d.name.clone()).unwrap_or_default())
+                aria-label=move || shown.with(|d| d.as_ref().map(|d| d.name.clone()))
+                    .unwrap_or_else(|| label_text(shared, "say.loading"))
+                aria-busy=move || if shown.with(Option::is_none) { "true" } else { "false" }
                 on:click=|event| event.stop_propagation()
             >
                 <button
@@ -667,15 +624,20 @@ fn DetailsDialog(
                     <span aria-hidden="true">"×"</span>
                     {icons::icon(icons::CROSS)}
                 </button>
-                {move || shown.get().map(|detail| {
-                    view! {
+                {move || match shown.get() {
+                    Some(detail) => view! {
                         <DetailsBody
                             detail=detail
                             report_open=report_open
                             rating_open=rating_open
                         />
-                    }
-                })}
+                    }.into_any(),
+                    None => view! {
+                        <div class="panel-art">
+                            <span class="waiting-said" role="status">{txt(shared, "say.loading")}</span>
+                        </div>
+                    }.into_any(),
+                }}
             </article>
         </div>
     }
@@ -687,8 +649,8 @@ pub fn Details() -> impl IntoView {
     let report_open = RwSignal::new(false);
     let rating_open = RwSignal::new(false);
     let shown = RwSignal::new(None::<TitleDetail>);
+    let open = RwSignal::new(false);
     let leaving = RwSignal::new(false);
-    let trail = StoredValue::new(TitleTrail::default());
     let close_timer = StoredValue::new_local(None::<Timeout>);
     let scrim = NodeRef::<Div>::new();
     let opener = StoredValue::new_local(None::<web_sys::HtmlElement>);
@@ -707,26 +669,28 @@ pub fn Details() -> impl IntoView {
         let Some(route) = route else {
             return;
         };
-        trail.update_value(|t| t.follow(route.target, route.title));
         if route.target == Target::Title {
-            if let Some(detail) = detail {
+            let detail = detail.filter(|detail| Some(detail.title) == route.title);
+            if open.get_untracked() || detail.is_some() {
                 let _ = close_timer.try_update_value(Option::take);
                 leaving.set(false);
-                if shown.with_untracked(Option::is_none) {
+                if !open.get_untracked() {
                     let active = web_sys::window()
                         .and_then(|w| w.document())
                         .and_then(|d| d.active_element())
                         .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
                     opener.set_value(active);
+                    open.set(true);
                 }
-                if shown.with_untracked(|prev| prev.as_ref().map(|d| d.title) != Some(detail.title))
+                if shown.with_untracked(|prev| prev.as_ref().map(|d| d.title))
+                    != detail.as_ref().map(|d| d.title)
                 {
                     report_open.set(false);
                     rating_open.set(false);
                 }
-                shown.set(Some(detail));
+                shown.set(detail);
             }
-        } else if shown.with_untracked(Option::is_some) {
+        } else if open.get_untracked() {
             report_open.set(false);
             rating_open.set(false);
             let immediate = matches!(
@@ -736,6 +700,7 @@ pub fn Details() -> impl IntoView {
             if immediate {
                 let _ = close_timer.try_update_value(Option::take);
                 leaving.set(false);
+                open.set(false);
                 shown.set(None);
                 let _ = opener.try_update_value(Option::take);
             } else if !leaving.get_untracked() {
@@ -743,6 +708,7 @@ pub fn Details() -> impl IntoView {
                 restore_opener();
                 close_timer.set_value(Timeout::set(CLOSE_MS, move || {
                     if leaving.try_get_untracked() == Some(true) {
+                        let _ = open.try_set(false);
                         let _ = shown.try_set(None);
                         let _ = leaving.try_set(false);
                     }
@@ -759,15 +725,11 @@ pub fn Details() -> impl IntoView {
         if leaving.get_untracked() {
             return;
         }
-        let action = trail.with_value(TitleTrail::close_action);
-        perform_close(action);
+        perform_close(host::title_close_action());
     });
 
     on_window(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape"
-            && shown.with_untracked(Option::is_some)
-            && !leaving.get_untracked()
-        {
+        if event.key() == "Escape" && open.get_untracked() && !leaving.get_untracked() {
             if report_open.get_untracked() {
                 report_open.set(false);
             } else if rating_open.get_untracked() {
@@ -778,7 +740,6 @@ pub fn Details() -> impl IntoView {
         }
     });
 
-    let open = Memo::new(move |_| shown.with(Option::is_some));
     move || {
         open.get().then(|| {
             view! {
@@ -801,6 +762,7 @@ mod tests {
     use crate::surfaces::age::age_tone;
     use crate::surfaces::tests_support::{english, without_css_comments};
     use contract::Rating;
+    use contract::core_msg::Target;
     use contract::screen::{AgeTone, TitleDetail};
 
     /// Every rating the contract has, so a build cannot quietly stop offering one.
@@ -949,38 +911,120 @@ mod tests {
         );
     }
 
+    /// Simulates the browser history stack (`pushState` + `popstate`) driving [`TitleTrail`].
+    struct SimulatedHistory {
+        entries: Vec<(Target, String, Option<u32>)>,
+        index: usize,
+        trail: crate::state::TitleTrail,
+    }
+
+    impl SimulatedHistory {
+        fn open(target: Target, url: &str) -> Self {
+            let mut trail = crate::state::TitleTrail::default();
+            trail.restore(None, target == Target::Title);
+            let _ = trail.enter(target, false);
+            Self {
+                entries: vec![(target, url.to_owned(), None)],
+                index: 0,
+                trail,
+            }
+        }
+
+        fn navigate(&mut self, target: Target, url: &str) {
+            let pushed = self.entries[self.index].1 != url;
+            let depth = self.trail.enter(target, pushed);
+            if pushed {
+                self.entries.truncate(self.index + 1);
+                self.entries.push((target, url.to_owned(), depth));
+                self.index += 1;
+            }
+        }
+
+        fn go_delta(&mut self, delta: isize) {
+            let next =
+                (self.index as isize + delta).clamp(0, (self.entries.len() - 1) as isize) as usize;
+            self.index = next;
+            let (target, _, depth) = self.entries[self.index];
+            self.trail.restore(depth, target == Target::Title);
+            let _ = self.trail.enter(target, false);
+        }
+
+        fn url(&self) -> &str {
+            &self.entries[self.index].1
+        }
+    }
+
     #[test]
     fn title_trail_closes_to_page_behind_and_steps_back_through_more_like_this() {
-        use super::{CloseAction, TitleTrail};
-        use contract::core_msg::Target;
-        use contract::{TitleKey, TitleKind};
-
-        let a = TitleKey::new(TitleKind::Movie, 101).unwrap();
-        let b = TitleKey::new(TitleKind::Movie, 202).unwrap();
+        use crate::state::CloseAction;
+        use contract::address;
 
         // Opened directly by its own address: closing navigates Home.
-        let mut direct = TitleTrail::default();
-        direct.follow(Target::Title, Some(a));
-        assert_eq!(direct.close_action(), CloseAction::Home);
+        let mut direct = SimulatedHistory::open(Target::Title, "/title/movie-101");
+        assert_eq!(direct.trail.close_action(), CloseAction::Home);
         // Following More Like This then pressing Back keeps direct-entry close going Home.
-        direct.follow(Target::Title, Some(b));
-        assert_eq!(direct.close_action(), CloseAction::Home);
-        direct.follow(Target::Title, Some(a));
-        assert_eq!(direct.close_action(), CloseAction::Home);
+        direct.navigate(Target::Title, "/title/movie-202");
+        assert_eq!(direct.trail.close_action(), CloseAction::Home);
+        direct.go_delta(-1);
+        assert_eq!(direct.url(), "/title/movie-101");
+        assert_eq!(direct.trail.close_action(), CloseAction::Home);
 
-        // Opened from Browse: closing steps back to Browse; More Like This stacks depth, Back pops.
-        let mut from_browse = TitleTrail::default();
-        from_browse.follow(Target::Home, None);
-        from_browse.follow(Target::Title, Some(a));
-        assert_eq!(from_browse.close_action(), CloseAction::Back(1));
-        from_browse.follow(Target::Title, Some(b));
-        assert_eq!(from_browse.close_action(), CloseAction::Back(2));
-        // Browser Back returns from B to A.
-        from_browse.follow(Target::Title, Some(a));
-        assert_eq!(from_browse.close_action(), CloseAction::Back(1));
-        // Returning to Browse clears the title stack.
-        from_browse.follow(Target::Home, None);
-        assert_eq!(from_browse.close_action(), CloseAction::Home);
+        // Direct entry redirected through SignIn still closes to Home, not back to SignIn.
+        let mut after_sign_in = SimulatedHistory::open(Target::SignIn, address::SIGN_IN);
+        after_sign_in.navigate(Target::Title, "/title/movie-101");
+        assert_eq!(after_sign_in.trail.close_action(), CloseAction::Home);
+
+        // Opened from Browse: closing steps back to Browse; More Like This stacks depth, Back restores.
+        let mut from_browse = SimulatedHistory::open(Target::Home, address::HOME);
+        from_browse.navigate(Target::Title, "/title/movie-101");
+        assert_eq!(from_browse.trail.close_action(), CloseAction::Back(1));
+        from_browse.navigate(Target::Title, "/title/movie-202");
+        assert_eq!(from_browse.trail.close_action(), CloseAction::Back(2));
+        // Duplicate navigation to the same address does not push or grow depth.
+        from_browse.navigate(Target::Title, "/title/movie-202");
+        assert_eq!(from_browse.trail.close_action(), CloseAction::Back(2));
+        // Browser Back returns from B to A and restores depth 1.
+        from_browse.go_delta(-1);
+        assert_eq!(from_browse.url(), "/title/movie-101");
+        assert_eq!(from_browse.trail.close_action(), CloseAction::Back(1));
+        // Returning to Browse clears the title depth.
+        from_browse.go_delta(-1);
+        assert_eq!(from_browse.url(), address::HOME);
+        assert_eq!(from_browse.trail.close_action(), CloseAction::Home);
+    }
+
+    #[test]
+    fn title_popup_close_returns_to_browse_after_clicking_an_earlier_title() {
+        use crate::state::CloseAction;
+        use contract::address;
+
+        // Home -> A -> B -> A via More Like This pushes three title entries.
+        let mut history = SimulatedHistory::open(Target::Home, address::HOME);
+        history.navigate(Target::Title, "/title/movie-101");
+        history.navigate(Target::Title, "/title/movie-202");
+        history.navigate(Target::Title, "/title/movie-101");
+        assert_eq!(history.trail.close_action(), CloseAction::Back(3));
+
+        // Browser Back to B restores depth 2; Forward to A restores depth 3.
+        history.go_delta(-1);
+        assert_eq!(history.url(), "/title/movie-202");
+        assert_eq!(history.trail.close_action(), CloseAction::Back(2));
+        history.go_delta(1);
+        assert_eq!(history.url(), "/title/movie-101");
+        assert_eq!(history.trail.close_action(), CloseAction::Back(3));
+
+        // Playing from A then returning via Back restores depth 3.
+        history.navigate(Target::Watch, "/watch/movie/101");
+        history.go_delta(-1);
+        assert_eq!(history.url(), "/title/movie-101");
+        assert_eq!(history.trail.close_action(), CloseAction::Back(3));
+
+        // Executing the close action returns directly to Browse, not to B.
+        let CloseAction::Back(steps) = history.trail.close_action() else {
+            panic!("expected Back(3)");
+        };
+        history.go_delta(-(steps as isize));
+        assert_eq!(history.url(), address::HOME);
     }
 
     #[test]

@@ -14,6 +14,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -65,6 +66,30 @@ class PrivateDownloadsFaultTest {
 
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun startupPreservesLegacyAndUnreadableDownloadRecords() {
+        val folder = tempFolder.newFolder()
+        val scope = "https://example.invalid/account/profile"
+        val title = "movie:101"
+        val bytes = deterministicBytes(1024)
+        val key = sha256Hex("$scope\n$title\n\n".toByteArray())
+        val expires = System.currentTimeMillis() + 600_000L
+        val encodedTitle = Base64.getEncoder().encodeToString(title.toByteArray())
+        // Eight fields, including the empty season, episode and label from the old writer.
+        val legacy = "$expires\n${sha256Hex(bytes)}\n${sha256Hex(scope.toByteArray())}\n${bytes.size}\n$encodedTitle\n\n\n"
+        val media = File(folder, "$key.media").apply { writeBytes(bytes) }
+        val record = File(folder, "$key.meta").apply { writeText(legacy) }
+        val unreadable = File(folder, "unreadable.meta").apply { writeText("truncated") }
+        val otherMedia = File(folder, "unreadable.media").apply { writeBytes(bytes) }
+
+        assertTrue(newDownloads(folder, 0).whole().isEmpty())
+
+        assertTrue("startup deleted the legacy film", media.isFile)
+        assertEquals(legacy, record.readText())
+        assertTrue("startup deleted the film with an unreadable record", otherMedia.isFile)
+        assertEquals("truncated", unreadable.readText())
+    }
 
     private fun deterministicBytes(size: Int, seed: Int = 7): ByteArray {
         val out = ByteArray(size)

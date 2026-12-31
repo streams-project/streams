@@ -60,6 +60,7 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== the Harmony downloads list and storage rules"
     node apps/harmony/contract/test/downloads_test.mjs
+    node apps/harmony/contract/test/download_start_test.mjs
 
     echo
     echo "== the phone search request lifetime"

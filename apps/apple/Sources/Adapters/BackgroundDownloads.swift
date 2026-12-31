@@ -24,6 +24,7 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
     @MainActor private static var woken: [String: () -> Void] = [:]
 
     private let files: KeptFiles
+    private let cancel: (URLSessionDownloadTask, @escaping @Sendable (Data?) -> Void) -> Void
     /// Everything below is touched here alone.
     private let work = DispatchQueue(label: "downloads")
     private var any: URLSession!
@@ -32,6 +33,12 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
     private var reach = Reach.free
     private var orders: [String: KeptFiles.Order] = [:]
     private var tasks: [String: URLSessionDownloadTask] = [:]
+    private struct Stopping {
+        let task: URLSessionDownloadTask
+        var next: KeptFiles.Order?
+        var keep = true
+    }
+    private var stopping: [String: Stopping] = [:]
     private var tries: [String: Int] = [:]
     private var saidAt: [String: Date] = [:]
     private var waiting: [String: TransferState] = [:]
@@ -56,8 +63,13 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
         watch = monitor
     }
 
-    init(files: KeptFiles, line: (String) -> URLSessionConfiguration) {
+    init(
+        files: KeptFiles,
+        cancel: @escaping (URLSessionDownloadTask, @escaping @Sendable (Data?) -> Void) -> Void = { $0.cancel(byProducingResumeData: $1) },
+        line: (String) -> URLSessionConfiguration
+    ) {
         self.files = files
+        self.cancel = cancel
         super.init()
         let queue = OperationQueue()
         queue.underlyingQueue = work
@@ -113,37 +125,19 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
 
     public func start(_ key: String, _ file: TransferFile) {
         let order = KeptFiles.Order(key, file)
-        later { [self] in
-            if files.renew(order) {
-                drop(key)
-                return say(key, .done, order.bytes)
-            }
-            // The system may have been moving this very file since before the app was opened.
-            if let task = tasks[key], let now = orders[key], now.sameFile(order), now.url == order.url, now.wifiOnly == order.wifiOnly {
-                orders[key] = order
-                files.began(order)
-                return standing(key, task)
-            }
-            stop(key) { [self] in
-                let others = orders.values.filter { $0.key != key }
-                if let no = files.refusal(order, others: Array(others)) {
-                    drop(key)
-                    return say(key, no, nil)
-                }
-                tries[key] = 0
-                begin(order)
-            }
-        }
+        later { [self] in start(order) }
     }
 
     public func pause(_ key: String) {
-        later { [self] in stop(key) { [self] in drop(key) } }
+        later { [self] in stop(key) }
     }
 
     public func remove(_ key: String) {
         later { [self] in
             tasks[key]?.cancel()
             drop(key)
+            stopping[key]?.next = nil
+            stopping[key]?.keep = false
             files.remove(key)
         }
     }
@@ -191,6 +185,35 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
         tasks[key] = task
     }
 
+    private func start(_ order: KeptFiles.Order) {
+        let key = order.key
+        if stopping[key] != nil {
+            stopping[key]?.next = order
+            return
+        }
+        if files.renew(order) {
+            drop(key)
+            return say(key, .done, order.bytes)
+        }
+        // The system may have been moving this very file since before the app was opened.
+        if let task = tasks[key], let now = orders[key], now.sameFile(order), now.url == order.url, now.wifiOnly == order.wifiOnly {
+            orders[key] = order
+            files.began(order)
+            return standing(key, task)
+        }
+        if tasks[key] != nil {
+            stop(key, next: order)
+            return
+        }
+        let others = orders.values.filter { $0.key != key }
+        if let no = files.refusal(order, others: Array(others)) {
+            drop(key)
+            return say(key, no, nil)
+        }
+        tries[key] = 0
+        begin(order)
+    }
+
     private func begin(_ order: KeptFiles.Order) {
         guard let url = URL(string: order.url) else { return say(order.key, .failed, nil) }
         let line: URLSession = order.wifiOnly ? free : any
@@ -219,14 +242,22 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
         waiting[key] = nil
     }
 
-    /// Stops what moves for a key and keeps what came, then goes on.
-    private func stop(_ key: String, then: @escaping () -> Void) {
-        guard let task = tasks.removeValue(forKey: key) else { return then() }
-        task.cancel { [weak self] data in
+    /// A replacement must wait until the old task has returned its resume data.
+    private func stop(_ key: String, next: KeptFiles.Order? = nil) {
+        if stopping[key] != nil {
+            stopping[key]?.next = next
+            return
+        }
+        guard let task = tasks[key] else { return }
+        drop(key)
+        stopping[key] = Stopping(task: task, next: next)
+        cancel(task) { [weak self] data in
             guard let self else { return }
             self.work.async {
-                self.files.rest(key, data)
-                then()
+                guard self.stopping[key]?.task === task,
+                      let stopped = self.stopping.removeValue(forKey: key) else { return }
+                if stopped.keep { self.files.rest(key, data) }
+                if let next = stopped.next { self.start(next) }
             }
         }
     }
@@ -293,7 +324,9 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
     }
 
     public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard let key = downloadTask.taskDescription, let order = orders[key] ?? files.order(key) else { return }
+        guard let key = downloadTask.taskDescription,
+              tasks[key] === downloadTask || (!adopted && tasks[key] == nil),
+              let order = orders[key] ?? files.order(key) else { return }
         orders[key] = order
         switch (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200, 206: break
@@ -318,7 +351,9 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
         guard let error = error as NSError?, let key = task.taskDescription else { return }
         guard tasks[key] === task else {
             // It ended while the app was closed: what came is worth keeping if the file is still wanted.
-            if tasks[key] == nil, files.order(key) != nil { files.rest(key, error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data) }
+            if !adopted, tasks[key] == nil, files.order(key) != nil {
+                files.rest(key, error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data)
+            }
             return
         }
         files.rest(key, error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data)

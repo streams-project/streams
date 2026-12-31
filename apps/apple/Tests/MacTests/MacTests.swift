@@ -544,7 +544,7 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(macWatchAddress(film), "/watch/movie/123")
         XCTAssertEqual(macWatchAddress(series), "/watch/tv/456")
 
-        // macScreenHere must reject stale screens from another tab.
+        // macScreenHere must reject stale screens from another tab, genre, or profile.
         let seen = Seen()
         seen.route = RouteTarget.with {
             $0.target = .screen
@@ -553,6 +553,28 @@ final class MacTests: XCTestCase {
         seen.screen = Screen.with { $0.name = .home }
         XCTAssertFalse(macScreenHere(seen), "Home screen must not be shown on Films route")
         seen.screen = Screen.with { $0.name = .films }
+        XCTAssertTrue(macScreenHere(seen))
+
+        seen.active = "p1"
+        seen.route = RouteTarget.with {
+            $0.target = .screen
+            $0.screen = .genre
+            $0.genre = "35"
+        }
+        seen.setScreen(
+            Screen.with { $0.name = .genre },
+            origin: ScreenOrigin(path: "/v1/screens/genre?genre=18", profile: "p1")
+        )
+        XCTAssertFalse(macScreenHere(seen), "Drama body must not match Comedy route")
+        seen.setScreen(
+            Screen.with { $0.name = .genre },
+            origin: ScreenOrigin(path: "/v1/screens/genre?genre=35", profile: "p2")
+        )
+        XCTAssertFalse(macScreenHere(seen), "Another profile's body must not match active profile")
+        seen.setScreen(
+            Screen.with { $0.name = .genre },
+            origin: ScreenOrigin(path: "/v1/screens/genre?genre=35", profile: "p1")
+        )
         XCTAssertTrue(macScreenHere(seen))
 
         // Track deduplication prefers selected track per language and localizes language codes.
