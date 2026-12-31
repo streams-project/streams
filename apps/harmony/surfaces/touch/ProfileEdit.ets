@@ -423,6 +423,7 @@ export struct EditProfileScreen {
   private nameMax: number = DEFAULT_PROFILE_NAME_MAX;
   private pinDigits: number = DEFAULT_PIN_DIGITS;
   private saver: ProfileEditSaver | null = null;
+  private readonly editedSettings: Set<SettingKey> = new Set<SettingKey>();
 
   private isActiveProfile(): boolean {
     return this.start.id === this.seen.active;
@@ -547,19 +548,27 @@ export struct EditProfileScreen {
     });
     if (this.isActiveProfile()) {
       this.shell.ask('/v1/profiles/me/settings', (status: number, body: ArrayBuffer): void => {
-        if (!good(status)) {
+        if (!this.isActiveProfile() || !good(status)) {
           return;
         }
         const loaded: ProfileSettings | null = readProfileSettings(body);
         if (loaded === null) {
           return;
         }
-        this.autoplayNext = loaded.autoplay_next;
-        this.autoplayPreviews = loaded.autoplay_previews;
-        this.audioLang = loaded.audio_language ?? '';
-        this.subLang = loaded.subtitle_language ?? '';
+        if (!this.editedSettings.has('autoplay_next')) {
+          this.autoplayNext = loaded.autoplay_next;
+        }
+        if (!this.editedSettings.has('autoplay_previews')) {
+          this.autoplayPreviews = loaded.autoplay_previews;
+        }
+        if (!this.editedSettings.has('audio_language')) {
+          this.audioLang = loaded.audio_language ?? '';
+        }
+        if (!this.editedSettings.has('subtitle_language')) {
+          this.subLang = loaded.subtitle_language ?? '';
+        }
         const style = loaded.subtitle_style;
-        if (style !== undefined) {
+        if (style !== undefined && !this.editedSettings.has('subtitle_style')) {
           this.subSize = style['size'] ?? '1';
           this.subColor = style['color'] ?? '';
           this.subBg = style['background'] ?? 'none';
@@ -574,6 +583,7 @@ export struct EditProfileScreen {
   }
 
   private sendSetting(key: SettingKey, value: string): void {
+    this.editedSettings.add(key);
     this.shell.act(commandAction(settingCommand(key, value)));
   }
 
