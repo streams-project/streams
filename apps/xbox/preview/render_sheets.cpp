@@ -98,12 +98,8 @@ void renderAndSheet(const Frame &frame, const std::string &out_dir, const std::s
 
 int main(int argc, char **argv) {
     std::string words_path = argc > 1 ? argv[1] : "strings/en.json";
-    std::string out_dir =
-        argc > 2 ? argv[2]
-                 : "/Users/ibrahim/code/platform/.notes/dec29-night/evidence/xbox-screens";
-    std::string ref_dir =
-        argc > 3 ? argv[3]
-                 : "/Users/ibrahim/code/platform/.notes/streams-client-readiness/screenshots";
+    std::string out_dir = argc > 2 ? argv[2] : ".notes/dec29-night/evidence/xbox-screens";
+    std::string ref_dir = argc > 3 ? argv[3] : ".notes/streams-client-readiness/screenshots";
     if (argc > 4) g_only_prefix = argv[4];
 
     std::filesystem::create_directories(out_dir);
