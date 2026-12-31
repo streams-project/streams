@@ -1,13 +1,11 @@
 #!/bin/sh
-# Builds and runs everything in this folder that can run without an Xbox.
+# Builds and runs everything in this folder that can run without an Xbox or Windows SDK.
 #
-# Fifteen tests. The core boundary (`host/`) needs the C bridge built as a static library for whatever
-# machine this is; the other fourteen (`surfaces/remote/` and the protobuf reader in `wire/`) need nothing but a C++
-# compiler. All fifteen are
-# plain programs that print a line per check and return non-zero on a failure, and four of them are
-# held against a file nobody here owns: the drawing numbers read `brand.json` and
-# `reference/netflix-on-the-tv.md`, the player reads `strings/en.json`, and the contract reading
-# reads the contract's own fixtures, which is why this script runs from the repository root.
+# Twenty-nine suites on macOS (twenty-eight on Linux). The core boundary (`host/`) needs the C
+# bridge built as a static library for whatever machine this is; `surfaces/remote/`, `wire/`, and
+# `scene/` need nothing but a C++20 compiler; `preview/` runs on macOS using CoreGraphics/CoreText
+# to verify the scene painter. `windows/` is not compiled here because no MSVC / Windows SDK
+# toolchain exists on macOS.
 #
 # The root `./check` is the whole of CI and it does not call this: it carries no C++ compiler and
 # `platform/tools/check_rings.py` has no `xbox` family. So this runs when a person types it, and the
@@ -154,6 +152,169 @@ $cxx $flags -I "$contract" -I apps/xbox/wire apps/xbox/wire/proto_reader.cpp \
 "$out/proto" platform/contract-proto/fixtures/2026-12-05 "$fixtures"
 
 echo
+echo "== the C++20 scene layer and shared parts: primitives, RTL, icons, zero-alloc reuse"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/scene_test.cpp -o "$out/scene"
+"$out/scene"
+
+echo
+echo "== door scenes: landing showreel, trending cards, sign-in phone & remote"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/door.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/door_scene.cpp \
+    apps/xbox/scene/door_scene_test.cpp -o "$out/door_scene"
+"$out/door_scene"
+
+echo
+echo "== profile gate scenes: chooser, PIN panel, editor (menu/name/icon/language/lock), adder"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/gate_scene_test.cpp -o "$out/gate_scene"
+"$out/gate_scene"
+
+echo
+echo "== browse scenes: top bar, hero billboard, open row, top 10, progress, profile menu"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/browse_scene.cpp \
+    apps/xbox/scene/browse_scene_test.cpp -o "$out/browse_scene"
+"$out/browse_scene"
+
+echo
+echo "== title page scenes: summary, reactions, credits, more like this, reminder"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/title.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/title_scene_test.cpp -o "$out/title_scene"
+"$out/title_scene"
+
+echo
+echo "== episodes scene: season rail, 459x261 episode cards, progress bar, culling"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/title.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/episodes_scene_test.cpp \
+    -o "$out/episodes_scene"
+"$out/episodes_scene"
+
+echo
+echo "== search scene: 7-across letter grid, suggestions, genres, 4-across results, RTL"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/search_scene_test.cpp -o "$out/search_scene"
+"$out/search_scene"
+
+echo
+echo "== notifications scene: heading, empty state, 1660x261 cards, unread weight, culling"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/notifications.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/notifications_scene_test.cpp \
+    -o "$out/notifications_scene"
+"$out/notifications_scene"
+
+echo
+echo "== settings scene: 7 sections, boxless right pane, subtitle preview, language grid, confirm"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/settings_scene.cpp apps/xbox/scene/settings_scene_test.cpp \
+    -o "$out/settings_scene"
+"$out/settings_scene"
+
+echo
+echo "== help scene: get help, help centre, article/policy reader, network check"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/help.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/help_scene_test.cpp \
+    -o "$out/help_scene"
+"$out/help_scene"
+
+echo
+echo "== watch scene: player controls, skip marks, ratings, track panel, RTL"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/watch.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/watch_scene.cpp apps/xbox/scene/watch_scene_test.cpp \
+    -o "$out/watch_scene"
+"$out/watch_scene"
+
+echo
+echo "== status scenes: waiting, empty, problem (not found / upgrade / offline), lost"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/help.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/status_scene.cpp apps/xbox/scene/status_scene_test.cpp \
+    -o "$out/status_scene"
+"$out/status_scene"
+
+echo
+echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"
+$cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/door.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/title.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
+    apps/xbox/surfaces/remote/watch.cpp apps/xbox/surfaces/remote/reading.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/door_scene.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/browse_scene.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/settings_scene.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/watch_scene.cpp \
+    apps/xbox/scene/status_scene.cpp \
+    apps/xbox/app/app.cpp apps/xbox/app/app_test.cpp \
+    -o "$out/app_test"
+"$out/app_test"
+
+if [ "$(uname -s)" = "Darwin" ]; then
+echo
+echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/preview/mac_painter.cpp apps/xbox/preview/preview_smoke.cpp \
+    -framework CoreGraphics -framework CoreText -framework ImageIO -framework CoreFoundation \
+    -o "$out/preview_smoke"
+"$out/preview_smoke" "$out"
+fi
+
+echo
 echo "== the core boundary, against a real static library built for $host"
 CARGO_INCREMENTAL=0 cargo build --locked --profile native -p bridge-c --target "$host"
 $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/smoke_test.cpp \
@@ -161,4 +322,55 @@ $cxx $flags -I platform/bridges/c apps/xbox/host/core_host.cpp apps/xbox/host/sm
 "$out/smoke" platform/contract-proto/fixtures/2026-12-05
 
 echo
-echo "all sixteen held. No test here touches an Xbox, WinRT, a screen or a controller."
+echo "== protobuf wire codec and App driven by the real native Rust core"
+$cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" -I platform/bridges/c -I apps/xbox/wire \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/door.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/title.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
+    apps/xbox/surfaces/remote/watch.cpp apps/xbox/surfaces/remote/reading.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/door_scene.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/browse_scene.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/settings_scene.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/watch_scene.cpp \
+    apps/xbox/scene/status_scene.cpp \
+    apps/xbox/host/core_host.cpp \
+    apps/xbox/wire/proto_reader.cpp apps/xbox/wire/proto_codec.cpp \
+    apps/xbox/app/app.cpp apps/xbox/app/core_wire_bridge.cpp \
+    apps/xbox/wire/proto_codec_test.cpp \
+    "target/$host/native/libbridge_c.a" -o "$out/proto_codec_test"
+"$out/proto_codec_test" platform/contract-proto/fixtures/2026-12-05
+
+if [ "$(uname -s)" = "Darwin" ]; then
+echo
+echo "== macOS live proof host (App + CoreWireBridge + libbridge_c.a + libcurl + mac_painter)"
+$cxx -std=c++20 -O2 -Wall -Wextra -I"$out" -I"$contract" -I platform/bridges/c -I apps/xbox/wire \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/door.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/title.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
+    apps/xbox/surfaces/remote/watch.cpp apps/xbox/surfaces/remote/reading.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/door_scene.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/browse_scene.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/settings_scene.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/watch_scene.cpp \
+    apps/xbox/scene/status_scene.cpp \
+    apps/xbox/host/core_host.cpp \
+    apps/xbox/wire/proto_reader.cpp apps/xbox/wire/proto_codec.cpp \
+    apps/xbox/app/app.cpp apps/xbox/app/core_wire_bridge.cpp \
+    apps/xbox/preview/mac_painter.cpp apps/xbox/preview/mac_host.cpp \
+    "target/$host/native/libbridge_c.a" \
+    -lcurl -framework CoreGraphics -framework CoreText -framework ImageIO -framework CoreFoundation \
+    -o "$out/mac_host"
+fi
+
+echo
+echo "all suites held. No test here touches an Xbox, WinRT, Direct2D, a real TV, or a controller."

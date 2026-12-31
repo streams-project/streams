@@ -1,0 +1,46 @@
+// Gamepad, Xbox media remote, and SystemNavigationManager::BackRequested input bridge.
+//
+// Translates WinRT `Windows::Gaming::Input::Gamepad` state and `CoreWindow::KeyDown` events into
+// the six words defined in `surfaces/remote/remote.h` (`Up`, `Down`, `Left`, `Right`, `Ok`,
+// `Back`). Dead-zone, hysteresis, button filtering, and repeat timing stay in `remote.h`.
+//
+// NOTE: Written against Microsoft's UWP Xbox input docs. Not compiled on macOS.
+#ifndef STREAMS_XBOX_WINDOWS_INPUT_H
+#define STREAMS_XBOX_WINDOWS_INPUT_H
+
+#include <cstdint>
+#include <vector>
+
+#include <winrt/Windows.Gaming.Input.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Core.h>
+
+#include "../surfaces/remote/remote.h"
+
+namespace streams::xbox {
+
+class InputBridge {
+public:
+    InputBridge() = default;
+
+    // Binds `CoreWindow::KeyDown` (for Xbox media remote / keyboard) and
+    // `SystemNavigationManager::BackRequested` (so the app owns Back navigation).
+    void attach(const winrt::Windows::UI::Core::CoreWindow &window);
+
+    // Polls connected gamepads via `Windows::Gaming::Input::Gamepad::Gamepads()` and drains any
+    // queued key/back events into `out_words` for this frame (`now_ms` monotonic milliseconds).
+    void poll(std::int64_t now_ms, std::vector<streams::remote::Word> &out_words);
+
+    // Converts WinRT `GamepadButtons` into `streams::remote::pad::*` bits.
+    static std::uint16_t toPadMask(winrt::Windows::Gaming::Input::GamepadButtons buttons);
+
+private:
+    streams::remote::Pad pad_;
+    std::vector<streams::remote::Word> queued_;
+    winrt::event_token key_down_token_{};
+    winrt::event_token back_token_{};
+};
+
+} // namespace streams::xbox
+
+#endif // STREAMS_XBOX_WINDOWS_INPUT_H
