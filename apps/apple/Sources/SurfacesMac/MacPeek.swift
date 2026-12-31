@@ -47,6 +47,7 @@ final class MacPeek {
         let card: CGRect
         let about: CGPoint
         let sourceBox: CGSize
+        let open: (() -> Void)?
         var leaving = false
     }
 
@@ -65,7 +66,7 @@ final class MacPeek {
 
     /// The pointer is on a tile's picture. Its card comes once it has rested there. A page that moves
     /// under a pointer that is still brings nothing up.
-    func over(_ tile: Tile, at point: CGPoint, ranked: Bool, rtl: Bool, remove: (() -> Void)?, sourceBox: CGSize? = nil) {
+    func over(_ tile: Tile, at point: CGPoint, ranked: Bool, rtl: Bool, remove: (() -> Void)?, sourceBox: CGSize? = nil, open: (() -> Void)? = nil) {
         // The page is not told of a pointer that one of its tiles is told of.
         moved(point)
         let id = tile.title.rawValue
@@ -84,7 +85,7 @@ final class MacPeek {
             guard wide > 0, (0...window.width).contains(x + wide / 2) else { return }
             let place = MacPeekSize.place(x: x, wide: wide, foot: foot, window: window)
             cards.append(Shown(tile: tile, ranked: ranked, remove: remove, card: place.card, about: place.about,
-                               sourceBox: sourceBox ?? picture.size))
+                               sourceBox: sourceBox ?? picture.size, open: open))
         }
     }
 
@@ -153,6 +154,7 @@ struct MacPeeks: ViewModifier {
     var ranked = false
     let box: CGSize
     var remove: (() -> Void)?
+    var open: (() -> Void)?
     @Environment(\.macPeek) private var peek
     @Environment(\.layoutDirection) private var direction
     @State private var on = false
@@ -172,7 +174,7 @@ struct MacPeeks: ViewModifier {
                 switch phase {
                 case .active(let point):
                     on = true
-                    peek?.over(tile, at: point, ranked: ranked, rtl: direction == .rightToLeft, remove: remove, sourceBox: box)
+                    peek?.over(tile, at: point, ranked: ranked, rtl: direction == .rightToLeft, remove: remove, sourceBox: box, open: open)
                 case .ended:
                     on = false
                     peek?.off(tile)
@@ -187,6 +189,7 @@ struct MacPeekLayer: ViewModifier {
     let seen: Seen
     let window: CGSize
     @State private var peek = MacPeek()
+    @Environment(\.isEnabled) private var enabled
 
     func body(content: Content) -> some SwiftUI.View {
         ZStack(alignment: .topLeading) {
@@ -213,6 +216,7 @@ struct MacPeekLayer: ViewModifier {
             peek.window = now
             peek.leave()
         }
+        .onChange(of: enabled) { _, on in if !on { peek.leave() } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in peek.leave() }
         .onAppear { peek.listen() }
         .onDisappear { peek.stop() }
@@ -282,7 +286,10 @@ private struct MacPeekCard: SwiftUI.View {
         }
     }
 
-    private func open() { shell.go(macTitleAddress(tile.title)) }
+    private func open() {
+        if let open = shown.open { open() }
+        else { shell.go(macTitleAddress(tile.title)) }
+    }
 
     private func picture(_ box: CGSize) -> some SwiftUI.View {
         ZStack(alignment: .bottomLeading) {
@@ -436,6 +443,7 @@ struct MacMark<Mark: SwiftUI.View>: SwiftUI.View {
     /// In the three thumbs a disc has no ground of its own.
     var bare = false
     var tipped = true
+    var keyboard = false
     let action: () -> Void
     @ViewBuilder let mark: () -> Mark
     @State private var hovered = false
@@ -448,7 +456,7 @@ struct MacMark<Mark: SwiftUI.View>: SwiftUI.View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .focusable(false)
+        .focusable(keyboard)
         .onHover { hovered = $0 }
         .overlay(alignment: .top) {
             if tipped { MacTip(says: says, shown: hovered) }
@@ -465,8 +473,8 @@ struct MacMark<Mark: SwiftUI.View>: SwiftUI.View {
 }
 
 extension MacMark where Mark == Icon {
-    init(icon: String, says: String, size: CGFloat, chosen: Bool = false, bare: Bool = false, tipped: Bool = true, action: @escaping () -> Void) {
-        self.init(says: says, size: size, chosen: chosen, bare: bare, tipped: tipped, action: action) {
+    init(icon: String, says: String, size: CGFloat, chosen: Bool = false, bare: Bool = false, tipped: Bool = true, keyboard: Bool = false, action: @escaping () -> Void) {
+        self.init(says: says, size: size, chosen: chosen, bare: bare, tipped: tipped, keyboard: keyboard, action: action) {
             Icon(icon, 22, tint: chosen ? Back : .white)
         }
     }
@@ -507,6 +515,7 @@ struct MacThumb: SwiftUI.View {
     let title: TitleKey
     @Binding var rating: Rating?
     let size: CGFloat
+    var keyboard = false
 
     @State private var open = false
     /// Which of the two the pointer is on. The way between them counts as the three.
@@ -517,7 +526,7 @@ struct MacThumb: SwiftUI.View {
 
     var body: some SwiftUI.View {
         let (icon, says) = look(rating ?? .up)
-        MacMark(icon: icon, says: says, size: size, chosen: rating != nil, tipped: false) { show(true) }
+        MacMark(icon: icon, says: says, size: size, chosen: rating != nil, tipped: false, keyboard: keyboard) { show(true) }
             .accessibilityIdentifier("title.rating")
             .onHover { on in
                 within.disc = on
@@ -527,7 +536,7 @@ struct MacThumb: SwiftUI.View {
                 HStack(spacing: 0) {
                     ForEach([Rating.down, .up, .love], id: \.self) { target in
                         let (icon, says) = look(target)
-                        MacMark(icon: icon, says: says, size: 40, chosen: rating == target, bare: true) {
+                        MacMark(icon: icon, says: says, size: 40, chosen: rating == target, bare: true, keyboard: keyboard && open) {
                             let next: Rating? = rating == target ? nil : target
                             rating = next
                             shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: next, title: title)))))

@@ -8,8 +8,12 @@ import SwiftUI
 struct MacTitleView: SwiftUI.View {
     @Environment(\.macWindowButtons) private var windowButtons
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.displayScale) private var displayScale
     let shell: Shell
     let seen: Seen
+    var presentation: MacTitlePresentation? = nil
+
+    private var inPopup: Bool { presentation != nil }
 
     @State private var selectedSeason: Int?
     @State private var episodes: [Episode] = []
@@ -23,14 +27,29 @@ struct MacTitleView: SwiftUI.View {
 
     var body: some SwiftUI.View {
         ZStack(alignment: .top) {
-            Back.ignoresSafeArea()
             Group {
-                if let detail = seen.detail, macShows(detail.title, seen) {
-                    page(detail)
+                if let presentation {
+                    let detail = seen.detail.flatMap { macShows($0.title, seen) ? $0 : nil }
+                    MacTitlePopup(presentation: presentation, title: detail?.name ?? "",
+                                  closeWord: macFallbackWord(seen, "say.close", "Close")) {
+                        let width = presentation.width
+                        let high = width * 9 / 16
+                        if let detail {
+                            contents(detail, size: CGSize(width: width, height: high), column: width - 2 * MacTitlePresentation.inset)
+                                .task(id: detail.title) { await prepare(detail) }
+                        } else {
+                            waiting.frame(width: width, height: high)
+                        }
+                    }
                 } else {
-                    waiting
+                    Back.ignoresSafeArea()
+                    if let detail = seen.detail, macShows(detail.title, seen) {
+                        page(detail)
+                    } else {
+                        waiting
+                    }
+                    chrome
                 }
-                chrome
             }
             .disabled(reporting != nil)
             .accessibilityHidden(reporting != nil)
@@ -116,47 +135,7 @@ struct MacTitleView: SwiftUI.View {
             let high = min(size.width * 9 / 16, max(360, size.height * 0.74))
 
             ScrollView {
-                VStack(spacing: 0) {
-                    ZStack(alignment: .bottom) {
-                        picture(detail, CGSize(width: size.width, height: high))
-
-                        VStack(alignment: .leading, spacing: 24) {
-                            TitleWordmark(
-                                shell.pictures,
-                                logoURL: logo(detail.images),
-                                title: detail.name,
-                                box: CGSize(width: 420, height: 132),
-                                fontSize: 56,
-                                line: 66,
-                                stand: .bottomLeading
-                            )
-                            .frame(maxWidth: 820, alignment: .leading)
-                            .accessibilityAddTraits(.isHeader)
-                            actions(detail)
-                        }
-                        .frame(width: column, alignment: .leading)
-                        .padding(.bottom, 22)
-
-                        if MacTroubleKind.offered(seen) {
-                            flag(detail).frame(width: column, alignment: .trailing).padding(.bottom, 24)
-                        }
-                    }
-                    .frame(height: high)
-
-                    VStack(alignment: .leading, spacing: 44) {
-                        facts(detail, width: column)
-                        if !detail.seasons.isEmpty {
-                            episodesSection(detail)
-                        }
-                        if !detail.moreLikeThis.isEmpty {
-                            moreLikeSection(detail.moreLikeThis, width: column, page: size.width)
-                        }
-                    }
-                    .frame(width: column, alignment: .leading)
-                    .padding(.top, 6)
-                    .padding(.bottom, 56)
-                }
-                .frame(width: size.width)
+                contents(detail, size: CGSize(width: size.width, height: high), column: column)
             }
             .scrollContentBackground(.hidden)
             // A scroll bar with a gutter would take its width from the picture.
@@ -164,16 +143,60 @@ struct MacTitleView: SwiftUI.View {
             // Another title opened from this one starts at its own top.
             .modifier(MacArrival())
             .id(detail.title.rawValue)
-            .task(id: detail.title.rawValue) {
-                inList = detail.inList
-                reminded = detail.reminderSet
-                rating = detail.hasRating ? detail.rating : nil
-                episodes = []
-                if macIsSeries(detail.title), let first = firstSeason(detail) {
-                    selectedSeason = first
-                    await loadSeason(detail, first)
+            .task(id: detail.title) { await prepare(detail) }
+        }
+    }
+
+    private func contents(_ detail: TitleDetail, size: CGSize, column: CGFloat) -> some SwiftUI.View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                picture(detail, size)
+
+                VStack(alignment: .leading, spacing: inPopup ? 20 : 24) {
+                    TitleWordmark(
+                        shell.pictures,
+                        logoURL: logo(detail.images),
+                        title: detail.name,
+                        box: inPopup ? CGSize(width: 380, height: 120) : CGSize(width: 420, height: 132),
+                        fontSize: inPopup ? 44 : 56,
+                        line: inPopup ? 52 : 66,
+                        stand: .bottomLeading
+                    )
+                    .frame(maxWidth: inPopup ? 620 : 820, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    actions(detail)
+                }
+                .frame(width: column, alignment: .leading)
+                .padding(.bottom, inPopup ? 28 : 22)
+
+                if MacTroubleKind.offered(seen) {
+                    flag(detail).frame(width: column, alignment: .trailing).padding(.bottom, inPopup ? 30 : 24)
                 }
             }
+            .frame(height: size.height)
+
+            VStack(alignment: .leading, spacing: inPopup ? 36 : 44) {
+                facts(detail, width: column)
+                if !detail.seasons.isEmpty { episodesSection(detail) }
+                if !detail.moreLikeThis.isEmpty {
+                    moreLikeSection(detail.moreLikeThis, width: column, page: size.width)
+                }
+            }
+            .frame(width: column, alignment: .leading)
+            .padding(.top, inPopup ? 12 : 6)
+            .padding(.bottom, inPopup ? 48 : 56)
+        }
+        .frame(width: size.width)
+    }
+
+    private func prepare(_ detail: TitleDetail) async {
+        inList = detail.inList
+        reminded = detail.reminderSet
+        rating = detail.hasRating ? detail.rating : nil
+        episodes = []
+        if macIsSeries(detail.title), let first = firstSeason(detail) {
+            selectedSeason = first
+            await loadSeason(detail, first)
         }
     }
 
@@ -181,13 +204,19 @@ struct MacTitleView: SwiftUI.View {
     /// words are on and the page's own colour before its last row of pixels.
     private func picture(_ detail: TitleDetail, _ size: CGSize) -> some SwiftUI.View {
         let (from, to): (UnitPoint, UnitPoint) = seen.rtl ? (.trailing, .leading) : (.leading, .trailing)
-        return ZStack {
-            if let url = wide(detail.images) {
-                Art(shell.pictures, url, box: size, fit: url == macPosterOnly(detail.images), hold: 0)
+        return ZStack(alignment: .bottom) {
+            if let url = wide(detail.images, pixels: inPopup ? pictureWidth(size.width, displayScale) : .max) {
+                Art(shell.pictures, url, box: size, fit: macPosterOnly(detail.images) != nil, hold: 0)
+                    .frame(width: size.width, height: size.height)
             }
-            LinearGradient(stops: macEased(Back, from: 0.80, to: 0.72), startPoint: from, endPoint: to)
-            LinearGradient(stops: macEased(Back, from: 1, to: 0.66), startPoint: .bottom, endPoint: .top)
-                .padding(.bottom, -1)
+            if inPopup {
+                LinearGradient(stops: macEased(Plate, from: 1), startPoint: .bottom, endPoint: .top)
+                    .frame(height: size.height * 0.56 + 1)
+            } else {
+                LinearGradient(stops: macEased(Back, from: 0.80, to: 0.72), startPoint: from, endPoint: to)
+                LinearGradient(stops: macEased(Back, from: 1, to: 0.66), startPoint: .bottom, endPoint: .top)
+                    .padding(.bottom, -1)
+            }
         }
         .frame(width: size.width, height: size.height)
         .accessibilityHidden(true)
@@ -217,7 +246,8 @@ struct MacTitleView: SwiftUI.View {
     }
 
     private func actions(_ detail: TitleDetail) -> some SwiftUI.View {
-        HStack(spacing: 8) {
+        let disc: CGFloat = inPopup ? 40 : 44
+        return HStack(spacing: 8) {
             if !detail.hasAvailableFrom {
                 main("title.play", icon: "icon_play", macFallbackWord(seen, detail.hasResume && detail.resume.positionS > 0 ? "title.resume" : "common.play", "Play")) { play(detail) }
             } else {
@@ -234,12 +264,12 @@ struct MacTitleView: SwiftUI.View {
                 }
             }
 
-            MacMark(icon: inList ? "icon_check" : "icon_plus", says: macFallbackWord(seen, inList ? "list.added" : "list.add", "My List"), size: 44) {
+            MacMark(icon: inList ? "icon_check" : "icon_plus", says: macFallbackWord(seen, inList ? "list.added" : "list.add", "My List"), size: disc, keyboard: inPopup) {
                 inList.toggle()
                 shell.act(.command(ActionCommand(command: .list(CommandList(inList: inList, title: detail.title)))))
             }
             .accessibilityIdentifier("title.list")
-            MacThumb(shell: shell, seen: seen, title: detail.title, rating: $rating, size: 44)
+            MacThumb(shell: shell, seen: seen, title: detail.title, rating: $rating, size: disc, keyboard: inPopup)
         }
         // What comes up over a disc is over the lettering too.
         .zIndex(1)
@@ -248,7 +278,7 @@ struct MacTitleView: SwiftUI.View {
     /// Across from the row: something is wrong with this title.
     private func flag(_ detail: TitleDetail) -> some SwiftUI.View {
         Button { reporting = detail.title } label: {
-            MacDrawn(drawing: .flag, size: 22).modifier(MacDisc(on: false, hovered: hovered == "report"))
+            MacDrawn(drawing: .flag, size: 22).modifier(MacDisc(on: false, hovered: hovered == "report", size: inPopup ? 40 : 44))
         }
         .buttonStyle(.plain)
         .onHover { hover("report", $0) }
@@ -259,14 +289,15 @@ struct MacTitleView: SwiftUI.View {
 
     /// The hero's own button.
     private func main(_ id: String, icon: String?, _ word: String, on: Bool = false, action: @escaping () -> Void) -> some SwiftUI.View {
-        Button(action: action) {
+        let font: CGFloat = inPopup ? 16 : 17
+        return Button(action: action) {
             HStack(spacing: 8) {
-                if let icon { Icon(icon, 24, tint: Back) }
-                Text(word).brand(17, 600).foregroundStyle(Back).fixedSize().frame(width: BrandFont.wide(word, 17, 600), alignment: .leading)
+                if let icon { Icon(icon, inPopup ? 20 : 24, tint: Back) }
+                Text(word).brand(font, 600).foregroundStyle(Back).fixedSize().frame(width: BrandFont.wide(word, font, 600), alignment: .leading)
             }
-            .padding(.leading, icon == nil ? 28 : 24)
+            .padding(.leading, inPopup || icon == nil ? 28 : 24)
             .padding(.trailing, 28)
-            .frame(height: 48)
+            .frame(height: inPopup ? 44 : 48)
             .background(Color(white: hovered == id ? 0.84 : 1), in: MacRounded(Corner.button))
         }
         .buttonStyle(.plain)
@@ -278,19 +309,19 @@ struct MacTitleView: SwiftUI.View {
 
     /// What it is on the leading side, what kind of thing it is on the trailing one.
     private func facts(_ detail: TitleDetail, width: CGFloat) -> some SwiftUI.View {
-        let gap: CGFloat = 40
+        let gap: CGFloat = inPopup ? 32 : 40
         let castLine = macCreditLine(macFallbackWord(seen, "title.starring", "Starring: {names}"), names: detail.cast)
         let makerKey = macMakersKey(for: detail.title)
         let makerFallback = macIsSeries(detail.title) ? "Created by: {names}" : "Directed by: {names}"
         let makerLine = macCreditLine(macFallbackWord(seen, makerKey, makerFallback), names: detail.madeBy)
         let hasMeta = !detail.genres.isEmpty || castLine != nil || makerLine != nil
-        let main = hasMeta ? (width - gap) * 0.64 : width
+        let main = hasMeta ? (width - gap) * (inPopup ? 0.62 : 0.64) : width
         return HStack(alignment: .top, spacing: gap) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
                     Text(factWords(detail).joined(separator: " · ")).brand(16, 500).foregroundStyle(.white.opacity(0.78))
                     if detail.hasAge, !detail.age.label.isEmpty {
-                        AgeTicket(detail.age, size: MacBrowseLayout.heroTicketSize(for: BrandFont.scale))
+                        AgeTicket(detail.age, size: inPopup ? 14 : MacBrowseLayout.heroTicketSize(for: BrandFont.scale))
                     }
                 }
                 .frame(height: 26)
@@ -417,8 +448,10 @@ struct MacTitleView: SwiftUI.View {
 
     private func episodeRow(_ episode: Episode, of detail: TitleDetail, season: Int) -> some SwiftUI.View {
         let id = "episode-\(episode.number)"
-        let box = CGSize(width: 176, height: 99)
-        let hasStill = wide(episode.images) != nil
+        let box = inPopup ? CGSize(width: 136, height: 76.5) : CGSize(width: 176, height: 99)
+        let stills = inPopup ? episode.images.filter { $0.role == .still } : []
+        let pictures = stills.isEmpty ? episode.images : stills
+        let hasStill = wide(pictures) != nil
 
         return Button {
             shell.go("\(macWatchAddress(detail.title))/\(season)/\(episode.number)")
@@ -428,20 +461,20 @@ struct MacTitleView: SwiftUI.View {
                     .brand(22, 500)
                     .foregroundStyle(Muted)
                     .monospacedDigit()
-                    .frame(width: 58)
+                    .frame(width: inPopup ? 48 : 58)
 
                 if hasStill {
                     ZStack(alignment: .bottom) {
                         Raised
-                        Art(shell.pictures, images: episode.images, box: box)
+                        Art(shell.pictures, images: pictures, box: box, fit: inPopup && macPosterOnly(pictures) != nil)
                         if episode.hasPercent, episode.percent > 0 { progress(CGFloat(episode.percent) / 100) }
                     }
                     .frame(width: box.width, height: box.height)
-                    .clipShape(MacRounded(Corner.field))
-                    .padding(.trailing, 20)
+                    .clipShape(MacRounded(inPopup ? Corner.card : Corner.field))
+                    .padding(.trailing, inPopup ? 16 : 20)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: inPopup ? 4 : 6) {
                     HStack(spacing: 20) {
                         Text(episode.name).brand(16, 600).foregroundStyle(.white).lineLimit(1)
                         Spacer(minLength: 0)
@@ -455,13 +488,13 @@ struct MacTitleView: SwiftUI.View {
                             .line(14, 400, high: 20)
                             .foregroundStyle(Muted)
                             .lineLimit(2)
-                            .frame(maxWidth: 640, alignment: .leading)
+                            .frame(maxWidth: inPopup ? 560 : 640, alignment: .leading)
                     }
                 }
             }
             .frame(minHeight: box.height)
-            .padding(.vertical, 18)
-            .padding(.trailing, 18)
+            .padding(.vertical, inPopup ? 16 : 18)
+            .padding(.trailing, inPopup ? 16 : 18)
             .background(Color.white.opacity(hovered == id ? 0.1 : 0))
             .contentShape(Rectangle())
         }
@@ -481,7 +514,7 @@ struct MacTitleView: SwiftUI.View {
     }
 
     private func moreLikeSection(_ more: [Tile], width: CGFloat, page: CGFloat) -> some SwiftUI.View {
-        let (across, gap): (CGFloat, CGFloat) = (4, 16)
+        let (across, gap): (CGFloat, CGFloat) = (inPopup ? 3 : 4, 16)
         let wide = (width - gap * (across - 1)) / across
         let box = CGSize(width: wide, height: wide * 9 / 16)
         let rows = stride(from: 0, to: more.count, by: Int(across)).map { Array(more[$0..<min($0 + Int(across), more.count)]) }
@@ -492,7 +525,10 @@ struct MacTitleView: SwiftUI.View {
                     HStack(spacing: gap) {
                         ForEach(row, id: \.title.rawValue) { tile in
                             let id = tile.title.rawValue
-                            Button { shell.go(macTitleAddress(tile.title)) } label: {
+                            Button {
+                                if let presentation { presentation.related(tile.title) }
+                                else { shell.go(macTitleAddress(tile.title)) }
+                            } label: {
                                 MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: page)
                                     .overlay { MacRounded(Corner.card + 4).strokeBorder(Color.white.opacity(hovered == id ? 1 : 0), lineWidth: 2).padding(-4) }
                                     .scaleEffect(hovered == id && !still ? 1.03 : 1)

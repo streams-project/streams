@@ -13,6 +13,9 @@ struct MacNotificationsView: SwiftUI.View {
     @State private var loading = false
     @State private var failed = false
     @State private var failedStatus: Int?
+    @State private var focusPage = UUID()
+    @FocusState private var focusedNotice: String?
+    @Environment(\.macTitleFocus) private var titleFocus
 
     init(shell: Shell, seen: Seen, seedItems: [NoticeItem]? = nil) {
         self.shell = shell
@@ -76,6 +79,9 @@ struct MacNotificationsView: SwiftUI.View {
         }
         .scrollIndicators(.never)
         .scrollContentBackground(.hidden)
+        .onChange(of: titleFocus?.returning) { _, target in
+            if let target, target.page == focusPage { focusedNotice = target.control }
+        }
         .task(id: seen.active) {
             guard !seeded else { return }
             items = []
@@ -111,6 +117,7 @@ struct MacNotificationsView: SwiftUI.View {
     private func noticeRow(_ item: NoticeItem) -> some SwiftUI.View {
         Button {
             markRead(item)
+            titleFocus?.opened(item.tile.title, on: focusPage, control: item.id)
             shell.go(macTitleAddress(item.tile.title))
         } label: {
             HStack(spacing: 0) {
@@ -149,6 +156,7 @@ struct MacNotificationsView: SwiftUI.View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focused($focusedNotice, equals: item.id)
         .saysItsWords()
         .accessibilityValue(item.unread ? macFallbackWord(seen, "say.unread", "Unread") : "")
     }
