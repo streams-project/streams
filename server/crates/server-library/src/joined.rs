@@ -19,6 +19,9 @@ use crate::store::{LibraryError, LibraryStore, Row};
 /// Most reports in one transaction.
 const MOST: usize = 128;
 
+/// Most reports allowed to wait behind the transaction in progress.
+const WAITING_MAX: usize = 4096;
+
 /// What reports are saved to.
 #[async_trait]
 pub(crate) trait Saves: Send + Sync + 'static {
@@ -76,13 +79,20 @@ impl<S: Saves> Joined<S> {
     /// waiting for the answer, which a retry with the same op id then gets.
     pub async fn report(self: &Arc<Self>, ask: PositionAsk) -> Row<Outcome> {
         let (tell, told) = oneshot::channel();
-        let starts = self.with(|line| {
-            line.waiting.push_back((ask, tell));
-            !std::mem::replace(&mut line.busy, true)
+        let (accepted, starts) = self.with(|line| {
+            let full = line.waiting.len() >= WAITING_MAX;
+            if !full {
+                line.waiting.push_back((ask, tell));
+            }
+            let starts = !line.waiting.is_empty() && !std::mem::replace(&mut line.busy, true);
+            (!full, starts)
         });
         if starts {
             let joined = self.clone();
             tokio::spawn(async move { joined.save_all().await });
+        }
+        if !accepted {
+            return Err(LibraryError::Unavailable);
         }
         told.await.unwrap_or(Err(LibraryError::Unavailable))
     }
@@ -269,5 +279,33 @@ mod tests {
         }
         let groups = disk.groups.lock().unwrap().clone();
         assert!(groups.iter().flatten().any(|saved| *saved == profile(2)));
+    }
+
+    #[tokio::test]
+    async fn a_stalled_line_refuses_new_reports_once_full_and_recovers_after_draining() {
+        let (disk, joined) = disk();
+        let first = send(&joined, &[0]).await;
+        let mut queued = Vec::with_capacity(WAITING_MAX);
+        for n in 100..(100 + WAITING_MAX as u128) {
+            let (joined, ask) = (joined.clone(), ask(n));
+            queued.push(tokio::spawn(async move { joined.report(ask).await }));
+        }
+        while joined.with(|line| line.waiting.len()) < WAITING_MAX {
+            tokio::task::yield_now().await;
+        }
+
+        let overflow = tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            joined.report(ask(99_999)),
+        )
+        .await;
+        assert_eq!(overflow, Ok(Err(LibraryError::Unavailable)));
+        assert_eq!(joined.with(|line| line.waiting.len()), WAITING_MAX);
+
+        disk.leave.add_permits(WAITING_MAX);
+        for one in first.into_iter().chain(queued) {
+            assert_eq!(one.await.unwrap(), Ok(Outcome::Applied));
+        }
+        assert_eq!(joined.report(ask(100_000)).await, Ok(Outcome::Applied));
     }
 }
