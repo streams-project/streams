@@ -46,6 +46,12 @@ private struct Picture: SwiftUI.View {
 }
 #endif
 
+/// True while a film is actively playing and no panel or prompt is asking for the viewer's room back.
+func shouldDimSurroundings(_ play: PlayView?, panel: Bool) -> Bool {
+    guard !panel, let play else { return false }
+    return play.state == .playing && !play.stillAsking
+}
+
 /// The film filling the window, with a single slim glass ornament bar below it, Close at top-left,
 /// and Volume at top-right. Controls auto-hide during playback.
 struct Watch: SwiftUI.View {
@@ -133,6 +139,7 @@ struct Watch: SwiftUI.View {
         }
         #if os(visionOS)
         .persistentSystemOverlays(shown ? .automatic : .hidden)
+        .preferredSurroundingsEffect(shouldDimSurroundings(play, panel: panel) ? dimmedSurroundings : nil)
         #endif
         #if !os(macOS)
         .fullScreenCover(isPresented: $cinema) {
@@ -277,6 +284,13 @@ struct Watch: SwiftUI.View {
         let level = muted ? 0 : volume
         shell.player.command(DriverCommand.with { $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(level) } })
     }
+
+    #if os(visionOS)
+    private var dimmedSurroundings: SurroundingsEffect {
+        if #available(visionOS 2.0, *) { return .dark }
+        return .systemDark
+    }
+    #endif
 
     private func wake() { awake += 1 }
 

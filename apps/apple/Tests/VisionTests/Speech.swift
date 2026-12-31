@@ -318,5 +318,19 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(seekAim(from: 55_000, by: 10_000, length: 60_000), 60_000)
         XCTAssertEqual(seekAim(from: 20_000, by: 10_000, length: 60_000), 30_000)
     }
+
+    /// The room dims only while a film is actively playing without an open panel or prompt.
+    func testSurroundingsDimOnlyWhilePlaying() {
+        let playing = PlayView.with { $0.state = .playing }
+        let paused = PlayView.with { $0.state = .paused }
+        let failed = PlayView.with { $0.state = .failed }
+        let still = PlayView.with { $0.state = .playing; $0.stillAsking = true }
+        XCTAssertTrue(shouldDimSurroundings(playing, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(playing, panel: true))
+        XCTAssertFalse(shouldDimSurroundings(paused, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(failed, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(still, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(nil, panel: false))
+    }
 }
 #endif
