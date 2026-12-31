@@ -339,9 +339,16 @@ private final class SearchTellingShell: Shell {
     let seen: Seen
     let answers: [String: Data]
     let shown = ToldPictures()
-    private(set) var asked: [String] = []
-    private(set) var went: [String] = []
-    private(set) var backs = 0
+    // `Shell.read` and `Shell.askStatus` are nonisolated async methods, so concurrent search and
+    // suggest tasks call `ask` from cooperative worker threads while tests read `asked` on MainActor.
+    private let lock = NSLock()
+    private var askedPaths: [String] = []
+    private var wentPaths: [String] = []
+    private var backCount = 0
+
+    var asked: [String] { lock.withLock { askedPaths } }
+    var went: [String] { lock.withLock { wentPaths } }
+    var backs: Int { lock.withLock { backCount } }
 
     init(seen: Seen, answers: [String: Data]) {
         self.seen = seen
@@ -352,12 +359,12 @@ private final class SearchTellingShell: Shell {
     var player: Player { fatalError("no screen under test plays") }
     var reel: Reel { fatalError("no screen under test reels") }
     func retry() {}
-    func go(_ address: String) { went.append(address) }
-    func swap(_ address: String) { went.append(address) }
-    func back() { backs += 1 }
+    func go(_ address: String) { lock.withLock { wentPaths.append(address) } }
+    func swap(_ address: String) { lock.withLock { wentPaths.append(address) } }
+    func back() { lock.withLock { backCount += 1 } }
     func act(_ action: Action) {}
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
-        asked.append(path)
+        lock.withLock { askedPaths.append(path) }
         if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
