@@ -105,7 +105,8 @@ struct HeroCard: View {
         let logoUrl = logo(lead.images + (currentDetail?.images ?? []))
         ZStack(alignment: .bottomLeading) {
             Plate
-            Art(shell.pictures, wide(lead.images), box: CGSize(width: heroWide, height: heroHigh))
+            // The card is wider than the still: what is lost is lost from the foot, never a head.
+            Art(shell.pictures, wide(lead.images), box: CGSize(width: heroWide, height: heroHigh), hold: 0)
             side
             foot
             VStack(alignment: .leading, spacing: 0) {
