@@ -376,7 +376,7 @@ impl DataSet {
     pub(crate) fn keys_scanned(&self, query: &[f32], k: usize) -> Option<Vec<(u32, f32)>> {
         let rows = self.scanned(query, &[k])?.into_iter();
         Some(
-            rows.map(|row| row as usize)
+            rows.map(|(row, _)| row as usize)
                 .map(|row| (self.vectors.ids[row], self.vectors.likeness(query, row)))
                 .collect(),
         )
@@ -384,7 +384,7 @@ impl DataSet {
 
     /// The rows nearest to `query` by a scan, when that is no more work than the index, or while
     /// there is no index. `depths` is as in [`crate::vectors::VectorStore::scan`].
-    pub(crate) fn scanned(&self, query: &[f32], depths: &[usize]) -> Option<Vec<u32>> {
+    pub(crate) fn scanned(&self, query: &[f32], depths: &[usize]) -> Option<Vec<(u32, f32)>> {
         let deepest = *depths.last()?;
         if self.vectors.scan_is_quicker(deepest) || self.index.load().is_none() {
             return self.vectors.scan(query, depths);

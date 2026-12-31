@@ -18,7 +18,9 @@ pub use model::{
     Continue, EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, Limits,
     NotificationReadState, Reached, TitleReminder, TitleState, age_to_time,
 };
-pub use positions::{PositionAsk, PositionFacts, PositionWrites, SavedPoint, SessionFact};
+pub use positions::{
+    PositionAsk, PositionFacts, PositionWrites, Reported, SavedPoint, SessionFact,
+};
 pub use postgres::PgLibrary;
 pub use reads::SettingsView;
 pub use store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};

@@ -102,6 +102,24 @@ impl PositionWrites {
     }
 }
 
+/// What became of a report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reported {
+    pub outcome: Outcome,
+    /// The saved point as a read gives it now. Only when this report moved it, and that is all that
+    /// changed in the history: a title that was hidden brings its other episodes back with it.
+    pub point: Option<EpisodeProgress>,
+}
+
+impl From<Outcome> for Reported {
+    fn from(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            point: None,
+        }
+    }
+}
+
 /// Where an accepted report puts the saved point.
 struct Accepted {
     restart_epoch: u64,

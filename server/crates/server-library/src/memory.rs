@@ -15,7 +15,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
-use crate::positions::PositionAsk;
+use crate::positions::{PositionAsk, Reported};
 use crate::reads::SettingsView;
 use crate::store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -438,7 +438,7 @@ impl LibraryStore for Arc<MemoryLibrary> {
         }))
     }
 
-    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Reported>> {
         let mut profiles: Vec<ProfileId> = asks.iter().map(|ask| ask.profile).collect();
         profiles.sort_unstable_by_key(|profile| profile.0);
         profiles.dedup();
@@ -452,11 +452,17 @@ impl LibraryStore for Arc<MemoryLibrary> {
                 .get_mut(&ask.profile)
                 .ok_or(LibraryError::Unavailable)?;
             outcomes.push(match tx.seen_op(&ask.op_id).await? {
-                Some(old) => old,
+                Some(old) => old.into(),
                 None => {
+                    let hidden = tx.hidden(ask.title).await?.is_some();
                     let outcome = position(tx.as_mut(), ask).await?;
                     tx.record_op(&ask.op_id, outcome, now_ms).await?;
-                    outcome
+                    let point = if outcome == Outcome::Applied && !hidden {
+                        tx.progress(ask.title, ask.episode.clone()).await?
+                    } else {
+                        None
+                    };
+                    Reported { outcome, point }
                 }
             });
         }
@@ -539,7 +545,10 @@ mod tests {
         })
         .await;
         assert!(done.is_ok(), "opposite-order report batches deadlocked");
-        let (r1, r2) = done.unwrap();
+        let outcomes = |reported: Vec<Reported>| -> Vec<Outcome> {
+            reported.into_iter().map(|one| one.outcome).collect()
+        };
+        let (r1, r2) = done.map(|(r1, r2)| (outcomes(r1), outcomes(r2))).unwrap();
         assert_eq!(r1, [Outcome::Applied, Outcome::Applied]);
         assert_eq!(r2, [Outcome::Applied, Outcome::Applied]);
     }

@@ -2,8 +2,11 @@
 //! reminders are read again only after something wrote to that part of them, so most requests of a
 //! signed-in viewer ask the database nothing.
 //!
-//! What was read is never served after a write this server made or heard of: see [`Epochs`].
+//! What was read is never served after a write this server made or heard of: see [`Epochs`]. Only a
+//! position report, which is nearly every write there is, does not make the history be read again:
+//! see [`History::after`].
 
+use std::iter::repeat;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +21,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
-use crate::positions::PositionAsk;
+use crate::positions::{PositionAsk, Reported};
 use crate::reads::SettingsView;
 use crate::store::{LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -70,6 +73,49 @@ impl<T: Clone> List<T> {
     }
 }
 
+/// What was watched, as a whole read of the store gave it or as reports have moved it since.
+#[derive(Debug)]
+struct History {
+    list: List<EpisodeProgress>,
+    /// The change number of the last write it is known to hold. Every write to a history takes the
+    /// next one.
+    seq: u64,
+    /// When the store was read, in ticks. A report does not make it younger.
+    read_ms: u64,
+}
+
+impl History {
+    /// This history after a report moved one point of it, or none when anything else was or may
+    /// have been written in between, on whatever server.
+    fn after(&self, point: &EpisodeProgress) -> Option<Self> {
+        let age = |row: &EpisodeProgress| (row.changed_ms, row.seq);
+        if point.seq != self.seq + 1 || self.list.rows.iter().any(|row| row.seq > point.seq) {
+            return None;
+        }
+        let mut rows = Vec::with_capacity(self.list.rows.len() + 1);
+        let other =
+            |row: &&EpisodeProgress| row.title != point.title || row.episode != point.episode;
+        rows.extend(self.list.rows.iter().filter(other).cloned());
+        let at = rows.partition_point(|row| age(row) > age(point));
+        rows.insert(at, point.clone());
+        // Past the kept rows the store may hold more, and a point never moves down.
+        let whole = self.list.whole && rows.len() < KEPT_ROWS;
+        rows.truncate(KEPT_ROWS);
+        Some(Self {
+            list: List {
+                rows: rows.into(),
+                whole,
+            },
+            seq: point.seq,
+            read_ms: self.read_ms,
+        })
+    }
+
+    fn is_old(&self, now_ms: u64) -> bool {
+        u128::from(now_ms.saturating_sub(self.read_ms)) >= KEPT_AT_MOST.as_millis()
+    }
+}
+
 /// Values of one part, each beside the epoch it was read under.
 type Kept<T> = Cache<ProfileId, (u64, Arc<T>)>;
 
@@ -95,7 +141,7 @@ pub struct KeptLibrary {
     epochs: Arc<Epochs>,
     list: Kept<List<TitleKey>>,
     rated: Kept<List<(TitleKey, Rating)>>,
-    recent: Kept<List<EpisodeProgress>>,
+    recent: Kept<History>,
     reminders: Kept<List<TitleKey>>,
     taste: Kept<Taste>,
     settings: Kept<SettingsView>,
@@ -119,7 +165,7 @@ impl KeptLibrary {
             epochs: Arc::new(Epochs::new(server_accounts::ticks)),
             list: kept(share(2), weigh_rows),
             rated: kept(share(2), weigh_rows),
-            recent: kept(share(7), weigh_rows),
+            recent: kept(share(7), |history| weigh_rows(&history.list)),
             reminders: kept(share(1), weigh_rows),
             taste: kept(share(2), |taste| taste.weights.len() * 64),
             settings: kept(share(1), |_| size_of::<SettingsView>() + 128),
@@ -142,6 +188,46 @@ impl KeptLibrary {
     /// question goes to the store.
     pub fn listen(&self, heard: bool) {
         self.epochs.listen(heard);
+    }
+
+    async fn history(&self, profile: ProfileId) -> Row<Arc<History>> {
+        let load = async {
+            let read_ms = server_accounts::ticks();
+            // The number before the rows: a write between the two makes this look older than it
+            // is, and then a report after it reads everything again.
+            let seq = self.latest(profile).await?;
+            let rows = self.store.recent(profile, KEPT_ROWS).await?;
+            Ok(History {
+                list: List::of(rows),
+                seq,
+                read_ms,
+            })
+        };
+        let kept = self.recent.get(&profile);
+        if kept.is_some_and(|(_, history)| history.is_old(server_accounts::ticks())) {
+            self.recent.invalidate(&profile);
+        }
+        self.read(&self.recent, (profile, Part::History), load)
+            .await
+    }
+
+    /// A report is on the disk and moved this point.
+    fn moved(&self, writing: Writing, point: &EpisodeProgress) {
+        let profile = writing.profile;
+        let (history, any) = writing.ended_in();
+        // Kept under the epoch just before this write, so not under one that another write ended.
+        if let Some((under, kept)) = self.recent.get(&profile)
+            && under.wrapping_add(1) == history
+            && let Some(kept) = kept.after(point)
+        {
+            self.recent.insert(profile, (history, Arc::new(kept)));
+        }
+        if let Some((under, latest)) = self.latest.get(&profile)
+            && under.wrapping_add(1) == any
+            && *latest + 1 == point.seq
+        {
+            self.latest.insert(profile, (any, Arc::new(point.seq)));
+        }
     }
 
     async fn read<T: Send + Sync + 'static>(
@@ -203,16 +289,12 @@ impl LibraryRead for KeptLibrary {
         if limit > KEPT_ROWS {
             return self.store.recent(profile, limit).await;
         }
-        let load = async { self.store.recent(profile, KEPT_ROWS).await.map(List::of) };
-        let list = self.read(&self.recent, (profile, Part::History), load);
-        Ok(list.await?.first(limit))
+        Ok(self.history(profile).await?.list.first(limit))
     }
 
     async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
-        let load = async { self.store.recent(profile, KEPT_ROWS).await.map(List::of) };
-        let list = self
-            .read(&self.recent, (profile, Part::History), load)
-            .await?;
+        let history = self.history(profile).await?;
+        let list = &history.list;
         let found = list.rows.iter().find(|row| row.title == title).cloned();
         if found.is_some() || list.whole {
             return Ok(found);
@@ -256,11 +338,9 @@ impl LibraryRead for KeptLibrary {
         if limit > KEPT_ROWS {
             return self.store.seen(profile, limit).await;
         }
-        let load = async { self.store.recent(profile, KEPT_ROWS).await.map(List::of) };
-        let list = self
-            .read(&self.recent, (profile, Part::History), load)
-            .await?;
-        Ok(list.rows.iter().take(limit).map(|row| row.title).collect())
+        let history = self.history(profile).await?;
+        let rows = history.list.rows.iter();
+        Ok(rows.take(limit).map(|row| row.title).collect())
     }
 
     async fn settings(&self, profile: ProfileId) -> Row<SettingsView> {
@@ -339,13 +419,19 @@ impl LibraryStore for KeptLibrary {
         }))
     }
 
-    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Reported>> {
         let writing: Vec<Writing> = asks
             .iter()
             .map(|ask| self.writing(ask.profile, &[Part::History]))
             .collect();
         let done = self.store.report(asks, now_ms).await;
-        writing.into_iter().for_each(Writing::ended);
+        let reported = done.iter().flatten().map(|one| one.point.as_ref());
+        for (writing, point) in writing.into_iter().zip(reported.chain(repeat(None))) {
+            match point {
+                Some(point) => self.moved(writing, point),
+                None => writing.ended(),
+            }
+        }
         done
     }
 
@@ -363,6 +449,7 @@ impl KeptLibrary {
             epochs: self.epochs.clone(),
             profile,
             parts: [false; PARTS.len()],
+            any: false,
             ended: false,
         };
         for part in parts {
@@ -377,14 +464,25 @@ struct Writing {
     epochs: Arc<Epochs>,
     profile: ProfileId,
     parts: [bool; PARTS.len()],
+    /// It wrote something, if only the next change number.
+    any: bool,
     ended: bool,
 }
 
 impl Writing {
     fn touch(&mut self, part: Part) {
+        self.any = true;
         for (at, one) in PARTS.iter().enumerate() {
             self.parts[at] |= *one == part;
         }
+    }
+
+    /// A report ended. Answers with the epochs of the history and of the whole library that it
+    /// made.
+    fn ended_in(mut self) -> (u64, u64) {
+        (self.parts, self.any) = ([false; PARTS.len()], false);
+        let wrote = |part| self.epochs.wrote(&(self.profile, part));
+        (wrote(Part::History), wrote(Part::Any))
     }
 
     /// The store answered, for good or ill.
@@ -397,12 +495,11 @@ impl Drop for Writing {
     /// A write that is dropped before it ended may still land, as when a request passes its
     /// deadline while the store commits. Its parts are then not kept for a while.
     fn drop(&mut self) {
-        let touched = PARTS.iter().zip(self.parts).filter(|(_, touched)| *touched);
-        let parts: Vec<Part> = touched.map(|(part, _)| *part).collect();
-        if parts.is_empty() {
-            return;
-        }
-        for part in parts.into_iter().chain([Part::Any]) {
+        let parts = PARTS.into_iter().zip(self.parts);
+        for (part, _) in parts
+            .chain([(Part::Any, self.any)])
+            .filter(|(_, touched)| *touched)
+        {
             if self.ended {
                 self.epochs.wrote(&(self.profile, part));
             } else {
@@ -425,6 +522,7 @@ impl LibraryTx for KeptTx {
     }
 
     async fn next_seq(&mut self) -> Row<u64> {
+        self.writing.any = true;
         self.tx.next_seq().await
     }
 
@@ -543,5 +641,93 @@ impl LibraryTx for KeptTx {
         let done = tx.commit().await;
         writing.ended();
         done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use contract::TitleKind;
+
+    use super::*;
+
+    fn point(film: u32, changed_ms: u64, seq: u64) -> EpisodeProgress {
+        EpisodeProgress {
+            title: TitleKey::new(TitleKind::Movie, film).unwrap(),
+            episode: None,
+            position_s: 60,
+            duration_s: 600,
+            completed: false,
+            version: 1,
+            changed_ms,
+            seq,
+            active_session_id: None,
+            restart_epoch: 0,
+        }
+    }
+
+    /// Films 1 to `films`, the last one watched last.
+    fn history(films: u32) -> History {
+        let rows = (1..=films).rev();
+        let rows = rows.map(|film| point(film, u64::from(film) * 10, u64::from(film)));
+        History {
+            list: List::of(rows.take(KEPT_ROWS).collect()),
+            seq: u64::from(films),
+            read_ms: 1000,
+        }
+    }
+
+    fn films(history: &History) -> Vec<u32> {
+        history.list.rows.iter().map(|row| row.title.id()).collect()
+    }
+
+    #[test]
+    fn a_point_moves_to_its_place_by_time() {
+        let before = history(3);
+        assert_eq!(films(&before.after(&point(1, 40, 4)).unwrap()), [1, 3, 2]);
+        assert_eq!(
+            films(&before.after(&point(9, 25, 4)).unwrap()),
+            [3, 9, 2, 1]
+        );
+        // The later write of two at the same time comes first, as the store orders them.
+        let after = before.after(&point(1, 30, 4)).unwrap();
+        assert_eq!((films(&after), after.seq), (vec![1, 3, 2], 4));
+    }
+
+    #[test]
+    fn a_write_that_was_not_seen_is_not_guessed_at() {
+        let before = history(3);
+        assert!(before.after(&point(1, 40, 3)).is_none());
+        assert!(before.after(&point(1, 40, 5)).is_none());
+        // Read after another write landed and before this server heard of it.
+        let newer = History {
+            seq: 2,
+            ..history(4)
+        };
+        assert!(newer.after(&point(1, 50, 3)).is_none());
+    }
+
+    #[test]
+    fn the_kept_rows_stay_the_newest_ones() {
+        let most = u32::try_from(KEPT_ROWS).unwrap();
+        let full = history(most - 1)
+            .after(&point(9999, 1, u64::from(most)))
+            .unwrap();
+        assert_eq!((full.list.rows.len(), full.list.whole), (KEPT_ROWS, false));
+        let next = u64::from(most) + 1;
+        let moved = full.after(&point(7777, 9_000_000, next)).unwrap();
+        assert_eq!(
+            (moved.list.rows.len(), moved.list.whole),
+            (KEPT_ROWS, false)
+        );
+        assert_eq!(films(&moved)[..2], [7777, most - 1]);
+        assert!(!films(&moved).contains(&9999));
+    }
+
+    #[test]
+    fn a_report_makes_no_history_younger() {
+        let after = history(3).after(&point(1, 40, 4)).unwrap();
+        let most = u64::try_from(KEPT_AT_MOST.as_millis()).unwrap();
+        assert!(!after.is_old(1000 + most - 1));
+        assert!(after.is_old(1000 + most));
     }
 }

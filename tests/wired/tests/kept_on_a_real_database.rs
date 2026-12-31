@@ -12,7 +12,7 @@ use heard::Heard;
 use server_accounts::{Door, KeptAccounts, PgStore, StepUpMethod, new_account_id};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{AccountStore, DoorError, ManualClock, NewAccount, ProfileLimitsRow};
-use server_library::{KeptLibrary, LibraryRead, LibraryStore, PgLibrary};
+use server_library::{KeptLibrary, LibraryRead, LibraryStore, PgLibrary, Taste, learn};
 use sqlx::PgPool;
 
 /// Long enough for a loaded computer. A write that is never heard fails here.
@@ -101,6 +101,21 @@ async fn each_server_hears_what_the_other_writes() {
     tx.commit().await.expect("commit");
     until("a change number", || async {
         two.library.latest(main).await.expect("a number") == seq
+    })
+    .await;
+
+    // What a viewer likes is learned with no change number, and is heard of all the same.
+    assert_eq!(
+        two.library.taste_of(main).await.expect("taste"),
+        Taste::default()
+    );
+    let mut taste = Taste::default();
+    learn(&mut taste, &["Drama".to_owned()], 1.0);
+    let mut tx = one.library.begin(main).await.expect("begin");
+    tx.put_taste(&taste).await.expect("learned");
+    tx.commit().await.expect("commit");
+    until("the taste", || async {
+        two.library.taste_of(main).await.expect("taste").weights == taste.weights
     })
     .await;
 

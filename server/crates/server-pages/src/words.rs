@@ -117,15 +117,21 @@ impl Words {
         self
     }
 
+    /// The code of the language [`Words::speaking`] speaks when asked for this one.
+    #[must_use]
+    pub fn code_of(&self, lang: &str) -> &str {
+        if lang.is_empty() || lang == ENGLISH_CODE {
+            return ENGLISH_CODE;
+        }
+        let code = base_code(lang).to_lowercase();
+        let known = self.books.texts.get_key_value(&code);
+        known.map_or(ENGLISH_CODE, |(code, _)| code)
+    }
+
     /// The same words in another language. An unknown language speaks English.
     #[must_use]
     pub fn speaking(&self, lang: &str) -> Self {
-        let code = base_code(lang).to_lowercase();
-        let lang = if code == ENGLISH_CODE || self.books.texts.contains_key(&code) {
-            code
-        } else {
-            String::from(ENGLISH_CODE)
-        };
+        let lang = self.code_of(lang).to_owned();
         // The language's own file says which way it runs (`language.dir`).
         let rtl = self
             .books
@@ -506,6 +512,10 @@ mod tests {
             "no translation at all"
         );
         assert_eq!(words.speaking("en").name("Autumn Films"), "Autumn Films");
+        for lang in ["", "en", "EN-gb", "ar", "AR_sa", "xx", "-"] {
+            assert_eq!(words.code_of(lang), words.speaking(lang).lang());
+        }
+        assert_eq!((words.code_of("AR_sa"), words.code_of("xx")), ("ar", "en"));
     }
 
     #[test]

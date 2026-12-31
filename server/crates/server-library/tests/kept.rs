@@ -113,6 +113,19 @@ async fn a_write_that_never_ended_leaves_nothing_kept() {
     assert_eq!(kept.list(profile, 40).await.unwrap().len(), 2);
 }
 
+#[tokio::test]
+async fn a_change_number_alone_is_a_write() {
+    let (_, kept) = both();
+    let profile = new_profile_id();
+    assert_eq!(kept.latest(profile).await.unwrap(), 0);
+    let before = kept.stamp(profile);
+    let mut tx = kept.begin(profile).await.unwrap();
+    let seq = tx.next_seq().await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(kept.latest(profile).await.unwrap(), seq);
+    assert_ne!(kept.stamp(profile), before);
+}
+
 /// More titles than are kept: the ones past the end are still told apart from ones never saved.
 #[tokio::test]
 async fn a_title_past_the_kept_rows_still_shows_as_saved() {
