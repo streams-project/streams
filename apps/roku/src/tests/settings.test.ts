@@ -23,6 +23,12 @@ describe("a changed setting", () => {
   });
 });
 
+describe("the check of the password before an account is deleted", () => {
+  it("calls the password wrong only when the server said so", () => {
+    expect(SCREEN).toContain("refusalKey(status, KEY.errorSignIn)");
+  });
+});
+
 describe("the subtitle look, as every app saves it", () => {
   it("starts at medium, white, no background", () => {
     expect(styleOf(undefined)).toEqual({ size: "1", color: "#ffffff", background: "none" });

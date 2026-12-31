@@ -38,7 +38,7 @@ import {
   styleText,
   type SubtitleStyle,
 } from "./saved";
-import { KEY, momentWords, say, sayBoth } from "../words";
+import { KEY, momentWords, refusalKey, say, sayBoth } from "../words";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont, screenRemote } from "./remote";
@@ -80,7 +80,7 @@ export function Settings(props: { shell: Shell; machine: Machine }) {
         setVerified(true);
         setChallenge(false);
       } else {
-        setError(say(props.shell.seen().words, status === 0 ? KEY.errorNoServer : KEY.errorSignIn));
+        setError(say(props.shell.seen().words, refusalKey(status, KEY.errorSignIn)));
       }
     });
   }
