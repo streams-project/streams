@@ -52,7 +52,7 @@ import {
   stillYes,
 } from "./watching";
 import { KEY, fill, number as localizedDigits, say, sayBoth } from "../words";
-import { AgeTicket, Pill, ageTicketWide } from "./Parts";
+import { AgeTicket, Pill, ageTicketWide, pillWide } from "./Parts";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
 
@@ -69,6 +69,8 @@ interface StripChoice {
 }
 
 const SEEK_MS = 10_000;
+/** Between the two answers of a question over the film. (`Moments.kt`) */
+const PAIR_GAP = 24;
 
 const RATE_BUTTONS: readonly { rating: Rating; key: string; iconIndex: number }[] = [
   { rating: "down", key: KEY.playerDown, iconIndex: 0 },
@@ -172,7 +174,12 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   // must start again only when they change.
   const paused = createMemo(() => play()?.state === "paused");
   const over = createMemo(() => play()?.state === "ended" && play()?.still_asking !== true);
-  const failed = () => play()?.state === "failed";
+  const failed = createMemo(() => play()?.state === "failed");
+  const failedWhy = (): string => seen().notice ?? say(seen().words, KEY.errorNoSource);
+  // Try Again first, and first again at every new failure.
+  createEffect(() => {
+    if (failed()) setFailedAt(0);
+  });
   const asking = () => play()?.still_asking === true;
   const buffering = () => {
     const st = play()?.state;
@@ -651,7 +658,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
       return say(words, stayAt() === 0 ? KEY.playerStillYes : KEY.playerStillNo);
     }
     if (failed()) {
-      return say(words, failedAt() === 0 ? KEY.problemRetry : KEY.playerBack);
+      return sayBoth(failedWhy(), say(words, failedAt() === 0 ? KEY.problemRetry : KEY.playerBack));
     }
     if (!shown()) {
       return seen().detail?.name ?? "";
@@ -693,6 +700,10 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   };
 
   const hint = (): string => unsaved()?.why ?? say(seen().words, KEY.playerHint);
+
+  /** Where two pills side by side start, so that together they stand in the middle in every language. */
+  const pairStart = (first: string, second: string): number =>
+    Math.round((SCREEN_WIDE - pillWide(first, null, scale()) - PAIR_GAP - pillWide(second, null, scale())) / 2);
 
   const progressRatio = (): number => {
     const len = seen().lengthMs;
@@ -1386,14 +1397,19 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             <Pill
               word={say(seen().words, KEY.playerStillYes)}
               on={stayAt() === 0}
-              x={210}
+              x={pairStart(say(seen().words, KEY.playerStillYes), say(seen().words, KEY.playerStillNo)) - 460}
               y={264}
               scale={scale()}
             />
             <Pill
               word={say(seen().words, KEY.playerStillNo)}
               on={stayAt() === 1}
-              x={540}
+              x={
+                pairStart(say(seen().words, KEY.playerStillYes), say(seen().words, KEY.playerStillNo)) -
+                460 +
+                pillWide(say(seen().words, KEY.playerStillYes), null, scale()) +
+                PAIR_GAP
+              }
               y={264}
               scale={scale()}
             />
@@ -1406,7 +1422,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
         <group>
           <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={black(88)} />
           <label
-            text={seen().notice ?? say(seen().words, KEY.errorNoSource)}
+            text={failedWhy()}
             translation={[410, 410]}
             width={1100}
             horizAlign="center"
@@ -1415,7 +1431,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             font={scaledFont("large", true, scale())}
             color={COLOUR.text}
           />
-          <group translation={[650, 560]}>
+          <group translation={[pairStart(say(seen().words, KEY.problemRetry), say(seen().words, KEY.playerBack)), 560]}>
             <Pill
               word={say(seen().words, KEY.problemRetry)}
               on={failedAt() === 0}
@@ -1426,7 +1442,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             <Pill
               word={say(seen().words, KEY.playerBack)}
               on={failedAt() === 1}
-              x={330}
+              x={pillWide(say(seen().words, KEY.problemRetry), null, scale()) + PAIR_GAP}
               y={0}
               scale={scale()}
             />
