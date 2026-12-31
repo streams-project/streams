@@ -35,6 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
 import streams.shared.Speaking
 import streams.shared.imageCacheBudget
+import streams.shared.parsing
 import streams.shared.read
 import streams.tv.browse.BrowseView
 
@@ -206,6 +207,7 @@ class TvPerfTest {
         }
         var parseThreadName = ""
         val callerThreadName = Thread.currentThread().name
+        parsing = Dispatchers.Default // what the app uses; the test shell above parses in place
         runBlocking {
             parseShell.read("/v1/titles/movie/101") { bytes ->
                 parseThreadName = Thread.currentThread().name

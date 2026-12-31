@@ -1,32 +1,84 @@
 //! One title: its facts, seasons, and what is like it.
 //!
-//! In a wide window it is a page of its own, the one the Mac and the desktop window draw. In a narrow
-//! one it is a panel over the page it was opened from. The style sheet tells the two apart
-//! (`.panel`), and the words and the controls are the same. The phone draws
-//! the same facts as a page of its own
-//! (`apps/android/surfaces/phone/src/main/kotlin/streams/phone/title/Title.kt`), and what is taken
-//! from it here is the facts and their words, not its layout.
+//! Opens as a pop-up window over the page it was opened from, keeping the page behind drawn and
+//! still. In a wide window (960 px and up) it matches the desktop window
+//! (`apps/desktop/src/surfaces/title.rs`) and the Mac (`MacTitle.swift`) number for number; in a
+//! narrow window it keeps its compact modal layout.
 
+use contract::address as route_address;
 use contract::command::Command;
-use contract::core_msg::{Action, HttpMethod, SessionState};
+use contract::core_msg::{Action, HttpMethod, SessionState, Target};
 use contract::screen::{ImageRole, Season, Tile, TitleDetail};
 use contract::{TitleKey, TitleKind};
-use leptos::html::Article;
+use leptos::html::{Article, Div};
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use super::age::AgeTicket;
 use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
-    focus, icons, image_with_role, label_text, maybe_text, on_window, title_address, watch_address,
+    display_metrics, drawn_px, episode_thumb_css_wide, focus, icons, image_for_width,
+    image_with_role, label_text, like_tile_css_wide, maybe_text, on_window, panel_css_wide,
+    title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::address;
+use crate::ports::timers::Timeout;
 use crate::state::Shared;
 
-fn close() {
-    address::back();
+/// Duration of the pop-up close animation (scale out + fade out + scrim fade out).
+const CLOSE_MS: i32 = 250;
+
+/// What closing the title pop-up via cross, Escape or scrim click should do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloseAction {
+    /// Step back `steps` history entries to return to the page behind the pop-up.
+    Back(i32),
+    /// The title was opened directly by its own URL: navigate to Home.
+    Home,
+}
+
+/// Tracks the chain of titles opened inside the pop-up (e.g. Browse -> Title A -> More Like This B)
+/// so Back steps to Title A while closing via cross/Escape/scrim returns straight to the page behind.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TitleTrail {
+    from_app: bool,
+    stack: Vec<TitleKey>,
+}
+
+impl TitleTrail {
+    fn follow(&mut self, target: Target, title: Option<TitleKey>) {
+        if target != Target::Title {
+            self.stack.clear();
+            self.from_app = true;
+            return;
+        }
+        let Some(key) = title else {
+            return;
+        };
+        if self.stack.len() >= 2 && self.stack[self.stack.len() - 2] == key {
+            self.stack.pop();
+        } else if self.stack.last() != Some(&key) {
+            self.stack.push(key);
+        }
+    }
+
+    fn close_action(&self) -> CloseAction {
+        if self.from_app && !self.stack.is_empty() {
+            CloseAction::Back(self.stack.len() as i32)
+        } else {
+            CloseAction::Home
+        }
+    }
+}
+
+fn perform_close(action: CloseAction) {
+    match action {
+        CloseAction::Back(steps) => address::back_by(steps),
+        CloseAction::Home => host::go(route_address::HOME),
+    }
 }
 
 /// The label key for a title's makers (`title.created_by` for series, `title.directed_by` for films).
@@ -214,11 +266,11 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
     let many = seasons.len() > 1;
     view! {
         <section class="episodes">
-            <h2>{move || label_text(shared, "title.episodes_more")}</h2>
+            <h2>{txt(shared, "title.episodes_more")}</h2>
             {many.then(|| view! {
                 <span class="pick">
                 <select
-                    aria-label=move || label_text(shared, "say.season_pick")
+                    aria-label=txt(shared, "say.season_pick")
                     on:change=move |event| {
                         if let Ok(number) = event_target_value(&event).parse() {
                             chosen.set(number);
@@ -246,11 +298,19 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                     let episode_num = number(shared, episode.number);
                     let says = filled(shared, "title.episode", "n", &episode_num)
                         .map_or_else(|| episode.name.clone(), |words| format!("{words}: {}", episode.name));
-                    let still = image_with_role(
-                        &episode.images,
-                        &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster],
-                    );
-                    let still_failed = RwSignal::new(false);
+                    let ep_images = StoredValue::new(episode.images);
+                    let still = Memo::new(move |_| {
+                        let (vw, dpr) = display_metrics();
+                        let target = drawn_px(episode_thumb_css_wide(vw), dpr);
+                        ep_images.with_value(|images| {
+                            image_for_width(
+                                images,
+                                &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster],
+                                target,
+                            )
+                        })
+                    });
+                    let still_failed = RwSignal::new(None::<String>);
                     let runtime = episode
                         .runtime_min
                         .and_then(|minutes| length_words(shared, minutes));
@@ -260,7 +320,9 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                             // The number is drawn beside the name and is already in the control's
                             // own words, so it is a decoration.
                             <span class="episode-number" aria-hidden="true">{episode_num}</span>
-                            {move || still.clone().filter(|_| !still_failed.get()).map(|(url, role)| view! {
+                            {move || still.get().filter(|(url, _)| still_failed.get().as_deref() != Some(url.as_str())).map(|(url, role)| {
+                                let fail_for = url.clone();
+                                view! {
                                 <span class="episode-thumb" aria-hidden="true">
                                     <img
                                         class="episode-thumb-img"
@@ -269,12 +331,13 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                                         alt=""
                                         loading="lazy"
                                         decoding="async"
-                                        on:error=move |_| still_failed.set(true)
+                                        on:error=move |_| still_failed.set(Some(fail_for.clone()))
                                     />
                                     {percent.map(|p| view! {
                                         <span class="progress"><span style=format!("width:{p}%")></span></span>
                                     })}
                                 </span>
+                                }
                             })}
                             <span class="episode-text">
                                 <span class="episode-head">
@@ -294,41 +357,50 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
 }
 
 fn like_this(tile: Tile) -> impl IntoView {
-    let picture = image_with_role(
-        &tile.images,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-    );
-    let img_failed = RwSignal::new(false);
+    let tile_images = StoredValue::new(tile.images);
+    let picture = Memo::new(move |_| {
+        let (vw, dpr) = display_metrics();
+        let target = drawn_px(like_tile_css_wide(vw), dpr);
+        tile_images.with_value(|images| {
+            image_for_width(
+                images,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
+                target,
+            )
+        })
+    });
+    let img_failed = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
     let name = tile.name;
     let says = name.clone();
     view! {
         <button class="card" aria-label=says on:click=move |_| host::go(&address)>
-            {move || match picture.clone().filter(|_| !img_failed.get()) {
-                Some((url, role)) => view! {
-                    <img
-                        class="card-img"
-                        class:card-img-poster=role == ImageRole::Poster
-                        src=url
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        on:error=move |_| img_failed.set(true)
-                    />
-                }.into_any(),
+            {move || match picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())) {
+                Some((url, role)) => {
+                    let fail_for = url.clone();
+                    view! {
+                        <img
+                            class="card-img"
+                            class:card-img-poster=role == ImageRole::Poster
+                            src=url
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            on:error=move |_| img_failed.set(Some(fail_for.clone()))
+                        />
+                    }.into_any()
+                }
                 None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
             }}
         </button>
     }
 }
 
-/// The details panel, over the page it was opened from.
-///
-/// It is a dialog, and it says so: `role="dialog"` with `aria-modal`, named by the title's own
-/// name, closed by Escape as well as by the scrim and the cross, with focus trapped inside and
-/// restored on close.
+/// The content of one title inside the pop-up shell. Swapping titles via More Like This or Back
+/// replaces only this body while keeping the `.scrim`/`.panel` shell, its open animation, and the
+/// original browse opener element intact.
 #[component]
-fn DetailsPanel(
+fn DetailsBody(
     detail: contract::screen::TitleDetail,
     report_open: RwSignal<bool>,
     rating_open: RwSignal<bool>,
@@ -336,8 +408,6 @@ fn DetailsPanel(
     let shared = expect_context::<Shared>();
     // What the viewer says here is written on this copy, which the list's disc and the thumb read.
     let held = RwSignal::new(Some(detail.clone()));
-    let panel = NodeRef::<Article>::new();
-    focus::trap_modal(panel);
     let reminded = RwSignal::new(detail.reminder_set);
     let can_report = move || {
         report::WORDS
@@ -349,11 +419,19 @@ fn DetailsPanel(
                     .is_some_and(|s| s.state == SessionState::SignedIn)
             })
     };
-    let picture = image_with_role(
-        &detail.images,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-    );
-    let img_failed = RwSignal::new(false);
+    let detail_images = StoredValue::new(detail.images.clone());
+    let picture = Memo::new(move |_| {
+        let (vw, dpr) = display_metrics();
+        let target = drawn_px(panel_css_wide(vw), dpr);
+        detail_images.with_value(|images| {
+            image_for_width(
+                images,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
+                target,
+            )
+        })
+    });
+    let img_failed = RwSignal::new(None::<String>);
     // The title's own lettering where the catalogue has it. A wide window shows it for the name.
     let lettering = image_with_role(&detail.images, &[ImageRole::Logo]).map(|(url, _)| url);
     let letters = lettering.clone();
@@ -391,154 +469,213 @@ fn DetailsPanel(
             command: Command::Remind { title, on },
         });
     };
-    let name = detail.name.clone();
     view! {
-        <div class="scrim" on:click=move |_| close()>
+        <div class="panel-art">
+            {move || picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())).map(|(url, role)| {
+                let fail_for = url.clone();
+                view! {
+                    <img
+                        class="panel-art-img"
+                        class:card-img-poster=role == ImageRole::Poster
+                        src=url
+                        alt=""
+                        decoding="async"
+                        on:error=move |_| img_failed.set(Some(fail_for.clone()))
+                    />
+                }
+            })}
+            <div class="panel-title">
+                <h1 class:lettered=move || lettering.is_some() && !lettering_failed.get()>
+                    <span>{detail.name.clone()}</span>
+                    {letters.map(|url| view! {
+                        <img src=url alt="" decoding="async" on:error=move |_| lettering_failed.set(true)/>
+                    })}
+                </h1>
+                <div class="row-of-buttons">
+                    {match coming.clone() {
+                        Some(day) => view! {
+                            <button class="solid" aria-pressed=move || if reminded.get() { "true" } else { "false" } on:click=remind>
+                                {move || label_text(shared, if reminded.get() { "remind.set" } else { "remind.me" })}
+                            </button>
+                            {move || {
+                                let formatted = shared.lang.with(|lang| {
+                                    shared.digits.with(|digits| {
+                                        super::words::coming_day(day.as_str(), lang, digits)
+                                    })
+                                });
+                                (!formatted.is_empty())
+                                    .then(|| filled(shared, "gate.coming", "date", &formatted))
+                                    .flatten()
+                                    .map(|text| view! { <p class="tags">{text}</p> })
+                            }}
+                        }.into_any(),
+                        None => view! {
+                            <button class="solid" on:click=play>
+                                {icons::icon(icons::PLAY)}
+                                <span>{move || label_text(shared, if resuming { "title.resume" } else { "common.play" })}</span>
+                            </button>
+                        }.into_any(),
+                    }}
+                    <ListDisc title=title detail=held/>
+                    <Rate title=title detail=held open=rating_open/>
+                </div>
+            </div>
+            {move || can_report().then(|| view! {
+                <button
+                    class="disc title-report"
+                    type="button"
+                    aria-label=move || label_text(shared, report::REPORT)
+                    title=move || label_text(shared, report::REPORT)
+                    aria-haspopup="dialog"
+                    aria-expanded=move || if report_open.get() { "true" } else { "false" }
+                    on:click=move |_| report_open.update(|open| *open = !*open)
+                >
+                    {icons::icon(icons::FLAG)}
+                </button>
+            })}
+        </div>
+        <div class="panel-body">
+            <div class="panel-facts">
+                <div class="panel-about">
+                    <p class="tags">
+                        <span>{line}</span>
+                        {age.map(|mark| view! { <AgeTicket mark=mark/> })}
+                    </p>
+                    // A synopsis can be in another language than the page, and reads its own way round.
+                    {about.map(|words| view! { <p><bdi>{words}</bdi></p> })}
+                </div>
+                {has_meta.then(|| view! {
+                    <div class="panel-meta">
+                        {(!genres.is_empty()).then(|| view! {
+                            <ul class="panel-genres">
+                                {genres.into_iter().map(|genre| view! { <li>{genre}</li> }).collect_view()}
+                            </ul>
+                        })}
+                        {move || {
+                            let template = label_text(shared, "title.starring");
+                            credit_parts(&template, &cast).map(|(prefix, names, suffix)| view! {
+                                <p class="panel-credit">
+                                    <span class="panel-credit-label">{prefix}</span>
+                                    <bdi>{names}</bdi>
+                                    {(!suffix.is_empty()).then(|| view! {
+                                        <span class="panel-credit-label">{suffix}</span>
+                                    })}
+                                </p>
+                            })
+                        }}
+                        {move || {
+                            let template = label_text(shared, maker_key);
+                            credit_parts(&template, &made_by).map(|(prefix, names, suffix)| view! {
+                                <p class="panel-credit">
+                                    <span class="panel-credit-label">{prefix}</span>
+                                    <bdi>{names}</bdi>
+                                    {(!suffix.is_empty()).then(|| view! {
+                                        <span class="panel-credit-label">{suffix}</span>
+                                    })}
+                                </p>
+                            })
+                        }}
+                    </div>
+                })}
+            </div>
+            {(!seasons.is_empty()).then(|| view! {
+                <Episodes title=title seasons=seasons.clone()/>
+            })}
+            {(!detail.more_like_this.is_empty()).then(|| view! {
+                <h2>{txt(shared, "title.more_like")}</h2>
+                <div class="grid">
+                    {detail.more_like_this.iter().cloned()
+                        .map(like_this).collect_view()}
+                </div>
+            })}
+        </div>
+        // Over the panel and not inside its picture, which is cut to the panel's corners
+        // and is shorter than this dialog on a phone.
+        {move || report_open.get().then(|| view! {
+            <div class="title-report-scrim" on:click=move |_| report_open.set(false)>
+                <div class="title-report-box" on:click=|event| event.stop_propagation()>
+                    <report::ReportDialog
+                        open=report_open
+                        preset=Trouble::Playback
+                        subject=ReportSubject::Title(title)
+                        class_name="title-report-dialog"
+                    />
+                </div>
+            </div>
+        })}
+    }
+}
+
+/// The dialog shell for the title pop-up. Mounted once on open and kept alive across More Like This
+/// replacements so the open animation does not replay and focus returns to the original browse tile.
+#[component]
+fn DetailsDialog(
+    shown: RwSignal<Option<TitleDetail>>,
+    leaving: RwSignal<bool>,
+    report_open: RwSignal<bool>,
+    rating_open: RwSignal<bool>,
+    scrim: NodeRef<Div>,
+    close: Callback<()>,
+) -> impl IntoView {
+    let shared = expect_context::<Shared>();
+    let panel = NodeRef::<Article>::new();
+    focus::trap_modal_contained(panel);
+    let current_title = Memo::new(move |_| shown.with(|d| d.as_ref().map(|d| d.title)));
+    Effect::new(move |prev: Option<Option<TitleKey>>| {
+        let now = current_title.get();
+        if let Some(prev) = prev
+            && prev.is_some()
+            && now.is_some()
+            && prev != now
+        {
+            if let Some(el) = scrim.get_untracked() {
+                el.set_scroll_top(0);
+            }
+            // If focus was on a replaced More Like This tile, keep keyboard focus inside the panel.
+            if let Some(article) = panel.get_untracked() {
+                let inside = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.active_element())
+                    .is_some_and(|el| article.contains(Some(el.as_ref())));
+                if !inside {
+                    focus::walk(article.as_ref(), focus::Walk::First);
+                }
+            }
+        }
+        now
+    });
+    view! {
+        <div
+            class="scrim"
+            class:leaving=move || leaving.get()
+            aria-hidden=move || leaving.get().then_some("true")
+            node_ref=scrim
+            on:click=move |_| close.run(())
+        >
             <article
                 class="panel"
                 node_ref=panel
                 role="dialog"
                 aria-modal="true"
-                aria-label=name.clone()
+                aria-label=move || shown.with(|d| d.as_ref().map(|d| d.name.clone()).unwrap_or_default())
                 on:click=|event| event.stop_propagation()
             >
                 <button
                     class="close plain"
-                    aria-label=move || label_text(shared, "say.close")
-                    on:click=move |_| close()
+                    aria-label=txt(shared, "say.close")
+                    on:click=move |_| close.run(())
                 >
                     <span aria-hidden="true">"×"</span>
-                    {icons::turning(icons::BACK)}
+                    {icons::icon(icons::CROSS)}
                 </button>
-                <div class="panel-art">
-                    {move || picture.clone().filter(|_| !img_failed.get()).map(|(url, role)| view! {
-                        <img
-                            class="panel-art-img"
-                            class:card-img-poster=role == ImageRole::Poster
-                            src=url
-                            alt=""
-                            decoding="async"
-                            on:error=move |_| img_failed.set(true)
+                {move || shown.get().map(|detail| {
+                    view! {
+                        <DetailsBody
+                            detail=detail
+                            report_open=report_open
+                            rating_open=rating_open
                         />
-                    })}
-                    <div class="panel-title">
-                        <h1 class:lettered=move || lettering.is_some() && !lettering_failed.get()>
-                            <span>{detail.name.clone()}</span>
-                            {letters.map(|url| view! {
-                                <img src=url alt="" decoding="async" on:error=move |_| lettering_failed.set(true)/>
-                            })}
-                        </h1>
-                        <div class="row-of-buttons">
-                            {match coming.clone() {
-                                Some(day) => view! {
-                                    <button class="solid" aria-pressed=move || if reminded.get() { "true" } else { "false" } on:click=remind>
-                                        {move || label_text(shared, if reminded.get() { "remind.set" } else { "remind.me" })}
-                                    </button>
-                                    {move || {
-                                        let formatted = shared.lang.with(|lang| {
-                                            shared.digits.with(|digits| {
-                                                super::words::coming_day(day.as_str(), lang, digits)
-                                            })
-                                        });
-                                        (!formatted.is_empty())
-                                            .then(|| filled(shared, "gate.coming", "date", &formatted))
-                                            .flatten()
-                                            .map(|text| view! { <p class="tags">{text}</p> })
-                                    }}
-                                }.into_any(),
-                                None => view! {
-                                    <button class="solid" on:click=play>
-                                        {icons::icon(icons::PLAY)}
-                                        <span>{move || label_text(shared, if resuming { "title.resume" } else { "common.play" })}</span>
-                                    </button>
-                                }.into_any(),
-                            }}
-                            <ListDisc title=title detail=held/>
-                            <Rate title=title detail=held open=rating_open/>
-                        </div>
-                    </div>
-                    {move || can_report().then(|| view! {
-                        <button
-                            class="disc title-report"
-                            type="button"
-                            aria-label=move || label_text(shared, report::REPORT)
-                            title=move || label_text(shared, report::REPORT)
-                            aria-haspopup="dialog"
-                            aria-expanded=move || if report_open.get() { "true" } else { "false" }
-                            on:click=move |_| report_open.update(|open| *open = !*open)
-                        >
-                            {icons::icon(icons::FLAG)}
-                        </button>
-                    })}
-                </div>
-                <div class="panel-body">
-                    <div class="panel-facts">
-                        <div class="panel-about">
-                            <p class="tags">
-                                <span>{line}</span>
-                                {age.map(|mark| view! { <AgeTicket mark=mark/> })}
-                            </p>
-                            // A synopsis can be in another language than the page, and reads its own way round.
-                            {about.map(|words| view! { <p><bdi>{words}</bdi></p> })}
-                        </div>
-                        {has_meta.then(|| view! {
-                            <div class="panel-meta">
-                                {(!genres.is_empty()).then(|| view! {
-                                    <ul class="panel-genres">
-                                        {genres.into_iter().map(|genre| view! { <li>{genre}</li> }).collect_view()}
-                                    </ul>
-                                })}
-                                {move || {
-                                    let template = label_text(shared, "title.starring");
-                                    credit_parts(&template, &cast).map(|(prefix, names, suffix)| view! {
-                                        <p class="panel-credit">
-                                            <span class="panel-credit-label">{prefix}</span>
-                                            <bdi>{names}</bdi>
-                                            {(!suffix.is_empty()).then(|| view! {
-                                                <span class="panel-credit-label">{suffix}</span>
-                                            })}
-                                        </p>
-                                    })
-                                }}
-                                {move || {
-                                    let template = label_text(shared, maker_key);
-                                    credit_parts(&template, &made_by).map(|(prefix, names, suffix)| view! {
-                                        <p class="panel-credit">
-                                            <span class="panel-credit-label">{prefix}</span>
-                                            <bdi>{names}</bdi>
-                                            {(!suffix.is_empty()).then(|| view! {
-                                                <span class="panel-credit-label">{suffix}</span>
-                                            })}
-                                        </p>
-                                    })
-                                }}
-                            </div>
-                        })}
-                    </div>
-                    {(!seasons.is_empty()).then(|| view! {
-                        <Episodes title=title seasons=seasons.clone()/>
-                    })}
-                    {(!detail.more_like_this.is_empty()).then(|| view! {
-                        <h2>{move || label_text(shared, "title.more_like")}</h2>
-                        <div class="grid">
-                            {detail.more_like_this.iter().cloned()
-                                .map(like_this).collect_view()}
-                        </div>
-                    })}
-                </div>
-                // Over the panel and not inside its picture, which is cut to the panel's corners
-                // and is shorter than this dialog on a phone.
-                {move || report_open.get().then(|| view! {
-                    <div class="title-report-scrim" on:click=move |_| report_open.set(false)>
-                        <div class="title-report-box" on:click=|event| event.stop_propagation()>
-                            <report::ReportDialog
-                                open=report_open
-                                preset=Trouble::Playback
-                                subject=ReportSubject::Title(title)
-                                class_name="title-report-dialog"
-                            />
-                        </div>
-                    </div>
+                    }
                 })}
             </article>
         </div>
@@ -550,24 +687,112 @@ pub fn Details() -> impl IntoView {
     let shared = expect_context::<Shared>();
     let report_open = RwSignal::new(false);
     let rating_open = RwSignal::new(false);
+    let shown = RwSignal::new(None::<TitleDetail>);
+    let leaving = RwSignal::new(false);
+    let trail = StoredValue::new(TitleTrail::default());
+    let close_timer = StoredValue::new_local(None::<Timeout>);
+    let scrim = NodeRef::<Div>::new();
+    let opener = StoredValue::new_local(None::<web_sys::HtmlElement>);
+
+    let restore_opener = move || {
+        if let Some(el) = opener.try_update_value(Option::take).flatten()
+            && el.is_connected()
+        {
+            let _ = el.focus();
+        }
+    };
+
+    Effect::new(move |_| {
+        let route = shared.route.get();
+        let detail = shared.detail.get();
+        let Some(route) = route else {
+            return;
+        };
+        trail.update_value(|t| t.follow(route.target, route.title));
+        if route.target == Target::Title {
+            if let Some(detail) = detail {
+                let _ = close_timer.try_update_value(Option::take);
+                leaving.set(false);
+                if shown.with_untracked(Option::is_none) {
+                    let active = web_sys::window()
+                        .and_then(|w| w.document())
+                        .and_then(|d| d.active_element())
+                        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+                    opener.set_value(active);
+                }
+                if shown.with_untracked(|prev| prev.as_ref().map(|d| d.title) != Some(detail.title))
+                {
+                    report_open.set(false);
+                    rating_open.set(false);
+                }
+                shown.set(Some(detail));
+            }
+        } else if shown.with_untracked(Option::is_some) {
+            report_open.set(false);
+            rating_open.set(false);
+            let immediate = matches!(
+                route.target,
+                Target::Watch | Target::Start | Target::SignIn | Target::Profiles
+            );
+            if immediate {
+                let _ = close_timer.try_update_value(Option::take);
+                leaving.set(false);
+                shown.set(None);
+                let _ = opener.try_update_value(Option::take);
+            } else if !leaving.get_untracked() {
+                leaving.set(true);
+                restore_opener();
+                close_timer.set_value(Timeout::set(CLOSE_MS, move || {
+                    if leaving.try_get_untracked() == Some(true) {
+                        let _ = shown.try_set(None);
+                        let _ = leaving.try_set(false);
+                    }
+                }));
+            }
+        }
+    });
+
+    on_cleanup(move || {
+        let _ = close_timer.try_update_value(Option::take);
+    });
+
+    let close = Callback::new(move |()| {
+        if leaving.get_untracked() {
+            return;
+        }
+        let action = trail.with_value(TitleTrail::close_action);
+        perform_close(action);
+    });
+
     on_window(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && shared.detail.with(Option::is_some) {
+        if event.key() == "Escape"
+            && shown.with_untracked(Option::is_some)
+            && !leaving.get_untracked()
+        {
             if report_open.get_untracked() {
                 report_open.set(false);
             } else if rating_open.get_untracked() {
                 rating_open.set(false);
             } else {
-                close();
+                close.run(());
             }
         }
     });
+
+    let open = Memo::new(move |_| shown.with(Option::is_some));
     move || {
-        report_open.set(false);
-        rating_open.set(false);
-        shared
-            .detail
-            .get()
-            .map(|detail| view! { <DetailsPanel detail=detail report_open=report_open rating_open=rating_open/> })
+        open.get().then(|| {
+            view! {
+                <DetailsDialog
+                    shown=shown
+                    leaving=leaving
+                    report_open=report_open
+                    rating_open=rating_open
+                    scrim=scrim
+                    close=close
+                />
+            }
+        })
     }
 }
 
@@ -723,5 +948,75 @@ mod tests {
             credit_parts("Starring: {names}", &[String::from("   ")]),
             None
         );
+    }
+
+    #[test]
+    fn title_trail_closes_to_page_behind_and_steps_back_through_more_like_this() {
+        use super::{CloseAction, TitleTrail};
+        use contract::core_msg::Target;
+        use contract::{TitleKey, TitleKind};
+
+        let a = TitleKey::new(TitleKind::Movie, 101).unwrap();
+        let b = TitleKey::new(TitleKind::Movie, 202).unwrap();
+
+        // Opened directly by its own address: closing navigates Home.
+        let mut direct = TitleTrail::default();
+        direct.follow(Target::Title, Some(a));
+        assert_eq!(direct.close_action(), CloseAction::Home);
+        // Following More Like This then pressing Back keeps direct-entry close going Home.
+        direct.follow(Target::Title, Some(b));
+        assert_eq!(direct.close_action(), CloseAction::Home);
+        direct.follow(Target::Title, Some(a));
+        assert_eq!(direct.close_action(), CloseAction::Home);
+
+        // Opened from Browse: closing steps back to Browse; More Like This stacks depth, Back pops.
+        let mut from_browse = TitleTrail::default();
+        from_browse.follow(Target::Home, None);
+        from_browse.follow(Target::Title, Some(a));
+        assert_eq!(from_browse.close_action(), CloseAction::Back(1));
+        from_browse.follow(Target::Title, Some(b));
+        assert_eq!(from_browse.close_action(), CloseAction::Back(2));
+        // Browser Back returns from B to A.
+        from_browse.follow(Target::Title, Some(a));
+        assert_eq!(from_browse.close_action(), CloseAction::Back(1));
+        // Returning to Browse clears the title stack.
+        from_browse.follow(Target::Home, None);
+        assert_eq!(from_browse.close_action(), CloseAction::Home);
+    }
+
+    #[test]
+    fn wide_title_popup_sheet_declares_modal_geometry_motion_and_reduced_motion() {
+        use crate::surfaces::panel_css_wide;
+
+        assert_eq!(panel_css_wide(960.0), 864.0);
+        assert_eq!(panel_css_wide(1280.0), 930.0);
+        assert_eq!(panel_css_wide(1440.0), 930.0);
+        assert_eq!(panel_css_wide(1652.0), 930.0);
+        assert_eq!(panel_css_wide(1920.0), 930.0);
+
+        let css = without_css_comments(&crate::surfaces::tests_support::source(
+            "apps/web/style.css",
+        ));
+        for needle in [
+            "html:has(.scrim:not(.leaving)) { overflow: hidden; }",
+            "width: min(930px, 100%);",
+            "padding: 0 48px;",
+            "margin: 32px auto;",
+            "background: rgb(0 0 0 / 70%);",
+            "border-radius: var(--radius-panel);",
+            "aspect-ratio: 16 / 9;",
+            "grid-template-columns: repeat(3, 1fr);",
+            "300ms cubic-bezier(0.21, 0, 0.07, 1)",
+            "117ms linear",
+            "300ms cubic-bezier(0.25, 0.1, 0.35, 1)",
+            "250ms cubic-bezier(0.21, 0, 0.07, 1)",
+            "modal-in-fade 117ms linear backwards",
+            "modal-out-fade 250ms linear forwards",
+        ] {
+            assert!(
+                css.contains(needle),
+                "style.css missing modal rule: {needle}"
+            );
+        }
     }
 }

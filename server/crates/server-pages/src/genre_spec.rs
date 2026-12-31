@@ -709,12 +709,11 @@ mod tests {
         CatalogItem {
             id: 1,
             title_id: 1,
-            media_type: mt.to_string(),
+            media_type: mt.into(),
             title: "t".into(),
             release_year: Some(2000),
-            genres: vec![],
-            overview: String::new(),
-            tagline: None,
+            genres: Default::default(),
+            overview_chars: 0,
             director: None,
             poster_path: None,
             backdrop_path: None,
@@ -727,15 +726,15 @@ mod tests {
             adult: false,
             original_language: "en".into(),
             tv_type: None,
-            countries: vec![],
-            keywords: vec![],
+            countries: Default::default(),
+            keywords: Default::default(),
             runtime: 0,
-            networks: vec![],
+            networks: Default::default(),
             flags: 0,
             cert: 0,
             cert_gb: 0,
             cert_us: 0,
-            other_names: vec![],
+            other_names: Default::default(),
         }
     }
 
@@ -760,7 +759,7 @@ mod tests {
         );
         let mut c = item("tv");
         assert!(!resolve("Emmys", "tv", no_events()).matches(&c, &facts()));
-        c.keywords = vec!["award:emmy:nominated".into()];
+        c.keywords = ["award:emmy:nominated"].into();
         assert!(resolve("Emmys", "tv", no_events()).matches(&c, &facts()));
         assert_eq!(
             resolve("Noir", "movie", no_events()),
@@ -771,50 +770,50 @@ mod tests {
     #[test]
     fn genre_names_cross_media() {
         let mut m = item("movie");
-        m.genres = vec!["Science Fiction".into()];
+        m.genres = ["Science Fiction"].into();
         let mut t = item("tv");
-        t.genres = vec!["Sci-Fi & Fantasy".into()];
+        t.genres = ["Sci-Fi & Fantasy"].into();
         let s = resolve("Sci-Fi", "both", no_events());
         assert!(s.matches(&m, &facts()) && s.matches(&t, &facts()));
         let mut mys = item("tv");
-        mys.genres = vec!["Mystery".into()];
+        mys.genres = ["Mystery"].into();
         assert!(resolve("Thriller", "tv", no_events()).matches(&mys, &facts()));
         let mut mm = item("movie");
-        mm.genres = vec!["Mystery".into()];
+        mm.genres = ["Mystery"].into();
         assert!(!resolve("Thriller", "movie", no_events()).matches(&mm, &facts()));
     }
 
     #[test]
     fn collections_use_metadata() {
         let mut a = item("movie");
-        a.countries = vec!["GB".into()];
+        a.countries = ["GB"].into();
         assert!(resolve("British", "movie", no_events()).matches(&a, &facts()));
         let mut e = item("tv");
-        e.countries = vec!["FR".into()];
+        e.countries = ["FR"].into();
         assert!(resolve("European", "tv", no_events()).matches(&e, &facts()));
-        e.countries = vec!["FR".into(), "US".into()];
+        e.countries = ["FR", "US"].into();
         assert!(!resolve("European", "tv", no_events()).matches(&e, &facts()));
         let mut h = item("tv");
-        h.keywords = vec!["zombie".into()];
+        h.keywords = ["zombie"].into();
         assert!(resolve("Horror", "tv", no_events()).matches(&h, &facts()));
         let mut hm = item("movie");
-        hm.keywords = vec!["zombie".into()];
+        hm.keywords = ["zombie"].into();
         assert!(
             !resolve("Horror", "movie", no_events()).matches(&hm, &facts()),
             "movies use the genre"
         );
         let mut r = item("tv");
-        r.keywords = vec!["romance".into()];
+        r.keywords = ["romance"].into();
         assert!(resolve("Romance", "tv", no_events()).matches(&r, &facts()));
         // a keyword word must start where the rule's word starts
-        r.keywords = vec!["bromance".into()];
+        r.keywords = ["bromance"].into();
         assert!(!resolve("Romance", "tv", no_events()).matches(&r, &facts()));
-        r.keywords = vec!["teenage romance".into()];
+        r.keywords = ["teenage romance"].into();
         assert!(resolve("Romance", "tv", no_events()).matches(&r, &facts()));
         let mut p = item("movie");
-        p.keywords = vec!["passport".into()];
+        p.keywords = ["passport"].into();
         assert!(!kw_has(&p, &["sport"]));
-        p.keywords = vec!["sports car".into()];
+        p.keywords = ["sports car"].into();
         assert!(kw_has(&p, &["sport"]));
         let mut s = item("movie");
         s.runtime = 25;
@@ -822,14 +821,14 @@ mod tests {
         s.runtime = 120;
         assert!(!resolve("Shorts", "movie", no_events()).matches(&s, &facts()));
         let mut l = item("movie");
-        l.keywords = vec!["gay theme".into()];
+        l.keywords = ["gay theme"].into();
         assert!(resolve("LGBTQ", "movie", no_events()).matches(&l, &facts()));
-        l.keywords = vec!["dragon".into()];
+        l.keywords = ["dragon"].into();
         assert!(!resolve("Pride", "movie", no_events()).matches(&l, &facts()));
         let mut c = item("movie");
-        c.keywords = vec!["occult".into()];
+        c.keywords = ["occult"].into();
         assert!(!resolve("Cult", "movie", no_events()).matches(&c, &facts()));
-        c.keywords = vec!["cult".into()];
+        c.keywords = ["cult"].into();
         assert!(resolve("Cult", "movie", no_events()).matches(&c, &facts()));
         let mut cl = item("movie");
         cl.release_year = Some(1960);

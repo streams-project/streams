@@ -16,6 +16,7 @@ use crate::answer::{Body, Keep, send};
 use crate::caller::{Watching, viewer_of};
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
+use crate::reuse::{self, Asked};
 use crate::state::Shared;
 
 fn library(state: &Shared) -> ApiResult<&Library> {
@@ -70,8 +71,14 @@ pub async fn list(
     Query(query): Query<NotificationQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let answer = feed(&state, &watching).await?.page(query.cursor.as_deref());
-    send(&headers, &answer, Keep::Never)
+    let set = data(&state)?;
+    let asked = Asked::Notifications(query.cursor.clone());
+    let who = Some(&watching);
+    reuse::answer(&state, &headers, who, &set, asked, async |headers| {
+        let feed = feed(&state, &watching).await?;
+        send(headers, &feed.page(query.cursor.as_deref()), Keep::Never)
+    })
+    .await
 }
 
 /// `GET /v1/notifications/count`.
@@ -80,8 +87,20 @@ pub async fn count(
     watching: Watching,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let answer = feed(&state, &watching).await?.unread_count();
-    send(&headers, &answer, Keep::Never)
+    let set = data(&state)?;
+    let who = Some(&watching);
+    reuse::answer(
+        &state,
+        &headers,
+        who,
+        &set,
+        Asked::Unread,
+        async |headers| {
+            let feed = feed(&state, &watching).await?;
+            send(headers, &feed.unread_count(), Keep::Never)
+        },
+    )
+    .await
 }
 
 /// `POST /v1/notifications/read`.

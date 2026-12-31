@@ -219,7 +219,7 @@ pub async fn marks(
     let set = data(&state)?;
     let number = episode.as_ref().map(|found| found.episode);
     let entry = set.play_facts.marks.get(&title.to_string());
-    let prior = marks_of(&pick_marks(entry, number, false));
+    let prior = marks_of(&pick_marks(entry.as_ref(), number, false));
     let found = match (&state.subtitles, &asked.file) {
         (Some(service), Some(file)) => service
             .detect_marks(
@@ -307,10 +307,10 @@ pub async fn list_subtitles(
         .ok_or_else(|| ApiError::refused("title_refused"))?;
     let item = visible.item();
     let meta = SubtitleMeta {
-        name: Some(item.title.clone()),
+        name: Some(item.title.to_string()),
         year: item.release_year.and_then(|year| u32::try_from(year).ok()),
         original_language: (!item.original_language.is_empty())
-            .then(|| item.original_language.clone()),
+            .then(|| item.original_language.to_string()),
     };
     let list = subtitles(&state)?
         .list_with_meta(title, episode.as_ref(), &meta)

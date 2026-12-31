@@ -568,7 +568,7 @@ mod tests {
                     let mut item = exemplar.clone();
                     item.id = id;
                     item.title_id = id;
-                    item.title = format!("Sample {id}");
+                    item.title = format!("Sample {id}").into();
                     item.genres = vec![
                         if id >= first_eligible {
                             "Mystery"
@@ -576,10 +576,11 @@ mod tests {
                             "Comedy"
                         }
                         .to_owned(),
-                    ];
+                    ]
+                    .into();
                     item.popularity = 30.0;
                     item.vote_count = 200;
-                    (id, item)
+                    item
                 })
                 .collect(),
         );
@@ -588,7 +589,7 @@ mod tests {
             media_type: "both".into(),
             kind: "theme".into(),
             season: None,
-            keywords: Vec::new(),
+            keywords: Default::default(),
             lgbtq_central: false,
             event: String::new(),
             vibe_query: String::new(),

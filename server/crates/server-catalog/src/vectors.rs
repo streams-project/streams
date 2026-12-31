@@ -4,6 +4,7 @@
 use crate::det::HashMap;
 use anyhow::{Result, bail};
 use half::f16;
+use half::slice::HalfFloatSliceExt as _;
 use rayon::prelude::*;
 use std::io::Read;
 use std::path::Path;
@@ -20,6 +21,66 @@ pub struct VectorStore {
     pub n_vecs: usize,
     /// Values per row.
     pub dims: usize,
+    /// Empty for a set too large to scan.
+    packed: Option<Packed>,
+}
+
+/// The most rows a scan of everything is the quicker way for, whatever the number asked for.
+const MOST_SCANNED: usize = 100_000;
+/// Rows a scan reads for the work the index does for each neighbour it is asked for (measured).
+const ROWS_PER_NEIGHBOUR: usize = 40;
+/// What the longest value of an asked vector becomes. With rows of up to 127 a value, no sum of a
+/// row passes 32 bits below 65,000 values a row.
+const ASKED_SCALE: f32 = 16_384.0;
+/// Further than a packed row's likeness is ever from its exact one. Rounding to a byte moves it by
+/// less than a thousandth as a rule. A row this close to the last one wanted is compared exactly.
+const DOUBT: f32 = 0.006;
+
+/// The rows once more in a byte a value, to find which are near without unpacking any.
+struct Packed {
+    values: Vec<i8>,
+    /// What one step of a row's bytes is worth. 0 for a placeholder row, which is never found.
+    steps: Vec<f32>,
+}
+
+impl Packed {
+    fn of(rows: &[f16], dims: usize) -> Self {
+        let mut values = Vec::with_capacity(rows.len());
+        let mut steps = Vec::with_capacity(rows.len() / dims.max(1));
+        for row in rows.chunks_exact(dims.max(1)) {
+            let longest = row.iter().map(|x| x.to_f32().abs()).fold(0.0, f32::max);
+            let step = longest / 127.0;
+            values.extend(row.iter().map(|x| {
+                if step > 0.0 {
+                    (x.to_f32() / step).round() as i8
+                } else {
+                    0
+                }
+            }));
+            steps.push(step);
+        }
+        Self { values, steps }
+    }
+}
+
+/// The sum of the products. By position and 32 at a time: written with iterators the compiler
+/// calls a function for every few values, and this is the loop every search spends its time in.
+fn packed_dot(row: &[i8], asked: &[i16]) -> i32 {
+    const TOGETHER: usize = 32;
+    let (row, row_rest) = row.as_chunks::<TOGETHER>();
+    let (asked, asked_rest) = asked.as_chunks::<TOGETHER>();
+    let mut sum = 0;
+    for (x, y) in row.iter().zip(asked) {
+        let mut part = 0;
+        for at in 0..TOGETHER {
+            part += i32::from(x[at]) * i32::from(y[at]);
+        }
+        sum += part;
+    }
+    for (x, y) in row_rest.iter().zip(asked_rest) {
+        sum += i32::from(*x) * i32::from(*y);
+    }
+    sum
 }
 
 impl VectorStore {
@@ -51,13 +112,78 @@ impl VectorStore {
             "Vectors loaded: {n} x {dims} dims (f16, {} MB)",
             data.len() * 2 / 1_048_576
         );
+        let packed = (n <= MOST_SCANNED).then(|| Packed::of(&data, dims));
         Self {
             data,
             ids,
             id_to_idx,
             n_vecs: n,
             dims,
+            packed,
         }
+    }
+
+    /// True when a scan finds `k` neighbours for no more work than the index.
+    #[must_use]
+    pub fn scan_is_quicker(&self, k: usize) -> bool {
+        self.packed.is_some() && self.n_vecs <= k.saturating_mul(ROWS_PER_NEIGHBOUR)
+    }
+
+    /// The rows nearest to `query` by a scan of every row, about the nearest first. For each number
+    /// in `depths`, which rise, the first so many are exactly the nearest so many. The last number
+    /// is how many there are. None for a set too large to scan or a query of another width.
+    #[must_use]
+    pub fn scan(&self, query: &[f32], depths: &[usize]) -> Option<Vec<u32>> {
+        let packed = self.packed.as_ref()?;
+        if query.len() != self.dims {
+            return None;
+        }
+        let deepest = *depths.last()?;
+        let longest = query.iter().map(|x| x.abs()).fold(0.0, f32::max);
+        let scale = if longest > 0.0 {
+            ASKED_SCALE / longest
+        } else {
+            0.0
+        };
+        let asked: Vec<i16> = query.iter().map(|x| (x * scale).round() as i16).collect();
+        let back = if scale > 0.0 { scale.recip() } else { 0.0 };
+        let rows = packed.values.chunks_exact(self.dims.max(1));
+        let mut found: Vec<(f32, u32)> = (0u32..)
+            .zip(rows.zip(&packed.steps))
+            .filter(|(_, (_, step))| **step > 0.0)
+            .map(|(at, (row, step))| (packed_dot(row, &asked) as f32 * step * back, at))
+            .collect();
+        let nearer = |a: &(f32, u32), b: &(f32, u32)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
+        if found.len() > deepest {
+            let (_, first_out, _) = found.select_nth_unstable_by(deepest, nearer);
+            let least = first_out.0 - DOUBT;
+            found.retain(|one| one.0 >= least);
+        }
+        found.sort_unstable_by(nearer);
+        for depth in depths {
+            self.settle(query, &mut found, *depth);
+        }
+        found.truncate(deepest);
+        Some(found.into_iter().map(|(_, at)| at).collect())
+    }
+
+    /// Put exactly the nearest `depth` of `found` first: those too close to the last of them to
+    /// tell by their packed rows are ordered by the exact numbers.
+    fn settle(&self, query: &[f32], found: &mut [(f32, u32)], depth: usize) {
+        if depth == 0 || depth >= found.len() {
+            return;
+        }
+        let last = found[depth - 1].0;
+        let from = found.partition_point(|one| one.0 > last + DOUBT);
+        let to = found.partition_point(|one| one.0 >= last - DOUBT);
+        let Some(close) = found.get_mut(from..to) else {
+            return;
+        };
+        for one in close.iter_mut() {
+            one.0 = self.likeness(query, one.1 as usize);
+        }
+        let key = |one: &(f32, u32)| self.ids[one.1 as usize];
+        close.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| key(a).cmp(&key(b))));
     }
 
     /// The stored f16 row of vector `i`.
@@ -72,6 +198,40 @@ impl VectorStore {
     #[must_use]
     pub fn get_f32(&self, i: usize) -> Vec<f32> {
         self.row(i).iter().map(|x| x.to_f32()).collect()
+    }
+
+    /// What [`cosine_sim`] says of `query` and row `i`, to the last bit, without unpacking the row.
+    #[must_use]
+    pub fn likeness(&self, query: &[f32], i: usize) -> f32 {
+        // Unpacked many at a time: choosing the way this processor unpacks costs as much as doing it.
+        const TOGETHER: usize = 256;
+        let row = self.row(i);
+        let whole = query.len().min(row.len()) / 16 * 16;
+        let tail: f32 = query[whole..]
+            .iter()
+            .zip(&row[whole..])
+            .map(|(x, y)| x * y.to_f32())
+            .sum();
+        let mut acc = [0.0f32; 16];
+        let mut stored = [0.0f32; TOGETHER];
+        for (asked, row) in query[..whole]
+            .chunks(TOGETHER)
+            .zip(row[..whole].chunks(TOGETHER))
+        {
+            let stored = &mut stored[..row.len()];
+            row.convert_to_f32_slice(stored);
+            for (x, y) in asked
+                .as_chunks::<16>()
+                .0
+                .iter()
+                .zip(stored.as_chunks::<16>().0)
+            {
+                for (slot, (p, q)) in acc.iter_mut().zip(x.iter().zip(y)) {
+                    *slot += p * q;
+                }
+            }
+        }
+        acc.iter().sum::<f32>() + tail
     }
 
     /// Row index of a key.
@@ -252,6 +412,66 @@ mod tests {
         assert_eq!(store.index_of(8), Some(1));
         let top = store.brute_force_topk(&[1.0, 0.0], 2);
         assert_eq!(top.iter().map(|t| t.0).collect::<Vec<_>>(), vec![3, 7]);
+    }
+
+    #[test]
+    fn a_row_compared_as_it_is_stored_gives_the_same_number_as_one_unpacked() {
+        let dims = 37;
+        let value = |at: usize| f16::from_f32(((at * 7919 % 1000) as f32 / 500.0 - 1.0) / 6.0);
+        let store =
+            VectorStore::from_parts((0..dims * 3).map(value).collect(), vec![1, 2, 3], dims);
+        let query: Vec<f32> = (0..dims).map(|at| (at as f32 * 0.37).sin() / 6.0).collect();
+        for row in 0..3 {
+            let unpacked = cosine_sim(&query, &store.get_f32(row));
+            assert_eq!(store.likeness(&query, row).to_bits(), unpacked.to_bits());
+        }
+    }
+
+    #[test]
+    fn a_scan_of_packed_rows_finds_what_the_exact_numbers_find() {
+        let (dims, rows) = (256, 3000);
+        let mut state = 11_u32;
+        let mut roll = || {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            f32::from((state >> 16) as i16) / 32_768.0
+        };
+        // Around a common middle, as the vectors of texts are.
+        let middle: Vec<f32> = (0..dims).map(|_| roll()).collect();
+        let mut vector = || {
+            let mut out: Vec<f32> = middle.iter().map(|x| x + 0.8 * roll()).collect();
+            l2_normalize(&mut out);
+            out
+        };
+        let mut data: Vec<f16> = (0..rows)
+            .flat_map(|_| vector())
+            .map(f16::from_f32)
+            .collect();
+        data[5 * dims..6 * dims].fill(f16::ZERO);
+        let store = VectorStore::from_parts(data, (100..).take(rows).collect(), dims);
+        for _ in 0..20 {
+            let query = vector();
+            let mut exact: Vec<(f32, u32)> = (0..rows)
+                .filter(|row| !store.is_zero_row(*row))
+                .map(|row| (store.likeness(&query, row), row as u32))
+                .collect();
+            exact.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            let depths = [1, 40, 800, 2500];
+            let found = store.scan(&query, &depths).unwrap();
+            assert_eq!(found.len(), 2500);
+            for depth in depths {
+                let set = |rows: &mut dyn Iterator<Item = u32>| -> std::collections::BTreeSet<u32> {
+                    rows.collect()
+                };
+                let (ours, theirs) = (
+                    set(&mut found[..depth].iter().copied()),
+                    set(&mut exact[..depth].iter().map(|one| one.1)),
+                );
+                assert_eq!(ours, theirs, "the first {depth}");
+            }
+        }
+        assert_eq!(store.scan(&vector(), &[rows * 2]).unwrap().len(), rows - 1);
+        assert!(store.scan(&[1.0], &[5]).is_none());
+        assert!(store.scan_is_quicker(800) && !store.scan_is_quicker(8));
     }
 
     #[test]

@@ -129,7 +129,7 @@ fn enter(state: &Shared, request: &Request) -> ApiResult<()> {
             ApiError::from(server_domain::DoorError::RateLimited { retry_after_s })
         })?;
     check_wire(request.headers())?;
-    check_floor(request.headers(), &state.live.values())
+    check_floor(request.headers(), &state.live.look())
 }
 
 /// The layer around every route.

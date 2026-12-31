@@ -10,12 +10,11 @@ use contract::screen::{AgeMark, AgeTone, TitleDetail};
 use leptos::html::Div;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::Closure;
 
 use super::age::AgeTicket;
 use super::report::{self, Trouble};
 use super::words::{fill, in_digits, readable_language};
-use super::{focus, icons, label_text, maybe_text, on_window, watch_address};
+use super::{focus, icons, label_text, maybe_text, on_window, txt, watch_address};
 use crate::host;
 use crate::ports::{address, player};
 use crate::state::Shared;
@@ -428,14 +427,14 @@ fn TracksPanel(
             <button
                 class="plain close watch-tracks-close"
                 type="button"
-                aria-label=move || label_text(shared, "say.close")
+                aria-label=txt(shared, "say.close")
                 on:click=move |_| close.run(())
             >
                 <span aria-hidden="true">"×"</span>
             </button>
             {move || (!audio.with(Vec::is_empty)).then(|| view! {
                 <section class="watch-tracks-column watch-tracks-audio">
-                    <h3 id="watch-tracks-audio-head">{move || label_text(shared, "player.audio")}</h3>
+                    <h3 id="watch-tracks-audio-head">{txt(shared, "player.audio")}</h3>
                     <div class="watch-tracks-list" role="radiogroup" aria-labelledby="watch-tracks-audio-head">
                         {move || audio.get().into_iter().map(|row| {
                             let value = row.value.clone();
@@ -460,7 +459,7 @@ fn TracksPanel(
                 </section>
             })}
             <section class="watch-tracks-column watch-tracks-subtitles">
-                <h3 id="watch-tracks-subtitles-head">{move || label_text(shared, "player.subtitles")}</h3>
+                <h3 id="watch-tracks-subtitles-head">{txt(shared, "player.subtitles")}</h3>
                 <div class="watch-tracks-list" role="radiogroup" aria-labelledby="watch-tracks-subtitles-head">
                     {move || subtitles.get().into_iter().map(|row| {
                         let value = row.value.clone();
@@ -493,7 +492,7 @@ fn TracksPanel(
                             touched.run(());
                         }
                     >
-                        {move || label_text(shared, "player.next_subtitle")}
+                        {txt(shared, "player.next_subtitle")}
                     </button>
                 })}
             </section>
@@ -663,23 +662,23 @@ fn CaptionsPopover(
             class="watch-popover"
             role="dialog"
             aria-modal="true"
-            aria-label=move || label_text(shared, "settings.subtitles")
+            aria-label=txt(shared, "settings.subtitles")
         >
             <div class="watch-popover-head">
-                <h2>{move || label_text(shared, "settings.subtitles")}</h2>
+                <h2>{txt(shared, "settings.subtitles")}</h2>
                 <button
                     class="plain"
-                    aria-label=move || label_text(shared, "say.close")
+                    aria-label=txt(shared, "say.close")
                     on:click=move |_| close.run(())
                 >
-                    {move || label_text(shared, "say.close")}
+                    {txt(shared, "say.close")}
                 </button>
             </div>
             <div class="caption-preview">
-                <span>{move || label_text(shared, "settings.subtitle_preview")}</span>
+                <span>{txt(shared, "settings.subtitle_preview")}</span>
             </div>
             <div class="caption-group">
-                <span class="caption-label">{move || label_text(shared, "settings.subtitle_size")}</span>
+                <span class="caption-label">{txt(shared, "settings.subtitle_size")}</span>
                 <div class="caption-options">
                     {[CaptionSize::Small, CaptionSize::Medium, CaptionSize::Large].into_iter().map(|size| {
                         let selected = move || caption_style.get().size == size;
@@ -702,7 +701,7 @@ fn CaptionsPopover(
                 </div>
             </div>
             <div class="caption-group">
-                <span class="caption-label">{move || label_text(shared, "settings.subtitle_color")}</span>
+                <span class="caption-label">{txt(shared, "settings.subtitle_color")}</span>
                 <div class="caption-options">
                     {[CaptionColor::White, CaptionColor::Yellow].into_iter().map(|color| {
                         let selected = move || caption_style.get().color == color;
@@ -725,7 +724,7 @@ fn CaptionsPopover(
                 </div>
             </div>
             <div class="caption-group">
-                <span class="caption-label">{move || label_text(shared, "settings.subtitle_background")}</span>
+                <span class="caption-label">{txt(shared, "settings.subtitle_background")}</span>
                 <div class="caption-options">
                     {[CaptionBg::None, CaptionBg::Black].into_iter().map(|background| {
                         let selected = move || caption_style.get().background == background;
@@ -776,15 +775,15 @@ fn StillWatching() -> impl IntoView {
                 node_ref=panel
                 role="dialog"
                 aria-modal="true"
-                aria-label=move || label_text(shared, "player.still")
+                aria-label=txt(shared, "player.still")
             >
-                <h2>{move || label_text(shared, "player.still")}</h2>
+                <h2>{txt(shared, "player.still")}</h2>
                 <div class="watch-dialog-actions">
                     <button class="watch-btn-secondary" on:click=move |_| leave()>
-                        {move || label_text(shared, "player.still.no")}
+                        {txt(shared, "player.still.no")}
                     </button>
                     <button class="watch-btn-primary" on:click=continue_play>
-                        {move || label_text(shared, "player.still.yes")}
+                        {txt(shared, "player.still.yes")}
                     </button>
                 </div>
             </div>
@@ -803,9 +802,9 @@ fn SpeedPopover(rate: RwSignal<u16>, close: Callback<()>, touched: Callback<()>)
             id="watch-speed"
             node_ref=panel
             role="dialog"
-            aria-label=move || label_text(shared, "player.speed")
+            aria-label=txt(shared, "player.speed")
         >
-            <h3 class="watch-speed-title">{move || label_text(shared, "player.speed")}</h3>
+            <h3 class="watch-speed-title">{txt(shared, "player.speed")}</h3>
             <div class="watch-speed-track">
                 <div class="watch-speed-line" aria-hidden="true"></div>
                 {RATE_STEPS.into_iter().map(|(percent, label)| {
@@ -846,12 +845,12 @@ pub fn Watch() -> impl IntoView {
     let rate = RwSignal::new(100_u16);
     let shown = RwSignal::new(true);
     let idle = RwSignal::new(0_u32);
-    let idle_timer = RwSignal::new(None::<i32>);
+    let idle_timer = StoredValue::new_local(None::<crate::ports::timers::Timeout>);
     let pause_screen = RwSignal::new(false);
-    let pause_timer = RwSignal::new(None::<i32>);
+    let pause_timer = StoredValue::new_local(None::<crate::ports::timers::Timeout>);
     let flash_kind = RwSignal::new(None::<FlashKind>);
     let flash_token = RwSignal::new(0_u32);
-    let flash_timer = RwSignal::new(None::<i32>);
+    let flash_timer = StoredValue::new_local(None::<crate::ports::timers::Timeout>);
     let hover_frac = RwSignal::new(None::<f64>);
     let fetched_detail = RwSignal::new(None::<TitleDetail>);
     let fetched_key = RwSignal::new(None::<contract::TitleKey>);
@@ -869,19 +868,13 @@ pub fn Watch() -> impl IntoView {
     let report_preset = RwSignal::new(Trouble::Playback);
 
     let clear_idle = move || {
-        if let Some(handle) = idle_timer.try_update(Option::take).flatten() {
-            host::window().clear_timeout_with_handle(handle);
-        }
+        let _ = idle_timer.try_update_value(Option::take);
     };
     let clear_pause_timer = move || {
-        if let Some(handle) = pause_timer.try_update(Option::take).flatten() {
-            host::window().clear_timeout_with_handle(handle);
-        }
+        let _ = pause_timer.try_update_value(Option::take);
     };
     let clear_flash_timer = move || {
-        if let Some(handle) = flash_timer.try_update(Option::take).flatten() {
-            host::window().clear_timeout_with_handle(handle);
-        }
+        let _ = flash_timer.try_update_value(Option::take);
     };
 
     on_cleanup(move || {
@@ -1078,19 +1071,13 @@ pub fn Watch() -> impl IntoView {
         let next = flash_token.get_untracked().wrapping_add(1);
         flash_token.set(next);
         flash_kind.set(Some(kind));
-        let hide = Closure::once_into_js(move || {
-            let _ = flash_timer.try_set(None);
+        let handle = crate::ports::timers::Timeout::set(FLASH_STAY_MS, move || {
+            let _ = flash_timer.try_update_value(Option::take);
             if flash_token.try_get_untracked() == Some(next) {
                 let _ = flash_kind.try_set(None);
             }
         });
-        let handle = host::window()
-            .set_timeout_with_callback_and_timeout_and_arguments_0(
-                hide.unchecked_ref(),
-                FLASH_STAY_MS,
-            )
-            .ok();
-        flash_timer.set(handle);
+        let _ = flash_timer.try_set_value(handle);
     };
     let flip = move || {
         pause_screen.set(false);
@@ -1130,8 +1117,8 @@ pub fn Watch() -> impl IntoView {
         idle.set(count);
         clear_idle();
         clear_pause_timer();
-        let hide = Closure::once_into_js(move || {
-            idle_timer.try_set(None);
+        let handle = crate::ports::timers::Timeout::set(CONTROLS_STAY_MS, move || {
+            let _ = idle_timer.try_update_value(Option::take);
             if idle.try_get_untracked() == Some(count)
                 && state.try_get_untracked() == Some(Some(PlayState::Playing))
                 && !captions_open.try_get_untracked().unwrap_or(false)
@@ -1142,16 +1129,10 @@ pub fn Watch() -> impl IntoView {
                 shown.try_set(false);
             }
         });
-        let handle = host::window()
-            .set_timeout_with_callback_and_timeout_and_arguments_0(
-                hide.unchecked_ref(),
-                CONTROLS_STAY_MS,
-            )
-            .ok();
-        idle_timer.set(handle);
+        let _ = idle_timer.try_set_value(handle);
         if state.get_untracked() == Some(PlayState::Paused) {
-            let show_pause = Closure::once_into_js(move || {
-                pause_timer.try_set(None);
+            let ph = crate::ports::timers::Timeout::set(PAUSE_SCREEN_IDLE_MS, move || {
+                let _ = pause_timer.try_update_value(Option::take);
                 if idle.try_get_untracked() == Some(count)
                     && state.try_get_untracked() == Some(Some(PlayState::Paused))
                     && !captions_open.try_get_untracked().unwrap_or(false)
@@ -1162,13 +1143,7 @@ pub fn Watch() -> impl IntoView {
                     let _ = pause_screen.try_set(true);
                 }
             });
-            let ph = host::window()
-                .set_timeout_with_callback_and_timeout_and_arguments_0(
-                    show_pause.unchecked_ref(),
-                    PAUSE_SCREEN_IDLE_MS,
-                )
-                .ok();
-            pause_timer.set(ph);
+            let _ = pause_timer.try_set_value(ph);
         }
     };
     Effect::new(move |_| {
@@ -1466,17 +1441,17 @@ pub fn Watch() -> impl IntoView {
             }))}
             {move || matches!(state.get(), None | Some(PlayState::Resolving | PlayState::Starting | PlayState::Stalled | PlayState::Switching))
                 .then(|| view! {
-                    <div class="ring" role="status" aria-label=move || label_text(shared, "say.loading")></div>
+                    <div class="ring" role="status" aria-label=txt(shared, "say.loading")></div>
                 })}
             {move || failed().then(|| view! {
                 <div class="watch-dialog watch-fail-box" role="alert">
                     <p class="watch-fail">{failed_message}</p>
                     <div class="watch-dialog-actions">
                         <button class="watch-btn-secondary" on:click=move |_| leave()>
-                            {move || label_text(shared, "player.back")}
+                            {txt(shared, "player.back")}
                         </button>
                         <button class="watch-btn-primary" on:click=retry>
-                            {move || label_text(shared, "problem.retry")}
+                            {txt(shared, "problem.retry")}
                         </button>
                     </div>
                     {move || can_report().then(|| view! {
@@ -1502,12 +1477,12 @@ pub fn Watch() -> impl IntoView {
                 view! {
                     <div class="watch-pause-screen" on:click=move |_| wake()>
                         <div class="watch-pause-meta">
-                            <p class="watch-pause-eyebrow">{move || label_text(shared, "player.watching")}</p>
+                            <p class="watch-pause-eyebrow">{txt(shared, "player.watching")}</p>
                             {(!name.is_empty()).then(|| view! { <h1 class="watch-pause-title">{name}</h1> })}
                             {ep_lines.into_iter().map(|text| view! { <p class="watch-pause-episode">{text}</p> }).collect_view()}
                             {(!synopsis.is_empty()).then(|| view! { <p class="watch-pause-synopsis">{synopsis}</p> })}
                         </div>
-                        <span class="watch-pause-badge">{move || label_text(shared, "player.paused")}</span>
+                        <span class="watch-pause-badge">{txt(shared, "player.paused")}</span>
                     </div>
                 }
             })}
@@ -1516,7 +1491,7 @@ pub fn Watch() -> impl IntoView {
                     <button
                         class="watch-back"
                         type="button"
-                        aria-label=move || label_text(shared, "player.back")
+                        aria-label=txt(shared, "player.back")
                         on:click=move |_| leave()
                     >
                         {icons::turning(icons::BACK)}
@@ -1673,7 +1648,7 @@ pub fn Watch() -> impl IntoView {
                                     type="range"
                                     min="0"
                                     step="1000"
-                                    aria-label=move || label_text(shared, "say.position")
+                                    aria-label=txt(shared, "say.position")
                                     aria-valuetext=position_says
                                     aria-disabled=move || if is_live() { "true" } else { "false" }
                                     disabled=is_live
@@ -1705,7 +1680,7 @@ pub fn Watch() -> impl IntoView {
                                     <button
                                         class="watch-icon-btn"
                                         type="button"
-                                        aria-label=move || label_text(shared, "player.back_10")
+                                        aria-label=txt(shared, "player.back_10")
                                         on:click=move |_| seek_by(-(SEEK_MS as i64))
                                     >
                                         {icons::back_10()}
@@ -1713,7 +1688,7 @@ pub fn Watch() -> impl IntoView {
                                     <button
                                         class="watch-icon-btn"
                                         type="button"
-                                        aria-label=move || label_text(shared, "player.forward_10")
+                                        aria-label=txt(shared, "player.forward_10")
                                         on:click=move |_| seek_by(SEEK_MS as i64)
                                     >
                                         {icons::forward_10()}
@@ -1723,7 +1698,7 @@ pub fn Watch() -> impl IntoView {
                                     <button
                                         class="watch-icon-btn watch-icon-sm"
                                         type="button"
-                                        aria-label=move || label_text(shared, "player.restart")
+                                        aria-label=txt(shared, "player.restart")
                                         on:click=move |_| {
                                             host::act(Action::Seek { to_ms: 0 });
                                             wake();
@@ -1754,7 +1729,7 @@ pub fn Watch() -> impl IntoView {
                                         min="0"
                                         max="100"
                                         step="5"
-                                        aria-label=move || label_text(shared, "player.audio")
+                                        aria-label=txt(shared, "player.audio")
                                         prop:value=move || if silent.get() { "0".to_owned() } else { volume.get().to_string() }
                                         on:input=move |event| {
                                             if let Ok(next) = event_target_value(&event).parse::<u8>() {
@@ -1780,7 +1755,7 @@ pub fn Watch() -> impl IntoView {
                                     <button
                                         class="watch-icon-btn"
                                         type="button"
-                                        aria-label=move || label_text(shared, "player.next")
+                                        aria-label=txt(shared, "player.next")
                                         on:click=move |_| host::go(&address)
                                     >
                                         {icons::icon(icons::NEXT)}
@@ -1791,7 +1766,7 @@ pub fn Watch() -> impl IntoView {
                                         class="watch-icon-btn watch-speed-btn"
                                         class:active=move || speed_open.get()
                                         type="button"
-                                        aria-label=move || label_text(shared, "player.speed")
+                                        aria-label=txt(shared, "player.speed")
                                         aria-haspopup="dialog"
                                         aria-expanded=move || if speed_open.get() { "true" } else { "false" }
                                         aria-controls="watch-speed"
@@ -1843,7 +1818,7 @@ pub fn Watch() -> impl IntoView {
                                 <button
                                     class="watch-icon-btn"
                                     type="button"
-                                    aria-label=move || label_text(shared, "player.full_screen")
+                                    aria-label=txt(shared, "player.full_screen")
                                     on:click=move |_| player::fullscreen()
                                 >
                                     {icons::icon(icons::FULL_SCREEN)}

@@ -21,7 +21,7 @@ use leptos::prelude::*;
 use super::door::Field;
 use super::profile::Wears;
 use super::settings::{ChoiceRow, ConfirmRow, PressRow};
-use super::{icons, label_text, maybe_text};
+use super::{icons, label_text, maybe_text, txt};
 use crate::host;
 use crate::ports::files;
 use crate::state::Shared;
@@ -427,7 +427,7 @@ pub fn PrivacyRows(
                         Moving::Form => view! {
                             <form class="settings-form" novalidate on:submit=submit_move>
                                 <p id="settings-transfer-who" class="settings-form-name">
-                                    {move || label_text(shared, "profiles.choose")}
+                                    {txt(shared, "profiles.choose")}
                                 </p>
                                 <div class="settings-faces" role="radiogroup" aria-labelledby="settings-transfer-who">
                                     {move || candidates.get().into_iter().map(|profile| {
@@ -454,7 +454,7 @@ pub fn PrivacyRows(
                                 })}
                                 <div class="row-of-buttons">
                                     <button class="solid" type="submit">
-                                        {move || label_text(shared, "common.next")}
+                                        {txt(shared, "common.next")}
                                     </button>
                                     <button
                                         class="quiet"
@@ -464,7 +464,7 @@ pub fn PrivacyRows(
                                             moving.set(Moving::Closed);
                                         }
                                     >
-                                        {move || label_text(shared, "common.cancel")}
+                                        {txt(shared, "common.cancel")}
                                     </button>
                                 </div>
                             </form>

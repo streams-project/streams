@@ -219,7 +219,7 @@ pub fn moment_day(at_ms: u64, lang: &str, digits: &str) -> Option<String> {
             let _ = js_sys::Reflect::set(&shape, &part.into(), &how.into());
         }
         let formatted: String = day.to_locale_date_string(date_locale(lang), &shape).into();
-        return (!formatted.is_empty()).then(|| in_digits(&formatted, digits));
+        (!formatted.is_empty()).then(|| in_digits(&formatted, digits))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

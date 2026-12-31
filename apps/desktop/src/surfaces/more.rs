@@ -109,10 +109,7 @@ mod tests {
     use crate::host::{Reply, Turn, WIRE};
     use contract::core_msg::{RouteTarget, Target, View};
 
-    const WINDOW: Window = Window {
-        wide: 1440.0,
-        high: 900.0,
-    };
+    const WINDOW: Window = Window::new(1440.0, 900.0);
 
     fn row(id: &str, titles: std::ops::Range<u32>, cursor: Option<&str>) -> Section {
         let tiles: Vec<Tile> = titles

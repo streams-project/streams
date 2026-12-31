@@ -55,7 +55,7 @@ impl Play {
         let files = self.finder.saveable(&FindRequest {
             title,
             episode,
-            name: item.title.clone(),
+            name: item.title.to_string(),
             year: item.release_year.and_then(|year| u32::try_from(year).ok()),
             budget_ms: DEFAULT_BUDGET_MS,
             imdb_id: None,

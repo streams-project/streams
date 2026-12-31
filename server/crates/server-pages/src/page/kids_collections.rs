@@ -180,7 +180,7 @@ impl<'a> PageContext<'a> {
                     "Kids Collection",
                     &sentence(&e.vibe_query),
                     serde_json::json!({ "collection": id }),
-                    &r,
+                    self.titles(&r.items),
                 ));
                 r.items.iter().for_each(|i| {
                     used.insert(i.id);
@@ -216,8 +216,8 @@ impl<'a> PageContext<'a> {
         }
         let images: Vec<String> = rows
             .iter()
-            .flat_map(|r| r.items.iter())
-            .filter_map(|i| i.backdrop_path.clone())
+            .flat_map(|r| self.titles(&r.items))
+            .filter_map(|i| i.backdrop_path.as_deref().map(str::to_owned))
             .filter(|p| !p.is_empty())
             .take(8)
             .collect();

@@ -6,9 +6,28 @@
 //! test. The strongest family of hues in the picture is averaged, quietened, and brought to one
 //! level of light, so a bright picture never lights the page up and a grey one stays grey.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::closure::Closure;
+
+/// Cache computed `--art:rgb(...)` values per image URL so revisiting a screen never re-reads
+/// pixels through canvas.
+const MAX_CACHED_GLOWS: usize = 64;
+
+thread_local! {
+    static GLOW_CACHE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// Return a previously computed glow style for `url`, if already cached.
+#[must_use]
+pub fn cached(url: &str) -> Option<String> {
+    if url.is_empty() {
+        return None;
+    }
+    GLOW_CACHE.with(|cache| cache.borrow().get(url).cloned())
+}
 
 /// The picture is read at this size: enough to tell its colours apart.
 const WIDE: u32 = 32;
@@ -104,12 +123,36 @@ fn lit(colour: [f64; 3]) -> [u8; 3] {
 }
 
 fn read(picture: &web_sys::HtmlImageElement) -> Option<String> {
+    let key = {
+        let current = picture.current_src();
+        if current.is_empty() {
+            picture.src()
+        } else {
+            current
+        }
+    };
+    if let Some(hit) = cached(&key) {
+        return Some(hit);
+    }
     let canvas: web_sys::HtmlCanvasElement =
         document().create_element("canvas").ok()?.dyn_into().ok()?;
     canvas.set_width(WIDE);
     canvas.set_height(HIGH);
-    let paint: web_sys::CanvasRenderingContext2d =
-        canvas.get_context("2d").ok()??.dyn_into().ok()?;
+    // Request a CPU-backed 2D context (`willReadFrequently: true`) so `getImageData` avoids
+    // stalling the main thread on a GPU-to-CPU texture readback.
+    let opts = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(
+        &opts,
+        &wasm_bindgen::JsValue::from_str("willReadFrequently"),
+        &wasm_bindgen::JsValue::TRUE,
+    );
+    let paint: web_sys::CanvasRenderingContext2d = canvas
+        .get_context_with_context_options("2d", &opts)
+        .ok()
+        .flatten()
+        .or_else(|| canvas.get_context("2d").ok().flatten())?
+        .dyn_into()
+        .ok()?;
     paint
         .draw_image_with_html_image_element_and_dw_and_dh(
             picture,
@@ -125,29 +168,29 @@ fn read(picture: &web_sys::HtmlImageElement) -> Option<String> {
         .ok()?
         .data();
     let [r, g, b] = lit(main_colour(&pixels)?);
-    Some(format!("--art:rgb({r} {g} {b})"))
+    let style = format!("--art:rgb({r} {g} {b})");
+    if !key.is_empty() {
+        GLOW_CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if map.len() >= MAX_CACHED_GLOWS {
+                map.clear();
+            }
+            map.insert(key, style.clone());
+        });
+    }
+    Some(style)
+}
+
+/// Compute the `--art:rgb(...)` glow custom property directly from an already-loaded image
+/// element so the hero backdrop is never downloaded twice.
+pub fn from_image(picture: &web_sys::HtmlImageElement) -> Option<String> {
+    read(picture)
 }
 
 /// The light behind the top of a page, in the colours of this picture. Nothing until it is read.
 #[component]
-pub fn Glow(url: Option<String>) -> impl IntoView {
-    let colour = RwSignal::new(String::new());
-    if let Some(url) = url
-        && let Ok(picture) = web_sys::HtmlImageElement::new()
-    {
-        // A copy of its own: asked for this way, the drawn picture would not load at all from a
-        // host that does not answer other pages.
-        picture.set_cross_origin(Some("anonymous"));
-        let held = picture.clone();
-        let loaded = Closure::once_into_js(move || {
-            if let Some(found) = read(&held) {
-                let _ = colour.try_set(found);
-            }
-        });
-        picture.set_onload(Some(loaded.unchecked_ref()));
-        picture.set_src(&url);
-    }
-    view! { <div class="hero-glow" aria-hidden="true" style=move || colour.get()></div> }
+pub fn Glow(style: RwSignal<String>) -> impl IntoView {
+    view! { <div class="hero-glow" aria-hidden="true" style=move || style.get()></div> }
 }
 
 #[cfg(test)]

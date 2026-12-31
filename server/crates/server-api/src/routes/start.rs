@@ -18,6 +18,7 @@ use moka::sync::Cache;
 use crate::answer::{Keep, PreEncodedResponse, encode_precompressed, send, send_cached_slice};
 use crate::error::{ApiError, ApiResult};
 use crate::guard::wire_range;
+use crate::live::LiveValues;
 use crate::state::{AppState, Shared};
 
 /// Seconds a client may keep hello.
@@ -59,7 +60,7 @@ fn limits(state: &AppState) -> Limits {
 /// The first answer a client reads.
 #[must_use]
 pub fn hello_value(state: &AppState) -> Hello {
-    let live = state.live.values();
+    let live = LiveValues::clone(&state.live.look());
     let visitor = (!state.config.accounts_required)
         .then_some(state.config.visitor_tier)
         .flatten();
@@ -148,7 +149,7 @@ pub async fn hello(State(state): State<Shared>, headers: HeaderMap) -> ApiResult
             Keep::Public(HELLO_TTL_S),
         ));
     }
-    let slice = encode_precompressed(&value).await?;
+    let slice = encode_precompressed(&value)?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -268,7 +269,7 @@ pub async fn languages(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
         }
     }
     languages.sort_by_key(|language| language.name.to_lowercase());
-    let slice = encode_precompressed(&LanguageList { languages }).await?;
+    let slice = encode_precompressed(&LanguageList { languages })?;
     cache.insert(dir.clone(), slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -315,8 +316,7 @@ pub async fn strings(
         lang,
         dir: way,
         texts,
-    })
-    .await?;
+    })?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,

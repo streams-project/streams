@@ -5,7 +5,7 @@ use super::*;
 
 /// Titles sharing a genre sequence have the same affinity for every viewer.
 pub struct TasteSuggestionGroup {
-    pub genres: Vec<String>,
+    pub genres: Words,
     /// Item key and the score before viewer affinity or exploration, descending.
     pub candidates: Vec<(u32, f32)>,
 }
@@ -18,7 +18,7 @@ pub const CHILDRENS_CHANNEL: &str = "channel:children";
 #[derive(Default)]
 pub struct Shelves {
     /// Titles found by name and shown in no row: nobody vouches for them yet, or they are not out.
-    pub aside: HashMap<u32, CatalogItem>,
+    pub aside: Items,
     /// Those of `aside` that somebody vouches for and that were not out when the set was built.
     pub soon: crate::det::HashSet<u32>,
     /// How strongly each title is vouched for, 0 to 1. Empty for a set that was not judged.
@@ -28,7 +28,7 @@ pub struct Shelves {
 /// The titles of the catalog by key, plus the keys of the titles that can be on a Top 10 chart (`quality::chart_ok`), most popular first (made once at load,
 /// after the popularity overlay, so a chart reads its first ten matching titles instead of scanning the catalog).
 pub struct Catalog {
-    items: HashMap<u32, CatalogItem>,
+    items: Items,
     pub chart_keys: Vec<u32>,
     /// Suggestion candidates of this release year, in descending popularity.
     pub recent_suggestions: HashMap<i32, Vec<u32>>,
@@ -43,16 +43,37 @@ pub struct Catalog {
     pub topic_keys: HashMap<String, Vec<u32>>,
     /// True when judged page memberships were loaded
     pub judged: bool,
+    /// Titles that share their kind and name with another, each under the first key of its name.
+    namesakes: HashMap<u32, u32>,
     shelves: Shelves,
 }
 
+/// The titles whose kind and name, as `people::normalise` reads it, are also another title's.
+fn namesakes<'a>(titles: impl Iterator<Item = &'a CatalogItem>) -> HashMap<u32, u32> {
+    let mut by_name = HashMap::<(bool, String), Vec<u32>>::default();
+    for item in titles {
+        let name = crate::people::normalise(&item.title);
+        let named = by_name.entry((item.media_type == "tv", name)).or_default();
+        named.push(item.id);
+    }
+    let shared = by_name.into_values().filter(|keys| keys.len() > 1);
+    shared
+        .flat_map(|keys| {
+            let first = keys.iter().copied().min().unwrap_or_default();
+            keys.into_iter().map(move |key| (key, first))
+        })
+        .collect()
+}
+
 impl Catalog {
-    pub fn new(items: HashMap<u32, CatalogItem>) -> Self {
+    pub fn new(items: Items) -> Self {
         Self::with_shelves(items, Shelves::default())
     }
 
     /// `items` are the titles a row may show. A set that was not judged has empty shelves.
-    pub fn with_shelves(items: HashMap<u32, CatalogItem>, shelves: Shelves) -> Self {
+    pub fn with_shelves(mut items: Items, mut shelves: Shelves) -> Self {
+        items.settle();
+        shelves.aside.settle();
         let vouched = !shelves.proof.is_empty();
         let member = |i: &CatalogItem| {
             if vouched {
@@ -73,7 +94,7 @@ impl Catalog {
         });
         let mut recent_suggestions = HashMap::<i32, Vec<u32>>::default();
         let mut acclaimed_suggestions = Vec::new();
-        let mut by_genres = BTreeMap::<&[String], Vec<(u32, f32)>>::new();
+        let mut by_genres = BTreeMap::<&Words, Vec<(u32, f32)>>::new();
         for item in chart.iter().copied().filter(|item| item.popularity >= 6.0) {
             if let Some(year) = item.release_year {
                 recent_suggestions.entry(year).or_default().push(item.id);
@@ -94,7 +115,7 @@ impl Catalog {
             .map(|(genres, mut candidates)| {
                 candidates.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
                 TasteSuggestionGroup {
-                    genres: genres.to_vec(),
+                    genres: genres.clone(),
                     candidates,
                 }
             })
@@ -130,6 +151,7 @@ impl Catalog {
                 (slug, v.into_iter().map(|i| i.id).collect())
             })
             .collect();
+        let namesakes = namesakes(items.values().chain(shelves.aside.values()));
         Self {
             items,
             chart_keys,
@@ -140,19 +162,21 @@ impl Catalog {
             gem_keys,
             topic_keys,
             judged: false,
+            namesakes,
             shelves,
         }
     }
 
     /// Marks every title of a children's channel, so the age rule can read it from the title.
     pub fn mark_childrens_channels(&mut self, channels: &server_domain::catalog::KidsChannels) {
+        let mark = Word::from(CHILDRENS_CHANNEL);
         for item in self
             .items
             .values_mut()
             .chain(self.shelves.aside.values_mut())
         {
             if item.networks.iter().any(|name| channels.holds(name)) {
-                item.keywords.push(CHILDRENS_CHANNEL.to_owned());
+                item.keywords.push(mark.clone());
             }
         }
     }
@@ -162,6 +186,13 @@ impl Catalog {
     #[must_use]
     pub fn get(&self, key: &u32) -> Option<&CatalogItem> {
         self.items.get(key).or_else(|| self.shelves.aside.get(key))
+    }
+
+    /// One key for every title of this title's kind and name: a remake, or the same film released
+    /// again. A title with a name of its own answers with its own key.
+    #[must_use]
+    pub fn namesake(&self, key: u32) -> u32 {
+        self.namesakes.get(&key).copied().unwrap_or(key)
     }
 
     /// Whether the set holds this title at all.
@@ -231,7 +262,7 @@ fn quality_of(shelves: &Shelves, item: &CatalogItem) -> f32 {
 }
 
 impl std::ops::Deref for Catalog {
-    type Target = HashMap<u32, CatalogItem>;
+    type Target = Items;
     fn deref(&self) -> &Self::Target {
         &self.items
     }

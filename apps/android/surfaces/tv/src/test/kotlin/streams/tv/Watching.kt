@@ -4,6 +4,7 @@ import contract.v1.Action
 import contract.v1.DriverCommand
 import contract.v1.DriverEvent
 import contract.v1.Profile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import streams.ports.NoPictures
@@ -12,6 +13,7 @@ import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.parsing
 
 /**
  * A shell a whole television screen can be composed against, and a record of what that screen did.
@@ -36,6 +38,11 @@ import streams.ports.Shell
  * against broken code.
  */
 internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null) : Shell {
+    init {
+        // An answer given to this shell is on the page when `waitForIdle` returns.
+        parsing = Dispatchers.Unconfined
+    }
+
     private val state = MutableStateFlow(seen)
     override val seen: StateFlow<Seen> = state
 
