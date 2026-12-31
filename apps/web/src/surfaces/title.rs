@@ -18,7 +18,7 @@ use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
-    CARD_ROLES, Told, display_metrics, drawn_px, episode_thumb_css_wide, focus, icons,
+    CARD_ROLES, ChosenCard, display_metrics, drawn_px, episode_thumb_css_wide, focus, icons,
     image_for_width, image_with_role, label_text, like_tile_css_wide, maybe_text, on_window,
     panel_css_wide, says_its_name, title_address, txt, watch_address,
 };
@@ -357,10 +357,13 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
 
 fn like_this(tile: Tile) -> impl IntoView {
     let tile_images = StoredValue::new(tile.images);
-    let picture = Memo::new(move |_| {
+    let card = StoredValue::new(tile.card.map(|card| *card));
+    let pixels = Memo::new(move |_| {
         let (vw, dpr) = display_metrics();
-        let target = drawn_px(like_tile_css_wide(vw), dpr);
-        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, target))
+        drawn_px(like_tile_css_wide(vw), dpr)
+    });
+    let picture = Memo::new(move |_| {
+        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, pixels.get()))
     });
     let img_failed = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
@@ -368,7 +371,11 @@ fn like_this(tile: Tile) -> impl IntoView {
     let says = name.clone();
     view! {
         <button class="card" aria-label=says on:click=move |_| host::go(&address)>
-            {move || match picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())) {
+            {move || {
+                if let Some(card) = card.get_value() {
+                    return view! { <ChosenCard card=card name=name.clone() pixels=pixels.get() loading="lazy"/> }.into_any();
+                }
+                match picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())) {
                 Some((url, role)) => {
                     let fail_for = url.clone();
                     let told = name.clone();
@@ -383,11 +390,12 @@ fn like_this(tile: Tile) -> impl IntoView {
                             on:error=move |_| img_failed.set(Some(fail_for.clone()))
                         />
                         {(!says_its_name(role)).then(|| view! {
-                            <Told images=tile_images.get_value() name=told/>
+                            <span class="card-told" aria-hidden="true"><span>{told}</span></span>
                         })}
                     }.into_any()
                 }
                 None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+                }
             }}
         </button>
     }

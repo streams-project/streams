@@ -141,20 +141,88 @@ pub const fn says_its_name(role: ImageRole) -> bool {
     matches!(role, ImageRole::Poster)
 }
 
-/// The title's lettering, or its name, in the foot of a card whose picture says neither. A reader
-/// has the name from the card itself.
+/// The two files of a chosen card are revealed by the same state change. Both elements occupy
+/// their final boxes while loading so the browser can load near rows without shifting layout.
 #[component]
-pub fn Told(images: Vec<Image>, name: String) -> impl IntoView {
-    let lettering = image_with_role(&images, &[ImageRole::Logo]).map(|(url, _)| url);
-    let failed = RwSignal::new(false);
+pub(super) fn ChosenCard(
+    card: contract::screen::CardArt,
+    name: String,
+    pixels: u32,
+    loading: &'static str,
+    #[prop(optional)] fallback_pixels: Option<u32>,
+) -> impl IntoView {
+    let picks = |pixels| {
+        let (picture, _) = image_for_width(&card.images, &[ImageRole::Backdrop], pixels)?;
+        let lettering_px = (u64::from(pixels) * u64::from(card.wide)).div_ceil(1000);
+        let (logo, _) = image_for_width(
+            &card.images,
+            &[ImageRole::Logo],
+            u32::try_from(lettering_px).unwrap_or(u32::MAX),
+        )?;
+        Some((picture, logo))
+    };
+    let chosen = picks(pixels);
+    let fallback = fallback_pixels
+        .and_then(picks)
+        .filter(|urls| Some(urls) != chosen.as_ref());
+    let chosen_status = RwSignal::new((false, false, chosen.is_none()));
+    let fallback_status = RwSignal::new((false, false, fallback.is_none()));
+    let ready = |status: (bool, bool, bool)| status.0 && status.1 && !status.2;
+    let style = format!(
+        "left:{}%;top:{}%;width:{}%;height:{}%",
+        f64::from(card.left) / 10.0,
+        f64::from(card.top) / 10.0,
+        f64::from(card.wide) / 10.0,
+        f64::from(card.high) / 10.0
+    );
+    let white = card.white == Some(true);
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let filter = format!(
+        "card-text-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let filter_ref = format!("url(#{filter})");
     view! {
-        <span class="card-told" aria-hidden="true">
-            {move || match lettering.clone().filter(|_| !failed.get()) {
-                Some(url) => view! {
-                    <img src=url alt="" loading="lazy" decoding="async" on:error=move |_| failed.set(true)/>
-                }.into_any(),
-                None => view! { <span>{name.clone()}</span> }.into_any(),
-            }}
+        <span class="chosen-card" aria-hidden="true">
+            {white.then(|| view! {
+                <svg class="card-mask-def" width="0" height="0">
+                    <filter id=filter color-interpolation-filters="sRGB">
+                        <feFlood flood-color="var(--text)"></feFlood>
+                        <feComposite in2="SourceAlpha" operator="in"></feComposite>
+                    </filter>
+                </svg>
+            })}
+            {[(fallback, fallback_status), (chosen, chosen_status)].into_iter().filter_map(|(urls, status)| {
+                let (picture, logo) = urls?;
+                let backdrop_ref = NodeRef::<leptos::html::Img>::new();
+                let logo_ref = NodeRef::<leptos::html::Img>::new();
+                // A decoded image can already be available when the node is attached.
+                backdrop_ref.on_load(move |img| {
+                    if img.complete() && img.natural_width() > 0 {
+                        let _ = status.try_update(|state| state.0 = true);
+                    }
+                });
+                logo_ref.on_load(move |img| {
+                    if img.complete() && img.natural_width() > 0 {
+                        let _ = status.try_update(|state| state.1 = true);
+                    }
+                });
+                let style = style.clone();
+                let filter_style = white.then(|| filter_ref.clone());
+                Some(view! {
+                    <span class="card-pair" class:ready=move || ready(status.get())>
+                        <img class="card-img" node_ref=backdrop_ref src=picture alt="" loading=loading decoding="sync"
+                            on:load=move |_| status.update(|state| state.0 = true)
+                            on:error=move |_| status.update(|state| state.2 = true)/>
+                        <img class="card-lettering" node_ref=logo_ref src=logo alt="" loading=loading decoding="sync"
+                            style=style style:filter=filter_style
+                            on:load=move |_| status.update(|state| state.1 = true)
+                            on:error=move |_| status.update(|state| state.2 = true)/>
+                    </span>
+                })
+            }).collect_view()}
+            {move || (chosen_status.get().2 && fallback_status.get().2)
+                .then(|| view! { <span class="card-name chosen-card-name">{name.clone()}</span> })}
         </span>
     }
 }

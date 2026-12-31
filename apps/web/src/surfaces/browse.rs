@@ -20,7 +20,7 @@ use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    CARD_ROLES, Told, display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons,
+    CARD_ROLES, ChosenCard, display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons,
     image_for_width, image_with_role, label_text, maybe_text, notifications, on_window,
     row_tile_css_wide, says_its_name, title, title_address, txt, watch_address,
 };
@@ -842,15 +842,30 @@ pub(super) fn Card(
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let tile_images = StoredValue::new(tile.images.clone());
-    let picture = Memo::new(move |_| {
+    let selection = StoredValue::new(tile.card.as_deref().cloned());
+    let target = Memo::new(move |_| {
         let (vw, dpr) = display_metrics();
         let css_wide = if named {
             grid_tile_css_wide(vw)
         } else {
             row_tile_css_wide(vw)
         };
-        let target = drawn_px(css_wide, dpr);
-        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, target))
+        drawn_px(css_wide, dpr)
+    });
+    let chosen = Memo::new(move |_| {
+        selection.with_value(Option::is_some) && (rank.is_none() || display_metrics().0 < 960.0)
+    });
+    let badge_top = Memo::new(move |_| {
+        chosen.get()
+            && selection.with_value(|card| {
+                card.as_ref().is_some_and(|card| {
+                    let logo_below_centre = card.top + card.high / 2 >= 500;
+                    logo_below_centre == (display_metrics().0 >= 960.0)
+                })
+            })
+    });
+    let picture = Memo::new(move |_| {
+        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, target.get()))
     });
     // Where the name stands under every picture, nothing is written over it.
     let bare = Memo::new(move |_| {
@@ -891,7 +906,13 @@ pub(super) fn Card(
                 on:pointerleave=move |_| peek.off(me)
                 aria-label=says
             >
-                {move || match picture.get().filter(|(url, _)| failed_url.get().as_deref() != Some(url.as_str())) {
+                {move || {
+                    if chosen.get() && let Some(card) = selection.get_value() {
+                        return view! {
+                            <ChosenCard card=card name=name.clone() pixels=target.get() loading=loading/>
+                        }.into_any();
+                    }
+                    match picture.get().filter(|(url, _)| failed_url.get().as_deref() != Some(url.as_str())) {
                     Some((url, role)) => {
                         let fail_for = url.clone();
                         let poster_url = poster.get();
@@ -913,18 +934,23 @@ pub(super) fn Card(
                         }.into_any()
                     }
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+                    }
                 }}
                 {move || {
                     let failed = picture.with(|p| {
                         p.as_ref().is_some_and(|(url, _)| failed_url.get().as_ref() == Some(url))
                     });
-                    (bare.get() && !failed).then(|| view! {
-                        <Told images=tile_images.get_value() name=told.clone()/>
+                    (bare.get() && !chosen.get() && !failed).then(|| view! {
+                        <span class="card-told" aria-hidden="true"><span>{told.clone()}</span></span>
                     })
                 }}
-                {caption.map(|name| view! {
-                    <span class="card-foot" aria-hidden="true"><span>{name}</span></span>
-                })}
+                {move || if chosen.get() {
+                    None
+                } else {
+                    caption.clone().map(|name| view! {
+                        <span class="card-foot" aria-hidden="true"><span>{name}</span></span>
+                    })
+                }}
             </button>
             // How far through it is stands under the picture, where no round corner cuts it.
             {percent.map(|percent| view! {
@@ -957,7 +983,7 @@ pub(super) fn Card(
                 </svg>
             })}
             {new.then(|| view! {
-                <span class="badge" aria-hidden="true">{label_text(shared, "badge.new")}</span>
+                <span class="badge" class:badge-moved=badge_top aria-hidden="true">{label_text(shared, "badge.new")}</span>
             })}
         </div>
     }
@@ -3307,6 +3333,7 @@ mod tests {
             images: Vec::new(),
             episode: None,
             percent,
+            card: None,
             badges: rank
                 .map(|r| Badge {
                     kind: BadgeKind::Ranked,
