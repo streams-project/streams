@@ -212,7 +212,7 @@ internal fun LightButton(word: String, modifier: Modifier = Modifier, enabled: B
             .clickable(enabled = enabled, onClick = go).saysItsWords().heightIn(min = 44.dp).padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(word, Modifier.alpha(if (enabled) 1f else OFF), color = Back, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(word, color = Back, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -224,7 +224,7 @@ internal fun FinishButton(word: String, enabled: Boolean, working: Boolean, modi
             .clickable(enabled = enabled && !working, onClick = go).saysItsWords().heightIn(min = 48.dp).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(word, Modifier.alpha(if (working) 0f else if (enabled) 1f else OFF), color = Back, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(word, Modifier.alpha(if (working) 0f else 1f), color = Back, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         if (working) CircularProgressIndicator(Modifier.size(20.dp), color = Back, strokeWidth = 2.dp)
     }
 }

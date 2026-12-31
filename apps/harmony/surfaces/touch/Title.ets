@@ -22,7 +22,7 @@ import { AgeTicket } from './AgeTicket';
 import { DownloadArrow, DownloadButton, DownloadSheet } from './Downloads';
 import { Art } from './Pictures';
 import { isSeriesKey, logo, tall, titleAddress, watchAddress, wide } from './Pick';
-import { counted, dayWords, fill, number, word } from './Words';
+import { counted, dayWords, fill, lead, number, word } from './Words';
 import { TitleMore } from './TitleMore';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
@@ -306,6 +306,7 @@ export struct Title {
           .height(TITLE_LOGO_HIGH)
       } else {
         Text(data.name)
+          .textAlign(lead(this.seen, data.name))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(TITLE_NAME_TYPE)
           .lineHeight(TITLE_NAME_LINE)
@@ -531,6 +532,7 @@ export struct Title {
     if (data.overview !== undefined && data.overview.length > 0) {
       Column() {
         Text(data.overview)
+          .textAlign(lead(this.seen, data.overview))
           .fontFamily(brandFont(this.seen))
           .fontSize(TITLE_SYNOPSIS_TYPE)
           .lineHeight(TITLE_SYNOPSIS_LINE)
@@ -909,6 +911,7 @@ export struct Title {
 
         Column() {
           Text(number(episode.number) + '. ' + episode.name)
+            .textAlign(lead(this.seen, number(episode.number) + '. ' + episode.name))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(EPISODE_NAME_TYPE)
             .lineHeight(EPISODE_NAME_LINE)
@@ -947,6 +950,7 @@ export struct Title {
 
       if (episode.overview !== undefined && episode.overview.length > 0) {
         Text(episode.overview)
+          .textAlign(lead(this.seen, episode.overview))
           .fontFamily(brandFont(this.seen, 400))
           .fontSize(EPISODE_TEXT_TYPE)
           .lineHeight(EPISODE_TEXT_LINE)

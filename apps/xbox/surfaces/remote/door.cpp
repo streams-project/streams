@@ -124,6 +124,7 @@ Did Landing::pressTop(Word word) {
             return Did::Opens;
         case Word::Up:
         case Word::Back:
+        default:
             break;
     }
     return Did::Nothing;
@@ -158,6 +159,7 @@ Did Landing::pressCard(Word word) {
             return Did::Opens;
         case Word::Down:
         case Word::Back:
+        default:
             break;
     }
     return Did::Nothing;
@@ -186,6 +188,7 @@ Did Landing::pressTitle(Word word) {
             return Did::Opens;
         case Word::Down:
         case Word::Back:
+        default:
             break;
     }
     return Did::Nothing;
@@ -283,6 +286,7 @@ Asked SignIn::press(Word word) {
                 return Asked::RetryCode;
             case Word::Down:
             case Word::Right:
+            default:
                 return Asked::Nothing;
         }
         return Asked::Nothing;
@@ -358,6 +362,8 @@ Asked SignIn::press(Word word) {
             return Asked::Went;
         case Word::Up:
             // `:189`.
+            break;
+        default:
             break;
     }
     return Asked::Nothing;

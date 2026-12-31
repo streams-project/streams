@@ -1,20 +1,12 @@
 import Contract
 import Ports
+import SurfacesShared
 import SwiftUI
 
-/// The root of the window: whichever screen the address names.
+/// The root of the window: whichever screen the address names, beside the bar where it has one.
 ///
-/// The same job `SurfacesTV/app/Television.swift` does for the television, with everything about
-/// the remote taken out. There is no opening sequence here and no cover over the screens, because
-/// both exist on the television to hold the keys while something plays over the top, and there are
-/// no keys to hold.
-///
-/// Background: on this platform the window is glass the viewer's room shows through, and the system
-/// draws it. So nothing here fills the window with the brand's dark plate -- a window in space
-/// painted opaque black blocks the passthrough for no gain, and the system's own material is what
-/// keeps text readable against whatever room it is in. `app/Surface.swift` carries the whole of
-/// that argument and the ink that goes with it. On every other platform this module compiles for,
-/// the brand's background is drawn instead, because there is nothing behind the window there.
+/// The window's ground is the brand's (`Back`), as on the televisions, by the owner's decision of
+/// 2026-12-31. The system's glass is kept for what floats (`app/Surface.swift`).
 ///
 /// Where the window goes is the viewer's: the system remembers where they put it and this file does
 /// not ask for a position. That is the ordinary sense of reach -- a session here lasts a film, not a
@@ -24,77 +16,124 @@ import SwiftUI
 public struct Window: SwiftUI.View {
     let shell: Shell
     let seen: Seen
+    let cinema: FullPlayer?
+    @State private var store = DetailStore()
+    @State private var search = SearchState()
+    @State private var opened = false
+    @Environment(\.dynamicTypeSize) private var type
 
-    public init(shell: Shell, seen: Seen) {
+    /// `cinema` is the system's own full player, from the app that has it to give.
+    public init(shell: Shell, seen: Seen, cinema: FullPlayer? = nil) {
         self.shell = shell
         self.seen = seen
+        self.cinema = cinema
     }
 
     public var body: some SwiftUI.View {
         BrandFont.scale = min(max(CGFloat(Double(seen.words["language.text_scale"] ?? "") ?? 1), 0.8), 1.4)
+        BrandFont.asked = asked(type)
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
-        return Group {
-            switch seen.route?.target {
-            case .wait, nil:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .start:
-                DoorView(shell: shell, seen: seen)
-            case .signIn:
-                SignInView(shell: shell, seen: seen)
-            case .activate:
-                ActivateView(shell: shell, seen: seen)
-            case .profiles:
-                ProfileGateView(shell: shell, seen: seen)
-            case .watch:
-                Watch(shell: shell, seen: seen)
-                    .environment(\.layoutDirection, .leftToRight)
-            case .title:
-                TitlePage(shell: shell, seen: seen)
-            case .notFound:
-                VisionProblemView(
-                    heading: seen.words["problem.not_found"] ?? "",
-                    detail: seen.words["problem.not_found.help"] ?? "",
-                    actionWord: seen.words["nav.home"] ?? "",
-                    action: { shell.go(Address.home) }
-                )
-            case .upgrade:
-                VisionProblemView(
-                    heading: seen.words["problem.upgrade"] ?? "",
-                    detail: seen.words["problem.upgrade.help"] ?? "",
-                    actionWord: nil,
-                    action: nil
-                )
-            case .screen where seen.route?.screen == .search:
-                SearchView(shell: shell, seen: seen)
-            case .screen where seen.route?.screen == .notifications:
-                NotificationsView(shell: shell, seen: seen)
-            case .screen where seen.route?.screen == .settings:
-                SettingsView(shell: shell, seen: seen)
-            case .screen where seen.route?.screen == .help:
-                HelpView(shell: shell, seen: seen)
-            default:
-                Browse(shell: shell, seen: seen)
+        return ZStack {
+            Back.ignoresSafeArea()
+            if keepsBar {
+                let entries = entriesOf(seen.nav, seen.words)
+                Tabs(entries: entries, here: entryHere(seen, entries), chosenWord: seen.say("say.chosen"), go: shell.go) {
+                    ZStack {
+                        Back.ignoresSafeArea()
+                        screen
+                    }
+                }
+            } else {
+                screen
             }
+            if !opened { Opening(ready: arrived) { opened = true }.transition(.opacity) }
         }
-        // A floor and no ceiling. The floor is where `across(_:)` still answers more than one tile
-        // (`app/Sizes.swift`); above it the viewer decides, and a film is the reason there is no
-        // ceiling -- the whole point of the hardware is that the screen can be as large as the room
-        // allows, so a maximum here would be this file overruling that.
-        .frame(minWidth: 520, minHeight: 420)
+        // A smallest size and no largest one. Above the floor the viewer decides, and a film is the
+        // reason: the screen can be as large as the room allows.
+        .frame(minWidth: windowLeast.width, minHeight: windowLeast.height)
         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
-        .modifier(Plate())
+        .id(BrandFont.asked)
+        .onChange(of: seen.active) { _, _ in
+            search = SearchState()
+            store = DetailStore()
+        }
+    }
+
+    /// True once there is a page to show under the opening.
+    private var arrived: Bool {
+        guard !seen.words.isEmpty, let target = seen.route?.target, target != .wait else { return false }
+        return switch target {
+        case .home, .kidsHome: screenHere(seen) || seen.offline
+        default: true
+        }
+    }
+
+    /// The pages of titles and what is reached from them. The doors, the profiles and the player
+    /// have the window to themselves, as on the televisions.
+    private var keepsBar: Bool {
+        guard !seen.nav.isEmpty else { return false }
+        return switch seen.route?.target {
+        case .home, .kidsHome, .screen, .title, .notFound: true
+        default: false
+        }
+    }
+
+    @ViewBuilder
+    private var screen: some SwiftUI.View {
+        switch seen.route?.target {
+        case .wait, nil:
+            Reaching(shell: shell, seen: seen)
+        case .start where seen.words.isEmpty:
+            Reaching(shell: shell, seen: seen)
+        case .start:
+            Door(shell: shell, seen: seen)
+        case .signIn:
+            SignIn(shell: shell, seen: seen)
+        case .activate:
+            Activate(shell: shell, seen: seen)
+        case .profiles:
+            Gate(shell: shell, seen: seen)
+        case .watch:
+            Watch(shell: shell, seen: seen, full: cinema)
+                .environment(\.layoutDirection, .leftToRight)
+        case .title:
+            TitlePage(shell: shell, seen: seen)
+        case .notFound:
+            Problem(
+                heading: seen.say("problem.not_found"), line: seen.say("problem.not_found.help"), word: seen.say("nav.home")
+            ) { shell.go(Address.home) }
+        case .upgrade:
+            Problem(heading: seen.say("problem.upgrade"), line: seen.say("problem.upgrade.help"))
+        case .screen where seen.route?.screen == .search:
+            SearchPage(shell: shell, seen: seen, state: search)
+        case .screen where seen.route?.screen == .notifications:
+            Notices(shell: shell, seen: seen)
+        case .screen where seen.route?.screen == .settings:
+            SettingsPage(shell: shell, seen: seen)
+        case .screen where seen.route?.screen == .help:
+            GetHelp(shell: shell, seen: seen)
+        default:
+            BrowseOrProblem(shell: shell, seen: seen, store: store)
+                .id("\(seen.active ?? "") \(seen.route?.target.rawValue ?? 0) \(seen.route?.screen.word ?? "") \(seen.route?.genre ?? "")")
+        }
     }
 }
 
-/// What the window stands on.
-private struct Plate: ViewModifier {
-    func body(content: Content) -> some SwiftUI.View {
-        #if os(visionOS)
-        content
-        #else
-        content.background(Back)
-        #endif
+/// How much larger or smaller than its usual size the viewer asked for text to be.
+///
+/// The system's own body sizes. The accessibility sizes are held at the first of them: past it a
+/// window of cards has no room for its words, and the window itself can be brought closer.
+func asked(_ type: DynamicTypeSize) -> CGFloat {
+    let body: CGFloat = switch type {
+    case .xSmall: 14
+    case .small: 15
+    case .medium: 16
+    case .large: 17
+    case .xLarge: 19
+    case .xxLarge: 21
+    case .xxxLarge: 23
+    default: 28
     }
+    return body / 17
 }

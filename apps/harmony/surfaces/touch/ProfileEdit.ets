@@ -25,7 +25,7 @@ import { Art } from './Pictures';
 import {
   DEFAULT_PROFILE_NAME_MAX, ProfileEditHost, ProfileEditSaver, ProfileEditView, ProfileSnapshot,
 } from './ProfileEditSave';
-import { fill, word } from './Words';
+import { fill, lead, word } from './Words';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD,
   CORNER_PANEL, INK, JOIN, MUTED, PLATE, RAISED, round, SUBTITLE_YELLOW,
@@ -271,6 +271,7 @@ export struct AddProfileScreen {
 
             if (this.nameError.length > 0) {
               Text(this.nameError)
+                .textAlign(lead(this.seen, this.nameError))
                 .fontFamily(brandFont(this.seen, 500))
                 .fontSize(NOTICE_DATE_TYPE)
                 .fontColor(JOIN)
@@ -289,12 +290,14 @@ export struct AddProfileScreen {
               .accessibilityLevel(SKIP_ALL)
             Column({ space: SETTINGS_SUB_GAP }) {
               Text(word(this.seen, 'profile.age.kids'))
+                .textAlign(lead(this.seen, word(this.seen, 'profile.age.kids')))
                 .fontFamily(brandFont(this.seen, 700))
                 .fontSize(NOTICE_NAME_TYPE)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(INK)
                 .width('100%')
               Text(word(this.seen, 'profile.age.kids.help'))
+                .textAlign(lead(this.seen, word(this.seen, 'profile.age.kids.help')))
                 .fontFamily(brandFont(this.seen, 400))
                 .fontSize(NOTICE_DATE_TYPE)
                 .fontColor(SECOND_INK)
@@ -844,6 +847,7 @@ export struct EditProfileScreen {
 
                 if (this.nameError.length > 0) {
                   Text(this.nameError)
+                    .textAlign(lead(this.seen, this.nameError))
                     .fontFamily(brandFont(this.seen, 500))
                     .fontSize(NOTICE_DATE_TYPE)
                     .fontColor(JOIN)
@@ -852,6 +856,7 @@ export struct EditProfileScreen {
                 }
                 if (this.saveError.length > 0 && this.saveError !== this.nameError) {
                   Text(this.saveError)
+                    .textAlign(lead(this.seen, this.saveError))
                     .fontFamily(brandFont(this.seen, 500))
                     .fontSize(NOTICE_DATE_TYPE)
                     .fontColor(JOIN)
@@ -973,6 +978,7 @@ export struct EditProfileScreen {
                 if (this.askDelete) {
                   Column({ space: NOTICE_DATE_GAP }) {
                     Text(word(this.seen, 'profile.delete.ask'))
+                      .textAlign(lead(this.seen, word(this.seen, 'profile.delete.ask')))
                       .fontFamily(brandFont(this.seen, 600))
                       .fontSize(NOTICE_NAME_TYPE)
                       .fontColor(INK)
@@ -1090,6 +1096,7 @@ export struct EditProfileScreen {
         .accessibilityLevel(SKIP_ALL)
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
+          .textAlign(lead(this.seen, title))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -1097,6 +1104,7 @@ export struct EditProfileScreen {
           .width('100%')
         if (subtitle.length > 0) {
           Text(subtitle)
+            .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
             .fontColor(SECOND_INK)
@@ -1137,6 +1145,7 @@ export struct EditProfileScreen {
         .accessibilityLevel(SKIP_ALL)
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
+          .textAlign(lead(this.seen, title))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -1144,6 +1153,7 @@ export struct EditProfileScreen {
           .width('100%')
         if (subtitle.length > 0) {
           Text(subtitle)
+            .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
             .fontColor(SECOND_INK)
@@ -1204,6 +1214,7 @@ export struct EditProfileScreen {
           // Text size (A / A / A)
           Row({ space: ROW_GAP }) {
             Text(word(this.seen, 'settings.subtitle_size'))
+              .textAlign(lead(this.seen, word(this.seen, 'settings.subtitle_size')))
               .fontFamily(brandFont(this.seen, 700))
               .fontSize(NOTICE_NAME_TYPE)
               .fontWeight(FontWeight.Bold)
@@ -1226,6 +1237,7 @@ export struct EditProfileScreen {
           // Text colour (White / Yellow)
           Row({ space: ROW_GAP }) {
             Text(word(this.seen, 'settings.subtitle_color'))
+              .textAlign(lead(this.seen, word(this.seen, 'settings.subtitle_color')))
               .fontFamily(brandFont(this.seen, 700))
               .fontSize(NOTICE_NAME_TYPE)
               .fontWeight(FontWeight.Bold)
@@ -1253,6 +1265,7 @@ export struct EditProfileScreen {
           // Background (None / Black)
           Row({ space: ROW_GAP }) {
             Text(word(this.seen, 'settings.subtitle_background'))
+              .textAlign(lead(this.seen, word(this.seen, 'settings.subtitle_background')))
               .fontFamily(brandFont(this.seen, 700))
               .fontSize(NOTICE_NAME_TYPE)
               .fontWeight(FontWeight.Bold)
@@ -1423,6 +1436,7 @@ export struct EditProfileScreen {
   languageChoiceRow(label: string, chosen: boolean, pick: () => void) {
     Row() {
       Text(label)
+        .textAlign(lead(this.seen, label))
         .fontFamily(brandFont(this.seen, chosen ? 700 : 400))
         .fontSize(NOTICE_NAME_TYPE)
         .fontWeight(chosen ? FontWeight.Bold : FontWeight.Normal)
@@ -1458,6 +1472,7 @@ export struct EditProfileScreen {
 
       Column({ space: WIDE_BUTTON_GAP }) {
         Text(word(this.seen, 'settings.clear_history.ask'))
+          .textAlign(lead(this.seen, word(this.seen, 'settings.clear_history.ask')))
           .fontFamily(brandFont(this.seen, 600))
           .fontSize(NOTICE_NAME_TYPE)
           .fontColor(INK)
@@ -1524,6 +1539,7 @@ export struct EditProfileScreen {
             ListItem() {
               Column({ space: ROW_GAP }) {
                 Text(heldSet.item.name)
+                  .textAlign(lead(this.seen, heldSet.item.name))
                   .fontFamily(brandFont(this.seen, 700))
                   .fontSize(ROW_NAME_TYPE)
                   .fontWeight(FontWeight.Bold)
@@ -1607,6 +1623,7 @@ export struct EditProfileScreen {
             ListItem() {
               Row() {
                 Text(held.item.name)
+                  .textAlign(lead(this.seen, held.item.name))
                   .fontFamily(brandFont(this.seen, this.language === held.item.code ? 700 : 400))
                   .fontSize(NOTICE_NAME_TYPE)
                   .fontWeight(this.language === held.item.code ? FontWeight.Bold : FontWeight.Normal)
@@ -1669,6 +1686,7 @@ export struct EditProfileScreen {
 
       Column({ space: ROW_GAP }) {
         Text(word(this.seen, this.hasPin ? 'profile.lock.remove' : 'profile.lock'))
+          .textAlign(lead(this.seen, word(this.seen, this.hasPin ? 'profile.lock.remove' : 'profile.lock')))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(ROW_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -1677,6 +1695,7 @@ export struct EditProfileScreen {
 
         if (this.lockStage === LockStage.Password) {
           Text(word(this.seen, 'profile.lock.password.help'))
+            .textAlign(lead(this.seen, word(this.seen, 'profile.lock.password.help')))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(TITLE_FACTS_TYPE)
             .fontColor(MUTED)
@@ -1698,6 +1717,7 @@ export struct EditProfileScreen {
             .accessibilityText(word(this.seen, 'signin.password'))
         } else if (this.lockStage === LockStage.PinFirst) {
           Text(word(this.seen, 'profile.lock.pin.help'))
+            .textAlign(lead(this.seen, word(this.seen, 'profile.lock.pin.help')))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(TITLE_FACTS_TYPE)
             .fontColor(MUTED)
@@ -1719,6 +1739,7 @@ export struct EditProfileScreen {
             .accessibilityText(word(this.seen, 'say.pin'))
         } else {
           Text(word(this.seen, 'profile.lock.confirm.help'))
+            .textAlign(lead(this.seen, word(this.seen, 'profile.lock.confirm.help')))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(TITLE_FACTS_TYPE)
             .fontColor(MUTED)
@@ -1743,6 +1764,7 @@ export struct EditProfileScreen {
 
         if (this.lockError.length > 0) {
           Text(this.lockError)
+            .textAlign(lead(this.seen, this.lockError))
             .fontFamily(brandFont(this.seen, 500))
             .fontSize(FACE_NAME_TYPE)
             .fontColor(JOIN)

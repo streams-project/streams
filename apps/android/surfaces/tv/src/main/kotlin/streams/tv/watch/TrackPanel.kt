@@ -48,7 +48,6 @@ import streams.ports.ActionSelectAudio
 import streams.ports.ActionSetRate
 import streams.ports.Seen
 import streams.ports.Shell
-import streams.shared.Accent
 import streams.shared.Back
 import streams.shared.Muted
 import streams.shared.Plate
@@ -234,7 +233,7 @@ private fun TrackColumn(
                         val shownIndex = (if (clampedFocus >= 0) clampedFocus else kept.coerceAtLeast(0)) + 1
                         Text(
                             text = "${number(shownIndex)} / ${number(lines.size)}",
-                            color = if (activeColumn) Accent else Muted,
+                            color = if (activeColumn) Color.White else Muted,
                             fontSize = 22.refType,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -267,7 +266,7 @@ private fun TrackColumn(
             Modifier
                 .fillMaxWidth()
                 .height(3.ref)
-                .background(if (activeColumn) Accent else Color.White.copy(alpha = 0.14f), CircleShape),
+                .background(if (activeColumn) Color.White else Color.White.copy(alpha = 0.14f), CircleShape),
         )
         Spacer(Modifier.height(14.ref))
         Box(
@@ -289,7 +288,7 @@ private fun TrackColumn(
                     val ink = if (on) Back else Color.White
                     val rowBg = when {
                         on -> Color.White
-                        isKept -> Accent.copy(alpha = 0.22f)
+                        isKept -> Color.White.copy(alpha = 0.14f)
                         else -> Color.Transparent
                     }
                     CompositionLocalProvider(
@@ -301,13 +300,6 @@ private fun TrackColumn(
                                 .height(ROW_HIGH.ref)
                                 .clip(CircleShape)
                                 .background(rowBg, CircleShape)
-                                .then(
-                                    if (isKept && !on) {
-                                        Modifier.border(2.ref, Accent.copy(alpha = 0.55f), CircleShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
                                 .padding(horizontal = 24.ref)
                                 .saysItsWords(on),
                             verticalAlignment = Alignment.CenterVertically,
@@ -318,7 +310,7 @@ private fun TrackColumn(
                                         painterResource(R.drawable.icon_check),
                                         null,
                                         Modifier.size(24.ref),
-                                        tint = if (on) Back else Accent,
+                                        tint = ink,
                                     )
                                 }
                             }

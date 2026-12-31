@@ -11,7 +11,7 @@ interface Run {
   width: number;
 }
 
-const PAIRING_QR_SIZE = 344;
+export const PAIRING_QR_SIZE = 344;
 
 /** Whole SceneGraph pixels per module, with a four-module quiet zone at every edge. */
 function pairingQr(uri: string): { cell: number; dark: Run[] } | null {
@@ -42,11 +42,11 @@ function pairingQr(uri: string): { cell: number; dark: Run[] } | null {
   return { cell, dark };
 }
 
-export function PairingQr(props: { uri: string }) {
+export function PairingQr(props: { uri: string; x: number }) {
   return (
     <Show when={pairingQr(props.uri)} keyed>
       {(symbol) => (
-        <group id="device-pairing-qr" translation={[240, 396]}>
+        <group id="device-pairing-qr" translation={[props.x, 396]}>
           <rectangle
             width={PAIRING_QR_SIZE}
             height={PAIRING_QR_SIZE}

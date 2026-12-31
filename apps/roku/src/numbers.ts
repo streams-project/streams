@@ -63,7 +63,10 @@ export const RANKED_STEP = TILE_WIDE + RANKED_GUTTER;
 export const RANKED_LEAD = 199;
 export const RANK_HIGH = 219;
 export const RANK_GAP = 8;
-export const RANK_ROOM = RANKED_LEAD - RANK_GAP;
+/** The gutter, less the gap before the tile: the most a figure is wide. */
+export const RANK_ROOM = RANKED_GUTTER - RANK_GAP;
+/** How wide each figure's picture is, 1 to 10: its ink and nothing beside it. */
+export const RANK_WIDE = [74, 112, 116, 124, 114, 117, 109, 118, 117, 138];
 export const RANK_TOP = 204;
 
 /** The open card's corner, at 1920. Where the row's posters sit. (`tv/browse/Rows.kt:87`) */
@@ -196,6 +199,8 @@ export const OPEN_MARK_WIDE = Math.round((TITLE_LOGO.maxWide * CARD_WIDE) / (SCR
 export const OPEN_MARK_HIGH = Math.round((TITLE_LOGO.maxHigh * CARD_WIDE) / (SCREEN_WIDE - PAGE_EDGE * 2));
 export const TITLE_NAME_SIZE = 76;
 export const TITLE_NAME_LINE = 84;
+/** The name at the start of the two pages under a title. (`Episodes.kt`, `MoreLike.kt`) */
+export const SUB_NAME = { size: 56, line: 62 };
 export const TITLE_FACTS_Y = 244;
 export const TITLE_STORY = { y: 300, wide: 820, size: 28, line: 38, lines: 3 };
 /** The cast and makers lines under the story: the gap above them and their line height. (`TitlePage.kt` CREDITS_*) */
@@ -203,6 +208,24 @@ export const TITLE_CREDITS = { gap: 10, size: 22, line: 30 };
 /** The reactions sit over the menu icons: both centre on 122. (`tv/title/TitlePage.kt:227-228`) */
 export const TITLE_REACTIONS = { x: PAGE_EDGE + 18, y: 504 };
 export const TITLE_MENU = { y: 581, wide: 570 };
+
+/** A line of a menu with icons: its height, the space to the next, its icon and its words. (`Menu.kt`) */
+export const MENU_LINE = { high: 63, gap: 6, iconX: 33, icon: 34, wordsX: 90, wordsEnd: 24 } as const;
+
+/** The word over the reaction the remote is on, and the point under it. (`Reactions.kt`) */
+export const REACTION_TIP = { high: 46, above: 66, inset: 22, size: 24, pointWide: 16, pointHigh: 9 } as const;
+
+/**
+ * Where that word and its point stand over the middle of a reaction. The word never starts before
+ * the page's own edge, and the point stays under the straight part of it. Turned round with the page.
+ */
+export function tipPlaces(middle: number, wide: number, rtl: boolean): { x: number; point: number } {
+  const { pointWide } = REACTION_TIP;
+  const from = rtl ? SCREEN_WIDE - middle : middle;
+  const x = Math.max(PAGE_EDGE, Math.round(from - wide / 2));
+  const point = Math.min(x + wide - pointWide * 2, Math.max(x + pointWide, Math.round(from - pointWide / 2)));
+  return { x: across(x, wide, rtl, SCREEN_WIDE), point: across(point, pointWide, rtl, SCREEN_WIDE) };
+}
 
 /** How much larger a corner is on a television than on a phone. (`tv/app/Round.kt:17-20`) */
 const TV_SCALE = 1.5;
@@ -350,6 +373,12 @@ export function openRowPlaces(
     story: across(lead, STORY_WIDE, rtl),
     factsX: lead,
   };
+}
+
+/** Where a figure's picture starts in its room: it ends at the side its tile stands on. */
+export function rankPicture(rank: number, room: number, rtl: boolean): { x: number; wide: number } {
+  const wide = RANK_WIDE[Math.trunc(rank) - 1] ?? RANK_ROOM;
+  return { x: rtl ? room : room + RANK_ROOM - wide, wide };
 }
 
 /** The dim row under the open one: the kept tile first, the one before it at the edge. (`Rows.kt:158-178`) */

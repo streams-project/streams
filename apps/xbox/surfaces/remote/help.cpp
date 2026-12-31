@@ -103,6 +103,7 @@ Did Reading::press(Word word) {
             return Did::Went;
         case Word::Right:
         case Word::Ok:
+        default:
             break;
     }
     return Did::Nothing;
@@ -523,6 +524,7 @@ Did GetHelp::press(Word word, const Words &words) {
             }
             return Did::Nothing;
         case Word::Right:
+        default:
             return Did::Nothing;
     }
     return Did::Nothing;

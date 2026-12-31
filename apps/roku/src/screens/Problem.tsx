@@ -7,7 +7,8 @@ import { COLOUR, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
 import type { Shell } from "../ports";
 import { KEY, say } from "../words";
 import { Pill, pillWide } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 export function Problem(props: { shell: Shell; kind: "not_found" | "upgrade" }) {
   const seen = () => props.shell.seen();

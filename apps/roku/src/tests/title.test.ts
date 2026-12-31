@@ -1,14 +1,23 @@
 // A title's page: which lines it has, and what each key does. Needs no SDK and no Roku.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Episode, TitleDetail } from "../contract";
+import { MENU_LINE, REACTION_TIP, tipPlaces } from "../numbers";
+import { factsUnder } from "../type";
+import { comingOn } from "../words";
 import {
   EpisodesFocus,
   MoreLikeFocus,
   REACTION_COUNT,
+  REMINDER,
+  ReminderAsk,
   TitleFocus,
   cardIn,
   cardsOf,
   creditsOf,
+  lineWord,
   linesOf,
   playWord,
 } from "../title";
@@ -22,6 +31,9 @@ const WORDS: Record<string, string> = {
   "title.more_like": "ML",
   "list.add": "A",
   "list.added": "D",
+  "remind.me": "RM",
+  "remind.set": "RS",
+  "gate.coming": "On {date}",
 };
 
 function film(extra: Partial<TitleDetail> = {}): TitleDetail {
@@ -31,6 +43,102 @@ function film(extra: Partial<TitleDetail> = {}): TitleDetail {
 function series(extra: Partial<TitleDetail> = {}): TitleDetail {
   return { name: "s", title: "tv:1", seasons: [{ number: 1, episode_count: 8 }], ...extra };
 }
+
+describe("the numbers of the menu and of the word over a reaction", () => {
+  const TV = join(__dirname, "..", "..", "..", "..", "apps/android/surfaces/tv/src/main/kotlin/streams/tv");
+
+  it("are the other televisions'", () => {
+    const menu = readFileSync(join(TV, "parts/Menu.kt"), "utf8");
+    for (const said of [
+      `.height(${MENU_LINE.high}.ref)`,
+      `spacedBy(${MENU_LINE.gap}.ref)`,
+      `offset(${MENU_LINE.iconX}.ref).size(${MENU_LINE.icon}.ref)`,
+      `if (lines.any { it.icon != null }) ${MENU_LINE.wordsX}`,
+      `end = ${MENU_LINE.wordsEnd}.ref`,
+    ]) {
+      expect({ said, there: menu.includes(said) }).toEqual({ said, there: true });
+    }
+    const reactions = readFileSync(join(TV, "title/Reactions.kt"), "utf8");
+    for (const said of [
+      `(top - ${REACTION_TIP.above}).ref`,
+      `.height(${REACTION_TIP.high}.ref)`,
+      `padding(horizontal = ${REACTION_TIP.inset}.ref)`,
+      `fontSize = ${REACTION_TIP.size}.refType`,
+      `Modifier.size(${REACTION_TIP.pointWide}.ref, ${REACTION_TIP.pointHigh}.ref)`,
+    ]) {
+      expect({ said, there: reactions.includes(said) }).toEqual({ said, there: true });
+    }
+  });
+
+  it("keep the word inside the page and its point under the reaction, in both directions", () => {
+    // The first reaction's middle is at 122: a long word starts at the page's edge, its point does not move.
+    expect(tipPlaces(122, 200, false)).toEqual({ x: 72, point: 114 });
+    expect(tipPlaces(122, 60, false)).toEqual({ x: 92, point: 114 });
+    // The point stays off the round end.
+    expect(tipPlaces(80, 100, false)).toEqual({ x: 72, point: 88 });
+    expect(tipPlaces(1920 - 122, 200, true)).toEqual({ x: 1920 - 72 - 200, point: 1920 - 114 - 16 });
+  });
+});
+
+describe("a title that has not arrived", () => {
+  const soon = (extra: Partial<TitleDetail> = {}): TitleDetail => film({ available_from: "2027-01-14", ...extra });
+
+  it("has a last line to be reminded of it, and no other title has", () => {
+    expect(linesOf(soon())).toEqual(["play", "list", "remind"]);
+    expect(linesOf(film())).toEqual(["play", "list"]);
+    expect(lineWord("remind", soon(), false, WORDS)).toBe("RM");
+    expect(lineWord("remind", soon(), false, WORDS, true)).toBe("RS");
+  });
+
+  it("opens the question from that line, and holds what was answered", () => {
+    const focus = new TitleFocus(soon({ reminder_set: true }), 2);
+    expect(focus.reminded).toBe(true);
+    expect(focus.press("ok")).toEqual({ kind: "remind" });
+    const title = soon().title;
+    expect(focus.putBack({ command: { command: "remind", on: true, title }, was: false, why: "" }, title)).toBe(true);
+    expect(focus.reminded).toBe(false);
+    expect(focus.saved).toBe(false);
+  });
+
+  it("asks with the line that leaves in focus, and turns only on the other", () => {
+    const ask = new ReminderAsk();
+    expect(ask.press("ok")).toBe("leave");
+    expect(ask.press("up")).toBe(null);
+    expect(ask.press("ok")).toBe("turn");
+    expect(ask.at).toBe(0);
+    expect(ask.press("left")).toBe("leave");
+    expect(ask.press("back")).toBe("leave");
+    ask.press("down");
+    expect(ask.at).toBe(1);
+  });
+
+  it("says its day with the year only when it is far off", () => {
+    const today = { year: 2026, month: 12, day: 31 };
+    expect(comingOn(WORDS, "2027-01-14", "en", today)).toBe("On \u206814 January\u2069");
+    expect(comingOn(WORDS, "2028-01-14", "en", today)).toBe("On \u206814 January 2028\u2069");
+    expect(comingOn(WORDS, "soon", "en", today)).toBe("");
+  });
+
+  it("has its poster and lines where Android TV has them", () => {
+    const view = readFileSync(
+      join(__dirname, "..", "..", "..", "..", "apps/android/surfaces/tv/src/main/java/streams/tv/reminder/ReminderView.java"),
+      "utf8",
+    );
+    expect(view).toContain(`POSTER_WIDE = ${REMINDER.posterWide};`);
+    expect(view).toContain(`POSTER_HIGH = ${REMINDER.posterHigh};`);
+    expect(view).toContain(`GAP = ${REMINDER.gap};`);
+    expect(view).toContain(`HEAD = ${REMINDER.top - REMINDER.gap};`);
+  });
+});
+
+describe("the head of a title's other pages", () => {
+  it("puts the facts under the name, however many lines it takes, or under the logo", () => {
+    expect(factsUnder(null, 640, 2, "1")).toBe(220);
+    expect(factsUnder("Low Tide", 640, 2, "1")).toBe(152);
+    expect(factsUnder("Northern Harbour", 440, 3, "1")).toBe(214);
+    expect(factsUnder("A name that is far too long for the room this page has to give it", 440, 3, "1")).toBe(276);
+  });
+});
 
 describe("the menu's lines", () => {
   it("gives a plain film two lines: play, and the list", () => {
@@ -103,6 +211,20 @@ describe("the remote on a title's page", () => {
 
   it("goes back on Left from the menu, as Back does", () => {
     expect(new TitleFocus(film()).press("left")).toEqual({ kind: "back" });
+  });
+
+  it("goes back to what the server has when a rating or My List is refused, and only on its own page", () => {
+    const focus = new TitleFocus(film({ in_list: false, rating: "up" }));
+    const title = film().title;
+    focus.saved = true;
+    focus.rating = "down";
+    expect(focus.putBack({ command: { command: "list", in_list: true, title: "movie:0" }, was: false, why: "" }, title)).toBe(false);
+    expect(focus.saved).toBe(true);
+    expect(focus.putBack({ command: { command: "list", in_list: true, title }, was: false, why: "" }, title)).toBe(true);
+    expect(focus.saved).toBe(false);
+    expect(focus.rating).toBe("down");
+    expect(focus.putBack({ command: { command: "rate", rating: "down", title }, was: "up", why: "" }, title)).toBe(true);
+    expect(focus.rating).toBe("up");
   });
 
   it("moves along the three ratings on Left and Right, and stops at each end", () => {

@@ -69,8 +69,9 @@ public struct Phone: View {
                         .overlay(alignment: .bottomTrailing) { KidsPill(shell: shell, seen: seen, wide: room.size.width) }
                         .unread(place.sheet != nil)
                 }
-                // Before the server has answered, and at the door: what is kept here can still be played.
-                if !place.savedOpen, canOpenSaved, route == nil || route?.target == .wait || route?.target == .start {
+                // Before the server has answered: what is kept here can still be played without
+                // overlapping Door's Sign In button.
+                if !place.savedOpen, canOpenSaved, route == nil || route?.target == .wait {
                     QuietButton(word: seen.anyWords["downloads.title"] ?? "", high: 48) { place.openSaved() }
                         .padding(.bottom, 24)
                         .frame(maxHeight: .infinity, alignment: .bottom)

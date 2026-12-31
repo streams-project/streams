@@ -25,6 +25,11 @@ bool renderPngWithImages(const streams::scene::Frame &frame, const std::string &
                          const ImageCache &images,
                          const std::string &asset_root = std::string());
 
+// Rasterises `frame` to a 1920x1080 in-memory RGBA bitmap using the exact CoreGraphics/CoreText
+// path without PNG compression or disk I/O (used to benchmark press-to-picture latency).
+bool rasteriseFrameWithImages(const streams::scene::Frame &frame, const ImageCache &images,
+                              const std::string &asset_root = std::string());
+
 // Composes a labelled side-by-side comparison PNG (Android TV reference on the left, Xbox rendered
 // frame on the right) at 1920x620 so both screens are inspected at once.
 bool composeSheet(const std::string &left_png_path, const std::string &right_png_path,

@@ -32,7 +32,8 @@ import { Hero } from "./Hero";
 import { ProfileMenu } from "./ProfileMenu";
 import { NextRow, OpenRow } from "./Rows";
 import { TopBar, tabsOf } from "./TopBar";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 const DETAIL_SETTLE_MS = 120;
 const DETAIL_CACHE_LIMIT = 64;

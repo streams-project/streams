@@ -37,7 +37,7 @@ import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_PANEL, INK, MUTED,
   PLATE, RAISED, round, SHEET_FILL,
 } from './Theme';
-import { fill, number, Speaking, word } from './Words';
+import { fill, lead, number, Speaking, word } from './Words';
 
 export function savedItems(seen: Seen): DownloadView[] {
   return seen.downloads?.items ?? [];
@@ -265,6 +265,7 @@ export struct DownloadSheet {
 
         Row() {
           Text(this.heading())
+            .textAlign(lead(this.seen, this.heading()))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(SHEET_ROW_TYPE)
             .fontWeight(FontWeight.Bold)
@@ -294,6 +295,7 @@ export struct DownloadSheet {
               .fillColor(INK)
               .accessibilityLevel(SKIP_ALL)
             Text(opt.label)
+              .textAlign(lead(this.seen, opt.label))
               .fontFamily(brandFont(this.seen, 600))
               .fontSize(SHEET_ROW_TYPE)
               .fontWeight(FontWeight.Medium)
@@ -811,6 +813,7 @@ export struct DownloadsScreen {
     if (says.length > 0) {
       Column() {
         Text(says)
+          .textAlign(lead(this.seen, says))
           .fontFamily(brandFont(this.seen, 400))
           .fontSize(DOWNLOAD_TITLE_TYPE)
           .lineHeight(DOWNLOAD_NOTICE_LINE)
@@ -936,6 +939,7 @@ export struct DownloadsScreen {
 
         Column({ space: DOWNLOAD_TEXT_GAP }) {
           Text(this.rowName(held))
+            .textAlign(lead(this.seen, this.rowName(held)))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(DOWNLOAD_TITLE_TYPE)
             .lineHeight(DOWNLOAD_TITLE_LINE)
@@ -952,6 +956,7 @@ export struct DownloadsScreen {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
           Text(this.rowState(held))
+            .textAlign(lead(this.seen, this.rowState(held)))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(DOWNLOAD_META_TYPE)
             .lineHeight(DOWNLOAD_META_LINE)

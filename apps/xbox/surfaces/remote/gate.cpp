@@ -157,6 +157,7 @@ ProfileMenu::MenuDid ProfileMenu::press(Word word) {
             return MenuDid::Nothing;
         }
         case Word::Right:
+        default:
             return MenuDid::Nothing;
     }
     return MenuDid::Nothing;
@@ -464,6 +465,8 @@ Did EditLock::press(Word word) {
         case Word::Back:
             forget();
             return Did::Went;
+        default:
+            return Did::Nothing;
     }
     return Did::Nothing;
 }

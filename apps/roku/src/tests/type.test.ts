@@ -10,7 +10,7 @@
 // The capture is `reference/netflix-on-the-tv.md`, read from disk, to the 2 px it claims for
 // itself.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { TitleDetail } from "../contract";
@@ -25,9 +25,11 @@ import {
   TAB_INSET,
   TAB_LIMIT,
   TAB_SIZE,
+  TITLE_NAME_SIZE,
+  TITLE_STORY,
 } from "../numbers";
 import { FACTS } from "../parts";
-import { laidOut, textWide, wrappedLines } from "../type";
+import { laidOut, lineGap, textWide, typeSize, wrappedLines } from "../type";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const REFERENCE = readFileSync(join(ROOT, "reference", "netflix-on-the-tv.md"), "utf8");
@@ -154,5 +156,29 @@ describe("wrapped lines", () => {
     expect(wrappedLines(long, 28, 820, 3)).toBe(3);
     expect(wrappedLines(long, 28, 820, 99)).toBeGreaterThan(3);
     expect(wrappedLines("   ", 28, 820, 3)).toBe(0);
+  });
+});
+
+describe("the size words are drawn at", () => {
+  it("is the size the pages were laid out for, grown only by the language", () => {
+    expect([typeSize("small"), typeSize("medium"), typeSize("large"), typeSize("xlarge")]).toEqual([24, 30, 42, 60]);
+    expect(typeSize("small", "1.12")).toBe(27);
+    expect(typeSize("small", "nonsense")).toBe(24);
+    expect(typeSize("medium", "9")).toBe(41);
+  });
+
+  it("may be a size a page states, and its lines stand as far apart as the page says", () => {
+    expect(typeSize(TITLE_NAME_SIZE)).toBe(76);
+    // A line of 28 is set about 34 high, so four more put the next one 38 below.
+    expect(lineGap(TITLE_STORY.size, TITLE_STORY.line)).toBe(4);
+    expect(lineGap(40, 40)).toBe(0);
+  });
+
+  it("is never left to a named font, which has a size of its own and ignores ours", () => {
+    const folder = join(__dirname, "../screens");
+    for (const file of readdirSync(folder)) {
+      const named = readFileSync(join(folder, file), "utf8").split("\n").filter((line) => !line.startsWith("//"));
+      expect({ file, named: named.filter((line) => /font:\w+SystemFont"/.test(line)) }).toEqual({ file, named: [] });
+    }
   });
 });

@@ -36,7 +36,7 @@ import { WaitingRows } from './Empty';
 import { isRow, RowGrid, SectionRow } from './Rows';
 import { genreAddress, isSeries, pageOfGenre, tabAddress, titleAddress, watchAddress } from './Pick';
 import { rankOf } from './Tiles';
-import { word, number } from './Words';
+import { lead, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
   ACCENT, argb, BACK, brandFont, CORNER_BUTTON, CORNER_CARD, FIRST_TINT, INK,
@@ -308,6 +308,7 @@ export struct Home {
           ListItem() {
             Column({ space: WIDE_BUTTON_GAP }) {
               Text(this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found'))
+                .textAlign(lead(this.seen, this.onMine() ? word(this.seen, 'mine.empty') : word(this.seen, 'error.not_found')))
                 .fontFamily(brandFont(this.seen))
                 .fontSize(ROW_NAME_TYPE)
                 .fontColor(MUTED)
@@ -468,6 +469,7 @@ export struct Home {
             .fillColor(INK)
             .accessibilityLevel(SKIP_ALL)
           Text(word(this.seen, 'downloads.title'))
+            .textAlign(lead(this.seen, word(this.seen, 'downloads.title')))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(DOWNLOADS_CARD_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
@@ -501,6 +503,7 @@ export struct Home {
         .alignItems(VerticalAlign.Center)
 
         Text(word(this.seen, 'downloads.help'))
+          .textAlign(lead(this.seen, word(this.seen, 'downloads.help')))
           .fontFamily(brandFont(this.seen, 400))
           .fontSize(DOWNLOADS_CARD_HELP_TYPE)
           .fontColor(MUTED)
@@ -584,6 +587,7 @@ export struct Home {
           .each((held: RepeatItem<NavItem>) => {
             ListItem() {
               Text(this.genreName(held.item))
+                .textAlign(lead(this.seen, this.genreName(held.item)))
                 .fontFamily(brandFont(this.seen, this.chosenGenre(held.item) ? 700 : 400))
                 .fontSize(GENRES_TYPE)
                 .fontWeight(this.chosenGenre(held.item) ? FontWeight.Bold : FontWeight.Normal)

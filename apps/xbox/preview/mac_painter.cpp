@@ -934,7 +934,8 @@ bool renderPngImpl(const Frame &frame, const std::string &out_png_path, const Im
     }
 
     CGImageRef out_img = CGBitmapContextCreateImage(ctx);
-    bool ok = out_img && writeCgImageToPng(out_img, out_png_path);
+    bool ok = (out_img != nullptr) &&
+              (out_png_path.empty() ? true : writeCgImageToPng(out_img, out_png_path));
     if (out_img) CGImageRelease(out_img);
     CGContextRelease(ctx);
     CGColorSpaceRelease(cs);
@@ -948,6 +949,11 @@ bool renderPng(const Frame &frame, const std::string &out_png_path, const std::s
 bool renderPngWithImages(const Frame &frame, const std::string &out_png_path,
                          const ImageCache &images, const std::string &asset_root) {
     return renderPngImpl(frame, out_png_path, &images, asset_root);
+}
+
+bool rasteriseFrameWithImages(const Frame &frame, const ImageCache &images,
+                              const std::string &asset_root) {
+    return renderPngImpl(frame, std::string(), &images, asset_root);
 }
 
 bool composeSheet(const std::string &left_png_path, const std::string &right_png_path,

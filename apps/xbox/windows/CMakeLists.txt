@@ -27,9 +27,10 @@ set(BRIDGE_LIB "${REPO_ROOT}/target/x86_64-pc-windows-msvc/native/bridge_c.lib"
     CACHE FILEPATH "Path to the x64 static library built from platform/bridges/c")
 set(XBOX_BOUND_SERVER "" CACHE STRING "Bound server URL compiled into the Xbox package")
 
-# Read brand display name from brand.json and generate Package.appxmanifest into the build dir.
+# Read brand display name & background colour from brand.json and generate Package.appxmanifest.
 file(READ "${REPO_ROOT}/brand.json" XBOX_BRAND_JSON)
 string(JSON XBOX_BRAND_NAME GET "${XBOX_BRAND_JSON}" "name")
+string(JSON XBOX_BRAND_BG GET "${XBOX_BRAND_JSON}" "colors" "background")
 set(GENERATED_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/Package.appxmanifest")
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest.in"
@@ -37,7 +38,7 @@ configure_file(
     @ONLY
 )
 
-# Generate brand_shape.h from brand.json into the build directory.
+# Generate brand_shape.h and all UWP/Xbox package logos + splash screens from brand.json.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(BRAND_SHAPE_H "${CMAKE_CURRENT_BINARY_DIR}/brand_shape.h")
 add_custom_command(
@@ -46,6 +47,45 @@ add_custom_command(
             > "${BRAND_SHAPE_H}"
     DEPENDS "${XBOX_ROOT}/shape.py" "${REPO_ROOT}/brand.json"
     COMMENT "Generating brand_shape.h from brand.json"
+)
+
+set(ASSETS_OUT "${CMAKE_CURRENT_BINARY_DIR}/Assets")
+set(XBOX_PACKAGE_ASSETS
+    "${ASSETS_OUT}/StoreLogo.scale-100.png"
+    "${ASSETS_OUT}/StoreLogo.scale-125.png"
+    "${ASSETS_OUT}/StoreLogo.scale-150.png"
+    "${ASSETS_OUT}/StoreLogo.scale-200.png"
+    "${ASSETS_OUT}/StoreLogo.scale-400.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-100.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-125.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-150.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-200.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-400.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-100.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-125.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-150.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-200.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-400.png"
+    "${ASSETS_OUT}/Square310x310Logo.scale-100.png"
+    "${ASSETS_OUT}/Square310x310Logo.scale-200.png"
+    "${ASSETS_OUT}/Square310x310Logo.scale-400.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-100.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-125.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-150.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-200.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-400.png"
+    "${ASSETS_OUT}/SplashScreen.scale-100.png"
+    "${ASSETS_OUT}/SplashScreen.scale-125.png"
+    "${ASSETS_OUT}/SplashScreen.scale-150.png"
+    "${ASSETS_OUT}/SplashScreen.scale-200.png"
+    "${ASSETS_OUT}/SplashScreen.scale-400.png"
+)
+add_custom_command(
+    OUTPUT ${XBOX_PACKAGE_ASSETS}
+    COMMAND "${Python3_EXECUTABLE}" "${XBOX_ROOT}/make_assets.py"
+            "${REPO_ROOT}/brand.json" "${ASSETS_OUT}" --check
+    DEPENDS "${XBOX_ROOT}/make_assets.py" "${XBOX_ROOT}/shape.py" "${REPO_ROOT}/brand.json"
+    COMMENT "Generating UWP/Xbox package logos and splash screens from brand.json"
 )
 
 add_executable(streams_xbox WIN32
@@ -57,6 +97,7 @@ add_executable(streams_xbox WIN32
     "${XBOX_ROOT}/wire/proto_codec.cpp"
     # Platform-free app controller and native core wire bridge
     "${XBOX_ROOT}/app/app.cpp"
+    "${XBOX_ROOT}/app/sound.cpp"
     "${XBOX_ROOT}/app/core_wire_bridge.cpp"
     # Remote input grammar, tokens, state machines, and contract reading
     "${XBOX_ROOT}/surfaces/remote/remote.cpp"
@@ -88,16 +129,18 @@ add_executable(streams_xbox WIN32
     "${XBOX_ROOT}/scene/help_scene.cpp"
     "${XBOX_ROOT}/scene/watch_scene.cpp"
     "${XBOX_ROOT}/scene/status_scene.cpp"
-    # Windows UWP painter, input, ports, and entry point
+    # Windows UWP painter, input, ports, audio, and entry point
     "${CMAKE_CURRENT_SOURCE_DIR}/d2d_painter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/input.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ports.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound_xaudio.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
     "${GENERATED_MANIFEST}"
     "${XBOX_ROOT}/assets/inter.ttf"
+    ${XBOX_PACKAGE_ASSETS}
 )
 
-set_source_files_properties("${XBOX_ROOT}/assets/inter.ttf" PROPERTIES
+set_source_files_properties("${XBOX_ROOT}/assets/inter.ttf" ${XBOX_PACKAGE_ASSETS} PROPERTIES
     VS_DEPLOYMENT_CONTENT 1
     VS_DEPLOYMENT_LOCATION "Assets"
 )
@@ -110,10 +153,14 @@ target_include_directories(streams_xbox PRIVATE
 )
 
 target_compile_definitions(streams_xbox PRIVATE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
     XBOX_BOUND_SERVER="${XBOX_BOUND_SERVER}"
 )
 
-target_compile_options(streams_xbox PRIVATE /W4 /await /bigobj)
+# CMake's CMAKE_CXX_STANDARD=20 enables /std:c++20 standard coroutines natively (legacy /await
+# is deprecated and conflicts with /std:c++20 on MSVC 2022).
+target_compile_options(streams_xbox PRIVATE /W4 /bigobj)
 
 target_link_libraries(streams_xbox PRIVATE
     "${BRIDGE_LIB}"
@@ -121,7 +168,9 @@ target_link_libraries(streams_xbox PRIVATE
     d2d1.lib
     dwrite.lib
     dxgi.lib
+    ole32.lib
     windowscodecs.lib
+    xaudio2.lib
     windowsapp.lib
     bcrypt.lib
     userenv.lib

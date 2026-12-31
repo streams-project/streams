@@ -154,6 +154,8 @@ struct Bar: View {
     let at: Int64
     let playing: Bool
     let on: Bool
+    /// A live stream has no length: the line is whole and says so instead of the time it is at (`Watch.kt`, `Bar`).
+    var live = false
 
     var body: some View {
         let done = seen.lengthMs > 0 ? min(max(Double(at) / Double(seen.lengthMs), 0), 1) : 0
@@ -166,17 +168,33 @@ struct Bar: View {
                 .frame(width: 78.ref, height: 78.ref)
                 .overlay(Icon(playing ? "icon_pause" : "icon_play", 48, tint: on ? Back : .white))
                 .offset(x: 262.ref, y: 874.ref)
-            // Wide enough for an hour and more (1:23:05) on one line, as Watch.kt draws it.
-            Text(clock(at)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize()
-                .frame(width: 120.ref, alignment: .trailing)
-                .offset(x: 344.ref, y: 894.ref)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.4))
-                Capsule().fill(Accent).frame(width: (1052 * done).ref)
+            if live {
+                HStack(spacing: 10.ref) {
+                    Circle().fill(Join).frame(width: 12.ref, height: 12.ref)
+                    Text(seen.say("player.live")).brand(24, 800).foregroundStyle(.white).lineLimit(1).fixedSize()
+                }
+                .padding(.horizontal, 14.ref)
+                .padding(.vertical, 6.ref)
+                .background(Join.opacity(0.25), in: shapeOf(Round.chip))
+                .overlay(shapeOf(Round.chip).stroke(Join, lineWidth: 2.ref))
+                .offset(x: 356.ref, y: 888.ref)
+                Capsule().fill(Join).frame(width: 1036.ref, height: 6.ref).offset(x: 492.ref, y: 910.ref)
+                if at > 0 {
+                    Text(clock(at)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize().offset(x: 1548.ref, y: 894.ref)
+                }
+            } else {
+                // Wide enough for an hour and more (1:23:05) on one line, as Watch.kt draws it.
+                Text(clock(at)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize()
+                    .frame(width: 120.ref, alignment: .trailing)
+                    .offset(x: 344.ref, y: 894.ref)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.4))
+                    Capsule().fill(Accent).frame(width: (1052 * done).ref)
+                }
+                .frame(width: 1052.ref, height: 6.ref)
+                .offset(x: 476.ref, y: 910.ref)
+                Text(clock(seen.lengthMs)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize().offset(x: 1548.ref, y: 894.ref)
             }
-            .frame(width: 1052.ref, height: 6.ref)
-            .offset(x: 476.ref, y: 910.ref)
-            Text(clock(seen.lengthMs)).brand(30).foregroundStyle(.white).lineLimit(1).fixedSize().offset(x: 1548.ref, y: 894.ref)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .says(seen.say(playing ? "say.pause" : "common.play"), on: on)
@@ -196,6 +214,8 @@ public struct Watch: View {
     @State private var detail: TitleDetail?
     @State private var rated: Rating?
     @State private var stay = 0
+    /// Try Again first, and first again at every new failure.
+    @State private var failedAt = FailedChoice.tryAgain
     @State private var track = 0
     @State private var aim: Int64?
     @State private var panel = TrackPanelState()
@@ -293,8 +313,13 @@ public struct Watch: View {
             let wasHidden = !shown
             awake += 1
             if failed {
-                if word == .ok, let play, play.hasTitle {
-                    shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                failedAt = failedMove(failedAt, left: word == .left, right: word == .right)
+                if word == .ok {
+                    if failedAt == .leave {
+                        leave()
+                    } else if let play, play.hasTitle {
+                        shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                    }
                 }
                 return true
             }
@@ -363,7 +388,12 @@ public struct Watch: View {
         // without this a person using a screen reader hears nothing from the moment play starts.
         func hereIs() -> String {
             if asking { return seen.say(stay == 0 ? "player.still.yes" : "player.still.no") }
-            if failed { return seen.notice ?? seen.say("error.no_source") }
+            if failed {
+                return sayBoth(
+                    seen.notice ?? seen.say("error.no_source"),
+                    seen.say(failedAt == .tryAgain ? "problem.retry" : "player.back")
+                )
+            }
             if panel.open { return panel.saying(seen, sideTracks) }
             switch zone {
             case .top: return controls[safe: top].map { controlWord($0, seen) } ?? ""
@@ -394,12 +424,13 @@ public struct Watch: View {
                 EmptyView()
             }
             if failed {
-                VStack(spacing: 36.ref) {
+                VStack(spacing: 40.ref) {
                     Text(seen.notice ?? seen.say("error.no_source"))
                         .brand(40, 700).foregroundStyle(.white).multilineTextAlignment(.center)
                         .frame(width: 1100.ref)
-                    if !seen.say("problem.retry").isEmpty {
-                        Pill(seen.say("problem.retry"), on: true)
+                    HStack(spacing: 24.ref) {
+                        Pill(seen.say("problem.retry"), on: failedAt == .tryAgain)
+                        Pill(seen.say("player.back"), on: failedAt == .leave)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -412,7 +443,7 @@ public struct Watch: View {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(detail?.name ?? "").brand(34, 700).foregroundStyle(.white)
                     if let episode = play.flatMap({ $0.hasEpisode ? $0.episode : nil }) {
-                        Text("S\(episode.season): E\(episode.episode)").brand(30).foregroundStyle(.white.opacity(0.75))
+                        Text("S\(number(episode.season)): E\(number(episode.episode))").brand(30).foregroundStyle(.white.opacity(0.75))
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -431,14 +462,14 @@ public struct Watch: View {
                     }
                     RatePills(focus: zone == .rate ? rate : -1, chosen: rated, seen: seen)
                 }
-                Bar(seen: seen, at: aim ?? seen.positionMs, playing: !paused, on: zone == .bar)
+                Bar(seen: seen, at: aim ?? seen.positionMs, playing: !paused, on: zone == .bar, live: live)
                 TrackStrip(
                     choices: choices, focus: zone == .tracks ? track : -1,
                     chosenWord: seen.say("say.chosen")
                 )
             }
             if !failed {
-                if let age { AgeCard(label: age) }
+                if let age { AgeCard(label: age, words: seen.words) }
                 let moment: String? = part?.kind == .intro ? seen.say("player.skip_intro")
                     : part != nil ? seen.say("player.skip_recap")
                     : closing != nil ? seen.say("player.next") : nil
@@ -466,6 +497,7 @@ public struct Watch: View {
             shown = false
             zone = .bar
         }
+        .onChange(of: failed) { failedAt = .tryAgain }
         .onChange(of: shown, initial: true) { _, now in shell.player.lift(now ? wordsHigh : wordsLow) }
         .task(id: play?.title) {
             guard let key = play?.title else { return }

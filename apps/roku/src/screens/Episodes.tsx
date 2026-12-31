@@ -22,14 +22,17 @@ import {
   SCREEN_WIDE,
   SLIDE_MS,
   across,
+  SUB_NAME,
   lineStart,
 } from "../numbers";
 import { black, white } from "../parts";
+import { factsUnder, lineGap } from "../type";
 import type { Shell } from "../ports";
 import { EPISODES_LAYOUT, EpisodesFocus } from "../title";
 import { KEY, counted, fill, number as formatNumber, say } from "../words";
 import { FactsLine, SlideGroup } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 const SEASONS_VISIBLE = 9;
 
@@ -192,8 +195,9 @@ export function Episodes(props: {
             horizAlign={lineStart(rtl())}
             maxLines={2}
             wrap={true}
-            font={scaledFont("large", true, scale())}
+            font={scaledFont(SUB_NAME.size, true, scale())}
             color={COLOUR.text}
+            lineSpacing={lineGap(SUB_NAME.size, SUB_NAME.line, scale())}
           />
         }
       >
@@ -219,7 +223,7 @@ export function Episodes(props: {
         words={seen().words}
         language={seen().language}
         x={PAGE_EDGE}
-        y={EPISODES_LAYOUT.factsY}
+        y={factsUnder(mark() === null ? props.data.name : null, EPISODES_LAYOUT.leftWide, 2, scale())}
         rtl={rtl()}
         frame={SCREEN_WIDE}
       />

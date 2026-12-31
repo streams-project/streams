@@ -146,6 +146,54 @@ def suite_wiring() -> None:
         )
 
 
+def suite_choices() -> None:
+    print("== what is chosen in the audio and subtitles sheet")
+    code = no_comments((TOUCH / "Watch.ets").read_text(encoding="utf-8"))
+    row = code[code.index("trackOptionRow(label: string") :]
+    row = row[: row.index(".onClick(pick)")]
+    ok("the chosen line is marked in white, as on the iPhone, and not in the accent",
+       "ICON_CHECK" in row and "ACCENT" not in row)
+
+
+def suite_places() -> None:
+    print("== the numeral of a Top 10 row")
+    code = no_comments((TOUCH / "Tiles.ets").read_text(encoding="utf-8"))
+    card = code[code.index("export struct RankedTileCard") :]
+    paint = card[card.index("private paint(): void") :]
+    paint = paint[: paint.index("\n  }")]
+    ok("is drawn in the same figures in every language",
+       "RANK_FIGURES[this.rank - 1]" in paint and "number(" not in paint)
+    figures = (TOUCH / "RankFigures.ets").read_text(encoding="utf-8")
+    box = float(re.search(r"RANK_BOX_WIDE: number = ([\d.]+)", figures).group(1))
+    wide = [float(w) for w in re.findall(r"new RankFigure\(([\d.]+),", figures)]
+    ok("there are ten, each whole inside its box", len(wide) == 10 and max(wide) <= box + 0.05)
+    ok("and each stands at the side its tile is on",
+       "pen.translate(this.seen.rtl ? 0 : RANK_BOX_WIDE - figure.wide, 0);" in paint)
+    ok("and scales the Path2D coordinates from px to vp",
+       "vp2px(1)" in paint and "pen.scale(scale, scale)" in paint)
+    ok("and the place is still said in the language's own digits",
+       "word(this.seen, 'say.ranked'), 'rank', number(this.rank))" in card)
+
+
+def suite_sides() -> None:
+    print("== a line of words begins on the page's side, whatever letters it is in")
+    bare = []
+    for path in sorted(TOUCH.glob("*.ets")):
+        lines = path.read_text(encoding="utf-8").split("\n")
+        for at, line in enumerate(lines):
+            if not re.match(r"\s*Text\(", line):
+                continue
+            inset = len(line) - len(line.lstrip())
+            end = at + 1
+            while end < len(lines) and lines[end].strip() and len(lines[end]) - len(lines[end].lstrip()) > inset:
+                end += 1
+            said = "\n".join(lines[at:end])
+            fills = "layoutWeight" in said or ".width('100%')" in said or ("maxLines" in said and "maxLines(1)" not in said)
+            if fills and "Span(" not in said and "textAlign" not in said:
+                bare.append(f"{path.name}:{at + 1}")
+    ok(f"every text that fills its line says which side: {bare[:6]}", not bare)
+
+
 def strip_types_for_node(ts_code: str) -> str:
     """Extracts the pure functions from Watch.ets and Words.ets as plain JS for node."""
     code = no_comments(ts_code)
@@ -227,6 +275,14 @@ check('clock writes Arabic-Indic digits when language.digits is arab', clock(650
 Speaking.digits = 'arabext';
 check('clock writes Eastern Arabic-Indic digits when language.digits is arabext', clock(65000) === '۱:۰۵');
 Speaking.digits = 'latn';
+
+const TextAlign = { Start: 'start', End: 'end' };
+const arabic = { rtl: true }, english = { rtl: false };
+check('a Latin name on an Arabic page begins on the right', lead(arabic, 'Northern Harbour') === 'end' && lead(arabic, '1. Pilot') === 'end');
+check('Arabic words on an Arabic page begin on the right', lead(arabic, '\u0645\u0633\u0644\u0633\u0644') === 'start');
+check('an Arabic name on an English page begins on the left', lead(english, '\u0645\u0633\u0644\u0633\u0644') === 'end' && lead(english, 'Home') === 'start');
+check('a name inside a sentence does not turn the sentence', lead(arabic, '\u2068Nadia\u2069 \u0645\u0633\u0644\u0633\u0644') === 'start');
+check('a number alone begins where the page does', lead(arabic, '2026') === 'start');
 
 check('skipWindow is null when nothing is playing', skipWindow({ play: null, positionMs: 10000 }) === null);
 check('skipWindow is null when PlayView has no windows', skipWindow({ play: { state: 'playing', title: 'tv:1' }, positionMs: 10000 }) === null);
@@ -366,6 +422,9 @@ console.log(JSON.stringify(results));
 
 def main() -> int:
     suite_wiring()
+    suite_choices()
+    suite_places()
+    suite_sides()
     suite_runtime()
     print()
     print(f"{held - len(failed)} of {held} held")

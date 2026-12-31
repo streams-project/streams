@@ -114,6 +114,16 @@ export function number(value: string | number, digits: string): string {
 }
 
 /** The keys this surface asks for. */
+/**
+ * Why something asked of the server did not happen, as a key of `strings/`. Only a 403 says that what
+ * was typed is `wrong`. (`pinRefusal` in `PinPanel.kt`)
+ */
+export function refusalKey(status: number, wrong: string): string {
+  if (status === 0) return KEY.errorNoServer;
+  if (status === 403) return wrong;
+  return status === 429 ? KEY.errorRateLimited : KEY.errorTryAgain;
+}
+
 export const KEY = {
   navHome: "nav.home",
   navSearch: "nav.search",
@@ -143,6 +153,24 @@ export const KEY = {
   signinStep2: "signin.step2",
   profilesChoose: "profiles.choose",
   profileAdd: "profile.add",
+  profileAddHelp: "profile.add.help",
+  profileAddKids: "profile.add.kids",
+  profileAddKidsNo: "profile.add.kids.no",
+  profileAddKidsYes: "profile.add.kids.yes",
+  profileAgeLimit: "profile.age.limit",
+  profileAgeLimitHelp: "profile.age.limit.help",
+  profileIcon: "profile.icon",
+  profileIconHelp: "profile.icon.help",
+  profileIconHistory: "profile.icon.history",
+  profileLockRemove: "profile.lock.remove",
+  profileLockPasswordHelp: "profile.lock.password.help",
+  profileLockPinHelp: "profile.lock.pin.help",
+  profileLockConfirmHelp: "profile.lock.confirm.help",
+  profileLockMismatch: "profile.lock.mismatch",
+  profileNameHelp: "profile.name.help",
+  errorName: "error.name",
+  next: "common.next",
+  sayPin: "say.pin",
   profileEdit: "profile.edit",
   profileEditHelp: "profile.edit.help",
   profileName: "profile.name",
@@ -300,6 +328,8 @@ export const KEY = {
   titleLengthMinutes: "title.length.minutes",
   titleMoreLike: "title.more_like",
   listAdd: "list.add",
+  remindMe: "remind.me",
+  remindSet: "remind.set",
   listAdded: "list.added",
   badgeNew: "badge.new",
   badgeNewEpisode: "badge.new_episode",
@@ -502,6 +532,18 @@ export function comingDayWords(
   const limit = addMonths(today ?? todayLocal(), 11);
   const withYear = compareDay(parsed, limit) > 0;
   return written(parsed, language, digits, withYear);
+}
+
+/** "Coming on 14 January", or nothing for a day that cannot be read. */
+export function comingOn(
+  words: Record<string, string>,
+  day: string | undefined | null,
+  language?: string,
+  today?: CalendarParts,
+): string {
+  const formatted = comingDayWords(day, language, say(words, KEY.digits), today);
+  const pattern = say(words, KEY.gateComing);
+  return formatted === "" || pattern === "" ? "" : fill(pattern, "date", formatted);
 }
 
 /** An epoch millisecond timestamp as day, full month, and year ("29 December 2026"), or nothing if <= 0. */

@@ -54,6 +54,7 @@ import coil3.compose.AsyncImage
 import streams.ports.ActionCommand
 import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
+import streams.ports.ActionPlay
 import streams.ports.ActionSeek
 import streams.ports.ActionSelectAudio
 import streams.ports.ActionSelectText
@@ -320,6 +321,8 @@ fun Watch(shell: Shell, seen: Seen) {
     var rated by remember(givenRating) { mutableStateOf(givenRating) }
     val asking = play?.stillAsking == true
     var stay by remember { mutableIntStateOf(0) }
+    // Try Again first, and first again at every new failure.
+    var failedAt by remember(failed) { mutableIntStateOf(0) }
     var track by remember { mutableIntStateOf(0) }
     var aim by remember { mutableStateOf<Long?>(null) }
     val panel = remember { TrackPanelState() }
@@ -389,6 +392,11 @@ fun Watch(shell: Shell, seen: Seen) {
         shell.back()
     }
 
+    /** The same film, or the same episode of the series, asked for again. */
+    fun tryAgain() {
+        play?.takeIf { it.hasTitle() }?.let { shell.act(ActionPlay(it.title, it.takeIf { film -> film.hasEpisode() }?.episode)) }
+    }
+
     /** Presses add up from where the last one aimed, as the position only moves once a second. */
     fun seek(by: Long) {
         if (live) return
@@ -454,7 +462,12 @@ fun Watch(shell: Shell, seen: Seen) {
         val wasHidden = !shown
         awake += 1
         if (failed) {
-            if (word == Word.OK) leave()
+            when (word) {
+                Word.LEFT -> failedAt = 0
+                Word.RIGHT -> failedAt = 1
+                Word.OK -> if (failedAt == 0) tryAgain() else leave()
+                else -> Unit
+            }
             return true
         }
         if (word == Word.OK && zone == Reach.BAR && wasHidden) {
@@ -551,7 +564,7 @@ fun Watch(shell: Shell, seen: Seen) {
     val saying = when {
         panel.open -> panel.saying(seen, sideTracks)
         asking -> words[if (stay == 0) "player.still.yes" else "player.still.no"]
-        failed -> seen.notice ?: words["error.no_source"]
+        failed -> sayBoth(seen.notice ?: words["error.no_source"], words[if (failedAt == 0) "problem.retry" else "player.back"])
         !shown -> detail?.name
         zone == Reach.TOP -> words[wordOf(controls[topIndex])]
         zone == Reach.RATE -> words[Rates[rate].word]
@@ -589,9 +602,9 @@ fun Watch(shell: Shell, seen: Seen) {
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                 )
-                words["player.back"]?.takeIf { it.isNotEmpty() }?.let { backWord ->
-                    Spacer(Modifier.height(40.ref))
-                    Pill(backWord, on = true)
+                Row(Modifier.padding(top = 40.ref), horizontalArrangement = Arrangement.spacedBy(24.ref)) {
+                    Pill(words["problem.retry"].orEmpty(), failedAt == 0)
+                    Pill(words["player.back"].orEmpty(), failedAt == 1)
                 }
             }
         } else if (shown && !panel.open) {

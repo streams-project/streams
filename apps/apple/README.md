@@ -6,16 +6,14 @@ The Vision Pro half of that sentence was a claim with nothing behind it until 20
 `Package.swift` declared tvOS and iOS and there was no third surface in the tree. It now declares
 `.visionOS` and carries `SurfacesVision`, a window surface of its own.
 
-It is **not a ported television**. It shares the ports, the contract, the brand and the words, and
-shares neither surface's layout, chrome, colours, input model or player: the system moves focus by
-where the viewer looks and never tells the app, so there is no key map and no focus index anywhere
-in it; depth does the job a television's focused-tile expansion does, and costs no screen area;
-navigation lives in an ornament outside the window rather than a band across the page; it draws on
-the system's glass over a real room rather than the brand's dark plate; nothing is revealed on
-hover, because on a gaze-pointed surface that means revealed only to whatever is being looked at;
-and nothing needs a drag, because Dwell Control cannot hold and move.
-`Sources/SurfacesVision/README.md` argues each of those, lists which measured television numbers
-carry over and which are void, and names what a device still has to settle.
+It **looks like the television**, by the owner's decision of 2026-12-31: the same ground, order,
+hero, cards and pages, brought down to a window's width, with a title opening as a page of its own.
+What this file said before, that it shares neither layout nor colours with it, was overruled that day.
+What is its own is how it is used. The system moves focus by where the viewer looks and never tells
+the app, so there is no key map and no focus index anywhere in it; navigation is the system's bar
+beside the window; nothing is shown only while it is looked at; and nothing needs a drag, because
+Dwell Control cannot hold and move. `Sources/SurfacesVision/README.md` lists each correction and
+names what a device still has to settle.
 
 What is true of that surface and not of the other two: **it has never run anywhere.** There is no
 Vision Pro here and no visionOS simulator either — on 2026-11-14 `xcrun simctl list runtimes`

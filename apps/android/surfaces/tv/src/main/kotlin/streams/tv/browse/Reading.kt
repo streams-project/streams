@@ -1,5 +1,6 @@
 package streams.tv
 
+import contract.v1.BadgeKind
 import contract.v1.ImageRole
 import contract.v1.NavItem
 import contract.v1.Profile
@@ -43,13 +44,20 @@ internal class ShellArt(private val shell: Shell) : Art.Source {
 }
 
 /** The picture for a tall place and for a wide one, as `shared/Art.kt` chooses them. */
-private fun cardOf(tile: Tile, words: Map<String, String>, tallWidthPx: Int = 0, wideWidthPx: Int = 0): Feed.Card = Feed.Card(
+internal fun cardOf(
+    tile: Tile,
+    words: Map<String, String>,
+    tallWidthPx: Int = 0,
+    wideWidthPx: Int = 0,
+    ranked: Boolean = false,
+): Feed.Card = Feed.Card(
     tile.title.text,
     tile.name,
     tall(tile.imagesList, tallWidthPx).orEmpty(),
     wide(tile.imagesList, wideWidthPx).orEmpty(),
     tile.imagesList.firstOrNull { it.role == ImageRole.IMAGE_ROLE_LOGO }?.url.orEmpty(),
-    tile.badgesList.map { badgeLabel(it, words) }.filter { it.isNotEmpty() }.toTypedArray(),
+    // A ranked row draws the place beside the tile, so the tile does not repeat it.
+    tile.badgesList.filterNot { ranked && it.kind == BadgeKind.BADGE_KIND_RANKED }.map { badgeLabel(it, words) }.filter { it.isNotEmpty() }.toTypedArray(),
     if (tile.hasPercent()) tile.percent else 0,
     if (tile.hasEpisode()) tile.episode.season else 0,
     if (tile.hasEpisode()) tile.episode.episode else 0,
@@ -65,7 +73,7 @@ private fun rowOf(section: Section, words: Map<String, String>, tallWidthPx: Int
     section.id,
     section.title.orEmpty(),
     rowKindOf(section.kind),
-    section.tilesList.map { cardOf(it, words, tallWidthPx, wideWidthPx) },
+    section.tilesList.map { cardOf(it, words, tallWidthPx, wideWidthPx, section.kind == SectionKind.SECTION_KIND_RANKED) },
 )
 
 /**

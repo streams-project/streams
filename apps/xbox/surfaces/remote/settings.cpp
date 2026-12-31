@@ -308,6 +308,8 @@ LanguagePicker::Did LanguagePicker::press(Word word) {
             return Did::Cancelled;
         case Word::Back:
             return Did::Cancelled;
+        default:
+            return Did::Nothing;
     }
     return Did::Nothing;
 }
@@ -574,6 +576,7 @@ Settings::Did Settings::press(Word word, const Words &words) {
                 confirm_action_ = Action::None;
                 return Did::Moved;
             case Word::Right:
+            default:
                 return Did::Nothing;
         }
         return Did::Nothing;

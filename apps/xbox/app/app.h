@@ -81,6 +81,13 @@ public:
 
     // Inputs from the host.
     void press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms);
+    void press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms,
+               streams::remote::InputSource source);
+    void setInputSource(streams::remote::InputSource source);
+    streams::remote::InputSource inputSource() const { return input_source_; }
+    bool controllerHintsVisible() const {
+        return input_source_ == streams::remote::InputSource::Controller;
+    }
     void onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono_ms);
     void onHttpDone(const std::string &id, int status,
                     const std::map<std::string, std::string> &headers, const std::string &body,
@@ -96,6 +103,21 @@ public:
                        std::int64_t mono_ms);
     void onNetwork(bool online, std::int64_t now_ms, std::int64_t mono_ms);
     void onVisibility(bool visible, std::int64_t now_ms, std::int64_t mono_ms);
+    // Console lifecycle (Xbox Home / Quick Resume):
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-suspend
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/resume-an-app
+    void onSuspend(std::int64_t now_ms, std::int64_t mono_ms);
+    void onResume(std::int64_t now_ms, std::int64_t mono_ms);
+
+    // System Media Transport Controls commands (Xbox media remote & Guide overlay):
+    // https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/system-media-transport-controls
+    void onMediaControl(MediaControlCmd cmd, std::int64_t now_ms, std::int64_t mono_ms);
+
+    // Console navigation sound preference (off when console UI sounds are muted).
+    void setSoundEnabled(bool enabled) { sound_enabled_ = enabled; }
+    bool soundEnabled() const { return sound_enabled_; }
+
+    static constexpr std::int64_t kResumeStaleMs = 5 * 60 * 1000; // 5 minutes fallback TTL
 
     // Builds and returns the current frame into the single reusable `scene::Frame` buffer.
     // Focus movement on Browse performs zero heap allocations.
@@ -130,6 +152,16 @@ public:
     bool profileMenuOpen() const { return profile_menu_open_; }
     const streams::gate::ProfileMenu &profileMenu() const { return profile_menu_; }
     bool videoActive() const { return activeScreen() == ActiveScreen::Watch; }
+
+    // Media manners (plain C++20 policy queried by the thin host):
+    //  * `keepScreenAwake()` is true ONLY while Watch is actively playing (never while paused,
+    //    failed, suspended, or on menus).
+    //  * `desiredDisplayMode()` requests HDMI HDR/refresh & HDCP during active Watch and resets
+    //    to `active = false` on exit or suspend so the host restores the console's mode.
+    //  * `mediaControlState()` mirrors playback state and title metadata to SMTC.
+    bool keepScreenAwake() const;
+    DisplayModeRequest desiredDisplayMode() const;
+    MediaControlState mediaControlState() const;
 
 private:
     using AskReply = std::function<void(int status, const std::string &body)>;
@@ -261,6 +293,12 @@ private:
     AppConfig config_;
     bool started_ = false;
     bool core_open_ = false;
+    bool suspended_ = false;
+    bool watch_hdr_ = false;
+    bool sound_enabled_ = true;
+    streams::remote::InputSource input_source_ = streams::remote::InputSource::Remote;
+    std::int64_t suspended_at_wall_ms_ = 0;
+    std::int64_t last_screen_loaded_wall_ms_ = 0;
 
     // Core session & view state (`Seen`).
     std::string server_;

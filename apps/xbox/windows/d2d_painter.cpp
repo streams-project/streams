@@ -313,6 +313,14 @@ HRESULT D2DPainter::createDeviceResources() {
                                    &d3d_device_, nullptr, &d3d_context_);
     if (FAILED(hr)) return hr;
 
+    // MediaPlayer frame-server copies video frames from a Media Foundation worker thread while
+    // Direct2D paints on the CoreWindow thread; enable D3D11 multithread protection per Microsoft
+    // Learn (`Use MediaPlayer in frame-server mode`).
+    ComPtr<ID3D11Multithread> multithread;
+    if (SUCCEEDED(d3d_device_.As(&multithread))) {
+        multithread->SetMultithreadProtected(TRUE);
+    }
+
     ComPtr<IDXGIDevice> dxgi_device;
     hr = d3d_device_.As(&dxgi_device);
     if (FAILED(hr)) return hr;
@@ -441,6 +449,18 @@ HRESULT D2DPainter::uploadBitmap(const std::string &url, const std::uint8_t *byt
 }
 
 void D2DPainter::clearBitmapCache() { bitmap_cache_.clear(); }
+
+void D2DPainter::trim() {
+    if (d3d_context_) {
+        d3d_context_->ClearState();
+    }
+    if (d3d_device_) {
+        ComPtr<IDXGIDevice3> dxgi3;
+        if (SUCCEEDED(d3d_device_.As(&dxgi3))) {
+            dxgi3->Trim();
+        }
+    }
+}
 
 ID2D1PathGeometry *D2DPainter::iconGeometry(IconId id) {
     const auto key = static_cast<std::uint8_t>(id);

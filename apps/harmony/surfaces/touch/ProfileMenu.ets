@@ -29,7 +29,7 @@ import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, CORNER_PANEL,
   INK, JOIN, MUTED, RAISED, round, SHEET_FILL,
 } from './Theme';
-import { fill, word } from './Words';
+import { fill, lead, word } from './Words';
 
 @ComponentV2
 export struct ProfilePin {
@@ -66,12 +66,14 @@ export struct ProfilePin {
   build() {
     Column({ space: ROW_GAP }) {
       Text(this.person.name)
+        .textAlign(lead(this.seen, this.person.name))
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(GRID_TITLE_TYPE)
         .fontWeight(FontWeight.Bold)
         .fontColor(INK)
         .width('100%')
       Text(word(this.seen, 'profile.pin.enter'))
+        .textAlign(lead(this.seen, word(this.seen, 'profile.pin.enter')))
         .fontFamily(brandFont(this.seen, 400))
         .fontColor(MUTED)
         .width('100%')
@@ -89,6 +91,7 @@ export struct ProfilePin {
         .accessibilityText(word(this.seen, 'profile.pin.enter'))
       if (this.feedback.length > 0) {
         Text(this.feedback)
+          .textAlign(lead(this.seen, this.feedback))
           .fontFamily(brandFont(this.seen, 400))
           .fontColor(JOIN)
           .width('100%')
@@ -349,6 +352,7 @@ export struct ProfileMenu {
               if (this.confirmSignOut) {
                 Column({ space: NOTICE_DATE_GAP }) {
                   Text(word(this.seen, 'menu.sign_out.ask_here'))
+                    .textAlign(lead(this.seen, word(this.seen, 'menu.sign_out.ask_here')))
                     .fontFamily(brandFont(this.seen, 600))
                     .fontSize(NOTICE_NAME_TYPE)
                     .fontColor(INK)
@@ -594,6 +598,7 @@ export struct ProfileMenu {
         .fillColor(INK)
         .accessibilityLevel(SKIP_ALL)
       Text(label)
+        .textAlign(lead(this.seen, label))
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(SHEET_ROW_TYPE)
         .fontWeight(FontWeight.Bold)

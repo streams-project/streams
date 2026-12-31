@@ -19,7 +19,10 @@ import {
   DeviceCodeRequestSchema,
   DeviceTokenRequestSchema,
   PasswordSignInSchema,
+  PinSetSchema,
+  ProfileCreateSchema,
   ProfileEnterSchema,
+  ProfileUpdateSchema,
   RefreshRequestSchema,
   SignOutSchema,
 } from "../wire/contract/v1/account_pb";
@@ -39,9 +42,12 @@ import type {
   MarksRequest,
   NotificationRead,
   PasswordSignIn,
+  PinSet,
   PlayEvents,
   PlayRequest,
+  ProfileCreate,
   ProfileEnter,
+  ProfileUpdate,
   RefreshRequest,
   SignOut,
 } from "./contract";
@@ -177,3 +183,9 @@ export const encodeNotificationRead = (req: NotificationRead): Uint8Array =>
   encode(NotificationReadSchema, req);
 export const encodeConfirm = (req: Confirm): Uint8Array =>
   encode(ConfirmSchema, req);
+export const encodeProfileCreate = (req: ProfileCreate): Uint8Array =>
+  encode(ProfileCreateSchema, req);
+export const encodeProfileUpdate = (req: ProfileUpdate): Uint8Array =>
+  encode(ProfileUpdateSchema, req);
+export const encodePinSet = (req: PinSet): Uint8Array =>
+  encode(PinSetSchema, req);

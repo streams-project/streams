@@ -164,10 +164,10 @@ fun Root(shell: Shell, tv: Boolean) {
             }
             }
             if (!run.over) Opening(seen, run)
-            // Cold-start offline entry point: reachable while waiting for an unreachable server or at
-            // the door without overlapping Watch, Title, or Home's floating BottomBar.
+            // Cold-start offline entry point: reachable while waiting for an unreachable server
+            // without overlapping Door's Sign In button, Watch, Title, or Home's floating BottomBar.
             val showOfflinePill = canBrowseDownloads && run.over &&
-                (target == null || target == Target.TARGET_WAIT || target == Target.TARGET_START)
+                (target == null || target == Target.TARGET_WAIT)
             if (showOfflinePill) {
                 val shape = RoundedCornerShape(Corner.BUTTON.dp)
                 val label = seen.words["downloads.title"]?.takeIf { it.isNotBlank() }

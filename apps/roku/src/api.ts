@@ -165,6 +165,15 @@ export const ROUTE = {
   /** `api.rs:523`. Featured title for one profile on the profile chooser. */
   profileFeature: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/feature`,
 
+  /** One profile: changed with `PATCH`, removed with `DELETE`. */
+  profile: (id: string) => `/v1/profiles/${encodeURIComponent(id)}`,
+
+  /** The pictures this profile may wear, by theme. */
+  profileAvatars: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/avatars`,
+
+  /** The PIN of a profile, set or taken away. */
+  profilePin: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/pin`,
+
   /** `api.rs:565`. Enter a profile (with optional PIN), returning scoped tokens. */
   profileEnter: (id: string) => `/v1/profiles/${encodeURIComponent(id)}/enter`,
 

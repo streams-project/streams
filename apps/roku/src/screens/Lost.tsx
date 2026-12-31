@@ -21,7 +21,8 @@ import {
 import { LOST_LAYOUT, PILL } from "../parts";
 import type { Shell } from "../ports";
 import { KEY } from "../words";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 export function Lost(props: { shell: Shell }) {
   const seen = () => props.shell.seen();

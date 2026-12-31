@@ -51,10 +51,13 @@ int main() {
        "the D-pad says the four directions");
     ok(says(Button::A, Word::Ok), "A says OK, which is Select on the Xbox remote control");
     ok(says(Button::B, Word::Back), "B says BACK, which is Back on the Xbox remote control");
-    ok(silent(Button::X) && silent(Button::Y) && silent(Button::View) && silent(Button::Menu) &&
-           silent(Button::LeftShoulder) && silent(Button::RightShoulder) &&
-           silent(Button::LeftThumb) && silent(Button::RightThumb),
-       "the eight buttons the Xbox remote control lacks say nothing");
+    ok(says(Button::Y, Word::Search) && says(Button::LeftShoulder, Word::PageLeft) &&
+           says(Button::RightShoulder, Word::PageRight) &&
+           says(Button::LeftTrigger, Word::PageUp) && says(Button::RightTrigger, Word::PageDown) &&
+           says(Button::View, Word::TopBar) && says(Button::Menu, Word::Options),
+       "Xbox shortcuts map Y, bumpers, triggers, View and Menu to their words");
+    ok(silent(Button::X) && silent(Button::LeftThumb) && silent(Button::RightThumb),
+       "X and the two stick clicks stay silent");
     ok(streams::remote::bitOf(Button::A) == pad::A &&
            streams::remote::bitOf(Button::View) == pad::View &&
            streams::remote::bitOf(Button::Menu) == pad::Menu,
@@ -65,8 +68,38 @@ int main() {
     // Right to left.
     ok(streams::remote::turn(Word::Left) == Word::Right &&
            streams::remote::turn(Word::Right) == Word::Left &&
+           streams::remote::turn(Word::PageLeft) == Word::PageRight &&
+           streams::remote::turn(Word::PageRight) == Word::PageLeft &&
            streams::remote::turn(Word::Up) == Word::Up && streams::remote::turn(Word::Ok) == Word::Ok,
-       "a right to left page swaps left and right and leaves the rest alone");
+       "a right to left page swaps left/right and page-left/page-right and leaves the rest alone");
+
+    // Xbox shortcut press edges, trigger hysteresis, X silence, and RTL bumper swap.
+    {
+        Pad controller;
+        ok(only(controller.frame(pad::Y, 0, 0, 0, 0, 0), Word::Search), "Y says Search once");
+        ok(controller.frame(pad::Y, 0, 0, 0, 0, 16).count() == 0, "Y held does not repeat");
+        ok(controller.frame(pad::X | pad::LeftThumb | pad::RightThumb, 0, 0, 0, 0, 32).count() == 0,
+           "X and thumb clicks say nothing");
+        ok(only(controller.frame(pad::View, 0, 0, 0, 0, 48), Word::TopBar), "View says TopBar");
+        ok(only(controller.frame(pad::Menu, 0, 0, 0, 0, 64), Word::Options), "Menu says Options");
+        ok(only(controller.frame(pad::LeftShoulder, 0, 0, 0, 0, 80), Word::PageLeft),
+           "LB says PageLeft");
+        ok(only(controller.frame(pad::RightShoulder, 0, 0, 0, 0, 96), Word::PageRight),
+           "RB says PageRight");
+        ok(controller.frame(0, 0, 0, 29, 0, 112).count() == 0,
+           "LT under XINPUT_GAMEPAD_TRIGGER_THRESHOLD (30) says nothing");
+        ok(only(controller.frame(0, 0, 0, 30, 0, 128), Word::PageUp), "LT at 30 says PageUp");
+        ok(controller.frame(0, 0, 0, 20, 0, 144).count() == 0,
+           "LT hovering above Rest (15) does not re-fire");
+        ok(controller.frame(0, 0, 0, 15, 0, 160).count() == 0, "LT released to Rest rearms");
+        ok(only(controller.frame(0, 0, 0, 0, 128, 176), Word::PageDown), "RT says PageDown");
+
+        controller.rightToLeft(true);
+        ok(only(controller.frame(pad::LeftShoulder, 0, 0, 0, 0, 192), Word::PageRight),
+           "LB mirrors to PageRight on an RTL page");
+        ok(only(controller.frame(pad::RightShoulder, 0, 0, 0, 0, 208), Word::PageLeft),
+           "RB mirrors to PageLeft on an RTL page");
+    }
 
     // OK and BACK are press edges, so a held button does not fire twice.
     {
@@ -172,6 +205,66 @@ int main() {
         ok(only(controller.frame(pad::DPadLeft, 0, 0, 0), Word::Right),
            "on a right to left page the D-pad's left says RIGHT");
         ok(only(controller.frame(pad::A, 0, 0, 16), Word::Ok), "and OK is still OK");
+    }
+
+    // Point 6 (The hand): stick & D-pad exact repeat parity, quickening after sustained hold,
+    // no doubled/reverse step when a flicked stick rebounds through the middle.
+    {
+        Pad dpad;
+        Pad stick;
+        bool parity_held = true;
+        int dpad_steps = 0;
+        int stick_steps = 0;
+        // Walk 1.5 seconds in 1 ms steps holding D-pad right vs stick right.
+        for (std::int64_t ms = 0; ms <= 1500; ++ms) {
+            const Heard dh = dpad.frame(pad::DPadRight, 0, 0, ms);
+            const Heard sh = stick.frame(0, Stick::Full, 0, ms);
+            if (dh.count() != sh.count() || (dh.count() > 0 && dh.at(0) != sh.at(0))) {
+                parity_held = false;
+                break;
+            }
+            dpad_steps += dh.count();
+            stick_steps += sh.count();
+        }
+        ok(parity_held && dpad_steps == stick_steps && dpad_steps > 10,
+           "stick and D-pad repeat at identical timestamps and step counts");
+
+        // Verify repeat starts at Hold, uses Gap for the first AccelerateAfter repeats, then
+        // quickens to FastGap.
+        Pad accel;
+        std::int64_t now = 0;
+        ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+           "held direction steps immediately on frame 0");
+        now += Repeat::Hold;
+        ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+           "first repeat lands at Hold");
+        for (int r = 1; r < Repeat::AccelerateAfter; ++r) {
+            ok(accel.frame(pad::DPadRight, 0, 0, now + Repeat::Gap - 1).count() == 0,
+               "initial repeats wait full Gap");
+            now += Repeat::Gap;
+            ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+               "initial repeat lands at Gap");
+        }
+        // After AccelerateAfter repeats, the next repeat quickens to FastGap.
+        ok(accel.frame(pad::DPadRight, 0, 0, now + Repeat::FastGap - 1).count() == 0,
+           "accelerated repeat waits FastGap");
+        now += Repeat::FastGap;
+        ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+           "sustained hold quickens to FastGap");
+    }
+
+    // Stick snap-back across center within ReboundMs must not emit a spurious opposite step.
+    {
+        Pad controller;
+        ok(only(controller.frame(0, Stick::Full, 0, 0), Word::Right),
+           "stick flick right steps once");
+        ok(controller.frame(0, 0, 0, 16).count() == 0,
+           "stick returns to center (release recorded at 16 ms)");
+        ok(controller.frame(0, -Stick::Push - 2000, 0, 32).count() == 0,
+           "opposite spring overshoot within ReboundMs is suppressed (no reverse double step)");
+        ok(controller.frame(0, 0, 0, 48).count() == 0, "stick settles at center");
+        ok(only(controller.frame(0, -Stick::Push - 2000, 0, 16 + Stick::ReboundMs), Word::Left),
+           "intentional opposite push after ReboundMs steps cleanly");
     }
 
     if (failures > 0) {

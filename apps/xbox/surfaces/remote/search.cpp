@@ -745,6 +745,7 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                     zone_ = Zone::Letters;
                     return Did::Moved;
                 case Word::Up:
+                default:
                     return Did::Nothing;
             }
             return Did::Nothing;
@@ -852,6 +853,7 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                 case Word::Back:
                     return Did::Went;
                 case Word::Left:
+                default:
                     return Did::Nothing;
             }
             return Did::Nothing;
@@ -896,6 +898,8 @@ Did Search::press(Word word, const Words &words, bool rtl) {
                 case Word::Back:
                     dismissSuggestions();
                     return Did::Moved;
+                default:
+                    return Did::Nothing;
             }
             return Did::Nothing;
 

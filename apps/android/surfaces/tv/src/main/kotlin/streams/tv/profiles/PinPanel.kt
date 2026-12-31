@@ -60,10 +60,10 @@ fun PinBoxes(digits: List<Int>, at: Int) {
     }
 }
 
-/** Why a PIN did not open the profile, as a key of `strings/`. Only a 403 says that it was wrong. */
-fun pinRefusal(status: Int): String = when (status) {
+/** Why a PIN did not open the profile, as a key of `strings/`. Only a 403 says that it was [wrong]. */
+fun pinRefusal(status: Int, wrong: String = "error.pin_wrong"): String = when (status) {
     0 -> "error.no_server"
-    403 -> "error.pin_wrong"
+    403 -> wrong
     429 -> "error.rate_limited"
     else -> "error.try_again"
 }

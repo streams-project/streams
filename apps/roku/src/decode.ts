@@ -44,9 +44,11 @@ import {
   DeviceCodeSchema,
   DeviceListSchema,
   DeviceTokenAnswerSchema,
+  AvatarSetsSchema,
   ProfileEnteredSchema,
   ProfileLimitsSchema,
   ProfileListSchema,
+  ProfileSchema,
   ProfileSettingsSchema,
   SignedInSchema,
 } from "../wire/contract/v1/account_pb";
@@ -68,6 +70,8 @@ import {
 } from "../wire/contract/v1/play_pb";
 import { ErrorBodySchema } from "../wire/contract/v1/error_pb";
 import type {
+  AvatarSets,
+  Profile,
   Account,
   CodeSent,
   CommandAnswer,
@@ -352,6 +356,8 @@ export const decodeDeviceTokenAnswer = (bytes: Uint8Array): DeviceTokenAnswer =>
   convert(DeviceTokenAnswerSchema, bytes) as DeviceTokenAnswer;
 export const decodeProfileList = (bytes: Uint8Array): ProfileList =>
   convert(ProfileListSchema, bytes) as ProfileList;
+export const decodeProfile = (bytes: Uint8Array): Profile => convert(ProfileSchema, bytes) as Profile;
+export const decodeAvatarSets = (bytes: Uint8Array): AvatarSets => convert(AvatarSetsSchema, bytes) as AvatarSets;
 export const decodeProfileEntered = (bytes: Uint8Array): ProfileEntered =>
   convert(ProfileEnteredSchema, bytes) as ProfileEntered;
 export const decodeProfileSettings = (bytes: Uint8Array): ProfileSettings =>

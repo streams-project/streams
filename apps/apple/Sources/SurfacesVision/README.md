@@ -1,7 +1,40 @@
 # The window screens, by folder
 
 Apple Vision Pro. A window in space, drawn from the same ports and the same answers as the
-television and the phone, and designed as though this were the only platform there is.
+television and the phone.
+
+## Corrected on 2026-12-31: the look is the television's
+
+The owner decided on 2026-12-31 that this app looks most like the television apps and a little like
+Desktop. This file argued the opposite until then. Where the two disagree, this section is right
+and the text under it is kept as the record of what was tried before.
+
+| What this file said | What it is now |
+|---|---|
+| The page is the system's glass, and an opaque ground is wrong | The page is the brand's `Back`, as on the televisions. Glass is for what floats: the bar, the player's panel, questions. |
+| Navigation is an ornament at the bottom | The system's own tab bar at the leading side, which opens to its words when it is looked at. The entries and their order are the television's; the face and the bell stand at the top of the page. |
+| Layout, order and sizes owe the television nothing | They start from the television's page 1920 wide and are brought down by the window's width (`Sizes.swift`, `Page`), between 0.6 and 0.85. |
+| The rank numeral of a Top 10 is void | Top 10 rows are the numeral and the poster, as on the televisions. The drawn numeral is 1 to 10 in the same shapes in every language (owner, 2026-12-31); VoiceOver says the rank in the language's own digits. |
+| A hero at 0.34 of the window's width | The television's hero, across the page. |
+| A title's name in text on its tile | The clean picture with the title's lettering on it in one box that is there before the lettering loads; the name in text where there is no lettering. The place, now bottom leading, is not settled (owner, 2026-12-31) and is one line, `WideCardLayout.place`. |
+| The player offers a dimmed space of its own | The system's own full player is offered by a button, and the system's surroundings are in it. |
+| A control ink that is the system's | The television's white and grey, by role. |
+
+What stands, because it is about the device and not about taste: the app is never told where the
+viewer looks, so it keeps no focus and claims none; targets are at least 60 pt with 60 pt between
+centres; every control is a standard `Button` with words; nothing needs a drag; nothing is shown
+only while it is looked at. Where the television reacts to focus, one of these is done instead:
+
+| On the television | Here |
+|---|---|
+| The button in focus is white | The first button of a group is white at rest |
+| A tile grows and plays when it is reached | The system lifts the one looked at; nothing plays |
+| The profile in focus shows its title | The title of who watched last is shown |
+| Left leaves a page | A Back button at the top |
+| Arrows turn the digits of a PIN | A pad of keys |
+| A picture for a phone's camera to sign in | The code and the address: a phone cannot see this window |
+
+## As it was argued before
 
 **This is not a ported television.** It shares the ports, the contract, the brand and the words.
 It does not share the layout, the chrome, the colours, the input model or the player, and each of
@@ -9,11 +42,14 @@ those is a decision argued in the file that makes it rather than a thing left ou
 
 | Folder | What is in it |
 |---|---|
-| app | The root (`Window`), the gaze-and-pinch model and the minimum target (`Reach`), the glass and the z axis (`Surface`), the window rule and the brand's corners (`Sizes`), the shared re-export (`Shared`) |
-| browse | A page of rows: the navigation ornament, the hero card, the rows (`Browse`, `Rows`) |
-| title | One title: its artwork, facts, buttons, reactions and what else is like it (`TitlePage`) |
-| watch | The player and its presses (`Watch`) |
-| parts | Small pieces the screens share: the facts line, the badges on a tile |
+| app | The root (`Window`), the bar beside it (`Tabs`), the door (`Routes`), the gaze-and-pinch model and the minimum target (`Reach`), the ground, the glass and the z axis (`Surface`), the window rule and the brand's corners (`Sizes`), the shared re-export (`Shared`) |
+| browse | A page of rows: its top, the hero, the wide cards, the Top 10 and the rows; search |
+| title | One title: its artwork, facts, menu, reactions, episodes and what else is like it |
+| watch | The player, its panel and its tracks |
+| door | The opening, signing in, and letting a television in |
+| profiles | Who is watching; adding, changing and locking a profile |
+| notifications, settings, help | One page each, with the pages for what went wrong under help |
+| parts | Small pieces the pages share |
 
 Words and numbers: a language's words come from `strings/{lang}.json`, its row names from
 `strings/rows/{lang}.json`; direction, digits and text size from that file's `language.*` keys. The
@@ -159,14 +195,6 @@ What the tests cannot prove, and what a device has to settle:
   large to ignore — they are unmeasured points and a device is the only place to find out;
 - whether an ornament anchored to the bottom is in fact the comfortable end of the reach, which is
   reasoning rather than measurement.
-
-## Blocked on strings
-
-Ten-second step-back and step-forward presses belong on the player and are **not** built: the
-assets `icon_back_10` and `icon_forward_10` exist with no words to call them, and `strings/` has no
-key for either. Writing English in Swift is what `SurfacesShared/Says.swift` exists to prevent, and
-an unlabelled icon control is the exact defect `Tests/VisionTests/Speech.swift` fails on. Two keys
-would unblock it — a word for stepping back ten seconds and one for stepping forward.
 
 ## The bridge
 

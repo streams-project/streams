@@ -312,8 +312,25 @@ void drawTopBar(Frame &frame, const streams::place::Feed &feed, int focus, const
                    Feed::WHO_TAB, false);
     }
 
-    // 2. Search circle at SEARCH_X (539, 36).
+    // 2. Search circle at SEARCH_X (539, 36), plus an icon-only `Y` controller button badge
+    // immediately beside it ONLY while the last press came from a controller (no words, on our own
+    // neutral colours, mirrored cleanly in RTL).
     {
+        if (ctx.show_controller_hints) {
+            constexpr float hint_sz = 38.0f;
+            constexpr float hint_gap = 12.0f;
+            Rect hint = mirrorX({static_cast<float>(TB::SEARCH_X) - hint_gap - hint_sz,
+                                 bar_top + (static_cast<float>(TB::HIGH) - hint_sz) * 0.5f,
+                                 hint_sz, hint_sz},
+                                ctx.rtl);
+            frame.fillRect(hint, hint_sz * 0.5f, paint::Ink::white(14), Role::Badge,
+                           Feed::SEARCH_TAB, false);
+            frame.strokeRect(hint, hint_sz * 0.5f, paint::Ink::white(48), 1.5f, Role::Badge,
+                             Feed::SEARCH_TAB, false);
+            frame.text(hint, "Y", 24.0f, Weight::Bold, paint::Ink::white(86), 1, Align::Center,
+                       VAlign::Center, false, false, Role::Badge, Feed::SEARCH_TAB, false);
+        }
+
         bool on = (focus == Feed::SEARCH_TAB);
         bool here = (feed.active == Feed::SEARCH_TAB);
         Rect circle = mirrorX({static_cast<float>(TB::SEARCH_X), bar_top,

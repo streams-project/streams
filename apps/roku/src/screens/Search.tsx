@@ -55,7 +55,8 @@ import { KEY, fill, number as formatNumber, say } from "../words";
 import { PosterGrid } from "./PosterGrid";
 import { ProfileMenu } from "./ProfileMenu";
 import { TopBar, tabsOf } from "./TopBar";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 const GENRE_HIGH = 56;
 const GENRE_GAP = 6;

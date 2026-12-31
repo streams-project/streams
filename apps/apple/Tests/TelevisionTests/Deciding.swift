@@ -12,6 +12,13 @@ final class DecidingTests: XCTestCase {
         XCTAssertEqual(playerBack(blocked: true, paused: false, shown: true, onBar: false), .leave)
     }
 
+    func testAFilmThatWillNotPlayOffersTryAgainFirstAndBackBesideIt() {
+        XCTAssertEqual(failedMove(.tryAgain, left: false, right: true), .leave)
+        XCTAssertEqual(failedMove(.leave, left: false, right: true), .leave)
+        XCTAssertEqual(failedMove(.leave, left: true, right: false), .tryAgain)
+        XCTAssertEqual(failedMove(.leave, left: false, right: false), .leave)
+    }
+
     func testALiveStreamIsNotSought() {
         XCTAssertNil(seekAim(from: 5_000, by: 10_000, length: 0, live: true))
         XCTAssertEqual(seekAim(from: 5_000, by: -10_000, length: 60_000, live: false), 0)
@@ -25,6 +32,7 @@ final class DecidingTests: XCTestCase {
     }
 
     func testAPinIsCalledWrongOnlyWhenTheServerSaysItIs() {
-        XCTAssertEqual([0, 403, 429, 500].map(pinRefusal), ["error.no_server", "error.pin_wrong", "error.rate_limited", "error.try_again"])
+        XCTAssertEqual([0, 403, 429, 500].map { pinRefusal($0) }, ["error.no_server", "error.pin_wrong", "error.rate_limited", "error.try_again"])
+        XCTAssertEqual([0, 403].map { pinRefusal($0, wrong: "error.sign_in") }, ["error.no_server", "error.sign_in"])
     }
 }

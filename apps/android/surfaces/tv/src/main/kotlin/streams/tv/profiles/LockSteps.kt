@@ -37,6 +37,7 @@ import streams.shared.Muted
 import streams.shared.number
 import streams.shared.ref
 import streams.shared.refType
+import streams.shared.sendStatus
 
 private enum class LockStep { PASSWORD, FIRST, SECOND }
 
@@ -53,7 +54,8 @@ fun EditLock(
     val scope = rememberCoroutineScope()
     val keys = remember { KeyboardState("") }
     var step by remember { mutableStateOf(LockStep.PASSWORD) }
-    var refused by remember { mutableStateOf(false) }
+    /** Why the last thing asked for did not happen, as a key of `strings/`. */
+    var refused by remember { mutableStateOf<String?>(null) }
     var mismatch by remember { mutableStateOf(false) }
     var firstPin by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -63,9 +65,9 @@ fun EditLock(
         busy = true
         scope.launch {
             val body = PinSet.newBuilder().apply { pin?.let(::setPin) }.build().toByteArray()
-            val saved = shell.write("PUT", "/v1/profiles/${person.id}/pin", body)
-            if (saved == null) {
-                refused = true
+            val status = shell.sendStatus("PUT", "/v1/profiles/${person.id}/pin", body).status
+            if (status !in 200..299) {
+                refused = pinRefusal(status, "error.try_again")
                 busy = false
             } else {
                 val hasPin = pin != null
@@ -82,17 +84,17 @@ fun EditLock(
         busy = true
         scope.launch {
             val body = Confirm.newBuilder().setPassword(password).build().toByteArray()
-            val answer = shell.write("POST", "/v1/auth/confirm", body)
+            val status = shell.sendStatus("POST", "/v1/auth/confirm", body).status
             // The password is done with, whatever the answer was.
             keys.text = ""
-            if (answer == null) {
-                refused = true
+            if (status !in 200..299) {
+                refused = pinRefusal(status, "error.sign_in")
                 busy = false
             } else if (person.hasPin) {
                 busy = false
                 savePin(null)
             } else {
-                refused = false
+                refused = null
                 busy = false
                 step = LockStep.FIRST
             }
@@ -104,7 +106,7 @@ fun EditLock(
             val cancel = words["common.cancel"].orEmpty()
             val next = words["common.next"].orEmpty()
             val titleKey = if (person.hasPin) "profile.lock.remove" else "profile.lock"
-            val here = sayBoth(words[titleKey], words["profile.lock.password.help"])
+            val here = sayBoth(refused?.let { words[it] } ?: words[titleKey], words["profile.lock.password.help"])
             Box(
                 Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
                     keys.press(word, cancel, next) { chosen ->
@@ -113,7 +115,7 @@ fun EditLock(
                                 keys.text = ""
                                 finish(null)
                             }
-                            chosen.isEmpty() -> refused = true
+                            chosen.isEmpty() -> refused = "error.sign_in"
                             else -> {
                                 keys.text = ""
                                 confirmPassword(chosen)
@@ -133,7 +135,7 @@ fun EditLock(
                             Box(Modifier.padding(start = 3.ref).width(3.ref).height(44.ref).background(Color.White))
                         }
                     },
-                    if (refused) words["error.sign_in"].orEmpty() else null,
+                    refused?.let { words[it] },
                 )
             }
         }
@@ -142,7 +144,8 @@ fun EditLock(
             val digits = remember(step, count) { mutableStateListOf(*Array(count) { 0 }) }
             var at by remember(step) { mutableIntStateOf(0) }
             val helpKey = if (step == LockStep.FIRST) "profile.lock.pin.help" else "profile.lock.confirm.help"
-            val here = sayBoth(words[helpKey], number(digits[at]))
+            val said = if (mismatch) "profile.lock.mismatch" else refused
+            val here = sayBoth(words[said ?: helpKey], number(digits[at]))
             Box(
                 Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { word ->
                     when (word) {
@@ -151,16 +154,19 @@ fun EditLock(
                         Word.UP -> {
                             digits[at] = (digits[at] + 1) % 10
                             mismatch = false
+                            refused = null
                         }
                         Word.DOWN -> {
                             digits[at] = (digits[at] + 9) % 10
                             mismatch = false
+                            refused = null
                         }
                         Word.OK -> {
                             val entered = digits.joinToString("")
                             if (step == LockStep.FIRST) {
                                 firstPin = entered
                                 mismatch = false
+                                refused = null
                                 step = LockStep.SECOND
                             } else if (entered != firstPin) {
                                 firstPin = ""
@@ -185,9 +191,9 @@ fun EditLock(
                     Text(person.name, fontSize = 56.refType, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(40.ref))
                     PinBoxes(digits, at)
-                    if (mismatch) {
+                    said?.let {
                         Spacer(Modifier.height(28.ref))
-                        Text(words["profile.lock.mismatch"].orEmpty(), color = Muted, fontSize = 30.refType)
+                        Text(words[it].orEmpty(), color = Muted, fontSize = 30.refType)
                     }
                 }
             }
