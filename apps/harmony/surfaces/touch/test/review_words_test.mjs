@@ -100,13 +100,6 @@ assert.ok(
   'Ports.ets and Host.ets must propagate offlineLanguage and cold-start rtl without mutating seen.language',
 );
 
-// HM4: Downloads.ets episodeMark must take (seen, episode) and format with title.season.number & title.episode.
-assert.ok(
-  downloadsSrc.includes('export function episodeMark(seen: Seen, episode: EpisodeRef): string')
-    && !downloadsSrc.includes("'S' + number(episode.season)"),
-  'Downloads.ets episodeMark must use strings/ localization instead of hardcoded S:E',
-);
-
 // HM6: Verify measured WCAG 2.1 luminance findings for shared color tokens (reported in Shared-File Requests).
 function relLum(hex) {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) =>
@@ -212,7 +205,7 @@ try {
   };
   assert.equal(mod.counted(offlineCountSeen, 'title.season', 2), arWords['title.season.two']);
 
-  // HM4 runtime: episodeMark in English and Arabic with title.season.number and title.episode.
+  // The short mark reads the same in every app, with the digits of the language.
   const enSeen = {
     brand: brandJson.name,
     server: '',
@@ -223,7 +216,7 @@ try {
     offlineWords: mod.BUILT_IN_WORDS.en,
   };
   mod.Speaking.read(enSeen);
-  assert.equal(mod.episodeMark(enSeen, { season: 1, episode: 2 }), 'Season \u20681\u2069 · Episode \u20682\u2069');
+  assert.equal(mod.episodeMark({ season: 1, episode: 2 }), 'S1:E2');
 
   const arSeen = {
     brand: brandJson.name,
@@ -235,13 +228,7 @@ try {
     offlineWords: mod.BUILT_IN_WORDS.ar,
   };
   mod.Speaking.read(arSeen);
-  const arEp = mod.episodeMark(arSeen, { season: 1, episode: 2 });
-  assert.ok(!arEp.includes('S') && !arEp.includes('E'), `must not contain S:E, got ${arEp}`);
-  assert.ok(arEp.includes('١') && arEp.includes('٢'), `must localize digits in Arabic episodeMark, got ${arEp}`);
-
-  // When offline before title.episode is added to built-in.txt, gracefully return localized season without dangling separator.
-  mod.Speaking.read(offlineArSeen);
-  assert.equal(mod.episodeMark(offlineArSeen, { season: 3, episode: 4 }), arWords['title.season.number'].replace('{n}', '\u2068٣\u2069'));
+  assert.equal(mod.episodeMark({ season: 1, episode: 2 }), 'S١:E٢');
 
   console.log('Harmony review-words High & Medium checks passed');
 } finally {

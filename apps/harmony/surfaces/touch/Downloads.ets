@@ -78,13 +78,8 @@ export function cardOf(detail: TitleDetail, episode?: Episode, widthPx: number =
   return card;
 }
 
-export function episodeMark(seen: Seen, episode: EpisodeRef): string {
-  const season = fill(word(seen, 'title.season.number'), 'n', episode.season);
-  const ep = fill(word(seen, 'title.episode'), 'n', episode.episode);
-  if (season.length > 0 && ep.length > 0) {
-    return season + ' · ' + ep;
-  }
-  return season.length > 0 ? season : ep;
+export function episodeMark(episode: EpisodeRef): string {
+  return 'S' + number(episode.season) + ':E' + number(episode.episode);
 }
 
 /** A size as the phone's own settings count it: decimal MB/GB, tenths only in GB under 10. */
@@ -342,7 +337,7 @@ export struct DownloadSheet {
       return this.item.card.name;
     }
     const epName = this.item.card.episode_name ?? '';
-    const mark = episodeMark(this.seen, ep);
+    const mark = episodeMark(ep);
     return epName.length > 0 ? mark + ' ' + epName : mark;
   }
 
@@ -1121,7 +1116,7 @@ export struct DownloadsScreen {
       return fill(word(this.seen, 'title.episodes.count'), 'n', held.length);
     }
     if (this.isSeriesGroup(held) && ep !== undefined) {
-      return episodeMark(this.seen, ep);
+      return episodeMark(ep);
     }
     const parts: string[] = [];
     if (ep !== undefined) {
@@ -1225,7 +1220,7 @@ export struct DownloadButton {
     const ep = this.which();
     if (held === null) {
       return ep !== undefined
-        ? fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(this.seen, ep))
+        ? fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(ep))
         : word(this.seen, 'player.download');
     }
     if (held.state === 'done') {
@@ -1261,7 +1256,7 @@ export struct DownloadArrow {
       }
     })
     .accessibilityGroup(true)
-    .accessibilityText(fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(this.seen, this.which())))
+    .accessibilityText(fill(word(this.seen, 'downloads.episode'), 'episode', episodeMark(this.which())))
     .accessibilityDescription(this.held() !== null ? stateWords(this.seen, this.held()!) : '')
   }
 
