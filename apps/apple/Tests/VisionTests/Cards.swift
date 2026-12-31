@@ -81,6 +81,41 @@ final class CardTests: XCTestCase {
         XCTAssertLessThan(at(190, 4), 160, "the top edge behind the bell is not shaded on a white picture")
     }
 
+    /// How far a page's quiet words stand out from what is behind them, at one place of a shade
+    /// drawn over a white picture: the hardest picture there is. 4.5 is the least for small words.
+    private func standsOut(_ shade: some SwiftUI.View, _ size: CGSize, _ way: LayoutDirection, at places: [CGPoint]) -> [Double] {
+        let drawer = ImageRenderer(
+            content: shade.frame(width: size.width, height: size.height).background(.white).environment(\.layoutDirection, way)
+        )
+        drawer.scale = 1
+        guard let image = drawer.cgImage, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return [] }
+        let light = { (level: Double) in level <= 0.04045 ? level / 12.92 : pow((level + 0.055) / 1.055, 2.4) }
+        return places.map { place in
+            let x = way == .leftToRight ? place.x : size.width - 1 - place.x
+            let under = Double(bytes[Int(place.y) * image.bytesPerRow + Int(x) * image.bitsPerPixel / 8 + 1]) / 255
+            return (light(0.8 + 0.2 * under) + 0.05) / (light(under) + 0.05)
+        }
+    }
+
+    /// Every word of a title page can be read over a white picture, to the end of its longest line,
+    /// and the far side of the picture is left alone.
+    func testATitlesWordsCanBeReadOverAWhitePicture() {
+        for page in [Page(1280, 760), Page(1800, 1000), Page(760, 620)] {
+            let size = CGSize(width: page.width, height: page.height)
+            let rows = stride(from: 0.24, through: 0.95, by: 0.05).map { $0 * page.height }
+            let columns = stride(from: 0, through: 1, by: 0.1).map { page.edge + $0 * page.story }
+            let places = rows.flatMap { y in columns.map { CGPoint(x: $0, y: y) } }
+            for way in [LayoutDirection.leftToRight, .rightToLeft] {
+                let found = standsOut(TitleShade(page: page), size, way, at: places)
+                XCTAssertEqual(found.count, places.count, "the shade was not drawn")
+                XCTAssertGreaterThanOrEqual(found.min() ?? 0, 4.5, "words are lost at \(page.width) pt, \(way)")
+            }
+            guard !page.narrow else { continue }
+            let far = standsOut(TitleShade(page: page), size, .leftToRight, at: [CGPoint(x: page.width * 0.9, y: page.height * 0.35)])
+            XCTAssertLessThan(far.first ?? 9, 1.1, "the far side of the picture was dulled at \(page.width) pt")
+        }
+    }
+
     /// The big numeral keeps the same digits in every language; VoiceOver and every other number
     /// keep the language's own digits.
     func testTheDrawnRankIsTheSameInEveryLanguage() {

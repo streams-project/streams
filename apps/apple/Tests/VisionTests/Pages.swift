@@ -74,6 +74,20 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(words(add), ["Add Profile"])
     }
 
+    /// A name of two lines makes its tile taller. The row of faces measures a tile by itself before it
+    /// has a width, and a tile that promised one line there stood higher than the faces beside it.
+    func testALongProfileNameKeepsItsFaceInLine() {
+        let size = ProfileTile.size(for: aPage)
+        // Drawn with no size offered, which is the question a row that scrolls sideways asks.
+        let tall = { (view: AnyView) in ImageRenderer(content: view).cgImage?.height ?? 0 }
+        let face = { (name: String) in
+            AnyView(ProfileTile(pictures: aBrowsingShell().shown, person: person(name, "p1"), server: "", words: visionWords, page: aPage, size: size) {})
+        }
+        let add = { (word: String) in AnyView(AddProfileTile(word: word, page: aPage, size: size) {}) }
+        XCTAssertGreaterThan(tall(add("إضافة ملف شخصي جديد")), tall(add("Add")) + 12, "the add tile measures itself as one line")
+        XCTAssertGreaterThan(tall(face("Grandmother and Grandfather")), tall(face("Sam")) + 12, "a face measures its name as one line")
+    }
+
     func testEveryKeyOfThePinPadIsBigEnoughToLookAt() {
         let pad = PinPad(count: 4, words: visionWords, page: aPage, full: { _ in }, typed: .constant("12"))
         let found = heardAtLeast(pad, 12)

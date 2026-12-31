@@ -162,9 +162,12 @@ struct ProfileTile: SwiftUI.View {
                         .foregroundStyle(InkSoft)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                     if person.hasPin_p { Icon("icon_locked", 16, tint: Muted) }
                 }
-                .frame(maxWidth: size)
+                // A width and not a most: a tile asked for its size with no width offered would
+                // promise the name one line, and a name of two would push its face up the row.
+                .frame(width: size)
             }
             .padding(4)
         }
@@ -190,7 +193,8 @@ struct AddProfileTile: SwiftUI.View {
                     .foregroundStyle(Muted)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: size)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: size)
             }
             .padding(4)
         }

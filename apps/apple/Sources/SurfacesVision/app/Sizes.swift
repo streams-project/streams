@@ -53,6 +53,9 @@ public struct Page: Equatable, Sendable {
         return CGSize(width: width, height: min(max(of(480), (width * 0.39).rounded()), ceiling).rounded())
     }
 
+    /// The longest line of a title page's story and credits.
+    public var story: CGFloat { min(of(900), inner) }
+
     /// True where the words of a page no longer fit beside anything.
     public var narrow: Bool { width < 900 }
 }

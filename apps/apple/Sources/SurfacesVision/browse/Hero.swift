@@ -3,6 +3,18 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
+/// How dark the ground is from the side words start on to where their longest line ends, and how it
+/// clears after that. Quiet words over a white picture need 0.68 of it to be read, so it is never
+/// under that while there is still a word.
+func underWords(to end: CGFloat, clear: Double = 0) -> [Gradient.Stop] {
+    let last = min(max(end, 0.1), 0.98)
+    return [
+        .init(color: Back.opacity(0.92), location: 0),
+        .init(color: Back.opacity(0.70), location: last),
+        .init(color: Back.opacity(clear), location: min(last + 0.26, 1)),
+    ]
+}
+
 /// The shade under a page's words, from the side they stand on, from the top, and fading into
 /// the page ground at the foot.
 struct SideShade: SwiftUI.View {
