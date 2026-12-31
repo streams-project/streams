@@ -982,8 +982,15 @@ public struct CapabilityCard: Codable, Equatable, Sendable {
 /// Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins.
 public struct CardArt: Codable, Equatable, Sendable {
     public var high: Int
-    public var images: [Image]
+    public var images: [Image]?
     public var left: Int
+    public var logo: String?
+    /// Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500.
+    public var logoWidths: [Int]?
+    /// Templates use one `{width}` placeholder for the numeric width.
+    public var picture: String?
+    /// Empty means the standard card backdrop widths, 500, 780 and 1280.
+    public var pictureWidths: [Int]?
     public var top: Int
     /// When true, use the logo's alpha as a mask in the text colour.
     public var white: Bool?
@@ -993,15 +1000,23 @@ public struct CardArt: Codable, Equatable, Sendable {
         case high = "high"
         case images = "images"
         case left = "left"
+        case logo = "logo"
+        case logoWidths = "logo_widths"
+        case picture = "picture"
+        case pictureWidths = "picture_widths"
         case top = "top"
         case white = "white"
         case wide = "wide"
     }
 
-    public init(high: Int, images: [Image], left: Int, top: Int, white: Bool? = nil, wide: Int) {
+    public init(high: Int, images: [Image]? = nil, left: Int, logo: String? = nil, logoWidths: [Int]? = nil, picture: String? = nil, pictureWidths: [Int]? = nil, top: Int, white: Bool? = nil, wide: Int) {
         self.high = high
         self.images = images
         self.left = left
+        self.logo = logo
+        self.logoWidths = logoWidths
+        self.picture = picture
+        self.pictureWidths = pictureWidths
         self.top = top
         self.white = white
         self.wide = wide

@@ -318,8 +318,15 @@ export interface CapabilityCard {
 /** Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins. */
 export interface CardArt {
   high: number;
-  images: Image[];
+  images?: Image[];
   left: number;
+  logo?: string;
+  /** Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500. */
+  logo_widths?: number[];
+  /** Templates use one `{width}` placeholder for the numeric width. */
+  picture?: string;
+  /** Empty means the standard card backdrop widths, 500, 780 and 1280. */
+  picture_widths?: number[];
   top: number;
   /** When true, use the logo's alpha as a mask in the text colour. */
   white?: boolean;

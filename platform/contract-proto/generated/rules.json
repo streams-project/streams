@@ -76,7 +76,6 @@
   "contract.v1.CapabilityCard.storage_bytes": ["required"],
   "contract.v1.CapabilityCard.version": ["required"],
   "contract.v1.CardArt.high": ["required"],
-  "contract.v1.CardArt.images": ["presence_lost"],
   "contract.v1.CardArt.left": ["required"],
   "contract.v1.CardArt.top": ["required"],
   "contract.v1.CardArt.wide": ["required"],

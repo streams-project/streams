@@ -2897,8 +2897,15 @@ struct Image {
 /// Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins.
 struct CardArt {
     std::int64_t high = 0;
-    std::vector<Image> images;
+    std::optional<std::vector<Image>> images;
     std::int64_t left = 0;
+    std::optional<std::string> logo;
+    /// Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500.
+    std::optional<std::vector<std::int64_t>> logo_widths;
+    /// Templates use one `{width}` placeholder for the numeric width.
+    std::optional<std::string> picture;
+    /// Empty means the standard card backdrop widths, 500, 780 and 1280.
+    std::optional<std::vector<std::int64_t>> picture_widths;
     std::int64_t top = 0;
     /// When true, use the logo's alpha as a mask in the text colour.
     std::optional<bool> white;
@@ -2907,18 +2914,26 @@ struct CardArt {
     static CardArt read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::need(fields, "high", "CardArt");
-        const Json::Value* raw1 = Json::need(fields, "images", "CardArt");
+        const Json::Value* raw1 = Json::at(fields, "images");
         const Json::Value* raw2 = Json::need(fields, "left", "CardArt");
-        const Json::Value* raw3 = Json::need(fields, "top", "CardArt");
-        const Json::Value* raw4 = Json::at(fields, "white");
-        const Json::Value* raw5 = Json::need(fields, "wide", "CardArt");
+        const Json::Value* raw3 = Json::at(fields, "logo");
+        const Json::Value* raw4 = Json::at(fields, "logo_widths");
+        const Json::Value* raw5 = Json::at(fields, "picture");
+        const Json::Value* raw6 = Json::at(fields, "picture_widths");
+        const Json::Value* raw7 = Json::need(fields, "top", "CardArt");
+        const Json::Value* raw8 = Json::at(fields, "white");
+        const Json::Value* raw9 = Json::need(fields, "wide", "CardArt");
         return CardArt{
                 Json::as_long(*raw0),
-                Json::list<Image>(*raw1, [](const Json::Value& x0) { return Image::read(x0); }),
+                raw1 == nullptr ? std::optional<std::vector<Image>>() : std::optional<std::vector<Image>>(Json::list<Image>(*raw1, [](const Json::Value& x0) { return Image::read(x0); })),
                 Json::as_long(*raw2),
-                Json::as_long(*raw3),
-                raw4 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw4)),
-                Json::as_long(*raw5)};
+                raw3 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw3)),
+                raw4 == nullptr ? std::optional<std::vector<std::int64_t>>() : std::optional<std::vector<std::int64_t>>(Json::list<std::int64_t>(*raw4, [](const Json::Value& x0) { return Json::as_long(x0); })),
+                raw5 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw5)),
+                raw6 == nullptr ? std::optional<std::vector<std::int64_t>>() : std::optional<std::vector<std::int64_t>>(Json::list<std::int64_t>(*raw6, [](const Json::Value& x0) { return Json::as_long(x0); })),
+                Json::as_long(*raw7),
+                raw8 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw8)),
+                Json::as_long(*raw9)};
     }
 
     void write(std::string& out) const {
@@ -2926,17 +2941,49 @@ struct CardArt {
         int count = 0;
         count = Json::key(out, count, "high");
         out += std::to_string(this->high);
-        count = Json::key(out, count, "images");
-        out += '[';
-        for (std::size_t index0 = 0; index0 < this->images.size(); index0++) {
-            if (index0 > 0) {
-                out += ',';
+        if (this->images.has_value()) {
+            count = Json::key(out, count, "images");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->images).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                (*this->images)[index0].write(out);
             }
-            this->images[index0].write(out);
+            out += ']';
         }
-        out += ']';
         count = Json::key(out, count, "left");
         out += std::to_string(this->left);
+        if (this->logo.has_value()) {
+            count = Json::key(out, count, "logo");
+            Json::text(out, (*this->logo));
+        }
+        if (this->logo_widths.has_value()) {
+            count = Json::key(out, count, "logo_widths");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->logo_widths).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                out += std::to_string((*this->logo_widths)[index0]);
+            }
+            out += ']';
+        }
+        if (this->picture.has_value()) {
+            count = Json::key(out, count, "picture");
+            Json::text(out, (*this->picture));
+        }
+        if (this->picture_widths.has_value()) {
+            count = Json::key(out, count, "picture_widths");
+            out += '[';
+            for (std::size_t index0 = 0; index0 < (*this->picture_widths).size(); index0++) {
+                if (index0 > 0) {
+                    out += ',';
+                }
+                out += std::to_string((*this->picture_widths)[index0]);
+            }
+            out += ']';
+        }
         count = Json::key(out, count, "top");
         out += std::to_string(this->top);
         if (this->white.has_value()) {

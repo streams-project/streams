@@ -504,8 +504,15 @@ data class CapabilityCard(
 @Serializable
 data class CardArt(
     @SerialName("high") val high: Long,
-    @SerialName("images") val images: List<Image>,
+    @SerialName("images") val images: List<Image>? = null,
     @SerialName("left") val left: Long,
+    @SerialName("logo") val logo: String? = null,
+    /** Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500. */
+    @SerialName("logo_widths") val logoWidths: List<Long>? = null,
+    /** Templates use one `{width}` placeholder for the numeric width. */
+    @SerialName("picture") val picture: String? = null,
+    /** Empty means the standard card backdrop widths, 500, 780 and 1280. */
+    @SerialName("picture_widths") val pictureWidths: List<Long>? = null,
     @SerialName("top") val top: Long,
     /** When true, use the logo's alpha as a mask in the text colour. */
     @SerialName("white") val white: Boolean? = null,

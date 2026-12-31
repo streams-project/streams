@@ -1,0 +1,16 @@
+{
+  "title": "tv:7",
+  "name": "Pilot",
+  "card": {
+    "picture": "/w{width}/clean.jpg",
+    "logo": "/w{width}/mark.png",
+    "picture_widths": [
+      500,
+      780
+    ],
+    "left": 44,
+    "top": 60,
+    "wide": 300,
+    "high": 200
+  }
+}

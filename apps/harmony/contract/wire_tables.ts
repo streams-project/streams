@@ -1022,7 +1022,7 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       1,
       "images",
       "message",
-      33,
+      65,
       "contract.v1.Image"
     ],
     [
@@ -1058,6 +1058,34 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "white",
       "bool",
       68,
+      ""
+    ],
+    [
+      7,
+      "picture",
+      "string",
+      68,
+      ""
+    ],
+    [
+      8,
+      "logo",
+      "string",
+      68,
+      ""
+    ],
+    [
+      9,
+      "picture_widths",
+      "uint",
+      65,
+      ""
+    ],
+    [
+      10,
+      "logo_widths",
+      "uint",
+      65,
       ""
     ]
   ],

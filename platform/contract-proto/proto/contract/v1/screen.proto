@@ -21,12 +21,16 @@ message Image {
 
 // Approved wide-card artwork. The logo rectangle is in physical thousandths of the picture.
 message CardArt {
-  repeated Image images = 1 [(contract.constraints.v1.field) = {presence_lost: true}];
+  repeated Image images = 1;
   optional uint32 left = 2 [(contract.constraints.v1.field) = {required: true}];
   optional uint32 top = 3 [(contract.constraints.v1.field) = {required: true}];
   optional uint32 wide = 4 [(contract.constraints.v1.field) = {required: true}];
   optional uint32 high = 5 [(contract.constraints.v1.field) = {required: true}];
   optional bool white = 6;
+  optional string picture = 7;
+  optional string logo = 8;
+  repeated uint32 picture_widths = 9;
+  repeated uint32 logo_widths = 10;
 }
 
 // A mark on a tile.

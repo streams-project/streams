@@ -44,6 +44,31 @@
           "minimum": 0,
           "type": "integer"
         },
+        "logo": {
+          "type": "string"
+        },
+        "logo_widths": {
+          "description": "Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500.",
+          "items": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "picture": {
+          "description": "Templates use one `{width}` placeholder for the numeric width.",
+          "type": "string"
+        },
+        "picture_widths": {
+          "description": "Empty means the standard card backdrop widths, 500, 780 and 1280.",
+          "items": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
         "top": {
           "maximum": 4294967295,
           "minimum": 0,
@@ -60,7 +85,6 @@
         }
       },
       "required": [
-        "images",
         "left",
         "top",
         "wide",

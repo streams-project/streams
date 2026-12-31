@@ -70,6 +70,10 @@ impl ProtoWire for CardArt {
             wide: Some(self.wide),
             high: Some(self.high),
             white: self.white,
+            picture: self.picture.clone(),
+            logo: self.logo.clone(),
+            picture_widths: self.picture_widths.clone(),
+            logo_widths: self.logo_widths.clone(),
         })
     }
 
@@ -82,6 +86,10 @@ impl ProtoWire for CardArt {
             wide: req(wire.wide, "CardArt.wide")?,
             high: req(wire.high, "CardArt.high")?,
             white: wire.white,
+            picture: wire.picture,
+            logo: wire.logo,
+            picture_widths: wire.picture_widths,
+            logo_widths: wire.logo_widths,
         })
     }
 }

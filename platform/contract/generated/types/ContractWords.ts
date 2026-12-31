@@ -367,7 +367,7 @@ export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "Attempt": ["audio", "bitrate", "codecs", "container", "expires_at_ms", "height", "key"],
   "Badge": ["rank"],
   "CapabilityCard": ["key_systems", "secure_max_height"],
-  "CardArt": ["white"],
+  "CardArt": ["images", "logo", "logo_widths", "picture", "picture_widths", "white"],
   "Confirm": ["code", "password"],
   "CoreConfig": ["card", "layer"],
   "CoreOut": ["next_wake_ms", "unsupported", "view"],

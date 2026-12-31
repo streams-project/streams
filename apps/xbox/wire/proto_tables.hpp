@@ -256,12 +256,16 @@ inline constexpr Field fields_41[] = {
     {23, "secure_max_height", Kind::Varint, 68, ""},
 };
 inline constexpr Field fields_42[] = {
-    {1, "images", Kind::Message, 33, "contract.v1.Image"},
+    {1, "images", Kind::Message, 65, "contract.v1.Image"},
     {2, "left", Kind::Varint, 20, ""},
     {3, "top", Kind::Varint, 20, ""},
     {4, "wide", Kind::Varint, 20, ""},
     {5, "high", Kind::Varint, 20, ""},
     {6, "white", Kind::Bool, 68, ""},
+    {7, "picture", Kind::String, 68, ""},
+    {8, "logo", Kind::String, 68, ""},
+    {9, "picture_widths", Kind::Varint, 65, ""},
+    {10, "logo_widths", Kind::Varint, 65, ""},
 };
 inline constexpr Field fields_43[] = {
     {1, "title", Kind::Message, 8, "contract.v1.Change.Title"},
@@ -1557,7 +1561,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.BrandValues", fields_39, 2},
     {"contract.v1.CalendarDay", fields_40, 1},
     {"contract.v1.CapabilityCard", fields_41, 23},
-    {"contract.v1.CardArt", fields_42, 6},
+    {"contract.v1.CardArt", fields_42, 10},
     {"contract.v1.Change", fields_43, 6},
     {"contract.v1.Change.Hidden", fields_44, 1},
     {"contract.v1.Change.HistoryCleared", fields_45, 1},

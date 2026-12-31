@@ -3066,14 +3066,22 @@ public final class Contract {
         private final long high;
         private final List<Image> images;
         private final long left;
+        private final String logo;
+        private final List<Long> logoWidths;
+        private final String picture;
+        private final List<Long> pictureWidths;
         private final long top;
         private final Boolean white;
         private final long wide;
 
-        public CardArt(long high, List<Image> images, long left, long top, Boolean white, long wide) {
+        public CardArt(long high, List<Image> images, long left, String logo, List<Long> logoWidths, String picture, List<Long> pictureWidths, long top, Boolean white, long wide) {
             this.high = high;
             this.images = images;
             this.left = left;
+            this.logo = logo;
+            this.logoWidths = logoWidths;
+            this.picture = picture;
+            this.pictureWidths = pictureWidths;
             this.top = top;
             this.white = white;
             this.wide = wide;
@@ -3099,6 +3107,49 @@ public final class Contract {
             return left;
         }
 
+        public boolean hasLogo() {
+            return logo != null;
+        }
+
+        public String getLogo() {
+            return logo == null ? "" : logo;
+        }
+
+        /** Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500. */
+        public List<Long> getLogoWidthsList() {
+            return logoWidths == null ? Collections.<Long>emptyList() : logoWidths;
+        }
+
+        public int getLogoWidthsCount() {
+            return logoWidths == null ? 0 : logoWidths.size();
+        }
+
+        public long getLogoWidths(int $index) {
+            return logoWidths.get($index);
+        }
+
+        /** Templates use one `{width}` placeholder for the numeric width. */
+        public boolean hasPicture() {
+            return picture != null;
+        }
+
+        public String getPicture() {
+            return picture == null ? "" : picture;
+        }
+
+        /** Empty means the standard card backdrop widths, 500, 780 and 1280. */
+        public List<Long> getPictureWidthsList() {
+            return pictureWidths == null ? Collections.<Long>emptyList() : pictureWidths;
+        }
+
+        public int getPictureWidthsCount() {
+            return pictureWidths == null ? 0 : pictureWidths.size();
+        }
+
+        public long getPictureWidths(int $index) {
+            return pictureWidths.get($index);
+        }
+
         public long getTop() {
             return top;
         }
@@ -3119,18 +3170,26 @@ public final class Contract {
         public static CardArt read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.need($fields, "high", "CardArt");
-            Object $raw1 = Json.need($fields, "images", "CardArt");
+            Object $raw1 = Json.at($fields, "images");
             Object $raw2 = Json.need($fields, "left", "CardArt");
-            Object $raw3 = Json.need($fields, "top", "CardArt");
-            Object $raw4 = Json.at($fields, "white");
-            Object $raw5 = Json.need($fields, "wide", "CardArt");
+            Object $raw3 = Json.at($fields, "logo");
+            Object $raw4 = Json.at($fields, "logo_widths");
+            Object $raw5 = Json.at($fields, "picture");
+            Object $raw6 = Json.at($fields, "picture_widths");
+            Object $raw7 = Json.need($fields, "top", "CardArt");
+            Object $raw8 = Json.at($fields, "white");
+            Object $raw9 = Json.need($fields, "wide", "CardArt");
             return new CardArt(
                     Json.asLong($raw0),
-                    Json.list($raw1, $x0 -> Image.read($x0)),
+                    $raw1 == null ? null : Json.list($raw1, $x0 -> Image.read($x0)),
                     Json.asLong($raw2),
-                    Json.asLong($raw3),
-                    $raw4 == null ? null : Boolean.valueOf(Json.asBool($raw4)),
-                    Json.asLong($raw5));
+                    $raw3 == null ? null : Json.asText($raw3),
+                    $raw4 == null ? null : Json.list($raw4, $x0 -> Json.asLong($x0)),
+                    $raw5 == null ? null : Json.asText($raw5),
+                    $raw6 == null ? null : Json.list($raw6, $x0 -> Json.asLong($x0)),
+                    Json.asLong($raw7),
+                    $raw8 == null ? null : Boolean.valueOf(Json.asBool($raw8)),
+                    Json.asLong($raw9));
         }
 
         @Override
@@ -3139,17 +3198,49 @@ public final class Contract {
             int $count = 0;
             $count = Json.key($out, $count, "high");
             $out.append(high);
-            $count = Json.key($out, $count, "images");
-            $out.append('[');
-            for (int $i0 = 0; $i0 < images.size(); $i0++) {
-                if ($i0 > 0) {
-                    $out.append(',');
+            if (images != null) {
+                $count = Json.key($out, $count, "images");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < images.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    images.get($i0).write($out);
                 }
-                images.get($i0).write($out);
+                $out.append(']');
             }
-            $out.append(']');
             $count = Json.key($out, $count, "left");
             $out.append(left);
+            if (logo != null) {
+                $count = Json.key($out, $count, "logo");
+                Json.text($out, logo);
+            }
+            if (logoWidths != null) {
+                $count = Json.key($out, $count, "logo_widths");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < logoWidths.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    $out.append(logoWidths.get($i0));
+                }
+                $out.append(']');
+            }
+            if (picture != null) {
+                $count = Json.key($out, $count, "picture");
+                Json.text($out, picture);
+            }
+            if (pictureWidths != null) {
+                $count = Json.key($out, $count, "picture_widths");
+                $out.append('[');
+                for (int $i0 = 0; $i0 < pictureWidths.size(); $i0++) {
+                    if ($i0 > 0) {
+                        $out.append(',');
+                    }
+                    $out.append(pictureWidths.get($i0));
+                }
+                $out.append(']');
+            }
             $count = Json.key($out, $count, "top");
             $out.append(top);
             if (white != null) {
