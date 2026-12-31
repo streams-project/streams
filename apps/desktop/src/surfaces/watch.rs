@@ -2437,17 +2437,29 @@ mod tests {
         let track = scene
             .parts
             .iter()
-            .find(|p| matches!(p.mark, Mark::Plate) && p.ink == Ink::Text && (p.rect.high - 3.0).abs() < 0.01)
+            .find(|p| {
+                matches!(p.mark, Mark::Plate)
+                    && p.ink == Ink::Text
+                    && (p.rect.high - 3.0).abs() < 0.01
+            })
             .expect("scrubber track");
         let fill = scene
             .parts
             .iter()
-            .find(|p| matches!(p.mark, Mark::Plate) && p.ink == Ink::Accent && (p.rect.high - 3.0).abs() < 0.01)
+            .find(|p| {
+                matches!(p.mark, Mark::Plate)
+                    && p.ink == Ink::Accent
+                    && (p.rect.high - 3.0).abs() < 0.01
+            })
             .expect("scrubber accent fill");
         let knob = scene
             .parts
             .iter()
-            .find(|p| matches!(p.mark, Mark::Plate) && p.ink == Ink::Accent && (p.rect.high - 14.0).abs() < 0.01)
+            .find(|p| {
+                matches!(p.mark, Mark::Plate)
+                    && p.ink == Ink::Accent
+                    && (p.rect.high - 14.0).abs() < 0.01
+            })
             .expect("scrubber accent knob");
         assert!(
             (fill.rect.x - track.rect.x).abs() < 1.0,
@@ -2463,9 +2475,17 @@ mod tests {
         );
 
         // 2. Click position on scrubber agrees with bar and ArrowLeft/ArrowRight keys.
-        let click_25 = surface.click(window, track.rect.x + track.rect.wide * 0.25, track.rect.y + 1.5);
+        let click_25 = surface.click(
+            window,
+            track.rect.x + track.rect.wide * 0.25,
+            track.rect.y + 1.5,
+        );
         assert_eq!(click_25, vec![Ask::Act(Action::Seek { to_ms: 25_000 })]);
-        let click_75 = surface.click(window, track.rect.x + track.rect.wide * 0.75, track.rect.y + 1.5);
+        let click_75 = surface.click(
+            window,
+            track.rect.x + track.rect.wide * 0.75,
+            track.rect.y + 1.5,
+        );
         assert_eq!(click_75, vec![Ask::Act(Action::Seek { to_ms: 75_000 })]);
         assert_eq!(
             surface.key("ArrowLeft"),
@@ -2493,19 +2513,33 @@ mod tests {
         let vol_20_x = scene
             .parts
             .iter()
-            .find(|p| p.touch == Some(super::Touch::Does(Ask::Local(super::LocalMove::SoundAt(20)))))
+            .find(|p| {
+                p.touch
+                    == Some(super::Touch::Does(Ask::Local(super::LocalMove::SoundAt(
+                        20,
+                    ))))
+            })
             .expect("volume 20%")
             .rect
             .x;
         let vol_100_x = scene
             .parts
             .iter()
-            .find(|p| p.touch == Some(super::Touch::Does(Ask::Local(super::LocalMove::SoundAt(100)))))
+            .find(|p| {
+                p.touch
+                    == Some(super::Touch::Does(Ask::Local(super::LocalMove::SoundAt(
+                        100,
+                    ))))
+            })
             .expect("volume 100%")
             .rect
             .x;
         assert!(
-            play_x < back10_x && back10_x < fwd10_x && fwd10_x < mute_x && mute_x < vol_20_x && vol_20_x < vol_100_x,
+            play_x < back10_x
+                && back10_x < fwd10_x
+                && fwd10_x < mute_x
+                && mute_x < vol_20_x
+                && vol_20_x < vol_100_x,
             "transport must stay LTR: play={play_x} back10={back10_x} fwd10={fwd10_x} mute={mute_x} vol20={vol_20_x} vol100={vol_100_x}"
         );
 
@@ -2515,14 +2549,24 @@ mod tests {
         let slow_x = speed_scene
             .parts
             .iter()
-            .find(|p| p.touch == Some(super::Touch::Does(Ask::Act(Action::SetRate { percent: 50 }))))
+            .find(|p| {
+                p.touch
+                    == Some(super::Touch::Does(Ask::Act(Action::SetRate {
+                        percent: 50,
+                    })))
+            })
             .expect("0.5x stop")
             .rect
             .x;
         let fast_x = speed_scene
             .parts
             .iter()
-            .find(|p| p.touch == Some(super::Touch::Does(Ask::Act(Action::SetRate { percent: 200 }))))
+            .find(|p| {
+                p.touch
+                    == Some(super::Touch::Does(Ask::Act(Action::SetRate {
+                        percent: 200,
+                    })))
+            })
             .expect("2x stop")
             .rect
             .x;
@@ -2624,7 +2668,10 @@ mod tests {
             "Space inside speed panel must not toggle playback behind it"
         );
         let _ = surface.click(window, 10.0, 10.0);
-        assert!(!surface.speed_panel_open, "clicking outside must close speed panel");
+        assert!(
+            !surface.speed_panel_open,
+            "clicking outside must close speed panel"
+        );
 
         // 2. Tracks popover traps Tab focus, closes on outside click, and blocks volume keys behind it.
         surface.tracks_panel_open = true;
@@ -2645,7 +2692,10 @@ mod tests {
             "ArrowDown inside tracks panel must not change volume behind it"
         );
         let _ = surface.click(window, 10.0, 10.0);
-        assert!(!surface.tracks_panel_open, "clicking outside must close tracks panel");
+        assert!(
+            !surface.tracks_panel_open,
+            "clicking outside must close tracks panel"
+        );
     }
 
     #[test]
@@ -2688,7 +2738,10 @@ mod tests {
             "Arabic live badge must not hardcode English LIVE"
         );
         assert!(
-            ar_scene.parts.iter().any(|p| p.says == ar_book["player.audio_subtitles"]),
+            ar_scene
+                .parts
+                .iter()
+                .any(|p| p.says == ar_book["player.audio_subtitles"]),
             "Arabic subtitles button must use player.audio_subtitles ({})",
             ar_book["player.audio_subtitles"]
         );

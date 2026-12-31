@@ -43,7 +43,9 @@ fn next_modal_id() -> u64 {
 
 /// True when a control's computed display, visibility and layout box allow keyboard focus.
 fn is_visible_control(display: &str, visibility: &str, width: f64, height: f64) -> bool {
-    display != "none" && !matches!(visibility, "hidden" | "collapse") && (width > 0.0 || height > 0.0)
+    display != "none"
+        && !matches!(visibility, "hidden" | "collapse")
+        && (width > 0.0 || height > 0.0)
 }
 
 fn is_active_root(root: &web_sys::Element) -> bool {
@@ -55,7 +57,8 @@ fn is_element_visible(el: &web_sys::Element) -> bool {
         return false;
     }
     let rect = el.get_bounding_client_rect();
-    let Some(style) = web_sys::window().and_then(|w| w.get_computed_style(el).ok().flatten()) else {
+    let Some(style) = web_sys::window().and_then(|w| w.get_computed_style(el).ok().flatten())
+    else {
         return rect.width() > 0.0 || rect.height() > 0.0;
     };
     let display = style.get_property_value("display").unwrap_or_default();

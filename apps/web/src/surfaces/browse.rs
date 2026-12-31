@@ -1022,7 +1022,10 @@ pub(super) fn Card(
 /// A Continue Watching tile: the art with its progress, and the two controls the phone draws under
 /// it. `browse/Rows.kt:306-410`.
 #[component]
-fn ContinueCard(tile: Tile, #[prop(default = None)] on_hide: Option<Callback<()>>) -> impl IntoView {
+fn ContinueCard(
+    tile: Tile,
+    #[prop(default = None)] on_hide: Option<Callback<()>>,
+) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let menu = RwSignal::new(false);
     let gone = RwSignal::new(false);
@@ -1434,7 +1437,10 @@ fn Row(
             let _ = strip.remove_attribute("data-paging");
         }
     };
-    let stand = RwSignal::new(initial_controls(section.tiles.len(), host::viewport_width()));
+    let stand = RwSignal::new(initial_controls(
+        section.tiles.len(),
+        host::viewport_width(),
+    ));
     let measure_pending = StoredValue::new(false);
     let scroll_pending = StoredValue::new(false);
     let schedule_measure = move || {
@@ -2546,10 +2552,7 @@ mod tests {
             r#""Escape""#,
             r#""Tab""#,
         ] {
-            assert!(
-                card.contains(needed),
-                "ContinueCard menu missing {needed}"
-            );
+            assert!(card.contains(needed), "ContinueCard menu missing {needed}");
         }
     }
 

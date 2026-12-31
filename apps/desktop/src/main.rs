@@ -5582,7 +5582,11 @@ mod tests {
         let mut scene = Scene::new(desktop::Face::Browse, Window::new(1440.0, 900.0));
         scene.rtl = true;
         scene.lang = "ar".to_owned();
-        let mut lockup = Part::plate(Rect::new(1220.0, 20.0, 172.0, 36.0), Ink::Text, Corner::Square);
+        let mut lockup = Part::plate(
+            Rect::new(1220.0, 20.0, 172.0, 36.0),
+            Ink::Text,
+            Corner::Square,
+        );
         lockup.mark = Mark::Lockup;
         scene.add(lockup);
 
@@ -5593,7 +5597,9 @@ mod tests {
 
         let svg = scene_to_svg(&scene, &palette);
         let extract_x = |needle: &str| -> f64 {
-            let start = svg.find(needle).unwrap_or_else(|| panic!("missing {needle} in {svg}"));
+            let start = svg
+                .find(needle)
+                .unwrap_or_else(|| panic!("missing {needle} in {svg}"));
             let tail = &svg[start..];
             let x_pos = tail.find(" x=\"").expect("x attribute") + 4;
             let end = tail[x_pos..].find('"').expect("closing quote");
@@ -5639,7 +5645,9 @@ mod tests {
         ));
         for row_idx in 0..25u32 {
             let (kind, role, url, extra_fn): (&str, &str, &str, fn(u32) -> String) = match row_idx {
-                0 => ("continue", "backdrop", &card_url, |_| String::from(r#","percent":45"#)),
+                0 => ("continue", "backdrop", &card_url, |_| {
+                    String::from(r#","percent":45"#)
+                }),
                 1 => ("ranked", "poster", &poster_url, |i| {
                     format!(r#","badges":[{{"kind":"ranked","rank":{}}}]"#, i + 1)
                 }),
@@ -5853,7 +5861,10 @@ mod tests {
             stale: false,
         });
         let asks = home.apply(&turn);
-        if let Some(desktop::Ask::Read { id, .. }) = asks.into_iter().find(|a| matches!(a, desktop::Ask::Read { path, .. } if path == "/v1/titles/movie/1")) {
+        if let Some(desktop::Ask::Read { id, .. }) = asks
+            .into_iter()
+            .find(|a| matches!(a, desktop::Ask::Read { path, .. } if path == "/v1/titles/movie/1"))
+        {
             let detail: TitleDetail = serde_json::from_str(
                 r#"{"title":"movie:1","name":"Breakwater Signal","year":2026,"overview":"A coastal signal keeper answers an impossible call.","in_list":false}"#,
             )
@@ -5997,9 +6008,13 @@ mod tests {
         let p_body = help_ax
             .iter()
             .position(|el| {
-                el["value"] == "We keep only what the service needs." && el["role"] == "AXStaticText"
+                el["value"] == "We keep only what the service needs."
+                    && el["role"] == "AXStaticText"
             })
             .unwrap_or_else(|| panic!("Policy paragraph missing: {help_ax:?}"));
-        assert!(p_title < p_date && p_date < p_body, "Help reading order wrong: {help_ax:?}");
+        assert!(
+            p_title < p_date && p_date < p_body,
+            "Help reading order wrong: {help_ax:?}"
+        );
     }
 }

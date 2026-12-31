@@ -510,8 +510,7 @@ pub fn App() -> impl IntoView {
     let title_open = RwSignal::new(false);
     // Keep underlying pages unreachable to keyboard, pointer and assistive tech while a modal sits
     // over them.
-    let behind_inert =
-        Memo::new(move |_| !is_ops.get() && (shared.gate.get() || title_open.get()));
+    let behind_inert = Memo::new(move |_| !is_ops.get() && (shared.gate.get() || title_open.get()));
     view! {
         <NoticeBar/>
         <div class="modal-host" inert=move || behind_inert.get()>{screen}</div>

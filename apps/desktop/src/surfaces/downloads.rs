@@ -567,11 +567,15 @@ mod tests {
         surface.digits = String::from("arab");
         surface.words = ar_book;
         assert_eq!(
-            super::disk_size(&surface, 1_200_000_000).map(&strip_isolates).as_deref(),
+            super::disk_size(&surface, 1_200_000_000)
+                .map(&strip_isolates)
+                .as_deref(),
             Some("١.٢ غ.ب")
         );
         assert_eq!(
-            super::disk_size(&surface, 318_000_000).map(&strip_isolates).as_deref(),
+            super::disk_size(&surface, 318_000_000)
+                .map(&strip_isolates)
+                .as_deref(),
             Some("٣١٨ م.ب")
         );
 
@@ -580,11 +584,15 @@ mod tests {
         surface.digits = String::from("latn");
         surface.words = en_book;
         assert_eq!(
-            super::disk_size(&surface, 1_200_000_000).map(&strip_isolates).as_deref(),
+            super::disk_size(&surface, 1_200_000_000)
+                .map(&strip_isolates)
+                .as_deref(),
             Some("1.2 GB")
         );
         assert_eq!(
-            super::disk_size(&surface, 318_000_000).map(&strip_isolates).as_deref(),
+            super::disk_size(&surface, 318_000_000)
+                .map(&strip_isolates)
+                .as_deref(),
             Some("318 MB")
         );
     }

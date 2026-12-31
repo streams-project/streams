@@ -886,7 +886,10 @@ mod tests {
             super::Mark::Words { day, .. } => day.as_deref() == Some("2026-12-01"),
             _ => false,
         });
-        assert!(has_day_tag, "policy updated date part must carry on_day tag for painter localization");
+        assert!(
+            has_day_tag,
+            "policy updated date part must carry on_day tag for painter localization"
+        );
 
         // Unreadable date draws nothing rather than raw wire text.
         let mut bad_turn = Turn::default();

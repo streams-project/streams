@@ -1802,9 +1802,7 @@ pub(super) mod tests {
         see(
             &mut surface,
             View {
-                route: Some(
-                    serde_json::from_str(r#"{"target":"start"}"#).expect("start route"),
-                ),
+                route: Some(serde_json::from_str(r#"{"target":"start"}"#).expect("start route")),
                 ..View::default()
             },
         );

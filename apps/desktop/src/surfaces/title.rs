@@ -1102,11 +1102,26 @@ mod tests {
 
         // Arabic CLDR plural categories: one / two / few (3..10) / many (11..99) / other (100).
         let strip_isolates = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
-        assert_eq!(surface.seasons(1).map(&strip_isolates).as_deref(), Some("موسم واحد"));
-        assert_eq!(surface.seasons(2).map(&strip_isolates).as_deref(), Some("موسمان"));
-        assert_eq!(surface.seasons(4).map(&strip_isolates).as_deref(), Some("٤ مواسم"));
-        assert_eq!(surface.seasons(11).map(&strip_isolates).as_deref(), Some("١١ موسمًا"));
-        assert_eq!(surface.seasons(100).map(&strip_isolates).as_deref(), Some("١٠٠ موسم"));
+        assert_eq!(
+            surface.seasons(1).map(&strip_isolates).as_deref(),
+            Some("موسم واحد")
+        );
+        assert_eq!(
+            surface.seasons(2).map(&strip_isolates).as_deref(),
+            Some("موسمان")
+        );
+        assert_eq!(
+            surface.seasons(4).map(&strip_isolates).as_deref(),
+            Some("٤ مواسم")
+        );
+        assert_eq!(
+            surface.seasons(11).map(&strip_isolates).as_deref(),
+            Some("١١ موسمًا")
+        );
+        assert_eq!(
+            surface.seasons(100).map(&strip_isolates).as_deref(),
+            Some("١٠٠ موسم")
+        );
 
         // Hero facts and Continue Watching bar on Arabic Browse.
         let hero_key = TitleKey::new(TitleKind::Tv, 7).expect("tv:7");
@@ -1123,8 +1138,14 @@ mod tests {
                 made_by: Vec::new(),
                 images: Vec::new(),
                 seasons: vec![
-                    SeasonSummary { number: 1, episode_count: 8 },
-                    SeasonSummary { number: 2, episode_count: 8 },
+                    SeasonSummary {
+                        number: 1,
+                        episode_count: 8,
+                    },
+                    SeasonSummary {
+                        number: 2,
+                        episode_count: 8,
+                    },
                 ],
                 runtime_min: None,
                 in_list: false,
@@ -1182,7 +1203,13 @@ mod tests {
         surface.rtl = false;
         surface.digits = String::from("latn");
         surface.words = en_book;
-        assert_eq!(surface.seasons(1).map(&strip_isolates).as_deref(), Some("1 Season"));
-        assert_eq!(surface.seasons(2).map(&strip_isolates).as_deref(), Some("2 Seasons"));
+        assert_eq!(
+            surface.seasons(1).map(&strip_isolates).as_deref(),
+            Some("1 Season")
+        );
+        assert_eq!(
+            surface.seasons(2).map(&strip_isolates).as_deref(),
+            Some("2 Seasons")
+        );
     }
 }
