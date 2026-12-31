@@ -115,6 +115,7 @@ final class HeroView extends RefLayout implements Words.Bound {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         name = Type.story(context, 76, 80, 2, Color.WHITE);
+        name.setTypeface(Type.face(context, Type.HEAVY));
         column.addView(name);
 
         story = Type.story(context, 30, 39, 3, Ink.white(80));

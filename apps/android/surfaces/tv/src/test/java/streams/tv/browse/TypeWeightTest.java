@@ -6,6 +6,9 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -53,5 +56,33 @@ public final class TypeWeightTest {
             assertSame("weight " + weight + " should return cached Typeface",
                     Type.face(context, weight), Type.face(context, weight));
         }
+    }
+
+    @Test
+    public void hero_title_uses_heavy_weight_like_apple_tv_and_roku() {
+        Context context = ApplicationProvider.getApplicationContext();
+        HeroView hero = new HeroView(context, (url, w, h, done) -> () -> {});
+        hero.show(new Feed.Card("movie:1", "Northern Harbour", "", "", new String[0]),
+                new Feed.Story(new String[0], "Story line.", ""), -1);
+        TextView titleView = findByText(hero, "Northern Harbour");
+        assertTrue("hero title view must exist", titleView != null);
+        assertSame("hero title must use Type.HEAVY (800)",
+                Type.face(context, Type.HEAVY), titleView.getTypeface());
+    }
+
+    private static TextView findByText(View view, String expected) {
+        if (view instanceof TextView && expected.contentEquals(((TextView) view).getText())) {
+            return (TextView) view;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = findByText(group.getChildAt(i), expected);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 }
