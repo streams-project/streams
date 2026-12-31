@@ -41,9 +41,13 @@ int main() {
     check(requests.request(a, cache.contains(a), 2),
           "device recreation makes previously loaded artwork fetchable");
     requests.complete(a, false, 2);
+    check(requests.retryAt(a) == std::optional<std::int64_t>(5002),
+          "failed artwork reports its next retry deadline");
     check(!requests.request(a, cache.contains(a), 2),
           "failed artwork waits before retrying");
     check(requests.request(a, cache.contains(a), 10002),
           "a failed download or decode can be retried after backoff");
+    check(!requests.retryAt(a).has_value(),
+          "in-flight artwork retry clears pending retry deadline");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

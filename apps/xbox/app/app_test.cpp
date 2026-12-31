@@ -1227,6 +1227,16 @@ int main() {
         ok(!app.controllerHintsVisible() && !hasYHint(app.render(1700000000000LL + t, t)),
            "remote press hides Y hint again");
 
+        // Idle animation window (Review 10): vertical row glide animates for RISE_MS and settles.
+        t += streams::paint::Glide::RISE_MS + 10;
+        ok(!app.animating(t), "idle Browse home is not animating after prior move settles");
+        app.press(Word::Up, 1700000000000LL + t, t);
+        ok(app.animating(t), "Browse row glide animates immediately after vertical move");
+        ok(app.animating(t + streams::paint::Glide::RISE_MS - 1),
+           "Browse row glide stays animating until RISE_MS completes");
+        ok(!app.animating(t + streams::paint::Glide::RISE_MS),
+           "Browse row glide stops animating once settled");
+
         // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
         app.onSuspend(1700000000000LL + t, t);
         app.clearOutbox();

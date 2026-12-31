@@ -597,7 +597,7 @@ HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface,
         if (SUCCEEDED(hr)) {
             hr = createWindowSizeResources(core_window_, width_, height_);
         }
-        return hr;
+        return SUCCEEDED(hr) ? S_FALSE : hr;
     }
     if (FAILED(hr)) return hr;
 
@@ -609,6 +609,7 @@ HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface,
         if (SUCCEEDED(hr)) {
             hr = createWindowSizeResources(core_window_, width_, height_);
         }
+        return SUCCEEDED(hr) ? S_FALSE : hr;
     }
     return hr;
 }

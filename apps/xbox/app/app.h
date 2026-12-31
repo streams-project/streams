@@ -130,6 +130,7 @@ public:
 
     // Inspection accessors for tests, hosts, and diagnostics.
     ActiveScreen activeScreen() const;
+    bool animating(std::int64_t mono_ms) const;
     bool isRtl() const { return rtl_; }
     const std::string &language() const { return language_; }
     const std::string &brand() const { return brand_; }

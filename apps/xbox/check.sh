@@ -320,6 +320,11 @@ $cxx -std=c++20 -Wall -Wextra apps/xbox/app/media_request_test.cpp -o "$out/medi
 "$out/media_request_test"
 
 echo
+echo "== redraw scheduling while the screen is still"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/frame_schedule_test.cpp -o "$out/frame_schedule_test"
+"$out/frame_schedule_test"
+
+echo
 echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"
 $cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" \
     apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \

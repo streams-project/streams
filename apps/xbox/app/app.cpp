@@ -3389,6 +3389,15 @@ void App::pressProblem(streams::remote::Word word, std::int64_t now_ms, std::int
 
 // ------------------------------------------------------------------------------- Rendering
 
+bool App::animating(std::int64_t mono_ms) const {
+    const auto screen = activeScreen();
+    if (screen == ActiveScreen::DoorLanding) {
+        return door_from_page_ != landing_.page() && mono_ms - door_move_start_mono_ms_ < 320;
+    }
+    return screen == ActiveScreen::Browse && browse_rise_dir_ != 0 &&
+           mono_ms - browse_rise_start_mono_ms_ < paint::Glide::RISE_MS;
+}
+
 const streams::scene::Frame &App::render(std::int64_t /*now_ms*/, std::int64_t mono_ms) {
     frame_.reset();
     const ActiveScreen scr = activeScreen();

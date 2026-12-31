@@ -286,6 +286,13 @@ void TimerPort::drainDue(std::int64_t now_ms, std::vector<std::uint64_t> &due_id
 
 // ------------------------------------------------------------------------------------ VideoPort
 
+std::int64_t TimerPort::delayUntilNext(std::int64_t now_ms, std::int64_t maximum_ms) const {
+    for (const auto &timer : timers_) {
+        maximum_ms = std::min(maximum_ms, std::max<std::int64_t>(0, timer.fire_at_ms - now_ms));
+    }
+    return maximum_ms;
+}
+
 HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
                               std::uint32_t height) {
     if (!d3d_device) return E_INVALIDARG;
@@ -371,8 +378,8 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
             if (frame_surface_) {
                 sender.CopyFrameToVideoSurface(frame_surface_);
             }
-            if (!saw_first_frame_) {
-                saw_first_frame_ = true;
+            frame_dirty_.store(true);
+            if (!saw_first_frame_.exchange(true)) {
                 if (callbacks_.on_first_frame) callbacks_.on_first_frame(generation_);
             }
         });
@@ -381,9 +388,8 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
     opened_token_ = player_.MediaOpened(
         [this](const MediaPlayer &sender, const winrt::Windows::Foundation::IInspectable &) {
             tracks_dirty_.store(true);
-            if (pending_start_at_ms_ > 0) {
-                sender.PlaybackSession().Position(std::chrono::milliseconds(pending_start_at_ms_));
-                pending_start_at_ms_ = 0;
+            if (const auto start = pending_start_at_ms_.exchange(0); start > 0) {
+                sender.PlaybackSession().Position(std::chrono::milliseconds(start));
             }
         });
     ended_token_ = player_.MediaEnded(
@@ -581,6 +587,7 @@ void VideoPort::stop() {
     }
     active_ = false;
     saw_first_frame_ = false;
+    frame_dirty_.store(false);
 }
 
 std::int64_t VideoPort::positionMs() const {

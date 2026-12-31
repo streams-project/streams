@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -59,6 +60,12 @@ public:
             return false;
         }
         return loading_.insert(url).second;
+    }
+
+    std::optional<std::int64_t> retryAt(const std::string &url) const {
+        const auto retry = retries_.find(url);
+        if (retry == retries_.end() || loading_.contains(url)) return std::nullopt;
+        return retry->second;
     }
 
     void complete(const std::string &url, bool resident, std::int64_t now) {

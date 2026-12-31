@@ -115,6 +115,7 @@ public:
     void schedule(std::uint64_t id, std::int64_t delay_ms);
     void cancel(std::uint64_t id);
     void drainDue(std::int64_t now_ms, std::vector<std::uint64_t> &due_ids);
+    std::int64_t delayUntilNext(std::int64_t now_ms, std::int64_t maximum_ms) const;
 
 private:
     std::vector<Pending> timers_;
@@ -163,7 +164,13 @@ public:
     std::uint32_t generation() const { return generation_; }
     std::int64_t positionMs() const;
     std::int64_t durationMs() const;
-    ID3D11Texture2D *currentFrameSurface() const { return active_ ? frame_texture_.Get() : nullptr; }
+    bool takeFrameUpdate(bool show_subtitles) {
+        return frame_dirty_.exchange(false) ||
+               (show_subtitles && embedded_text_ && subtitles_dirty_.load());
+    }
+    ID3D11Texture2D *currentFrameSurface() const {
+        return active_ && saw_first_frame_.load() ? frame_texture_.Get() : nullptr;
+    }
 
 private:
     void setSource(const winrt::Windows::Media::Core::MediaSource &source);
@@ -194,10 +201,11 @@ private:
     winrt::event_token smtc_token_{};
     Callbacks callbacks_;
     streams::app::MediaControlState last_smtc_{};
-    std::uint32_t generation_ = 0;
-    std::uint64_t pending_start_at_ms_ = 0;
+    std::atomic<std::uint32_t> generation_{0};
+    std::atomic<std::uint64_t> pending_start_at_ms_{0};
     bool active_ = false;
-    bool saw_first_frame_ = false;
+    std::atomic<bool> saw_first_frame_{false};
+    std::atomic<bool> frame_dirty_{false};
 };
 
 // Console display & content-protection manners:
