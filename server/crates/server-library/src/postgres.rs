@@ -889,11 +889,12 @@ impl LibraryTx for PgTx {
     }
 
     async fn put_taste(&mut self, taste: &Taste) -> Row<()> {
-        sqlx::query(
+        sqlx::query(concat!(
             "insert into profile_taste (profile_id, genre_weights, taste_version) values ($1, $2, $3)
              on conflict (profile_id) do update set genre_weights = excluded.genre_weights,
-               taste_version = excluded.taste_version, updated_at = now()",
-        )
+               taste_version = excluded.taste_version, updated_at = now() returning ",
+            heard!("profile_id")
+        ))
         .bind(self.profile.0)
         .bind(serde_json::to_value(&taste.weights).unwrap_or_default())
         .bind(i32::try_from(taste.version).unwrap_or(i32::MAX))
