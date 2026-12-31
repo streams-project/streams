@@ -722,11 +722,9 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
                 .touched(Touch::Does(Ask::Go(address(tile.title))))
                 .saying(tile.name.clone()),
         );
-        if let Some((url, role)) = super::browse::image_for_width(
-            &tile.images,
-            &ART,
-            scene.window.drawn_px(rect.wide),
-        ) {
+        if let Some((url, role)) =
+            super::browse::image_for_width(&tile.images, &ART, scene.window.drawn_px(rect.wide))
+        {
             scene.add(
                 Part::picture(rect, Corner::Card, url)
                     .fitted(role == ImageRole::Poster)

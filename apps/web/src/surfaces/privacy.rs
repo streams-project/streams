@@ -21,7 +21,7 @@ use leptos::prelude::*;
 use super::door::Field;
 use super::profile::Wears;
 use super::settings::{ChoiceRow, ConfirmRow, PressRow};
-use super::{icons, label_text, txt, maybe_text};
+use super::{icons, label_text, maybe_text, txt};
 use crate::host;
 use crate::ports::files;
 use crate::state::Shared;

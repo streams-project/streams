@@ -16,7 +16,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use super::profile::ProfileSettings;
-use super::{brand_name, focus, icons, label_text, txt, notice_words, safe_image_url, words};
+use super::{brand_name, focus, icons, label_text, notice_words, safe_image_url, txt, words};
 use crate::host;
 use crate::state::Shared;
 
