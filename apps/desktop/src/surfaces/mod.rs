@@ -826,14 +826,17 @@ impl Surface {
         if key == "Escape" {
             if self.tracks_panel_open {
                 self.tracks_panel_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.speed_panel_open {
                 self.speed_panel_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.profile_menu_open {
                 self.profile_menu_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.genres_from.take().is_some() {
@@ -859,6 +862,7 @@ impl Surface {
             }
             if self.detail_season_menu_open {
                 self.detail_season_menu_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.door_languages_open {
@@ -880,7 +884,14 @@ impl Surface {
                 return self.does(Ask::Local(LocalMove::SearchFor(String::new())));
             }
         }
-        if self.title_page_open() {
+        let popup_open = self.popup_menu_open();
+        let watch_modal = self.watch_modal_open();
+        if popup_open && matches!(key, "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight") {
+            let forward = matches!(key, "ArrowDown" | "ArrowRight");
+            self.step_focus(forward);
+            return Vec::new();
+        }
+        if self.title_page_open() && !popup_open && self.report.is_none() {
             let window = self.last_window.get();
             let page = window.high * 0.85;
             let by = match key {
@@ -897,7 +908,8 @@ impl Surface {
                 return Vec::new();
             }
         }
-        if (key == "Enter" || (key == " " && self.caret.is_none() && self.face() != Face::Watch))
+        if (key == "Enter"
+            || (key == " " && self.caret.is_none() && (self.face() != Face::Watch || watch_modal)))
             && let Some(idx) = self.focus
         {
             let scene = self.draw(self.last_window.get());
@@ -922,6 +934,8 @@ impl Surface {
             // The card over the picture has the keys while it is up.
             (Face::Watch, _) if self.report.is_some() => Vec::new(),
             (Face::Watch, "Escape") => vec![Ask::Act(Action::Stop)],
+            // Player menus and modals block playback shortcuts underneath them.
+            (Face::Watch, _) if watch_modal => Vec::new(),
             (Face::Watch, "m") => self.does(Ask::Local(LocalMove::Mute)),
             (Face::Watch, "ArrowUp") => self.does(Ask::Local(LocalMove::Louder(true))),
             (Face::Watch, "ArrowDown") => self.does(Ask::Local(LocalMove::Louder(false))),
@@ -977,6 +991,24 @@ impl Surface {
             }
             _ => Vec::new(),
         }
+    }
+
+    fn popup_menu_open(&self) -> bool {
+        self.tracks_panel_open
+            || self.speed_panel_open
+            || self.profile_menu_open
+            || self.genres_from.is_some()
+            || self.detail_season_menu_open
+            || self.door_languages_open
+    }
+
+    fn watch_modal_open(&self) -> bool {
+        self.report.is_some()
+            || self.tracks_panel_open
+            || self.speed_panel_open
+            || self.play.as_ref().is_some_and(|play| {
+                play.still_asking || play.state == contract::core_msg::PlayState::Failed
+            })
     }
 
     fn step_focus(&mut self, forward: bool) {
@@ -2155,6 +2187,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleProfileMenu) => {
                 self.profile_menu_open = !self.profile_menu_open;
+                self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::ToggleGenres) => {
@@ -2164,6 +2197,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleTracksPanel) => {
                 self.tracks_panel_open = !self.tracks_panel_open;
+                self.focus = None;
                 if self.tracks_panel_open {
                     self.speed_panel_open = false;
                     self.report = None;
@@ -2172,6 +2206,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleSpeedPanel) => {
                 self.speed_panel_open = !self.speed_panel_open;
+                self.focus = None;
                 if self.speed_panel_open {
                     self.tracks_panel_open = false;
                     self.report = None;
@@ -2184,6 +2219,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleSeasonMenu) => {
                 self.detail_season_menu_open = !self.detail_season_menu_open;
+                self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::ToggleDoorLanguages) => {

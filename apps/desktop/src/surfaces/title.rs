@@ -75,14 +75,14 @@ pub(super) fn travel(surface: &Surface, window: super::Window) -> f64 {
     };
     // The same layout that draws it, so the two cannot disagree about how tall it is.
     let mut scratch = Scene::new(surface.face(), window);
-    panel(surface, &mut scratch, detail)
+    panel(surface, &mut scratch, detail).0
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     // The ground under everything is already there, and does not move.
     let from = scene.parts.len();
     scene.arrives = Some(address(detail.title));
-    let travel = panel(surface, scene, detail);
+    let (travel, menu) = panel(surface, scene, detail);
     let down = surface.detail_down.clamp(0.0, travel);
     for part in &mut scene.parts[from..] {
         part.rect.y -= down;
@@ -97,6 +97,10 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let x = sizes::margin(scene.window.wide);
     disc(scene, x, y, Glyph::Back, says, ask);
     peek::rating(surface, scene, detail);
+    if let Some(mut pick) = menu {
+        pick.y -= down;
+        season_menu(surface, scene, detail, pick);
+    }
     report::draw(surface, scene, report::About::Title(detail.title));
 }
 
@@ -109,8 +113,9 @@ fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
     picture_with_role(images, roles).map(|(url, _)| url)
 }
 
-/// Lay the page out from its top, and say how far it can be scrolled.
-fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
+/// Lay the page out from its top, and say how far it can be scrolled and where an open season
+/// picker sits.
+fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> (f64, Option<Rect>) {
     let window = scene.window;
     let column = COLUMN.min(sizes::content(window.wide));
     let inside = Rect::new((window.wide - column) / 2.0, 0.0, column, 0.0);
@@ -119,7 +124,7 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
 
     let mut y = art + TO_FACTS;
     y += facts(surface, scene, detail, inside, y);
-    // An open menu hangs over what is under it, so it is drawn last.
+    // An open menu hangs over what is under it, so it is drawn last in `draw`.
     let mut menu = None;
     if !detail.seasons.is_empty() {
         y += SECTION;
@@ -139,8 +144,8 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
         y += HEADING.1 + LIKE.1;
         y += like_this(scene, &detail.more_like_this, inside, y);
     }
-    let foot = menu.map_or(y, |pick| season_menu(surface, scene, detail, pick).max(y));
-    (foot + FOOT - window.high).max(0.0)
+    let foot = menu.map_or(y, |pick| season_menu_bottom(detail, pick).max(y));
+    ((foot + FOOT - window.high).max(0.0), menu)
 }
 
 /// The picture, the title's name on it and the one row of controls.
@@ -663,8 +668,15 @@ fn episode(
     high
 }
 
-/// Every season, under the box that opened the list. Gives back where the list ends.
-fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick: Rect) -> f64 {
+/// Where an open season menu ends vertically, so scroll travel stays tall enough to show it.
+fn season_menu_bottom(detail: &TitleDetail, pick: Rect) -> f64 {
+    let (row, pad) = (36.0, 5.0);
+    pick.bottom() + 6.0 + 2.0 * pad + row * detail.seasons.len() as f64
+}
+
+/// Every season, under the box that opened the list. Traps keyboard focus and dismisses on an
+/// outside press.
+fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick: Rect) {
     let (row, pad) = (36.0, 5.0);
     let wide = pick.wide.max(186.0);
     let menu = Rect::new(
@@ -674,6 +686,14 @@ fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick:
         2.0 * pad + row * detail.seasons.len() as f64,
     );
     let number = surface.season_open(detail);
+    scene.trap_modal();
+    let whole = Rect::new(0.0, 0.0, scene.window.wide, scene.window.high);
+    scene.add(
+        Part::plate(whole, Ink::Background, Corner::Square)
+            .opacity(0.0)
+            .touched(Touch::Does(Ask::Local(LocalMove::ToggleSeasonMenu)))
+            .saying(surface.text("say.close")),
+    );
     scene.add(Part::plate(menu, Ink::Raised, Corner::Card).border(Ink::Text, 0.12, 1.0));
     let mut y = menu.y + pad;
     for season in &detail.seasons {
@@ -702,7 +722,6 @@ fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick:
         }
         y += row;
     }
-    menu.bottom()
 }
 
 /// The titles like this one, in as many columns as keep each at its least width.
@@ -882,6 +901,72 @@ mod tests {
         assert_eq!(
             tv_surface.readable_coming_day_from("2027-13-01", today),
             None
+        );
+    }
+
+    #[test]
+    fn season_menu_traps_focus_and_dismisses_on_outside_click() {
+        use contract::core_msg::Target;
+        use contract::screen::{SeasonSummary, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        let book = super::super::reading::english();
+        let window = super::super::Window::new(1440.0, 900.0);
+        let mut surface = super::super::Surface::new();
+        super::super::tests::route(&mut surface, Target::Title);
+        surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Tv, 117).expect("valid tv key"),
+            name: String::from("Breakwater"),
+            year: Some(2025),
+            overview: Some(String::from("An episodic thriller.")),
+            age: None,
+            genres: Vec::new(),
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: vec![
+                SeasonSummary {
+                    number: 1,
+                    episode_count: 6,
+                },
+                SeasonSummary {
+                    number: 2,
+                    episode_count: 8,
+                },
+            ],
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        surface.detail_season_menu_open = true;
+        surface.last_window.set(window);
+
+        let scene = surface.draw(window);
+        let reachable: Vec<&str> = scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !reachable.contains(&book["common.back"].as_str())
+                && !reachable.contains(&book["common.play"].as_str()),
+            "open season menu must trap focus away from title controls: {reachable:?}"
+        );
+        let before_scroll = surface.detail_down;
+        let _ = surface.key("ArrowDown");
+        assert_eq!(
+            surface.detail_down, before_scroll,
+            "ArrowDown inside open season menu must walk menu instead of scrolling page"
+        );
+        let _ = surface.click(window, 10.0, 10.0);
+        assert!(
+            !surface.detail_season_menu_open,
+            "clicking outside must close the season menu"
         );
     }
 }

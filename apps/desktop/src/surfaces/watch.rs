@@ -110,6 +110,7 @@ fn watch_overlay_card(
     right_label: Option<(&str, Ask)>,
     below_label: Option<(&str, Ask)>,
 ) {
+    scene.trap_modal();
     let wide = scene.window.wide;
     let high = scene.window.high;
     let pad = 28.0;
@@ -202,6 +203,18 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
     let panel_x = (anchor_right - panel_w).max(margin);
     let panel_y = (anchor_bottom - panel_h).max(margin + 48.0);
     let panel = Rect::new(panel_x, panel_y, panel_w, panel_h);
+    scene.trap_modal();
+    scene.add(
+        Part::plate(
+            Rect::new(0.0, 0.0, wide, scene.window.high),
+            Ink::Background,
+            Corner::Square,
+        )
+        .opacity(0.0)
+        .touched(Touch::Does(Ask::Local(LocalMove::ToggleSpeedPanel)))
+        .saying(surface.text("say.close"))
+        .keep_x(),
+    );
     scene.add(
         Part::plate(panel, Ink::Surface, Corner::Panel)
             .opacity(0.95)
@@ -695,6 +708,18 @@ fn draw_tracks_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, an
     let panel_y = (anchor_bottom - panel_h).max(margin + 48.0);
     let panel = Rect::new(panel_x, panel_y, panel_w, panel_h);
 
+    scene.trap_modal();
+    scene.add(
+        Part::plate(
+            Rect::new(0.0, 0.0, wide, scene.window.high),
+            Ink::Background,
+            Corner::Square,
+        )
+        .opacity(0.0)
+        .touched(Touch::Does(Ask::Local(LocalMove::ToggleTracksPanel)))
+        .saying(surface.text("say.close"))
+        .keep_x(),
+    );
     let from = scene.parts.len();
     scene.add(
         Part::plate(panel, Ink::Surface, Corner::Card)
@@ -2551,5 +2576,75 @@ mod tests {
             watching_x > window.wide * 0.5 && paused_x < window.wide * 0.5,
             "pause text panel must stay RTL: watching={watching_x} paused={paused_x}"
         );
+    }
+
+    #[test]
+    fn watch_popovers_and_modals_trap_focus_and_block_playback_shortcuts() {
+        use contract::play::{SubtitleFile, SubtitleLanguage, SubtitleList};
+
+        let book = english();
+        let window = Window::new(1440.0, 900.0);
+        let mut play = sample_play();
+        play.subtitles = Some(SubtitleList {
+            languages: vec![SubtitleLanguage {
+                lang: "en".to_owned(),
+                label: "English".to_owned(),
+                files: vec![SubtitleFile {
+                    id: "sub-en".to_owned(),
+                    hearing_impaired: false,
+                }],
+            }],
+        });
+
+        let mut surface = watching(play);
+        surface.duration_ms = 100_000;
+        surface.at(30_000);
+        surface.last_window.set(window);
+
+        // 1. Speed popover traps Tab focus, closes on outside click, and blocks seek keys behind it.
+        surface.speed_panel_open = true;
+        let speed_scene = surface.draw(window);
+        let reachable_says: Vec<&str> = speed_scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !reachable_says.contains(&book["player.back"].as_str())
+                && !reachable_says.contains(&book["say.pause"].as_str()),
+            "speed panel must trap focus away from player bar: {reachable_says:?}"
+        );
+        assert!(
+            surface.key("ArrowRight").is_empty(),
+            "ArrowRight inside speed panel must not seek playback behind it"
+        );
+        assert!(
+            surface.key(" ").is_empty(),
+            "Space inside speed panel must not toggle playback behind it"
+        );
+        let _ = surface.click(window, 10.0, 10.0);
+        assert!(!surface.speed_panel_open, "clicking outside must close speed panel");
+
+        // 2. Tracks popover traps Tab focus, closes on outside click, and blocks volume keys behind it.
+        surface.tracks_panel_open = true;
+        let tracks_scene = surface.draw(window);
+        let tracks_reachable: Vec<&str> = tracks_scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !tracks_reachable.contains(&book["player.back"].as_str())
+                && !tracks_reachable.contains(&book["say.pause"].as_str()),
+            "tracks panel must trap focus away from player bar: {tracks_reachable:?}"
+        );
+        assert!(
+            surface.key("ArrowDown").is_empty(),
+            "ArrowDown inside tracks panel must not change volume behind it"
+        );
+        let _ = surface.click(window, 10.0, 10.0);
+        assert!(!surface.tracks_panel_open, "clicking outside must close tracks panel");
     }
 }
