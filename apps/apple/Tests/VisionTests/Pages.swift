@@ -229,6 +229,33 @@ final class PagesTests: XCTestCase {
 
     // MARK: - Settings
 
+    func testTheChosenSectionUsesTheBrightPill() {
+        for chosen in [true, false] {
+            let line = PickLine(word: "Playback", chosen: chosen, chosenWord: "Selected", page: aPage) {}
+            let view = line.frame(width: 320).background(Back)
+            guard let image = ImageRenderer(content: view).cgImage, let data = image.dataProvider?.data,
+                  let bytes = CFDataGetBytePtr(data) else { return XCTFail("No section") }
+            let level = bytes[image.height / 2 * image.bytesPerRow + (image.width - 24) * image.bitsPerPixel / 8 + 1]
+            XCTAssertEqual(level > 220, chosen)
+        }
+    }
+
+    func testEverySettingsSectionFitsInTheSmallWindow() {
+        let page = Page(760, 620)
+        let sections = Columns(page: page) {
+            ForEach(SettingsPlace.allCases, id: \.self) { place in
+                PickLine(word: visionWords[place.rawValue]!, chosen: place == .playback, chosenWord: "Selected", page: page) {}
+            }
+        } shown: { Text("Content") }
+        let found = heard(sections, size: CGSize(width: page.width, height: 460), settle: 0.4)
+        hold("sections", found, least: SettingsPlace.allCases.count)
+        for button in found where button.isButton {
+            XCTAssertGreaterThanOrEqual(button.frame.minX, 0, button.label)
+            XCTAssertLessThanOrEqual(button.frame.maxX, page.width, button.label)
+            XCTAssertLessThanOrEqual(button.frame.maxY, 220, button.label)
+        }
+    }
+
     func testTheSettingsAreTheTelevisions() {
         XCTAssertEqual(
             SettingsPlace.allCases.map(\.rawValue),
