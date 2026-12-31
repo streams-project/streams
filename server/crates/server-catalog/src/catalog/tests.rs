@@ -229,6 +229,8 @@ fn old_catalogues_and_invalid_card_choices_keep_the_title() {
     let choice = read().card_art.unwrap();
     assert_eq!(choice.at, [400, 50, 300, 150]);
     assert!(choice.white);
+    put(r#"{"picture":"/clean.jpg","logo":"/logo.png","at":[705,298,320,242]}"#);
+    assert_eq!(read().card_art.unwrap().at, [705, 298, 320, 242]);
 }
 
 #[test]

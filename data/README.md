@@ -52,7 +52,8 @@ what a build gives without it. The manifest stage refuses any file that table do
 An operator can put approved wide-card choices in `card_art.jsonl` in the work directory before
 `clean`. Each line contains `kind` (`movie` or `tv`), the source `id`, the clean `picture` and
 transparent `logo` asset paths, and `at` with left, top, width and height in whole thousandths of
-the picture. The coordinates include transparent padding in the logo file. Set `white` to `true`
+the picture. The rectangle includes transparent padding in the logo file and can extend up to 5%
+past the right or bottom crop for that padding. Set `white` to `true`
 for an alpha mask painted with the text colour. The catalogue carries the first valid choice for
 each title. A title without a choice keeps its usual artwork and uses its name in wide cards.
 

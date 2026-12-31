@@ -19,6 +19,8 @@ from typing import Any
 
 CARD_ART_FILE = "card_art.jsonl"
 WHOLE = 1000
+# An approved bitmap can have transparent padding outside the crop.
+PADDED_EDGE = 1050
 PICTURE = re.compile(r"/[A-Za-z0-9_-]+\.(?:jpg|png|webp)")
 # a drawing (.svg) is not a picture every app can show
 LOGO = re.compile(r"/[A-Za-z0-9_-]+\.(?:png|webp)")
@@ -41,7 +43,13 @@ def card_art(choice: dict[str, Any]) -> str | None:
     if not isinstance(white, bool):
         return None
     left, top, wide, high = at
-    if min(left, top) < 0 or min(wide, high) < 1 or left + wide > WHOLE or top + high > WHOLE:
+    if (
+        not 0 <= left < WHOLE
+        or not 0 <= top < WHOLE
+        or min(wide, high) < 1
+        or left + wide > PADDED_EDGE
+        or top + high > PADDED_EDGE
+    ):
         return None
     cell: dict[str, Any] = {"picture": picture, "logo": logo, "at": at}
     if white:

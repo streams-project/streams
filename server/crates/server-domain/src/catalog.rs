@@ -80,10 +80,13 @@ impl CardChoice {
                 && extensions.contains(&extension)
         }
         let [left, top, wide, high] = self.at;
-        wide > 0
+        // An approved bitmap can have transparent padding just outside the crop.
+        left < 1000
+            && top < 1000
+            && wide > 0
             && high > 0
-            && left.saturating_add(wide) <= 1000
-            && top.saturating_add(high) <= 1000
+            && left.saturating_add(wide) <= 1050
+            && top.saturating_add(high) <= 1050
             && path(&self.picture, &["jpg", "png", "webp"])
             && path(&self.logo, &["png", "webp"])
     }
