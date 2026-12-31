@@ -5,6 +5,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import android.view.View
+import androidx.compose.ui.platform.LocalContext
+import streams.shared.REPORT_HEADING
+import streams.shared.Trouble
+import streams.shared.reportBody
+import streams.shared.reportBuild
+import streams.shared.reportOffered
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,7 +102,7 @@ private const val WORDS_LOW = 0f
 private const val WORDS_HIGH = 0.2f
 
 private enum class Reach { TOP, RATE, BAR, TRACKS }
-private enum class Control { BACK, RESTART, NEXT }
+private enum class Control { BACK, RESTART, NEXT, REPORT }
 
 /**
  * The key a top control's word is under. Written once because it is asked for twice -- by the
@@ -107,6 +113,7 @@ private fun wordOf(control: Control): String = when (control) {
     Control.BACK -> "player.back"
     Control.RESTART -> "player.restart"
     Control.NEXT -> "player.next"
+    Control.REPORT -> REPORT_HEADING
 }
 
 /**
@@ -162,6 +169,7 @@ private fun TopIcons(controls: List<Control>, focus: Int, words: Map<String, Str
                         Control.BACK -> R.drawable.icon_back
                         Control.RESTART -> R.drawable.icon_restart
                         Control.NEXT -> R.drawable.icon_next
+                        Control.REPORT -> R.drawable.icon_report
                     },
                 ),
                 null,
@@ -326,6 +334,8 @@ fun Watch(shell: Shell, seen: Seen) {
     var track by remember { mutableIntStateOf(0) }
     var aim by remember { mutableStateOf<Long?>(null) }
     val panel = remember { TrackPanelState() }
+    val report = remember { ReportState() }
+    val context = LocalContext.current
     val episode = play?.takeIf { it.hasEpisode() }?.episode
     val side = remember(play?.title, episode) { SideWords() }
     val sideTracks = sidecarTracksOf(play)
@@ -338,11 +348,12 @@ fun Watch(shell: Shell, seen: Seen) {
         add(Control.BACK)
         if (!live) add(Control.RESTART)
         if (!live && next != null) add(Control.NEXT)
+        if (reportOffered(seen.profiles.size, words)) add(Control.REPORT)
     }
     val topIndex = top.coerceIn(0, controls.lastIndex)
-    LaunchedEffect(awake, paused, panel.open) {
+    LaunchedEffect(awake, paused, panel.open, report.open) {
         shown = true
-        if (!paused && !panel.open) {
+        if (!paused && !panel.open && !report.open) {
             delay(SHOWN_MS)
             shown = false
             zone = Reach.BAR
@@ -431,7 +442,18 @@ fun Watch(shell: Shell, seen: Seen) {
         chooseLine(choice.text)
     }
 
+    fun sendReport(trouble: Trouble, answered: (Boolean) -> Unit) {
+        val now = play ?: return
+        val body = reportBody(trouble, reportBuild(context, "android-tv"), now, seen.positionMs)
+        shell.send("POST", "/v1/reports", body) { status, _ -> answered(status in 200..299) }
+    }
+
     fun press(word: Word): Boolean {
+        if (report.open) {
+            report.press(word, ::sendReport)
+            if (!report.open) awake += 1
+            return true
+        }
         if (panel.open) {
             panel.press(word, shell, seen, sideTracks, ::chooseLine)
             if (!panel.open) awake += 1
@@ -517,6 +539,7 @@ fun Watch(shell: Shell, seen: Seen) {
                     Control.BACK -> leave()
                     Control.RESTART -> if (!live) shell.act(ActionSeek(toMs = 0))
                     Control.NEXT -> if (!live) goNext()
+                    Control.REPORT -> report.show()
                 }
                 else -> Unit
             }
@@ -525,7 +548,7 @@ fun Watch(shell: Shell, seen: Seen) {
     }
 
     fun mediaKey(key: Key): Boolean {
-        if (panel.open || asking || failed) return false
+        if (report.open || panel.open || asking || failed) return false
         return when (key) {
             Key.MediaPlayPause -> { awake += 1; toggle(); true }
             Key.MediaPlay -> { awake += 1; shell.act(ActionUnpause); true }
@@ -538,8 +561,11 @@ fun Watch(shell: Shell, seen: Seen) {
         }
     }
 
-    BackHandler(enabled = panel.open || (!failed && !asking && !paused && shown && zone != Reach.BAR)) {
-        if (panel.open) {
+    BackHandler(enabled = report.open || panel.open || (!failed && !asking && !paused && shown && zone != Reach.BAR)) {
+        if (report.open) {
+            report.open = false
+            awake += 1
+        } else if (panel.open) {
             panel.open = false
             awake += 1
         } else {
@@ -562,6 +588,7 @@ fun Watch(shell: Shell, seen: Seen) {
      * text and already in the viewer's language, so it needs no key.
      */
     val saying = when {
+        report.open -> report.saying(words)
         panel.open -> panel.saying(seen, sideTracks)
         asking -> words[if (stay == 0) "player.still.yes" else "player.still.no"]
         failed -> sayBoth(seen.notice ?: words["error.no_source"], words[if (failedAt == 0) "problem.retry" else "player.back"])
@@ -607,7 +634,7 @@ fun Watch(shell: Shell, seen: Seen) {
                     Pill(words["player.back"].orEmpty(), failedAt == 1)
                 }
             }
-        } else if (shown && !panel.open) {
+        } else if (shown && !panel.open && !report.open) {
             Box(Modifier.fillMaxSize().background(Shade))
             TopIcons(controls, if (zone == Reach.TOP) topIndex else -1, words)
             Column(Modifier.align(Alignment.TopEnd).padding(top = 96.ref, end = 124.ref), horizontalAlignment = Alignment.End) {
@@ -640,7 +667,7 @@ fun Watch(shell: Shell, seen: Seen) {
             Bar(seen, aim ?: seen.positionMs, !paused, zone == Reach.BAR, live, words)
             TrackStrip(choices, if (zone == Reach.TRACKS) track else -1)
         }
-        if (!failed && !panel.open) {
+        if (!failed && !panel.open && !report.open) {
             age?.let { AgeNote(it, words) }
             val moment = when {
                 part?.kind == WindowKind.WINDOW_KIND_INTRO -> words["player.skip_intro"]
@@ -652,6 +679,7 @@ fun Watch(shell: Shell, seen: Seen) {
             SideLine(side, shell, aim ?: seen.positionMs, playing, shown, sideLook(kept?.subtitleStyleMap.orEmpty()))
         }
         if (panel.open) TrackPanel(panel, seen, sideTracks)
+        if (report.open) report.Panel(words)
         if (asking) StillAsking(words, stay)
     }
     }

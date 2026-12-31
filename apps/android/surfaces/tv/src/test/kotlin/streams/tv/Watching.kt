@@ -152,10 +152,14 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** The changes the screen sent, in order, as "DELETE /v1/devices". */
     val sent = mutableListOf<String>()
 
+    /** What went with each of them. */
+    val bodies = mutableListOf<ByteArray>()
+
     override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) {
         val answer = changeAnswer?.invoke(path)
             ?: HttpReply(changesAnswered ?: error("a screen reading test reads, it never sends"), ByteArray(0))
         sent += "$method $path"
+        bodies += body
         reply(answer.status, answer.body)
     }
     override fun keep(profile: Profile) = Unit
