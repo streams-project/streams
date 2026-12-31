@@ -38,6 +38,8 @@ export struct Art {
   @Event tint: (sample: Uint8Array) => void = () => {};
 
   @Local painted: image.PixelMap | null = null;
+  /** Release callback provided by the Pictures port so cached PixelMaps are refcounted safely. */
+  private paintedDrop: (() => void) | null = null;
   /** The read in flight, so leaving the screen stops it instead of answering into a gone node. */
   private reading: Stop | null = null;
   private alive: boolean = false;
@@ -62,8 +64,12 @@ export struct Art {
 
   private releasePainted(): void {
     const previous = this.painted;
+    const drop = this.paintedDrop;
     this.painted = null;
-    if (previous !== null) {
+    this.paintedDrop = null;
+    if (drop !== null) {
+      drop();
+    } else if (previous !== null) {
       previous.release().catch(() => {});
     }
   }
@@ -88,25 +94,38 @@ export struct Art {
       high: this.high > 0 ? context.vp2px(this.high) : 0,
       pixels: this.pixels,
     };
-    this.reading = this.pictures.fetch(want, (picture: Picture): void => {
+    let settled = false;
+    const stop = this.pictures.fetch(want, (picture: Picture): void => {
+      settled = true;
       this.reading = null;
       if (picture.kind !== 'painted') {
         return;
       }
       const made = picture.picture as image.PixelMap;
       if (!this.alive) {
-        made.release().catch(() => {});
+        if (picture.drop !== undefined) {
+          picture.drop();
+        } else {
+          made.release().catch(() => {});
+        }
         return;
       }
       const previous = this.painted;
+      const previousDrop = this.paintedDrop;
       this.painted = made;
-      if (previous !== null && previous !== made) {
+      this.paintedDrop = picture.drop ?? null;
+      if (previousDrop !== null) {
+        previousDrop();
+      } else if (previous !== null && previous !== made) {
         previous.release().catch(() => {});
       }
       if (this.pixels && picture.pixels !== undefined) {
         this.tint(picture.pixels);
       }
     });
+    if (!settled) {
+      this.reading = stop;
+    }
   }
 
   /** How wide [whole] draws the picture, so that both its sides fit the box. */

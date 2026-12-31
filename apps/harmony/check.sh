@@ -77,6 +77,22 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== right-sized picture selection in Pick.ets"
     node apps/harmony/surfaces/touch/test/pick_test.mjs
+
+    echo
+    echo "== Settings About metadata and Arabic storage legend order"
+    node apps/harmony/surfaces/touch/test/settings_test.mjs
+
+    echo
+    echo "== review-words High and Medium Harmony rules"
+    node apps/harmony/surfaces/touch/test/review_words_test.mjs
+
+    echo
+    echo "== decoded PixelMap refcounting, byte budget, and low-memory cache rules"
+    node apps/harmony/adapters/test/picture_cache_test.mjs
+
+    echo
+    echo "== off-main answer decoding and stale-generation guards"
+    node apps/harmony/core/test/decoder_test.mjs
 fi
 
 echo

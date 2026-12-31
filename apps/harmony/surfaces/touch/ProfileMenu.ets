@@ -138,6 +138,30 @@ export struct ProfileMenu {
   @Local managing: boolean = false;
   @Local confirmSignOut: boolean = false;
 
+  aboutToAppear(): void {
+    this.shell.holdBack?.(() => this.handleBack(), 'profile-menu');
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'profile-menu');
+  }
+
+  private handleBack(): boolean {
+    if (this.locked !== null) {
+      this.locked = null;
+      return true;
+    }
+    if (this.confirmSignOut) {
+      this.confirmSignOut = false;
+      return true;
+    }
+    if (this.managing) {
+      this.managing = false;
+      return true;
+    }
+    return false;
+  }
+
   private activeProfile(): Profile | null {
     for (const person of this.seen.profiles) {
       if (person.id === this.seen.active) {
@@ -398,7 +422,7 @@ export struct ProfileMenu {
                 .backgroundColor(argb(INK, 0.05))
                 .borderRadius(CORNER_CARD)
               } else if (this.signedIn()) {
-                this.sheetRow(ICON_LEAVE, word(this.seen, 'menu.sign_out'), () => { this.confirmSignOut = true; })
+                this.sheetRow(ICON_LEAVE, word(this.seen, 'menu.sign_out'), () => { this.confirmSignOut = true; }, true)
               } else {
                 this.sheetRow(ICON_PERSON, word(this.seen, 'door.sign_in'), () => this.open(ADDRESS.SIGN_IN))
               }
@@ -590,12 +614,13 @@ export struct ProfileMenu {
   }
 
   @Builder
-  sheetRow(icon: Resource, label: string, run: () => void) {
+  sheetRow(icon: Resource, label: string, run: () => void, mirror: boolean = false) {
     Row({ space: SHEET_ROW_ICON_GAP }) {
       Image(icon)
         .width(BAR_ICON)
         .height(BAR_ICON)
         .fillColor(INK)
+        .scale(this.seen.rtl && mirror ? { x: -1 } : { x: 1 })
         .accessibilityLevel(SKIP_ALL)
       Text(label)
         .textAlign(lead(this.seen, label))
