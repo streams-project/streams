@@ -13,6 +13,7 @@ import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.HttpReply
 import streams.shared.parsing
 
 /**
@@ -51,6 +52,9 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
 
     /** Where the screen was told to travel, in order. "back" for a step back. */
     val went = mutableListOf<String>()
+
+    /** Those of them that took this screen's place. */
+    val swapped = mutableListOf<String>()
 
     /** How many times the screen asked to retry the bound server. */
     var retries = 0
@@ -138,20 +142,31 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** A test that brings its own reel gets it; every other gets the one above. */
     override val reel: Reel get() = filmReel ?: viewReel
     override fun go(address: String) { went += address }
-    override fun swap(address: String) { went += address }
+    override fun swap(address: String) {
+        went += address
+        swapped += address
+    }
     override fun back() { went += "back" }
     override fun retry() { retries += 1 }
     override fun act(action: Action) { acted += action }
     /** What every change is answered with. Without one a change is refused in the open, as below. */
     var changesAnswered: Int? = null
 
+    /** For a test whose answer depends on what was sent, or has a body. Wins over [changesAnswered]. */
+    var changeAnswer: ((path: String) -> HttpReply)? = null
+
     /** The changes the screen sent, in order, as "DELETE /v1/devices". */
     val sent = mutableListOf<String>()
 
+    /** What went with each of them. */
+    val bodies = mutableListOf<ByteArray>()
+
     override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) {
-        val status = changesAnswered ?: error("a screen reading test reads, it never sends")
+        val answer = changeAnswer?.invoke(path)
+            ?: HttpReply(changesAnswered ?: error("a screen reading test reads, it never sends"), ByteArray(0))
         sent += "$method $path"
-        reply(status, ByteArray(0))
+        bodies += body
+        reply(answer.status, answer.body)
     }
     override fun keep(profile: Profile) = Unit
     override fun keepAll(profiles: List<Profile>) = Unit

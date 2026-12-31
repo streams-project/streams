@@ -24,6 +24,8 @@ public struct Settings: View {
     @State private var subColor = "#ffffff"
     @State private var subBg = "none"
     @State private var historyCleared = false
+    /// What the viewer has set here: an answer read before that is older than it.
+    @State private var edited: Set<SettingKey> = []
     @State private var devices: [DeviceSession] = []
     @State private var account: Account?
     @State private var languages: [Language] = []
@@ -33,6 +35,8 @@ public struct Settings: View {
     @State private var line = 0
     @State private var langPicker: LanguageTarget?
     @State private var pendingConfirm: SettingsAction?
+    /// The removal that waits for the password.
+    @State private var proving: SettingsAction?
     /// What was asked for and did not happen, said under the title until the next move on.
     @State private var refused: String?
     // The two line question a row can ask, and where the remote is on it. Both are `parts/Question`,
@@ -46,6 +50,7 @@ public struct Settings: View {
     }
 
     private func sendSetting(key: SettingKey, value: String) {
+        edited.insert(key)
         shell.act(.command(ActionCommand(command: .setting(CommandSetting(key: key, value: value)))))
     }
 
@@ -69,23 +74,27 @@ public struct Settings: View {
             historyCleared = true
             shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
         case let .askRemoveDevice(id, _):
-            Task {
-                if await shell.write("DELETE", "/v1/devices?id=\(id)") == nil {
-                    refused = seen.words["error.no_server"]
-                }
-                await refreshDevices()
-            }
+            remove("/v1/devices?id=\(id)", for: action)
         case .askRemoveOtherDevices:
-            Task {
-                if await shell.write("DELETE", "/v1/devices") == nil {
-                    refused = seen.words["error.no_server"]
-                }
-                await refreshDevices()
-            }
+            remove("/v1/devices", for: action)
         case .askSignOutEverywhere:
             shell.act(.signOut(ActionSignOut(everywhere: true)))
         default:
             break
+        }
+    }
+
+    private func remove(_ path: String, for asked: SettingsAction) {
+        Task {
+            let (status, body) = await shell.sendStatus("DELETE", path)
+            if wantsPassword(status, body) {
+                proving = asked
+                return
+            }
+            if !(200...299).contains(status) {
+                refused = seen.words[pinRefusal(status, wrong: "error.try_again")]
+            }
+            await refreshDevices()
         }
     }
 
@@ -219,7 +228,12 @@ public struct Settings: View {
     }
 
     public var body: some View {
-        if let target = langPicker {
+        if let asked = proving {
+            ConfirmPassword(shell: shell, seen: seen) { proved in
+                proving = nil
+                if proved { executeConfirmed(asked) }
+            }
+        } else if let target = langPicker {
             let list = target == .subtitle
                 ? [Language.with { $0.code = ""; $0.dir = .ltr; $0.name = seen.words["settings.off"] ?? "" }] + languages
                 : languages
@@ -313,11 +327,11 @@ public struct Settings: View {
                 }
                 if let text = await shell.read("/v1/profiles/me/settings"),
                    let loaded = try? ProfileSettings(serializedBytes: text) {
-                    autoplayNext = loaded.autoplayNext
-                    autoplayPreviews = loaded.autoplayPreviews
-                    audioLanguage = loaded.audioLanguage
-                    subtitleLanguage = loaded.subtitleLanguage
-                    if case let style = loaded.subtitleStyle, !style.isEmpty {
+                    if !edited.contains(.autoplayNext) { autoplayNext = loaded.autoplayNext }
+                    if !edited.contains(.autoplayPreviews) { autoplayPreviews = loaded.autoplayPreviews }
+                    if !edited.contains(.audioLanguage) { audioLanguage = loaded.audioLanguage }
+                    if !edited.contains(.subtitleLanguage) { subtitleLanguage = loaded.subtitleLanguage }
+                    if case let style = loaded.subtitleStyle, !style.isEmpty, !edited.contains(.subtitleStyle) {
                         subSize = style["size"] ?? "1"
                         subColor = style["color"] ?? "#ffffff"
                         subBg = style["background"] ?? "none"

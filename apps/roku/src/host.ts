@@ -211,8 +211,8 @@ export class Host implements Shell {
   private pendingCommands: Waiting[] = [];
   private commandInFlight = false;
   private commandRetryTimer: Stop | null = null;
-  /** What the server last took for a title's place in the list and its rating, by [sameThing]. */
-  private readonly agreed = new Map<string, boolean | Rating | null>();
+  /** What the server last took for a title's place in the list, its rating or a setting, by [sameThing]. */
+  private readonly agreed = new Map<string, boolean | Rating | string | null>();
 
   constructor(
     private readonly fittings: Fittings,
@@ -1602,7 +1602,8 @@ export class Host implements Shell {
   }
 
   /** What the screens go back to when a change is refused. */
-  private before(command: Command): boolean | Rating | null {
+  private before(command: Command): boolean | Rating | string | null {
+    if (command.command === "setting") return this.agreed.get(sameThing(command)) ?? null;
     if (command.command !== "list" && command.command !== "rate" && command.command !== "remind") return null;
     const known = this.agreed.get(sameThing(command));
     if (known !== undefined) return known;
@@ -1612,6 +1613,7 @@ export class Host implements Shell {
   }
 
   private agree(command: Command): void {
+    if (command.command === "setting") this.agreed.set(sameThing(command), command.value);
     if (command.command === "list") this.agreed.set(sameThing(command), command.in_list);
     if (command.command === "remind") this.agreed.set(sameThing(command), command.on);
     if (command.command === "rate") this.agreed.set(sameThing(command), command.rating ?? null);

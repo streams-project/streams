@@ -2,6 +2,8 @@ package streams.tv.browse;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Matrix;
+import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 import streams.shared.Says;
 import streams.tv.views.Ref;
@@ -78,6 +80,7 @@ public final class Art extends ImageView {
     private int lastRefWide;
     private int lastRefHigh;
     private Stop reading;
+    private boolean fromTop;
 
     /**
      * @param says the words a screen reader is given, or null for a picture that repeats what is
@@ -93,6 +96,43 @@ public final class Art extends ImageView {
         this.source = source;
         setScaleType(ScaleType.CENTER_CROP);
         Says.onto(this, says == null ? Says.decoration() : Says.says(says));
+    }
+
+    /**
+     * Hangs the picture from the top of its box. Where the box is wider than the picture some of it
+     * is lost, and this loses it all from the foot: the top is where a person's head is.
+     */
+    void fromTop() {
+        fromTop = true;
+        setScaleType(ScaleType.MATRIX);
+        hang();
+    }
+
+    private void hang() {
+        Drawable drawn = getDrawable();
+        if (!fromTop || drawn == null || drawn.getIntrinsicWidth() <= 0 || drawn.getIntrinsicHeight() <= 0
+                || getWidth() == 0) {
+            return;
+        }
+        float scale = Math.max((float) getWidth() / drawn.getIntrinsicWidth(),
+                (float) getHeight() / drawn.getIntrinsicHeight());
+        Matrix placed = new Matrix();
+        placed.setScale(scale, scale);
+        placed.postTranslate((getWidth() - drawn.getIntrinsicWidth() * scale) / 2f, 0);
+        setImageMatrix(placed);
+    }
+
+    @Override
+    public void setImageDrawable(Drawable drawable) {
+        super.setImageDrawable(drawable);
+        hang();
+    }
+
+    @Override
+    protected boolean setFrame(int left, int top, int right, int bottom) {
+        boolean changed = super.setFrame(left, top, right, bottom);
+        hang();
+        return changed;
     }
 
     public void onState(State listener) {

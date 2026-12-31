@@ -41,6 +41,7 @@ export const ICON = {
   language: "language",
   question: "question",
   leave: "leave",
+  report: "report",
 } as const;
 
 /** The icons that point along the line of reading, so a right to left page has them turned. (`autoMirrored`) */

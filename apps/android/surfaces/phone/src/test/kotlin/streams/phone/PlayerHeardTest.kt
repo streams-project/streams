@@ -157,6 +157,14 @@ class PlayerHeardTest {
     }
 
     @Test
+    fun `the bar is followed by what is left and not by how long it is`() {
+        heardOn(playing(PlayState.PLAY_STATE_PLAYING))
+        compose.onNodeWithText("9:53", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("10:34", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("0:41", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun `a player with no length yet says where it is without an end`() {
         val heard = heardOn(playing(PlayState.PLAY_STATE_PLAYING, lengthMs = 0))
         val transport = heard.first { it.label == words.getValue("say.pause") }

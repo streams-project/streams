@@ -231,6 +231,10 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, savable: Boolean = fal
     }
 }
 
+/** How long an episode runs, as its row and its card over the player say it. */
+internal fun episodeLength(words: Map<String, String>, minutes: Int): String =
+    words["title.length.minutes"]?.takeIf { it.isNotBlank() }?.fill("m", minutes) ?: "${number(minutes)}m"
+
 /**
  * An episode row: 130 x 80 dp still thumbnail with play ring overlay and progress bar in accent,
  * episode number and name bold, localized runtime, and synopsis below.
@@ -315,11 +319,8 @@ private fun EpisodeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 episode.runtimeMin.takeIf { it > 0 }?.let { rm ->
-                    val runtimeText = words["title.length.minutes"]?.takeIf { it.isNotBlank() }
-                        ?.fill("m", rm)
-                        ?: "${number(rm)}m"
                     Text(
-                        text = runtimeText,
+                        text = episodeLength(words, rm),
                         color = Muted,
                         fontSize = PhoneTokens.EPISODE_LENGTH_SIZE,
                         modifier = Modifier.padding(top = 2.dp),

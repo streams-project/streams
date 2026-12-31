@@ -837,6 +837,15 @@ describe("a change the viewer made", () => {
     expect(all.seen().unsaved?.was).toBe(true);
   });
 
+  it("carries the setting the server last took", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "setting", key: "autoplay_next", value: "false" } });
+    all.network.answer("/v1/commands", 200, "");
+    all.host.act({ action: "command", command: { command: "setting", key: "autoplay_next", value: "true" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe("false");
+  });
+
   it("is not called refused when the viewer has changed it again since", () => {
     const all = running();
     all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });

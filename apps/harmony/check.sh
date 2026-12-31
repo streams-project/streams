@@ -75,6 +75,14 @@ if command -v node >/dev/null 2>&1; then
     node apps/harmony/surfaces/touch/test/profile_edit_test.mjs
 
     echo
+    echo "== what a profile may watch up to"
+    node apps/harmony/surfaces/touch/test/age_ratings_test.mjs
+
+    echo
+    echo "== what the player says when a problem is reported"
+    node apps/harmony/surfaces/touch/test/report_test.mjs
+
+    echo
     echo "== right-sized picture selection in Pick.ets"
     node apps/harmony/surfaces/touch/test/pick_test.mjs
 

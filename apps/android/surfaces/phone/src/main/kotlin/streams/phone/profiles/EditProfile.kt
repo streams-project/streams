@@ -86,6 +86,7 @@ import contract.v1.Language
 import contract.v1.LanguageList
 import contract.v1.PinSet
 import contract.v1.Profile
+import contract.v1.ProfileLimits
 import contract.v1.ProfileList
 import contract.v1.ProfileSettings
 import contract.v1.ProfileUpdate
@@ -121,6 +122,7 @@ import streams.shared.read
 import streams.shared.says
 import streams.shared.saysItsWords
 import streams.shared.saysSwitch
+import streams.shared.sendStatus
 import streams.shared.write
 
 private const val DEFAULT_NAME_MAX = 32
@@ -177,6 +179,18 @@ fun EditProfile(
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
+    /** What the profile may watch, as the server holds it, and the page it is chosen on. */
+    var limits by remember { mutableStateOf<ProfileLimits?>(null) }
+    var limitsRefused by remember { mutableStateOf(false) }
+    /** How many changes have gone out, so that an older read cannot undo a newer one. */
+    var limitsSent by remember { mutableStateOf(0) }
+    var showAges by remember { mutableStateOf(false) }
+    var goingRating by remember { mutableStateOf<String?>(null) }
+    var ageWrong by remember { mutableStateOf<String?>(null) }
+    /** The change waiting on the account's password. */
+    var unconfirmed by remember { mutableStateOf<ProfileLimits?>(null) }
+    var confirming by remember { mutableStateOf(false) }
+    var passwordWrong by remember { mutableStateOf<String?>(null) }
     /** The name on its way to the server, the last one it refused, and whether the page closes once it is kept. */
     var naming by remember { mutableStateOf<NameSave?>(null) }
     var refusedName by remember { mutableStateOf<String?>(null) }
@@ -197,6 +211,14 @@ fun EditProfile(
     val pinDigits = hello?.takeIf { it.hasLimits() }?.limits
         ?.takeIf { it.hasPinDigits() }?.pinDigits ?: DEFAULT_PIN_DIGITS
 
+    // Asked again when the profile turns into a child's or back: the server may move the level with it.
+    LaunchedEffect(person.id, person.kids) {
+        val mark = if (goingRating == null) limitsSent else -1
+        val read = shell.read("/v1/profiles/${person.id}/limits", ProfileLimits::parseFrom)
+        limitsRefused = read == null
+        if (read != null && mark == limitsSent) limits = read
+    }
+
     val sets by produceState<AvatarSets?>(null, person.id) {
         value = shell.read("/v1/profiles/${person.id}/avatars", AvatarSets::parseFrom)
     }
@@ -206,14 +228,17 @@ fun EditProfile(
             .orEmpty()
     }
 
+    // What the viewer has set here: an answer read before that is older than it.
+    val edited = remember(person.id) { mutableSetOf<SettingKey>() }
+
     LaunchedEffect(person.id, isActive) {
         if (!isActive) return@LaunchedEffect
         shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
-            autoplayNext = loaded.autoplayNext
-            autoplayPreviews = loaded.autoplayPreviews
-            audioLang = loaded.takeIf { it.hasAudioLanguage() }?.audioLanguage
-            subLang = loaded.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage
-            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
+            if (SettingKey.SETTING_KEY_AUTOPLAY_NEXT !in edited) autoplayNext = loaded.autoplayNext
+            if (SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS !in edited) autoplayPreviews = loaded.autoplayPreviews
+            if (SettingKey.SETTING_KEY_AUDIO_LANGUAGE !in edited) audioLang = loaded.takeIf { it.hasAudioLanguage() }?.audioLanguage
+            if (SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE !in edited) subLang = loaded.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() && SettingKey.SETTING_KEY_SUBTITLE_STYLE !in edited }?.let { style ->
                 subSize = style["size"] ?: "1"
                 subColor = style["color"] ?: "#ffffff"
                 subBg = style["background"] ?: "none"
@@ -222,6 +247,7 @@ fun EditProfile(
     }
 
     fun sendSetting(key: SettingKey, value: String) {
+        edited += key
         shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
     }
 
@@ -257,6 +283,43 @@ fun EditProfile(
                     shell.keep(kept)
                 }
                 then(kept != null)
+            }
+        }
+    }
+
+    /** The titles blocked one by one go back as they were: this page does not show them. */
+    fun putLimits(next: ProfileLimits, confirmed: Boolean) {
+        goingRating = next.ageRating
+        limitsSent++
+        ageWrong = null
+        scope.launch {
+            val reply = shell.sendStatus("PUT", "/v1/profiles/${person.id}/limits", next.toByteArray())
+            when {
+                reply.status in 200..299 -> limits = next
+                reply.status == 403 && !confirmed -> {
+                    passwordWrong = null
+                    unconfirmed = next
+                }
+                else -> ageWrong = words["error.try_again"]
+            }
+            goingRating = null
+        }
+    }
+
+    fun confirm(password: String) {
+        val next = unconfirmed ?: return
+        confirming = true
+        passwordWrong = null
+        scope.launch {
+            val reply = shell.sendStatus("POST", "/v1/auth/confirm", Confirm.newBuilder().setPassword(password).build().toByteArray())
+            confirming = false
+            // Cancelled or gone back while the answer was on its way: nothing more is sent.
+            if (unconfirmed !== next) return@launch
+            if (reply.status in 200..299) {
+                unconfirmed = null
+                putLimits(next, confirmed = true)
+            } else {
+                passwordWrong = words[if (reply.status == 0) "error.no_server" else "error.sign_in"]
             }
         }
     }
@@ -318,6 +381,8 @@ fun EditProfile(
             showLockFlow -> showLockFlow = false
             showClearHistoryConfirm -> showClearHistoryConfirm = false
             showDeleteConfirm -> showDeleteConfirm = false
+            unconfirmed != null -> unconfirmed = null
+            showAges -> showAges = false
             else -> close()
         }
     }
@@ -364,6 +429,32 @@ fun EditProfile(
             },
             onBack = { showSubtitleLook = false },
         )
+        return
+    }
+
+    if (showAges) {
+        Box {
+            AgeRatingsPage(
+                words = words,
+                person = person,
+                kids = kids,
+                chosen = goingRating ?: limits?.ageRating,
+                wrong = ageWrong,
+                pick = { rating ->
+                    limits?.takeIf { goingRating == null && it.ageRating != rating }
+                        ?.let { putLimits(it.toBuilder().setAgeRating(rating).build(), confirmed = false) }
+                },
+                turnKids = { on ->
+                    kids = on
+                    ageWrong = null
+                    send({ setKids(on) }) { kept -> if (!kept) { kids = !on; ageWrong = words["error.try_again"] } }
+                },
+                back = { showAges = false },
+            )
+            if (unconfirmed != null) {
+                ConfirmPasswordSheet(words, passwordWrong, confirming, done = ::confirm) { unconfirmed = null }
+            }
+        }
         return
     }
 
@@ -446,13 +537,27 @@ fun EditProfile(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Kids toggle switch card (hidden for main profile per Note 77).
-                if (!person.main) {
+                // With no level to show, the Kids switch keeps its old place here.
+                if (limits == null && limitsRefused && !person.main) {
                     KidsCard(words, kids) { on ->
                         kids = on
                         nameError = null
                         send({ setKids(on) }) { kept -> if (!kept) { kids = !on; nameError = words["error.try_again"] } }
                     }
+                }
+
+                // What the profile may watch, with the Kids switch on its page, as on the iPhone.
+                limits?.let { held ->
+                    val age = AgeWords.of(held.ageRating, kids, words)
+                    EditOptionCard(
+                        icon = R.drawable.icon_report,
+                        title = age.name,
+                        subtitle = age.help,
+                        onClick = {
+                            ageWrong = null
+                            showAges = true
+                        },
+                    )
                 }
 
                 // Profile Lock card

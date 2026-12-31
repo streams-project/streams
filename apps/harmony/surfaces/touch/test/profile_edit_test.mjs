@@ -333,6 +333,11 @@ try {
   assert.ok(src.includes('.onBlur('), 'EditProfileScreen must commit name on blur');
   assert.ok(src.includes('aboutToDisappear'), 'EditProfileScreen must flush on disappear');
   assert.ok(src.includes('holdBack'), 'EditProfileScreen must intercept system Back');
+  for (const [key, field] of [['autoplay_next', 'autoplayNext'], ['autoplay_previews', 'autoplayPreviews']]) {
+    assert.ok(src.includes(`this.editedSettings.add(key)`), 'saving must mark the preference as edited');
+    assert.match(src, new RegExp(`if \\(!this\\.editedSettings\\.has\\('${key}'\\)\\) \\{\\s*this\\.${field} = loaded\\.${key};`),
+      `a delayed read must leave the edited ${key} alone`);
+  }
 
   console.log('Harmony Edit Profile save-on-change, blur/back, refusal visibility, and serialization passed');
 } finally {

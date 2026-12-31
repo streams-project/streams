@@ -2,12 +2,16 @@ package streams.tv.browse;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.view.View;
 import androidx.test.core.app.ApplicationProvider;
 import org.junit.After;
@@ -48,6 +52,30 @@ public final class RankTest {
         Bitmap out = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
         view.draw(new Canvas(out));
         return out;
+    }
+
+    @Test
+    public void redraw_uses_the_same_fitted_outline() {
+        Context context = ApplicationProvider.getApplicationContext();
+        Cards.Rank view = new Cards.Rank(context);
+        view.show(4);
+        view.layout(0, 0, Cards.Rank.WIDE, Cards.Rank.HIGH);
+        class RecordingCanvas extends Canvas {
+            Path last;
+
+            @Override
+            public void drawPath(Path path, Paint paint) {
+                last = path;
+            }
+        }
+        RecordingCanvas canvas = new RecordingCanvas();
+        view.onDraw(canvas);
+        Path first = canvas.last;
+        view.onDraw(canvas);
+        assertSame(first, canvas.last);
+        view.show(5);
+        view.onDraw(canvas);
+        assertNotSame(first, canvas.last);
     }
 
     @Test

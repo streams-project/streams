@@ -523,6 +523,59 @@ final class SpeechTests: XCTestCase {
         XCTAssertNotNil(saying(unlocked, phoneWords["player.back_10"]!))
     }
 
+    /// A viewer says something is wrong with what is playing, without leaving it.
+    func testThePlayerSendsAReportAboutWhatIsPlaying() throws {
+        Speaking.digits = "latn"
+        let shell = RecordingPlayerShell()
+        shell.status = 204
+        shell.seen.words = phoneWords
+        shell.seen.profiles = [Profile.with { $0.id = "p1"; $0.name = "Ada" }]
+        shell.seen.positionMs = 61_250
+        shell.seen.lengthMs = 634_000
+        shell.seen.play = PlayView(state: .paused, title: try TitleKey("tv:102"))
+        shell.seen.play?.episode = EpisodeRef(episode: 3, season: 1)
+
+        let host = hostInWindow(Watch(shell: shell, seen: shell.seen), size: phone)
+        defer { host.window.isHidden = true }
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["report.problem"]!))
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["player.audio"]!))
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["common.done"]!))
+        pump(host.view, settle: 0.3)
+
+        XCTAssertEqual(shell.sent.map(\.path), ["POST /v1/reports"])
+        let report = try Report(serializedBytes: shell.sent.first?.body ?? Data())
+        XCTAssertEqual(report.code, "viewer_audio")
+        XCTAssertEqual(report.detail, "title=tv:102 episode=1x3 at_ms=61250 state=paused")
+        XCTAssertTrue(report.build.hasPrefix("ios "), report.build)
+        XCTAssertNotNil(saying(heard(in: host.view), phoneWords["report.sent"]!))
+        XCTAssertEqual(shell.acted, [])
+    }
+
+    /// A refusal is not thanked for, and closing the page stays in the player.
+    func testAReportTheServerRefusesIsNotThankedFor() throws {
+        let shell = RecordingPlayerShell()
+        shell.status = 500
+        shell.seen.words = phoneWords
+        shell.seen.profiles = [Profile.with { $0.id = "p1"; $0.name = "Ada" }]
+        shell.seen.play = PlayView(state: .paused, title: try TitleKey("movie:11"))
+
+        let host = hostInWindow(Watch(shell: shell, seen: shell.seen), size: phone)
+        defer { host.window.isHidden = true }
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["report.problem"]!))
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["common.done"]!))
+        pump(host.view, settle: 0.3)
+        XCTAssertNotNil(saying(heard(in: host.view), phoneWords["problem-failed"]!))
+        XCTAssertNil(saying(heard(in: host.view), phoneWords["report.sent"]!))
+
+        XCTAssertTrue(activateElement(in: host.view, label: phoneWords["say.close"]!))
+        pump(host.view, settle: 0.3)
+        XCTAssertNil(saying(heard(in: host.view), phoneWords["problem-failed"]!))
+        XCTAssertEqual(shell.backs, 0)
+        XCTAssertEqual(shell.acted, [])
+    }
+
     /// Active intro, recap, and credits windows offer their skip button and trigger seek or next episode.
     func testThePlayerOffersTimeWindowSkipAndRunsIt() throws {
         Speaking.digits = "latn"
@@ -851,6 +904,9 @@ private final class RecordingPlayerShell: Shell {
     private(set) var acted: [Action] = []
     private(set) var swapped: [String] = []
     private(set) var backs = 0
+    /// What a change is answered with, and what was sent.
+    var status = 0
+    private(set) var sent: [(path: String, body: Data)] = []
 
     var pictures: Pictures { shown }
     var player: Player { playing }
@@ -861,7 +917,10 @@ private final class RecordingPlayerShell: Shell {
     func back() { backs += 1 }
     func act(_ action: Action) { acted.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
-    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {
+        sent.append(("\(method) \(path)", body))
+        reply(status, Data())
+    }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}
     func speak(_ language: String?) {}

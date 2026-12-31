@@ -139,6 +139,28 @@ final class SavedPageTests: XCTestCase {
         }
     }
 
+    /// The episodes over the player say how long each runs and can keep one here, as the title page does.
+    func testTheEpisodesOverThePlayerSayTheirLengthAndCanBeKept() throws {
+        for offered in [true, false] {
+            let (shell, seen) = made([])
+            shell.answers["/v1/titles/tv/9/seasons/1"] = try Season.with {
+                $0.episodes = [Episode(name: "Part", number: 1), Episode(name: "Whole", number: 2)]
+                $0.episodes[0].runtimeMin = 43
+                $0.episodes[1].runtimeMin = 42
+            }.serializedData()
+            if offered { shell.answers["/v1/titles/tv/9/download"] = try DownloadOffer.with { $0.totalBytes = 9 }.serializedData() }
+            var data = TitleDetail(name: "Harbour", title: try TitleKey("tv:9"))
+            data.seasons = [SeasonSummary.with { $0.number = 1; $0.episodeCount = 2 }]
+            let panel = EpisodesPanel(shell: shell, seen: seen, detail: data, playing: EpisodeRef(episode: 1, season: 1)) { _ in }
+            let found = heard(panel.environment(Place()), size: CGSize(width: 852, height: 393), settle: 0.6)
+            let said = words(found).map(plain)
+            for length in ["43m", "42m"] {
+                XCTAssertTrue(said.contains { $0.contains(length) }, "\(said)")
+            }
+            XCTAssertEqual(said.contains { $0.contains("S1:E2") }, offered, "\(said)")
+        }
+    }
+
     func testOnlyTheServerSaysWhatMayBeKept() async throws {
         let (shell, seen) = made([])
         var may = await canSave(shell, seen, film)

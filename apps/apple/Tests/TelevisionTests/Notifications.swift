@@ -690,6 +690,29 @@ final class NoticesTests: XCTestCase {
         )
     }
 
+    /// A long history costs no more on each press than a short one: only the lines near the remote
+    /// are built, so no date is formatted for a line nobody can see.
+    func testOnlyTheLinesNearTheRemoteAreBuilt() throws {
+        let seen = Seen()
+        seen.words = try strings()
+        let many = try (1...40).map { try aNotice("\($0)", "Title \($0)", about: "movie:\($0)") }
+        let shell = TellingShell(seen: seen, answers: ["/v1/notifications": try asWire(aFeed(many))])
+        let screen = Notices(shell: shell, seen: seen)
+        let most = 4 * Spot.visible
+
+        let opened = try pressing(screen, [], settle: 0.6).filter(\.isButton)
+        XCTAssertLessThanOrEqual(opened.count, most, "\(opened.count) lines built for a screen of \(Spot.visible)")
+
+        let near = try pressing(screen, Array(repeating: Word.down, count: Spot.visible - 1), settle: 0.6)
+            .filter(\.isButton)
+        let far = try pressing(screen, Array(repeating: Word.down, count: 20), settle: 0.6).filter(\.isButton)
+        XCTAssertLessThanOrEqual(far.count, most, "\(far.count) lines built twenty lines down")
+        let onIt = try XCTUnwrap(far.first(where: \.isSelected), "the line under the remote is not built")
+        XCTAssertTrue(onIt.label.contains("Title 21"), onIt.label)
+        let bottom = try XCTUnwrap(near.first(where: \.isSelected))
+        XCTAssertEqual(onIt.frame.origin.y, bottom.frame.origin.y, accuracy: 0.5, "the list is not where it was")
+    }
+
     /// Ok on a notice that has not been read tells the server so, asks for the count to be read
     /// again, and opens the title - in that order, and all three.
     func testOkOnAnUnreadNoticeTellsTheServerAndOpensTheTitle() throws {

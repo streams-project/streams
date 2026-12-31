@@ -18,7 +18,7 @@ import { KEY, fill, number as formatNumber, say } from "./words";
 export type Part = "reactions" | "menu";
 
 /** The lines the menu can have, in the order they are drawn. (`TitlePage.kt:54`) */
-export type Line = "play" | "episodes" | "more" | "list" | "remind";
+export type Line = "play" | "episodes" | "more" | "list" | "remove" | "remind";
 
 /**
  * The three ways to rate a title, in the order the row draws them. The words are keys: three faces
@@ -39,6 +39,7 @@ export type Deed =
   | { kind: "episodes" }
   | { kind: "more" }
   | { kind: "list" }
+  | { kind: "remove" }
   | { kind: "remind" }
   | { kind: "rate"; rating: Rating | null }
   | { kind: "back" }
@@ -63,12 +64,14 @@ export function linesOf(
   data: TitleDetail,
   tier: Tier | null = null,
   blockedTitles?: readonly string[],
+  removed = false,
 ): Line[] {
   if (!eligible(tier, data, blockedTitles)) return [];
   const lines: Line[] = ["play"];
   if (data.seasons !== undefined && data.seasons.length > 0) lines.push("episodes");
   if (data.more_like_this !== undefined && data.more_like_this.length > 0) lines.push("more");
   lines.push("list");
+  if (data.resume !== undefined && !removed) lines.push("remove");
   // Only a title still to come has a day, and it is the last line so none of the others moves.
   if (coming(data)) lines.push("remind");
   return lines;
@@ -107,6 +110,8 @@ export function lineWord(
       return say(words, KEY.titleMoreLike);
     case "list":
       return say(words, saved ? KEY.listAdded : KEY.listAdd);
+    case "remove":
+      return say(words, KEY.rowContinueRemove);
     case "remind":
       return say(words, reminded ? KEY.remindSet : KEY.remindMe);
     default:
@@ -130,7 +135,10 @@ export class TitleFocus {
   /** True when the title's certificate and name are allowed under the active tier. */
   readonly allowed: boolean;
 
-  private readonly lines: Line[];
+  /** Taken out of Continue Watching here, before the server's next answer says so. */
+  removed = false;
+
+  private lines: Line[];
 
   constructor(
     data: TitleDetail,
@@ -184,6 +192,12 @@ export class TitleFocus {
         if (this.here === "list") {
           this.saved = !this.saved;
           return { kind: "list" };
+        }
+        if (this.here === "remove") {
+          this.removed = true;
+          this.lines = this.lines.filter((line) => line !== "remove");
+          this.line = Math.min(this.line, this.lines.length - 1);
+          return { kind: "remove" };
         }
         return { kind: "more" };
       // From the ratings Back returns to the menu first, then leaves the title. (`TitlePage.kt:167-168`)
@@ -293,9 +307,10 @@ export class EpisodesFocus {
   private readonly resumeSeason: number | null;
   private readonly resumeEpisode: number | null;
 
-  constructor(data: TitleDetail) {
+  /** `playing` is the episode on screen when the page lies over the player: it opens there. */
+  constructor(data: TitleDetail, playing?: { season: number; episode: number }) {
     this.seasons = data.seasons ?? [];
-    const on = data.resume?.episode;
+    const on = playing ?? data.resume?.episode;
     this.resumeSeason = on?.season ?? null;
     this.resumeEpisode = on?.episode ?? null;
     const found =
