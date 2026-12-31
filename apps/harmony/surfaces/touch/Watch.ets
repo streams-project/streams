@@ -333,6 +333,13 @@ export struct Watch {
   private hideTimer: number = 0;
 
   aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      if (!this.showEpisodes) {
+        return false;
+      }
+      this.closeEpisodes(true);
+      return true;
+    });
     this.wasPlaying = this.seen.play?.state === 'playing';
     try {
       this.exploring = accessibility.isOpenTouchGuideSync();
@@ -346,6 +353,7 @@ export struct Watch {
   }
 
   aboutToDisappear(): void {
+    this.shell.holdBack?.(null);
     try {
       accessibility.off('touchGuideStateChange', this.touchGuideChanged);
     } catch {

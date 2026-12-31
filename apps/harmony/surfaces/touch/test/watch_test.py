@@ -50,6 +50,16 @@ def suite_wiring() -> None:
         "Root.ets routes target === 'watch' to Watch",
         "this.target() === 'watch'" in root_text and "Watch({" in root_text,
     )
+    appear = watch_text.split("  aboutToAppear(): void {", 1)[1].split("  aboutToDisappear(): void {", 1)
+    handler = re.search(r"this\.shell\.holdBack\?\.\(\(\) => \{(.*?)\}\);", appear[0], re.S)
+    ok(
+        "system Back closes Episodes and resumes before the host stops playback",
+        handler is not None
+        and re.search(r"if\s*\(!this\.showEpisodes\)\s*\{\s*return false;\s*\}", handler[1]) is not None
+        and "this.closeEpisodes(true);" in handler[1]
+        and handler[1].strip().endswith("return true;")
+        and "this.shell.holdBack?.(null);" in appear[1].split("@Monitor", 1)[0],
+    )
     ok(
         "Watch.ets hands the XComponent surface id to shell.player.picture",
         "XComponentType.SURFACE" in watch_text and "this.shell.player.picture(surfaceId)" in watch_text,
