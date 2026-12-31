@@ -199,12 +199,13 @@ struct EditIcon: View {
     }
 }
 
-/// Every language this server has words for.
+/// Every language this server has words for. `heading` is the key of the line that opened the page.
 struct EditLanguage: View {
     let seen: Seen
     let list: [Language]
     let current: String?
     var refused: String?
+    var heading = "profile.language"
     let finish: (String?) -> Void
     @State private var at: Int?
 
@@ -213,7 +214,7 @@ struct EditLanguage: View {
         let at = self.at ?? ticked
         let cancelAt = list.count
         ZStack(alignment: .topLeading) {
-            PageHead(title: seen.say("profile.edit"), help: refused ?? seen.say("profile.language.help"))
+            PageHead(title: seen.say(heading), help: refused ?? seen.say("profile.language.help"))
             TickGrid(words: list.map(\.name), ticked: ticked, focus: at, chosenWord: seen.say("say.chosen"))
             LowPill(word: seen.say("common.cancel"), on: at == cancelAt, top: 900)
         }

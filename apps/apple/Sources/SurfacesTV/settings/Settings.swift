@@ -227,7 +227,10 @@ public struct Settings: View {
                 ? (subtitleLanguage ?? "")
                 : ((audioLanguage?.isEmpty == false ? audioLanguage : nil) ?? seen.language)
 
-            EditLanguage(seen: seen, list: list, current: current) { chosen in
+            EditLanguage(
+                seen: seen, list: list, current: current,
+                heading: target == .audio ? "settings.audio_language" : "settings.subtitle_language"
+            ) { chosen in
                 langPicker = nil
                 guard let chosen else { return }
                 if target == .audio {
