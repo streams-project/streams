@@ -40,6 +40,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -227,7 +230,7 @@ class Media3PlayerTest {
         }
     }
 
-    private class TinyHlsServer : AutoCloseable {
+    private class TinyHlsServer(private val cdnPort: Int? = null) : AutoCloseable {
         data class Req(val connId: Int, val path: String, val headers: Map<String, String>)
 
         private val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
@@ -244,7 +247,7 @@ class Media3PlayerTest {
             media.m3u8
         """.trimIndent().toByteArray(StandardCharsets.UTF_8)
 
-        private val media = """
+        private val media = if (cdnPort == null) """
             #EXTM3U
             #EXT-X-VERSION:3
             #EXT-X-TARGETDURATION:1
@@ -253,6 +256,18 @@ class Media3PlayerTest {
             seg0.ts
             #EXTINF:1.0,
             seg1.ts
+            #EXT-X-ENDLIST
+        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
+        else """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:1
+            #EXT-X-MEDIA-SEQUENCE:0
+            #EXTINF:1.0,
+            http://127.0.0.1:$cdnPort/seg0.ts
+            #EXT-X-KEY:METHOD=AES-128,URI="http://127.0.0.1:$cdnPort/key.bin",IV=0x00000000000000000000000000000000
+            #EXTINF:1.0,
+            redirect.ts
             #EXT-X-ENDLIST
         """.trimIndent().toByteArray(StandardCharsets.UTF_8)
 
@@ -296,17 +311,27 @@ class Media3PlayerTest {
                     val (contentType, body) = when {
                         path.endsWith("/master.m3u8") -> "application/vnd.apple.mpegurl" to master
                         path.endsWith("/media.m3u8") -> "application/vnd.apple.mpegurl" to media
+                        path == "/key.bin" -> "application/octet-stream" to testKey
+                        path == "/encrypted.ts" -> "video/mp2t" to encryptedTs
                         path.endsWith(".ts") -> "video/mp2t" to tinyTs
                         else -> "text/plain" to ByteArray(0)
                     }
+                    val location = cdnPort?.takeIf { path.endsWith("/redirect.ts") }
+                        ?.let { "http://127.0.0.1:$it/encrypted.ts" }
                     val close = headers["connection"]?.equals("close", ignoreCase = true) == true
-                    val status = if (body.isEmpty()) "404 Not Found" else "200 OK"
+                    val status = when {
+                        location != null -> "302 Found"
+                        body.isEmpty() -> "404 Not Found"
+                        else -> "200 OK"
+                    }
+                    val payload = if (location == null) body else ByteArray(0)
                     val head = "HTTP/1.1 $status\r\n" +
                         "Content-Type: $contentType\r\n" +
-                        "Content-Length: ${body.size}\r\n" +
+                        "Content-Length: ${payload.size}\r\n" +
+                        (location?.let { "Location: $it\r\n" } ?: "") +
                         "Connection: ${if (close) "close" else "keep-alive"}\r\n\r\n"
                     output.write(head.toByteArray(StandardCharsets.US_ASCII))
-                    if (body.isNotEmpty()) output.write(body)
+                    if (payload.isNotEmpty()) output.write(payload)
                     output.flush()
                     if (close) break
                 }
@@ -375,7 +400,7 @@ class Media3PlayerTest {
                         "http://127.0.0.1:${server.port}/film1/master.m3u8",
                         generation = 1,
                         startAtMs = 500L,
-                        headers = mapOf("X-Source-Token" to "film-one-secret"),
+                        headers = mapOf("Referer" to "https://player.example/film-one"),
                     ),
                 )
                 drainMain(player)
@@ -390,7 +415,9 @@ class Media3PlayerTest {
                 }
                 assertTrue(
                     "film1 header must reach its request",
-                    server.requests.any { it.path == "/film1/master.m3u8" && it.headers["x-source-token"] == "film-one-secret" },
+                    server.requests.any {
+                        it.path == "/film1/master.m3u8" && it.headers["referer"] == "https://player.example/film-one"
+                    },
                 )
 
                 player.command(rateCmd(175))
@@ -465,7 +492,7 @@ class Media3PlayerTest {
                 }
                 assertTrue(
                     "film1 headers must never leak into film2",
-                    server.requests.none { it.headers.containsKey("x-source-token") },
+                    server.requests.none { it.path.startsWith("/film2/") && it.headers.containsKey("referer") },
                 )
 
                 // Film 2 accepts its own rate and volume as requested by the core.
@@ -621,7 +648,52 @@ class Media3PlayerTest {
         }
     }
 
+    @Test
+    fun sourceHeadersFollowTheFilmAcrossOriginsAndRedirects() {
+        val factory = RenderersFactory { _, _, _, _, _ ->
+            arrayOf(CountingSampleRenderer(C.TRACK_TYPE_VIDEO), CountingSampleRenderer(C.TRACK_TYPE_AUDIO))
+        }
+        TinyHlsServer().use { cdn ->
+            TinyHlsServer(cdn.port).use { playlist ->
+                val player = Media3Player(RuntimeEnvironment.getApplication(), factory)
+                val referer = "https://player.example/film"
+                val userAgent = "Playback test"
+                val playlistPaths = listOf("/master.m3u8", "/media.m3u8", "/redirect.ts")
+                val cdnPaths = listOf("/seg0.ts", "/key.bin", "/encrypted.ts")
+                try {
+                    player.command(
+                        openCmd(
+                            "http://127.0.0.1:${playlist.port}/master.m3u8",
+                            generation = 1,
+                            headers = mapOf("rEfErEr" to referer, "User-Agent" to userAgent, "X-Source-Token" to "test"),
+                        ),
+                    )
+                    waitFor("playlists, segments, key and redirected segment", player) {
+                        playlistPaths.all { path -> playlist.requests.any { it.path == path } } &&
+                            cdnPaths.all { path -> cdn.requests.any { it.path == path } }
+                    }
+                    for (req in playlist.requests + cdn.requests) {
+                        assertEquals(req.path, referer, req.headers["referer"])
+                        assertEquals(req.path, userAgent, req.headers["user-agent"])
+                        assertFalse(req.path, req.headers.containsKey("x-source-token"))
+                    }
+                } finally {
+                    player.release()
+                    drainMain()
+                }
+            }
+        }
+    }
+
     companion object {
+        private val testKey = ByteArray(16) { it.toByte() }
+        private val encryptedTs: ByteArray by lazy {
+            Cipher.getInstance("AES/CBC/PKCS5Padding").run {
+                init(Cipher.ENCRYPT_MODE, SecretKeySpec(testKey, "AES"), IvParameterSpec(ByteArray(16)))
+                doFinal(tinyTs)
+            }
+        }
+
         // 1 s 64x64 black H.264 + silent 48 kHz mono AAC MPEG-TS segment, gzipped and base64-encoded.
         private const val TINY_TS_GZIP_B64 =
             "H4sIAAAAAAAC/9WX32scRRzAZxPbEEtN7po2CSqMiiLS7O3u/TA9Xbhr2lweqkQKvslmbnfubs3+yuwmlysl3oMPfVDQBwXNSyv+" +
