@@ -94,6 +94,10 @@ pub struct SafeTile(Arc<HeldTile>);
 struct HeldTile {
     tile: Tile,
     written: OnceLock<Box<[u8]>>,
+    /// The same tile as an app that knows no wide cards gets it, and as one that does. Both are
+    /// made once for everybody, and hold what was written of them.
+    bare: OnceLock<SafeTile>,
+    compact: OnceLock<SafeTile>,
 }
 
 impl From<Tile> for HeldTile {
@@ -101,6 +105,8 @@ impl From<Tile> for HeldTile {
         Self {
             tile,
             written: OnceLock::new(),
+            bare: OnceLock::new(),
+            compact: OnceLock::new(),
         }
     }
 }
@@ -139,16 +145,29 @@ impl SafeTile {
         if self.wire().card.is_none() {
             return self;
         }
-        let mut tile = self.into_inner();
-        tile.card = None;
-        Self::of(tile)
+        let bare = |tile| Self::of(Tile { card: None, ..tile });
+        match Arc::try_unwrap(self.0) {
+            Ok(held) => bare(held.tile),
+            Err(shared) => shared
+                .bare
+                .get_or_init(|| bare(shared.tile.clone()))
+                .clone(),
+        }
     }
 
     fn for_cards(self, hero: bool) -> Self {
-        if self.wire().card.is_none() {
-            return self;
+        // A Hero draws no wide card.
+        if hero || self.wire().card.is_none() {
+            return self.without_card();
         }
-        Self::of(compact_tile(self.into_inner(), hero))
+        let compact = |tile| Self::of(compact_tile(tile));
+        match Arc::try_unwrap(self.0) {
+            Ok(held) => compact(held.tile),
+            Err(shared) => shared
+                .compact
+                .get_or_init(|| compact(shared.tile.clone()))
+                .clone(),
+        }
     }
 
     /// What `write` makes of the tile, kept for whoever sends it next. One server writes tiles in
@@ -165,13 +184,9 @@ impl SafeTile {
     }
 }
 
-/// Compact one tile's chosen wide-card artwork into width templates, dropping Hero choices and
-/// duplicate backdrop/logo entries when a poster remains for ranked and narrow fallbacks.
-fn compact_tile(mut tile: Tile, hero: bool) -> Tile {
-    if hero {
-        tile.card = None;
-        return tile;
-    }
+/// Compact one tile's chosen wide-card artwork into width templates, dropping duplicate
+/// backdrop/logo entries when a poster remains for ranked and narrow fallbacks.
+fn compact_tile(mut tile: Tile) -> Tile {
     let Some(card) = tile.card.as_deref() else {
         return tile;
     };
@@ -916,7 +931,7 @@ impl SafeTitleDetail {
             .0
             .more_like_this
             .into_iter()
-            .map(|tile| compact_tile(tile, false))
+            .map(compact_tile)
             .collect();
         self
     }
@@ -1132,8 +1147,7 @@ mod tests {
         assert_eq!(art.url, "https://images.example/t/p/w1280/art.jpg");
     }
 
-    #[test]
-    fn compact_cards_template_urls_drop_hero_choices_and_without_cards_strips_all() {
+    fn tile_with_a_card() -> SafeTile {
         use server_domain::catalog::CardChoice;
         let images = Images::new(Some("https://images.example/t/p"));
         let item = CatalogItem {
@@ -1148,7 +1162,7 @@ mod tests {
             })),
             ..crate::eligibility::tests::item(&[], &[], false, 0)
         };
-        let tile = SafeTile::of(Tile {
+        SafeTile::of(Tile {
             title: TitleKey::new(TitleKind::Movie, 42).unwrap(),
             name: String::from("Pilot"),
             images: images.of_tile(&item),
@@ -1157,7 +1171,36 @@ mod tests {
             episode: None,
             percent: None,
             card: images.card(&item),
-        });
+        })
+    }
+
+    /// Everybody's pages hold the same tile, so what is made of it for one app is there for the
+    /// next page that needs it.
+    #[test]
+    fn each_form_of_a_shared_tile_is_made_and_written_once() {
+        let held = tile_with_a_card();
+        let mut written = 0;
+        for _ in 0..3 {
+            let tile = || held.clone();
+            for form in [
+                tile().without_card(),
+                tile().for_cards(false),
+                tile().for_cards(true),
+            ] {
+                form.written(|_| {
+                    written += 1;
+                    Ok::<_, ()>(vec![1])
+                })
+                .unwrap();
+            }
+        }
+        assert_eq!(written, 2, "bare, which a Hero is too, and compact");
+        assert!(held.wire().card.is_some(), "the shared one is as it was");
+    }
+
+    #[test]
+    fn compact_cards_template_urls_drop_hero_choices_and_without_cards_strips_all() {
+        let tile = tile_with_a_card();
         let page = SafeScreen::new(
             ScreenName::Home,
             vec![
