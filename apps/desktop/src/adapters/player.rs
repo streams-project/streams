@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -64,6 +64,9 @@ struct ActiveSource {
     started_at: Option<Instant>,
 }
 
+/// Sentinel meaning the current `ffplay` process has not reported a media clock yet.
+const NO_REPORTED_POSITION: u64 = u64::MAX;
+
 /// Subprocess-backed desktop [`Player`] supporting `mpv`, `ffplay`, and `STREAMS_DESKTOP_PLAYER_BIN`.
 ///
 /// Falls back cleanly with a user-facing diagnostic message when neither binary is present.
@@ -80,6 +83,8 @@ pub struct SubprocessPlayer {
     ipc_stop: Option<Arc<AtomicBool>>,
     first_frame_seen: Arc<AtomicBool>,
     pause_on_first_frame: Arc<AtomicBool>,
+    /// Last live media clock reported by the current `ffplay` child (`NO_REPORTED_POSITION` until one arrives).
+    reported_position_ms: Arc<AtomicU64>,
     runtime: Option<Handle>,
     report: Option<Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>>,
     last_launch_args: Option<Vec<String>>,
@@ -131,6 +136,7 @@ impl SubprocessPlayer {
             ipc_stop: None,
             first_frame_seen: Arc::new(AtomicBool::new(false)),
             pause_on_first_frame: Arc::new(AtomicBool::new(false)),
+            reported_position_ms: Arc::new(AtomicU64::new(NO_REPORTED_POSITION)),
             runtime: None,
             report: None,
             last_launch_args: None,
@@ -179,6 +185,7 @@ impl SubprocessPlayer {
             ipc_stop: None,
             first_frame_seen: Arc::new(AtomicBool::new(false)),
             pause_on_first_frame: Arc::new(AtomicBool::new(false)),
+            reported_position_ms: Arc::new(AtomicU64::new(NO_REPORTED_POSITION)),
             runtime: None,
             report: None,
             last_launch_args: None,
@@ -303,6 +310,7 @@ impl SubprocessPlayer {
     fn stop_child(&mut self) {
         self.pause_on_first_frame.store(false, Ordering::Relaxed);
         self.first_frame_seen.store(false, Ordering::Relaxed);
+        self.reported_position_ms = Arc::new(AtomicU64::new(NO_REPORTED_POSITION));
         if let Some(stop) = self.ipc_stop.take() {
             stop.store(true, Ordering::Relaxed);
         }
@@ -405,8 +413,10 @@ impl SubprocessPlayer {
                 self.child = Some(Arc::clone(&child_slot));
                 let first_frame_seen = Arc::new(AtomicBool::new(false));
                 let pause_on_first_frame = Arc::new(AtomicBool::new(false));
+                let reported_position_ms = Arc::new(AtomicU64::new(NO_REPORTED_POSITION));
                 self.first_frame_seen = Arc::clone(&first_frame_seen);
                 self.pause_on_first_frame = Arc::clone(&pause_on_first_frame);
+                self.reported_position_ms = Arc::clone(&reported_position_ms);
                 if let Some(active) = self.active.as_mut() {
                     active.started_at = Some(Instant::now());
                     active.paused = false;
@@ -428,6 +438,7 @@ impl SubprocessPlayer {
                         Arc::clone(&stop),
                         first_frame_seen,
                         pause_on_first_frame,
+                        reported_position_ms,
                         child_slot,
                     );
                     self.ipc_stop = Some(stop);
@@ -472,11 +483,13 @@ impl SubprocessPlayer {
         self.choosing = Arc::new(AtomicBool::new(true));
         self.first_frame_seen = Arc::new(AtomicBool::new(false));
         self.pause_on_first_frame = Arc::new(AtomicBool::new(false));
+        self.reported_position_ms = Arc::new(AtomicU64::new(NO_REPORTED_POSITION));
         self.last_error = None;
         let choosing = Arc::clone(&self.choosing);
         let chosen = Arc::clone(&self.chosen);
         let first_frame_seen = Arc::clone(&self.first_frame_seen);
         let pause_on_first_frame = Arc::clone(&self.pause_on_first_frame);
+        let reported_position_ms = Arc::clone(&self.reported_position_ms);
 
         std::thread::spawn(move || {
             let known = chosen
@@ -535,6 +548,7 @@ impl SubprocessPlayer {
                             stop,
                             first_frame_seen,
                             pause_on_first_frame,
+                            reported_position_ms,
                             slot,
                         );
                     }
@@ -556,7 +570,38 @@ impl SubprocessPlayer {
         });
     }
 
+    fn is_ffplay(&self) -> bool {
+        self.backend
+            .as_ref()
+            .is_some_and(|(kind, _)| *kind == PlayerBackend::Ffplay)
+    }
+
+    fn sync_reported_position(&mut self) -> bool {
+        let reported = self.reported_position_ms.load(Ordering::Acquire);
+        if reported == NO_REPORTED_POSITION {
+            return false;
+        }
+        if let Some(active) = self.active.as_mut() {
+            active.position_ms = reported;
+        }
+        true
+    }
+
     fn snapshot_elapsed_ms(&mut self) {
+        if self.sync_reported_position() {
+            if let Some(active) = self.active.as_mut() {
+                active.started_at = None;
+            }
+            return;
+        }
+        // Before ffplay emits a media clock, keep the requested start so playlist lookup,
+        // probing or buffering never advances the resume offset.
+        if self.is_ffplay() {
+            if let Some(active) = self.active.as_mut() {
+                active.started_at = None;
+            }
+            return;
+        }
         if let Some(active) = self.active.as_mut()
             && !active.paused
             && let Some(started) = active.started_at.take()
@@ -651,10 +696,11 @@ impl Player for SubprocessPlayer {
                     }
                     return;
                 }
-                if let Some(active) = self.active.as_mut()
-                    && (is_paused || !running)
-                {
-                    active.paused = false;
+                if self.active.is_some() && (is_paused || !running) {
+                    self.sync_reported_position();
+                    if let Some(active) = self.active.as_mut() {
+                        active.paused = false;
+                    }
                     self.spawn_active();
                 }
             }
@@ -698,6 +744,7 @@ impl Player for SubprocessPlayer {
             }
             DriverCommand::Seek { to_ms } => {
                 let running = self.is_running();
+                self.reported_position_ms = Arc::new(AtomicU64::new(NO_REPORTED_POSITION));
                 let ipc_sock = self.ipc_socket.as_deref();
                 if let Some(active) = self.active.as_mut() {
                     active.position_ms = to_ms;
@@ -1304,6 +1351,7 @@ fn spawn_ffplay_stderr_listener(
     stop: Arc<AtomicBool>,
     first_frame_seen: Arc<AtomicBool>,
     pause_on_first_frame: Arc<AtomicBool>,
+    reported_position_ms: Arc<AtomicU64>,
     child_slot: Arc<Mutex<Option<Child>>>,
 ) {
     use std::io::Read as _;
@@ -1335,6 +1383,8 @@ fn spawn_ffplay_stderr_listener(
             }
             if let Some(raw_time_ms) = parse_ffplay_time_ms(raw) {
                 let time_ms = raw_time_ms.saturating_sub(start_offset_ms);
+                reported_position_ms
+                    .store(time_ms.min(NO_REPORTED_POSITION - 1), Ordering::Release);
                 if !first_frame_sent {
                     first_frame_sent = true;
                     first_frame_seen.store(true, Ordering::Relaxed);

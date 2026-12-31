@@ -604,6 +604,138 @@ fn ffplay_retries_http_hls_and_delivers_first_frame_when_paused_while_starting()
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn ffplay_resumes_at_the_media_clock_after_a_slow_start() {
+    use contract::driver::DriverEvent;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let binary = folder("ffplay-slow-resume").join("ffplay");
+    std::fs::write(
+        &binary,
+        "#!/bin/sh\nsleep 0.6\necho '  12.25 A-V: 0.000' >&2\nexec sleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut player = SubprocessPlayer::with_binary(PlayerBackend::Ffplay, binary);
+    let (sent, heard) = channel();
+    player.listen(Box::new(move |_, event| {
+        if let DriverEvent::Position { time_ms, .. } = event {
+            let _ = sent.send(time_ms);
+        }
+    }));
+    player.command(DriverCommand::Open {
+        generation: 1,
+        url: "https://cdn.example/film.mp4".into(),
+        headers: BTreeMap::new(),
+        start_at_ms: 12_000,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    // Restarting before any clock line arrives keeps the requested start instead of wall time.
+    std::thread::sleep(Duration::from_millis(200));
+    player.command(DriverCommand::Volume { percent: 0 });
+    let before_clock = player.last_launch_args().unwrap();
+    assert!(
+        before_clock.windows(2).any(|pair| pair == ["-ss", "12"]),
+        "restart before first clock should keep requested start, got {before_clock:?}"
+    );
+    assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), 12_250);
+    player.command(DriverCommand::Pause);
+    assert!(!player.is_running());
+    player.command(DriverCommand::Play);
+    let args = player.last_launch_args().unwrap();
+    assert!(
+        args.windows(2).any(|pair| pair == ["-ss", "12.250"]),
+        "restart should seek to the media clock, got {args:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn ffplay_hls_resume_uses_media_clock_after_playlist_wait() {
+    use contract::driver::DriverEvent;
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = folder("ffplay-hls-slow-resume");
+    let (bin, log) = (dir.join("ffplay"), dir.join("log"));
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\necho '  12.25 A-V: 0.000' >&2\nexec sleep 30\n",
+        log.display()
+    );
+    std::fs::write(&bin, script).expect("write mock ffplay");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let at = server.local_addr().expect("address");
+    std::thread::spawn(move || {
+        if let Some(mut req) = server.incoming().flatten().next() {
+            let _ = req.read(&mut [0_u8; 2048]);
+            std::thread::sleep(Duration::from_millis(400));
+            let body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nhd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=320x180\nld.m3u8\n";
+            let _ = write!(
+                req,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let mut player = SubprocessPlayer::detect_with(bin.to_str(), None).on(runtime.handle().clone());
+    let (sent, heard) = channel();
+    player.listen(Box::new(move |_, event| {
+        if let DriverEvent::Position { time_ms, .. } = event {
+            let _ = sent.send(time_ms);
+        }
+    }));
+
+    player.command(DriverCommand::Open {
+        generation: 1,
+        url: format!("http://{at}/master.m3u8"),
+        headers: BTreeMap::new(),
+        start_at_ms: 12_000,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    // Pause while the playlist is still being fetched; resume must use the first reported clock.
+    player.command(DriverCommand::Pause);
+    assert_eq!(heard.recv_timeout(Duration::from_secs(5)).unwrap(), 12_250);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while player.is_running() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!player.is_running());
+
+    player.command(DriverCommand::Play);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let lines = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    while lines().len() < 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let launches = lines();
+    assert_eq!(launches.len(), 2, "expected two launches, got {launches:?}");
+    assert!(
+        launches[0].contains("-ss 12 "),
+        "initial launch should keep requested start, got {:?}",
+        launches[0]
+    );
+    assert!(
+        launches[1].contains("-ss 12.250 "),
+        "HLS restart should seek to reported media clock, got {:?}",
+        launches[1]
+    );
+    player.command(DriverCommand::Close);
+}
+
 /// A server slow to give its playlist must not hold the window: the command comes back at once, and
 /// the player starts on one stream when the playlist is here, or never if it was closed meanwhile.
 #[cfg(unix)]
