@@ -96,6 +96,13 @@ public:
                        std::int64_t mono_ms);
     void onNetwork(bool online, std::int64_t now_ms, std::int64_t mono_ms);
     void onVisibility(bool visible, std::int64_t now_ms, std::int64_t mono_ms);
+    // Console lifecycle (Xbox Home / Quick Resume):
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-suspend
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/resume-an-app
+    void onSuspend(std::int64_t now_ms, std::int64_t mono_ms);
+    void onResume(std::int64_t now_ms, std::int64_t mono_ms);
+
+    static constexpr std::int64_t kResumeStaleMs = 5 * 60 * 1000; // 5 minutes fallback TTL
 
     // Builds and returns the current frame into the single reusable `scene::Frame` buffer.
     // Focus movement on Browse performs zero heap allocations.
@@ -261,6 +268,9 @@ private:
     AppConfig config_;
     bool started_ = false;
     bool core_open_ = false;
+    bool suspended_ = false;
+    std::int64_t suspended_at_wall_ms_ = 0;
+    std::int64_t last_screen_loaded_wall_ms_ = 0;
 
     // Core session & view state (`Seen`).
     std::string server_;

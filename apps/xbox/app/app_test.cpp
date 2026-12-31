@@ -64,8 +64,10 @@ public:
     int open_count = 0;
     bool closed = false;
     std::vector<CoreActionMsg> actions;
+    std::vector<PlayerEvent> driver_events;
     std::vector<std::string> addresses;
     std::map<std::string, std::string> http_replies;
+    bool signed_out_on_activity = false;
 
     bool open(const CoreConfigMsg &cfg) override {
         open_called = !cfg.contract_date.empty() && !cfg.seed.empty();
@@ -87,6 +89,14 @@ public:
                 handleAction(ev.id, ev.action, out);
             } else if (ev.kind == CoreEventMsg::Kind::HttpDone) {
                 handleHttpDone(ev, out);
+            } else if (ev.kind == CoreEventMsg::Kind::Driver) {
+                driver_events.push_back(ev.driver_event);
+            } else if (ev.kind == CoreEventMsg::Kind::Activity && signed_out_on_activity) {
+                signed_out_on_activity = false;
+                if (!out.view.has_value()) out.view.emplace();
+                CoreRoute r;
+                r.target = "sign_in";
+                out.view->route = r;
             }
         }
         return out;
@@ -816,6 +826,97 @@ int main() {
         door_app.press(Word::Back, 1700000000000LL + dt, dt);
         ok(door_app.outbox().back_unhandled,
            "B on DoorLanding page 0 leaves back_unhandled=true for the system");
+    }
+
+    // -------------------------------------------------------- Console lifecycle (Point 3)
+    // Leaving to Xbox Home, coming back, and Quick Resume:
+    //  * Watch flushes position + pauses on suspend;
+    //  * Short resume keeps page & focus with no redundant fetch;
+    //  * Long Quick Resume refreshes stale rows while keeping exact page & tile focus;
+    //  * Signed-out session on resume goes cleanly to SignIn / DoorLanding.
+    {
+        // 3a. Move to row 1 col 0 (`tv:20`), open Title -> Play -> report position -> suspend.
+        while (app.currentBrowsePlace() &&
+               (app.currentBrowsePlace()->where() != streams::place::Place::Where::Row ||
+                app.currentBrowsePlace()->row() < 1)) {
+            app.press(Word::Down, 1700000000000LL + t, t);
+        }
+        app.press(Word::Ok, 1700000000000LL + t, t); // Title (already focused on Play)
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Watch
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "lifecycle test enters Watch");
+        PlayerEvent pe;
+        pe.kind = PlayerEvent::Kind::Position;
+        pe.time_ms = 95000;
+        pe.has_duration = true;
+        pe.duration_ms = 600000;
+        app.onPlayerEvent(1, pe, 1700000000000LL + t, t);
+
+        const std::size_t actions_before_susp = fb->actions.size();
+        const std::size_t drivers_before_susp = fb->driver_events.size();
+        app.clearOutbox();
+        app.onSuspend(1700000000000LL + t, t);
+        bool saw_pause_action = false;
+        for (std::size_t i = actions_before_susp; i < fb->actions.size(); ++i) {
+            if (fb->actions[i].kind == CoreActionMsg::Kind::Pause) saw_pause_action = true;
+        }
+        bool saw_pos_flush = false;
+        for (std::size_t i = drivers_before_susp; i < fb->driver_events.size(); ++i) {
+            if (fb->driver_events[i].kind == PlayerEvent::Kind::Position &&
+                fb->driver_events[i].time_ms == 95000) {
+                saw_pos_flush = true;
+            }
+        }
+        bool saw_player_pause = false;
+        for (const auto &pop : app.outbox().player) {
+            if (pop.kind == PlayerOp::Kind::Pause) saw_player_pause = true;
+        }
+        ok(saw_pos_flush && saw_pause_action && saw_player_pause,
+           "onSuspend in Watch flushes position (95000 ms) and pauses both core and video player");
+
+        // Resume Watch after 20 s -> stays in Watch.
+        t += 20000;
+        app.onResume(1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "short resume stays on Watch");
+
+        // Return to Browse row 1 col 0 (`tv:20`).
+        app.press(Word::Back, 1700000000000LL + t, t); // Watch -> Title
+        pumpHttp(app, routes, t);
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Browse &&
+               app.currentBrowsePlace()->row() == 1 && app.currentBrowsePlace()->column() == 0,
+           "back on Browse row 1 col 0 before Quick Resume check");
+
+        // 3b. Short suspend (10 s < TTL) on Browse -> resumes on same row/col with no refetch.
+        app.onSuspend(1700000000000LL + t, t);
+        app.clearOutbox();
+        t += 10000;
+        app.onResume(1700000000000LL + t, t);
+        ok(app.outbox().http.empty() && app.currentBrowsePlace()->row() == 1 &&
+               app.currentBrowsePlace()->column() == 0,
+           "short resume keeps same Browse focus with no redundant HTTP refresh");
+
+        // 3c. Long Quick Resume (10 min > TTL) -> refreshes rows while preserving exact row & col!
+        app.onSuspend(1700000000000LL + t, t);
+        app.clearOutbox();
+        t += 10 * 60 * 1000;
+        app.onResume(1700000000000LL + t, t);
+        bool asked_refresh = !app.outbox().http.empty();
+        pumpHttp(app, routes, t);
+        ok(asked_refresh && app.activeScreen() == ActiveScreen::Browse &&
+               app.currentBrowsePlace()->row() == 1 && app.currentBrowsePlace()->column() == 0,
+           "Quick Resume after stale interval refreshes rows and keeps exact focus");
+
+        // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
+        app.onSuspend(1700000000000LL + t, t);
+        app.clearOutbox();
+        t += 15 * 60 * 1000;
+        fb->signed_out_on_activity = true;
+        app.onResume(1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::DoorSignIn,
+           "Quick Resume with signed-out session routes cleanly to Sign In");
     }
 
     if (g_failures > 0) {

@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Globalization.h>
@@ -38,6 +39,7 @@
 
 namespace streams::xbox {
 
+using winrt::Windows::ApplicationModel::SuspendingEventArgs;
 using winrt::Windows::ApplicationModel::Core::CoreApplication;
 using winrt::Windows::ApplicationModel::Core::CoreApplicationView;
 using winrt::Windows::ApplicationModel::Core::IFrameworkView;
@@ -52,6 +54,19 @@ using winrt::Windows::UI::ViewManagement::ApplicationViewBoundsMode;
 struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
     void Initialize(const CoreApplicationView &) {
         app_ = std::make_unique<streams::app::App>(std::make_unique<streams::app::CoreWireBridge>());
+
+        // Xbox Home / Quick Resume lifecycle:
+        // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-suspend
+        // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/resume-an-app
+        suspending_token_ = CoreApplication::Suspending(
+            [this](const winrt::Windows::Foundation::IInspectable &,
+                   const SuspendingEventArgs &args) { onSuspendingAsync(args); });
+        resuming_token_ = CoreApplication::Resuming(
+            [this](const winrt::Windows::Foundation::IInspectable &,
+                   const winrt::Windows::Foundation::IInspectable &) {
+                std::lock_guard<std::mutex> lock(mu_);
+                pending_resume_ = true;
+            });
     }
 
     void SetWindow(const CoreWindow &window) {
@@ -154,11 +169,43 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
     }
 
     void Uninitialize() {
+        CoreApplication::Suspending(suspending_token_);
+        CoreApplication::Resuming(resuming_token_);
         video_.stop();
         if (app_) app_->stop();
     }
 
 private:
+    winrt::fire_and_forget onSuspendingAsync(SuspendingEventArgs args) {
+        auto deferral = args.SuspendingOperation().GetDeferral();
+        try {
+            if (app_) {
+                app_->onSuspend(TimerPort::wallMs(), TimerPort::nowMs());
+                video_.pause();
+                auto &out = app_->outbox();
+                auto http_ops = out.http;
+                auto store_ops = out.store;
+                out.clear();
+                for (const auto &st : store_ops) {
+                    if (st.kind == streams::app::StoreOp::Kind::Put) {
+                        co_await store_.writeAsync(st.key, st.value);
+                    } else if (st.kind == streams::app::StoreOp::Kind::Delete) {
+                        co_await store_.removeAsync(st.key);
+                    }
+                }
+                for (const auto &req : http_ops) {
+                    const std::string url = (req.path.rfind("http://", 0) == 0 ||
+                                             req.path.rfind("https://", 0) == 0)
+                                                ? req.path
+                                                : (app_->server() + req.path);
+                    (void)co_await http_.requestAsync(req.method, url, req.headers, req.body,
+                                                      kMaxApiDecodedBytes);
+                }
+            }
+        } catch (...) {
+        }
+        deferral.Complete();
+    }
     struct DoneHttp {
         std::string id;
         HttpResponse resp;
@@ -265,12 +312,17 @@ private:
 
     void drainCompletedAsync(std::int64_t now_ms, std::int64_t mono_ms) {
         std::optional<streams::app::AppConfig> start_cfg;
+        bool do_resume = false;
         std::deque<DoneHttp> http_batch;
         std::deque<DoneStore> store_batch;
         std::deque<DoneImage> img_batch;
         std::deque<DonePlayer> player_batch;
         {
             std::lock_guard<std::mutex> lock(mu_);
+            if (pending_resume_) {
+                do_resume = true;
+                pending_resume_ = false;
+            }
             if (pending_start_.has_value()) {
                 start_cfg = std::move(pending_start_);
                 pending_start_.reset();
@@ -283,6 +335,9 @@ private:
 
         if (start_cfg.has_value()) {
             app_->start(*start_cfg, now_ms, mono_ms);
+        }
+        if (do_resume && app_) {
+            app_->onResume(now_ms, mono_ms);
         }
         for (auto &h : http_batch) {
             if (!h.resp.error.empty() || h.resp.status <= 0) {
@@ -423,6 +478,9 @@ private:
 
     std::mutex mu_;
     std::optional<streams::app::AppConfig> pending_start_;
+    bool pending_resume_ = false;
+    winrt::event_token suspending_token_{};
+    winrt::event_token resuming_token_{};
     std::deque<DoneHttp> done_http_;
     std::deque<DoneStore> done_store_;
     std::deque<DoneImage> done_images_;

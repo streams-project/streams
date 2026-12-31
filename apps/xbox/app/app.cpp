@@ -538,6 +538,7 @@ void App::keepScreenBody(const std::string &path, const std::string &body, std::
     } else if (path.rfind("/v1/screens/", 0) == 0) {
         if (auto scr = bridge_->decodeScreen(body)) {
             screen_ = std::move(*scr);
+            last_screen_loaded_wall_ms_ = now_ms;
             if (offline_timer_active_) {
                 const std::string current = currentBrowseScreenName();
                 if (streams::help::screenHere(route_ ? route_->target : "",
@@ -710,6 +711,95 @@ void App::onVisibility(bool visible, std::int64_t now_ms, std::int64_t mono_ms) 
     vis.flag = visible;
     batch.push_back(std::move(vis));
     deliver(std::move(batch), now_ms, mono_ms);
+}
+
+void App::onSuspend(std::int64_t now_ms, std::int64_t mono_ms) {
+    // UWP suspend budget is ~5 seconds (`SuspendingDeferral`):
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-suspend
+    // Immediately flush the current playback position, pause playback, stop active video output,
+    // cancel transient UI timers, and tell the core the app is hidden.
+    suspended_ = true;
+    suspended_at_wall_ms_ = now_ms;
+    cancelTimer(kTimerBrowseDetail);
+    cancelTimer(kTimerWatchHide);
+    cancelTimer(kTimerWatchSeekSettle);
+    cancelTimer(kTimerSearchDebounce);
+
+    std::vector<CoreEventMsg> batch;
+    if (activeScreen() == ActiveScreen::Watch && !watch_.failed()) {
+        if (watch_.positionMs() > 0 || watch_.lengthMs() > 0) {
+            CoreEventMsg pos_ev;
+            pos_ev.kind = CoreEventMsg::Kind::Driver;
+            pos_ev.driver_generation = watch_generation_;
+            pos_ev.driver_event.kind = PlayerEvent::Kind::Position;
+            pos_ev.driver_event.time_ms =
+                static_cast<std::uint64_t>(std::max<std::int64_t>(0, watch_.positionMs()));
+            if (watch_.lengthMs() > 0) {
+                pos_ev.driver_event.has_duration = true;
+                pos_ev.driver_event.duration_ms = static_cast<std::uint64_t>(watch_.lengthMs());
+            }
+            batch.push_back(std::move(pos_ev));
+        }
+        CoreEventMsg pause_ev;
+        pause_ev.kind = CoreEventMsg::Kind::Action;
+        pause_ev.action.kind = CoreActionMsg::Kind::Pause;
+        batch.push_back(std::move(pause_ev));
+
+        PlayerOp pop;
+        pop.kind = PlayerOp::Kind::Pause;
+        outbox_.player.push_back(pop);
+    }
+    CoreEventMsg vis;
+    vis.kind = CoreEventMsg::Kind::Visibility;
+    vis.flag = false;
+    batch.push_back(std::move(vis));
+    deliver(std::move(batch), now_ms, mono_ms);
+}
+
+void App::onResume(std::int64_t now_ms, std::int64_t mono_ms) {
+    // UWP Resume & Quick Resume:
+    // https://learn.microsoft.com/en-us/windows/uwp/launch-resume/resume-an-app
+    // Keep the viewer on the same page and focus, check session freshness with the core (so a
+    // signed-out session routes cleanly to sign in), and refresh rows if they are stale.
+    const std::int64_t away_ms =
+        (suspended_at_wall_ms_ > 0 && now_ms > suspended_at_wall_ms_)
+            ? (now_ms - suspended_at_wall_ms_)
+            : 0;
+    suspended_ = false;
+    suspended_at_wall_ms_ = 0;
+    updateTodayFromNowMs(now_ms);
+    last_touch_mono_ms_ = mono_ms;
+
+    std::vector<CoreEventMsg> batch;
+    CoreEventMsg vis;
+    vis.kind = CoreEventMsg::Kind::Visibility;
+    vis.flag = true;
+    batch.push_back(std::move(vis));
+    CoreEventMsg act_ev;
+    act_ev.kind = CoreEventMsg::Kind::Activity;
+    batch.push_back(std::move(act_ev));
+    deliver(std::move(batch), now_ms, mono_ms);
+
+    // Determine staleness against the active screen's server TTL (bounded by `kResumeStaleMs`).
+    std::int64_t stale_ms = kResumeStaleMs;
+    if (screen_.has_value() && screen_->ttl_s > 0) {
+        stale_ms = std::min<std::int64_t>(kResumeStaleMs,
+                                          static_cast<std::int64_t>(screen_->ttl_s) * 1000LL);
+    }
+    const std::int64_t age_ms =
+        (last_screen_loaded_wall_ms_ > 0 && now_ms > last_screen_loaded_wall_ms_)
+            ? (now_ms - last_screen_loaded_wall_ms_)
+            : away_ms;
+
+    const ActiveScreen scr = activeScreen();
+    if (inside_ && (away_ms >= stale_ms || age_ms >= stale_ms)) {
+        if (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
+            scr == ActiveScreen::Title || scr == ActiveScreen::Episodes) {
+            swap(here_, now_ms, mono_ms);
+            refreshNotifications(now_ms, mono_ms);
+        }
+    }
+    outbox_.needs_redraw = true;
 }
 
 void App::onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono_ms) {
