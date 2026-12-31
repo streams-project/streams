@@ -164,12 +164,11 @@ struct MacBleed: SwiftUI.View {
 struct MacDisc: ViewModifier {
     let on: Bool
     let hovered: Bool
-    var size: CGFloat = 44
 
     func body(content: Content) -> some SwiftUI.View {
         let shape = MacRounded(Corner.button)
         content
-            .frame(width: size, height: size)
+            .frame(width: 44, height: 44)
             .background(on ? Color(white: hovered ? 0.84 : 1) : MacOverPicture.opacity(hovered ? 0.6 : 0.4), in: shape)
             .contentShape(shape)
     }
