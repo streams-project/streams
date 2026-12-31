@@ -3,6 +3,7 @@ package streams.tv.browse;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Color;
+import android.view.Gravity;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 import android.widget.TextView;
@@ -291,8 +292,11 @@ final class RowsView {
         void mirror(boolean rtl) {
             setMirrored(rtl);
             int dir = rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR;
+            int align = rtl ? Gravity.RIGHT : Gravity.LEFT;
             title.setLayoutDirection(dir);
+            title.setGravity(align);
             story.setLayoutDirection(dir);
+            story.setGravity(align);
             card.mirror(rtl);
             behind.mirror(rtl);
             openRank.mirror(rtl);
@@ -509,6 +513,7 @@ final class RowsView {
         void mirror(boolean rtl) {
             setMirrored(rtl);
             title.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            title.setGravity(rtl ? Gravity.RIGHT : Gravity.LEFT);
             behind.mirror(rtl);
             behindRank.mirror(rtl);
             for (int slot = 0; slot < NEXT_POSTERS; slot++) {

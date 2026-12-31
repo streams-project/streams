@@ -8,6 +8,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -243,6 +244,7 @@ final class Cards {
         void mirror(boolean rtl) {
             setMirrored(rtl);
             fallbackName.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            fallbackName.setGravity(rtl ? Gravity.RIGHT : Gravity.LEFT);
             if (lastMirrored != rtl) {
                 lastMirrored = rtl;
                 rebuildChips();
@@ -534,6 +536,7 @@ final class Cards {
         void mirror(boolean rtl) {
             setMirrored(rtl);
             name.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            name.setGravity(rtl ? Gravity.RIGHT : Gravity.LEFT);
             logo.setScaleType(rtl ? ImageView.ScaleType.FIT_END : ImageView.ScaleType.FIT_START);
             if (lastMirrored != rtl) {
                 lastMirrored = rtl;
