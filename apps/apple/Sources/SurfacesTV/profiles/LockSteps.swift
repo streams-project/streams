@@ -18,7 +18,8 @@ struct EditLock: View {
     let finish: (Profile?) -> Void
     @State private var keys = KeyboardState("")
     @State private var step = LockStep.password
-    @State private var refused = false
+    /// Why the last thing asked for did not happen, as a key of `strings/`.
+    @State private var refused: String?
     @State private var mismatch = false
     @State private var firstPin = ""
     @State private var busy = false
@@ -29,8 +30,9 @@ struct EditLock: View {
         if busy { return }
         busy = true
         Task {
-            guard await shell.write("PUT", "/v1/profiles/\(person.id)/pin", json(PinSet.with { if let pin { $0.pin = pin } })) != nil else {
-                refused = true
+            let (status, _) = await shell.sendStatus("PUT", "/v1/profiles/\(person.id)/pin", json(PinSet.with { if let pin { $0.pin = pin } }))
+            guard (200...299).contains(status) else {
+                refused = pinRefusal(status, wrong: "error.try_again")
                 busy = false
                 return
             }
@@ -53,16 +55,16 @@ struct EditLock: View {
         if busy { return }
         busy = true
         Task {
-            let answer = await shell.write("POST", "/v1/auth/confirm", json(Confirm.with { $0.password = password }))
+            let (status, _) = await shell.sendStatus("POST", "/v1/auth/confirm", json(Confirm.with { $0.password = password }))
             // The password is done with, whatever the answer was.
             keys.text = ""
             busy = false
-            if answer == nil {
-                refused = true
+            if !(200...299).contains(status) {
+                refused = pinRefusal(status, wrong: "error.sign_in")
             } else if person.hasPin_p {
                 savePin(nil)
             } else {
-                refused = false
+                refused = nil
                 begin(.first)
             }
         }
@@ -93,18 +95,18 @@ struct EditLock: View {
                         CardName(name: String(repeating: "•", count: keys.text.count))
                         Rectangle().fill(.white).frame(width: 3.ref, height: 44.ref)
                     }
-                }, under: refused ? seen.say("error.sign_in") : nil)
+                }, under: refused.map { seen.say($0) })
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // The keyboard says which of its keys the remote is on; it is the part that knows.
-            .remote(says: keys.hereIs(cancel, next, seen.words)) { word in
+            .remote(says: sayBoth(refused.map { seen.say($0) }, keys.hereIs(cancel, next, seen.words))) { word in
                 keys.press(word, cancel, next) { chosen in
                     guard let chosen else {
                         keys.text = ""
                         return finish(nil)
                     }
                     if chosen.isEmpty {
-                        refused = true
+                        refused = "error.sign_in"
                     } else {
                         keys.text = ""
                         confirmPassword(chosen)
@@ -113,6 +115,7 @@ struct EditLock: View {
             }
         case .first, .second:
             let count = max(1, pinDigits)
+            let said = mismatch ? "profile.lock.mismatch" : refused
             let shown = digits.count == count ? digits : Array(repeating: 0, count: count)
             ZStack(alignment: .topLeading) {
                 PageHead(
@@ -127,9 +130,9 @@ struct EditLock: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer().frame(height: 40.ref)
                     PinBoxes(digits: shown, at: at)
-                    if mismatch {
+                    if let said {
                         Spacer().frame(height: 28.ref)
-                        Text(seen.say("profile.lock.mismatch")).brand(30).foregroundStyle(Muted)
+                        Text(seen.say(said)).brand(30).foregroundStyle(Muted)
                     }
                 }
                 .padding(.top, 240.ref)
@@ -141,21 +144,21 @@ struct EditLock: View {
             // the top of it - a viewer whose two PINs did not match hears why they are back at the
             // first box instead of being returned to it in silence.
             .remote(
-                says: mismatch
-                    ? seen.say("profile.lock.mismatch")
-                    : sayBoth(seen.say("say.pin"), shown[safe: at].map { number($0) })
+                says: said.map { seen.say($0) }
+                    ?? sayBoth(seen.say("say.pin"), shown[safe: at].map { number($0) })
             ) { word in
                 if digits.count != count { digits = Array(repeating: 0, count: count) }
                 switch word {
                 case .left: if at > 0 { at -= 1 }
                 case .right: if at < count - 1 { at += 1 }
-                case .up: digits[at] = (digits[at] + 1) % 10; mismatch = false
-                case .down: digits[at] = (digits[at] + 9) % 10; mismatch = false
+                case .up: digits[at] = (digits[at] + 1) % 10; mismatch = false; refused = nil
+                case .down: digits[at] = (digits[at] + 9) % 10; mismatch = false; refused = nil
                 case .ok:
                     let entered = digits.map(String.init).joined()
                     if step == .first {
                         firstPin = entered
                         mismatch = false
+                        refused = nil
                         begin(.second)
                     } else if entered != firstPin {
                         firstPin = ""

@@ -32,6 +32,7 @@ final class DecidingTests: XCTestCase {
     }
 
     func testAPinIsCalledWrongOnlyWhenTheServerSaysItIs() {
-        XCTAssertEqual([0, 403, 429, 500].map(pinRefusal), ["error.no_server", "error.pin_wrong", "error.rate_limited", "error.try_again"])
+        XCTAssertEqual([0, 403, 429, 500].map { pinRefusal($0) }, ["error.no_server", "error.pin_wrong", "error.rate_limited", "error.try_again"])
+        XCTAssertEqual([0, 403].map { pinRefusal($0, wrong: "error.sign_in") }, ["error.no_server", "error.sign_in"])
     }
 }

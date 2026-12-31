@@ -27,11 +27,11 @@ func seekAim(from: Int64, by: Int64, length: Int64, live: Bool) -> Int64? {
 }
 
 /// Why a PIN did not open the profile, as a key of `strings/`. Only a 403 says that it was wrong
-/// (`PinPanel.kt`).
-func pinRefusal(_ status: Int) -> String {
+/// (`PinPanel.kt`), and `wrong` is the key for what was asked for.
+func pinRefusal(_ status: Int, wrong: String = "error.pin_wrong") -> String {
     switch status {
     case 0: "error.no_server"
-    case 403: "error.pin_wrong"
+    case 403: wrong
     case 429: "error.rate_limited"
     default: "error.try_again"
     }
