@@ -103,9 +103,12 @@ struct Browse: SwiftUI.View {
         let open: (TitleKey) -> Void = { shell.go(titleAddress($0)) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: rowGap) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Top(shell: shell, seen: seen, page: page)
-                    if let lead { Hero(shell: shell, seen: seen, store: store, tile: lead, page: page) }
+                if let lead {
+                    Hero(shell: shell, seen: seen, store: store, tile: lead, page: page)
+                        .overlay(alignment: .top) { Top(shell: shell, seen: seen, page: page).padding(.top, 16) }
+                        .padding(.bottom, 12 - rowGap)
+                } else {
+                    Top(shell: shell, seen: seen, page: page).padding(.top, 16)
                 }
                 if rows.isEmpty, let word = emptyBrowseWord(for: data.name.word) {
                     Text(seen.say(word))
@@ -128,7 +131,6 @@ struct Browse: SwiftUI.View {
                     .onAppear { if index >= rows.count - 2 { more.readOn(shell) } }
                 }
             }
-            .padding(.top, 16)
             .padding(.bottom, page.edge)
         }
         .scrollIndicators(.hidden)
@@ -148,18 +150,16 @@ struct Resting: SwiftUI.View {
 
     var body: some SwiftUI.View {
         VStack(alignment: .leading, spacing: 12) {
-            Top(shell: shell, seen: seen, page: page)
-            shapeOf(Round.panel).fill(Plate).frame(width: page.inner, height: page.hero.height)
-                .padding(.horizontal, page.edge)
+            Rectangle().fill(Plate).frame(width: page.width, height: page.hero.height)
+                .overlay(alignment: .top) { Top(shell: shell, seen: seen, page: page).padding(.top, 16) }
             HStack(spacing: gutter) {
                 ForEach(0..<page.across, id: \.self) { _ in
                     shapeOf(Round.card).fill(Plate).frame(width: page.tile.width, height: page.tile.height)
                 }
             }
-            .padding(.top, rowGap + page.of(32))
+            .padding(.top, page.of(32) + titleGap)
             .padding(.horizontal, page.edge)
         }
-        .padding(.top, 16)
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         .clipped()
         .accessibilityElement(children: .contain)

@@ -57,11 +57,12 @@ final class LayoutTests: XCTestCase {
         }
     }
 
-    /// The hero's buttons and the next row's title are in sight in the window as it opens.
+    /// The hero fills the top edge-to-edge and leaves the first row's cards clearly visible at opening size.
     func testTheHeroLeavesTheNextRowInSight() {
         let page = Page(windowWide, windowHigh)
-        let foot = 16 + Reach.target + 12 + page.hero.height
-        XCTAssertLessThan(foot + rowGap + page.of(32) * 1.3 + titleGap, page.height - 60, "no card peeks under the hero")
+        XCTAssertEqual(page.hero.width, page.width, "the hero does not bleed to both window edges")
+        let rowBottom = page.hero.height + 12 + (page.of(32) * 1.3).rounded() + titleGap + page.tile.height
+        XCTAssertLessThanOrEqual(rowBottom, page.height - 24, "the first row's cards do not show clearly under the hero")
     }
 
     /// The lettering has one box, whatever arrives in it, and it stays inside the card.
