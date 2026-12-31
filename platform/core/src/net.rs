@@ -372,7 +372,9 @@ impl Net {
     /// Forget everything that belongs to the session that ended.
     pub(crate) fn forget_session(&mut self) {
         self.held.clear();
-        self.pending
-            .retain(|_, pending| !pending.request.takes_token());
+        // A renewal takes no token and still belongs to the session: its answer would open it again.
+        self.pending.retain(|_, pending| {
+            !pending.request.takes_token() && pending.request.purpose != Purpose::Refresh
+        });
     }
 }

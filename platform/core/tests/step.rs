@@ -968,3 +968,17 @@ fn signing_out_forgets_a_switch_that_was_waiting() {
     let out = step(&mut core, 8, vec![http_done("b1", 200, None)]);
     assert_eq!(sent(&out, ENTER_P2), 0);
 }
+
+#[test]
+fn a_renewal_answered_after_sign_out_does_not_sign_in_again() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![http_done("b1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let leave = json!({"type": "action", "action": {"action": "sign_out", "everywhere": false}});
+    step(&mut core, 8, vec![ev(leave)]);
+    let late = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 9, vec![late]);
+    assert!(out.effects.is_empty(), "kept or used: {:?}", out.effects);
+    assert!(out.view.and_then(|view| view.session).is_none());
+}
