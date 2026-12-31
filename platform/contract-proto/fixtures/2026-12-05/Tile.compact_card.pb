@@ -1,2 +1,2 @@
 
-PilotB9,< ¬(È:/w{width}/clean.jpgB/w{width}/mark.pngJôŒ
+PilotBe,< ¬(È:)https://images.example/w{width}/clean.jpgB(https://images.example/w{width}/mark.pngJôŒ

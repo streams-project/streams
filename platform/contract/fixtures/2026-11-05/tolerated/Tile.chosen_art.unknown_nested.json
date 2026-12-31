@@ -5,12 +5,12 @@
     "images": [
       {
         "role": "backdrop",
-        "url": "/w780/clean.jpg",
+        "url": "https://images.example/w780/clean.jpg",
         "width": 780
       },
       {
         "role": "logo",
-        "url": "/w185/lettering.png",
+        "url": "https://images.example/w185/lettering.png",
         "width": 185
       }
     ],
