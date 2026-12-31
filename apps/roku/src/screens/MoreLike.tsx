@@ -14,7 +14,8 @@ import { MoreLikeFocus } from "../title";
 import { KEY, say } from "../words";
 import { FactsLine } from "./Parts";
 import { PosterGrid } from "./PosterGrid";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 const LEFT_WIDE = 440;
 

@@ -2,7 +2,7 @@
 // Playback, Languages, Subtitles (with live preview), History, Devices, Account (with password step-up),
 // and About. A Kids profile is not offered the page (`focus.ts`, `helpLinesOf`); the page itself is the same for all.
 
-import { For, Show, createEffect, createMemo, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createMemo, createSignal, onMount, type JSX } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
 import type { Account, Command, DeviceSession, Language, ProfileSettings } from "../contract";
@@ -41,7 +41,8 @@ import { KEY, momentWords, refusalKey, say, sayBoth } from "../words";
 import { LanguageGrid } from "./LanguageGrid";
 import { Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 type SectionId = (typeof SETTINGS_SECTIONS)[number];
 
@@ -587,7 +588,7 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
     return [acc.first_name, acc.last_name].filter((s) => Boolean(s)).join(" ");
   };
 
-  const previewFont = (): string => {
+  const previewFont = (): JSX.Element => {
     const size = style().size;
     return scaledFont(size === "0" ? "small" : size === "2" ? "large" : "medium", false, scale());
   };

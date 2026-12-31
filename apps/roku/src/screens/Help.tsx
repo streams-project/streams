@@ -50,7 +50,8 @@ import {
 import type { Machine, Shell } from "../ports";
 import { KEY, fill, say } from "../words";
 import { Pill, pillWide } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 type LineId = HelpLineId;
 

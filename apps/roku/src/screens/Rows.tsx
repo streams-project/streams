@@ -54,7 +54,7 @@ import {
 import { badgeHigh, black, white } from "../parts";
 import { KEY } from "../words";
 import { FactsLine, SlideGroup, TileBadges } from "./Parts";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 /** A grey that multiplies artwork down to the share of itself the Kotlin draws with an alpha. */
 const PASSED = "0x8c8c8cff";

@@ -15,7 +15,8 @@ import { KEY, number, say, sayBoth } from "../words";
 import { Keyboard, lettersSay } from "./Keyboard";
 import { LanguageGrid } from "./LanguageGrid";
 import { AgeTicket, Pill, ProfileFace, ageTicketWide, pillWide } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 import { ageSaid, type PinCheck, type ProfileEditor, type ProfileLine } from "./saved";
 
 interface MenuLine {

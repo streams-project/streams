@@ -23,7 +23,8 @@ import type { Shell } from "../ports";
 import { KEY, fill, number as localizedDigits, say } from "../words";
 import { PairingQr } from "./PairingQr";
 import { Pill, pillWide } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 type SignInWay = "phone" | "remote";
 type RemoteZone = "fields" | "grid" | "tools" | "actions";

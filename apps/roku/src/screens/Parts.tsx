@@ -38,7 +38,7 @@ import {
 } from "../parts";
 import { textWide, laidOut } from "../type";
 import { KEY } from "../words";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 /**
  * Smoothly animates a group's `translation` on the Roku render thread via RSG 2.0 `<Tween>`.

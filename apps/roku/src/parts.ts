@@ -276,7 +276,7 @@ export function badgeHigh(): number {
 }
 
 /**
- * How wide a badge plate must be so `SmallBoldSystemFont` (24 px bold on FHD Roku) never clips
+ * How wide a badge plate must be so the small bold face (24 high) never clips
  * short labels like "New" or "#4" or wide glyphs in any of the 18 interface languages.
  */
 export function badgePlateWide(word: string, scale = "1"): number {

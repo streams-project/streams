@@ -44,7 +44,7 @@ import { faceColour } from "../parts";
 import { textWide } from "../type";
 import { KEY, fill, number as formatNumber, say } from "../words";
 import { BELL_TAB, SEARCH_TAB, WHO_TAB } from "../focus";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 /** The tabs that fit the bar. Genres live on their own pages. (`TopBar.kt:42`) */
 export function tabsOf(nav: NavItem[]): NavItem[] {
@@ -175,7 +175,7 @@ export function TopBar(props: {
                   height={FACE}
                   horizAlign="center"
                   vertAlign="center"
-                  font="font:SmallBoldSystemFont"
+                  font={scaledFont("small", true)}
                   color={COLOUR.text}
                 />
               }
@@ -275,7 +275,7 @@ export function TopBar(props: {
                 height={BAR_COUNT_HIGH}
                 horizAlign="center"
                 vertAlign="center"
-                font="font:SmallBoldSystemFont"
+                font={scaledFont("small", true)}
                 color={COLOUR.text}
               />
             </group>

@@ -14,7 +14,7 @@ import {
 } from "../focus";
 import { KEY } from "../words";
 import { SlideGroup, TileBadges } from "./Parts";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 export function PosterGrid(props: {
   tiles: Tile[];

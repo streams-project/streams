@@ -29,7 +29,8 @@ import {
 import { NOTIFICATIONS_LAYOUT } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, dayWords, say, sayBoth } from "../words";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 const VISIBLE_ROWS = NOTIFICATIONS_LAYOUT.visibleRows;
 

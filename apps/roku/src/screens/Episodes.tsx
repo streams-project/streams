@@ -29,7 +29,8 @@ import type { Shell } from "../ports";
 import { EPISODES_LAYOUT, EpisodesFocus } from "../title";
 import { KEY, counted, fill, number as formatNumber, say } from "../words";
 import { FactsLine, SlideGroup } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 const SEASONS_VISIBLE = 9;
 

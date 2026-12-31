@@ -15,6 +15,16 @@
 // or from `brand.json`. What is held against something real is in `src/tests/type.test.ts`: the
 // column the bar's first tab word lands on, which the reference measured at x 642.
 
+/** The four sizes of this surface, on a 1080 page. */
+export const TYPE = { small: 24, medium: 30, large: 42, xlarge: 60 } as const;
+export type Tier = keyof typeof TYPE;
+
+/** The size of one of them, grown by `language.text_scale`. Arabic and Persian ask for more than 1. */
+export function typeSize(tier: Tier, scale = "1"): number {
+  const n = Number(scale);
+  return Math.round(TYPE[tier] * (Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1));
+}
+
 /** The share of its type size a character takes, across a word, for the faces this surface draws. */
 const PER_CHARACTER = 0.56;
 

@@ -48,31 +48,3 @@ export function screenRemote(options: {
   });
   return { ...focusable, says: options.says ?? ((): string => "") };
 }
-
-/** Picks a Roku system font URI scaled by `language.text_scale` (`1` vs `1.25`). */
-export function scaledFont(
-  tier: "small" | "medium" | "large" | "xlarge",
-  bold = false,
-  scaleWord = "1",
-): string {
-  const parsed = Number(scaleWord);
-  const largeScale = Number.isFinite(parsed) && parsed >= 1.15;
-  const effective =
-    !largeScale
-      ? tier
-      : tier === "small"
-        ? "medium"
-        : tier === "medium"
-          ? "large"
-          : "xlarge";
-  switch (effective) {
-    case "small":
-      return bold ? "font:SmallBoldSystemFont" : "font:SmallSystemFont";
-    case "medium":
-      return bold ? "font:MediumBoldSystemFont" : "font:MediumSystemFont";
-    case "large":
-      return bold ? "font:LargeBoldSystemFont" : "font:LargeSystemFont";
-    case "xlarge":
-      return bold ? "font:ExtraLargeBoldSystemFont" : "font:ExtraLargeSystemFont";
-  }
-}

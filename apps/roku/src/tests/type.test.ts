@@ -10,7 +10,7 @@
 // The capture is `reference/netflix-on-the-tv.md`, read from disk, to the 2 px it claims for
 // itself.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { TitleDetail } from "../contract";
@@ -27,7 +27,7 @@ import {
   TAB_SIZE,
 } from "../numbers";
 import { FACTS } from "../parts";
-import { laidOut, textWide, wrappedLines } from "../type";
+import { laidOut, textWide, typeSize, wrappedLines } from "../type";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const REFERENCE = readFileSync(join(ROOT, "reference", "netflix-on-the-tv.md"), "utf8");
@@ -154,5 +154,22 @@ describe("wrapped lines", () => {
     expect(wrappedLines(long, 28, 820, 3)).toBe(3);
     expect(wrappedLines(long, 28, 820, 99)).toBeGreaterThan(3);
     expect(wrappedLines("   ", 28, 820, 3)).toBe(0);
+  });
+});
+
+describe("the size words are drawn at", () => {
+  it("is the size the pages were laid out for, grown only by the language", () => {
+    expect([typeSize("small"), typeSize("medium"), typeSize("large"), typeSize("xlarge")]).toEqual([24, 30, 42, 60]);
+    expect(typeSize("small", "1.12")).toBe(27);
+    expect(typeSize("small", "nonsense")).toBe(24);
+    expect(typeSize("medium", "9")).toBe(41);
+  });
+
+  it("is never left to a named font, which has a size of its own and ignores ours", () => {
+    const folder = join(__dirname, "../screens");
+    for (const file of readdirSync(folder)) {
+      const named = readFileSync(join(folder, file), "utf8").split("\n").filter((line) => !line.startsWith("//"));
+      expect({ file, named: named.filter((line) => /font:\w+SystemFont"/.test(line)) }).toEqual({ file, named: [] });
+    }
   });
 });

@@ -7,7 +7,7 @@ import { ICON, icon } from "../icons";
 import { COLOUR, ROUND, SUB_EDGE, across } from "../numbers";
 import { LETTERS, white } from "../parts";
 import { KEY, say, sayBoth } from "../words";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 const KEY_ICONS: Partial<Record<CapPress["kind"], string>> = {
   shift: ICON.shift,

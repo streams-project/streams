@@ -9,7 +9,7 @@ import { COLOUR, ROUND, SUB_EDGE, across, lineStart } from "../numbers";
 import { LANGUAGE_GRID } from "../parts";
 import { KEY, say } from "../words";
 import { Pill, pillWide } from "./Parts";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 import { GRID_LINES } from "./saved";
 
 export function LanguageGrid(props: {

@@ -26,7 +26,7 @@ import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO, across,
 import { badgeHigh, black, white } from "../parts";
 import { KEY, say } from "../words";
 import { FactsLine, Pill, TileBadges, pillWide } from "./Parts";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 export function Hero(props: {
   lead: Tile;

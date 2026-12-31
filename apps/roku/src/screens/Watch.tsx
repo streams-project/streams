@@ -53,7 +53,8 @@ import {
 } from "./watching";
 import { KEY, fill, number as localizedDigits, say, sayBoth } from "../words";
 import { AgeTicket, Pill, ageTicketWide } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 type Reach = "top" | "rate" | "bar" | "tracks";
 type TopControl = "back" | "restart" | "next";

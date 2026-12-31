@@ -18,7 +18,8 @@ import type { Pictures, Shell } from "../ports";
 import { KEY, say, sayBoth } from "../words";
 import { EditProfile, PinPage } from "./EditProfile";
 import { ProfileFace } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 import { PROFILE_LIMITS, PinCheck, ProfileEditor } from "./saved";
 
 /** What stands over the column: the PIN of a locked profile, or the pages that add or change one. */
