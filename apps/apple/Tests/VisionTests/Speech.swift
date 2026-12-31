@@ -163,6 +163,20 @@ final class SpeechTests: XCTestCase {
         )
     }
 
+    func testEachTitleSectionRepeatsTheNameAndFacts() {
+        let shell = aTitleShell(series: true)
+        shell.seen.words["title.episodes"] = "Episodes"
+        let found = heard(TitlePage(shell: shell, seen: shell.seen), size: aWindow, settle: 0.5)
+        for section in ["Episodes", "More Like This"] {
+            guard let index = found.firstIndex(where: { $0.label == section && $0.kinds.contains("header") }), index >= 2 else {
+                return XCTFail("Missing heading for \(section)")
+            }
+            XCTAssertEqual(found[index - 2].label, "Harbour Light")
+            XCTAssertTrue(found[index - 1].label.contains("Thriller"))
+            XCTAssertTrue(found[index - 1].label.contains("2019"))
+        }
+    }
+
     /// The buttons on a title page say what they do, and the one that changes meaning says the
     /// other thing when it means it.
     func testTheTitleMenuSaysWhatItsLinesDo() {

@@ -88,18 +88,19 @@ struct TitlePage: SwiftUI.View {
                     .id(Part.top)
                     if !data.seasons.isEmpty {
                         VStack(alignment: .leading, spacing: 20) {
-                            RowTitle(seen.say("title.episodes"), page)
+                            sectionHead(data, seen.say("title.episodes"), page)
                             Episodes(shell: shell, seen: seen, data: data, page: page)
                         }
                         .id(Part.episodes)
                     }
                     if !data.moreLikeThis.isEmpty {
                         VStack(alignment: .leading, spacing: 20) {
-                            RowTitle(seen.say("title.more_like"), page)
+                            sectionHead(data, seen.say("title.more_like"), page)
                             TileGrid(pictures: shell.pictures, tiles: data.moreLikeThis, words: seen.words, page: page) {
                                 shell.go(titleAddress($0))
                             }
                         }
+                        .frame(minHeight: page.height - page.edge, alignment: .topLeading)
                         .id(Part.more)
                     }
                 }
@@ -107,6 +108,20 @@ struct TitlePage: SwiftUI.View {
             }
             .scrollIndicators(.hidden)
         }
+    }
+
+    // The summary has scrolled out of view when a menu choice lands here.
+    private func sectionHead(_ data: TitleDetail, _ heading: String, _ page: Page) -> some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(data.name).brand(page.of(48), 700).foregroundStyle(Ink)
+                .accessibilityAddTraits(.isHeader)
+            Facts(data, seen.words, page: page)
+            Text(heading).brand(page.of(32), 700).foregroundStyle(Ink)
+                .padding(.top, 12)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, page.edge)
+        .padding(.top, 24)
     }
 
     private struct Summary: SwiftUI.View {
