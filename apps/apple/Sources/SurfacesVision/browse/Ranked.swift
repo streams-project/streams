@@ -8,6 +8,10 @@ func rankOf(_ tile: Tile) -> Int? {
     tile.badges.first { $0.kind == .ranked && $0.hasRank && $0.rank > 0 }.map { Int($0.rank) }
 }
 
+/// The digits drawn beside a poster: 1 to 10 in the same shapes in every language, by the owner's
+/// decision of 2026-12-31. What is said aloud, and every other number, keeps the language's digits.
+func drawnRank(_ tile: Tile) -> String { rankOf(tile).map { String($0) } ?? "" }
+
 func withoutRank(_ tile: Tile) -> Tile {
     var plain = tile
     plain.badges = tile.badges.filter { $0.kind != .ranked }
@@ -25,7 +29,7 @@ struct RankedCard: SwiftUI.View {
     var body: some SwiftUI.View {
         let poster = page.poster
         HStack(alignment: .top, spacing: 6) {
-            Numeral(text: rankOf(tile).map { number($0) } ?? "", atEnd: direction == .leftToRight)
+            Numeral(text: drawnRank(tile), atEnd: direction == .leftToRight)
                 .stroke(.white.opacity(0.5), lineWidth: max(2, page.of(5)))
                 .frame(height: (poster.height * 219 / 504).rounded())
             PosterCard(pictures: pictures, tile: withoutRank(tile), words: words, box: poster)

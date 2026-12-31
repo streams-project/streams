@@ -86,7 +86,7 @@ struct ListRow: SwiftUI.View {
         .padding(.horizontal, 22)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: Reach.target)
-        .background(act == nil ? .clear : Plate, in: shapeOf(Round.field))
+        .background(act == nil ? .clear : Raised, in: shapeOf(Round.field))
     }
 }
 

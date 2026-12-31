@@ -171,9 +171,13 @@ struct TitleBackdrop: SwiftUI.View {
         ZStack {
             Art(pictures, images: data.images, box: CGSize(width: page.width, height: page.height))
             LinearGradient(
-                stops: [.init(color: Back.opacity(0.88), location: 0), .init(color: Back.opacity(page.narrow ? 0.5 : 0.1), location: 0.66)],
+                stops: [
+                    .init(color: Back.opacity(0.92), location: 0), .init(color: Back.opacity(page.narrow ? 0.75 : 0.55), location: 0.4),
+                    .init(color: Back.opacity(page.narrow ? 0.5 : 0.05), location: 0.75),
+                ],
                 startPoint: .leading, endPoint: .trailing
             )
+            .flipsForRightToLeftLayoutDirection(true)
             LinearGradient(
                 stops: [.init(color: Back.opacity(0), location: 0.42), .init(color: Back, location: 0.95)],
                 startPoint: .top, endPoint: .bottom

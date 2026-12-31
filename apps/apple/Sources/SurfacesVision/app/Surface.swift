@@ -25,7 +25,7 @@ extension SwiftUI.View {
         #if os(visionOS)
         glassBackgroundEffect(in: .rect(cornerRadius: corner))
         #else
-        background(Raised.opacity(0.92), in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+        background(Raised, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Quiet, lineWidth: 1))
         #endif
     }

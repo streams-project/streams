@@ -34,9 +34,9 @@ struct NoticeLine: SwiftUI.View {
                     Art(pictures, images: notice.tile.images, box: box)
                 }
                 .frame(width: box.width, height: box.height)
-                .clipShape(shapeOf(Round.card))
+                .clipped()
                 VStack(alignment: .leading, spacing: 6) {
-                    if !kind.isEmpty { Text(kind).brand(page.of(28), 700).foregroundStyle(InkSoft) }
+                    if !kind.isEmpty { Text(kind).brand(page.of(28), 700).foregroundStyle(Accent) }
                     HStack(spacing: 10) {
                         // A window is read from arm's length, where a dot is seen.
                         if notice.unread { Circle().fill(Accent).frame(width: 10, height: 10) }
@@ -45,10 +45,11 @@ struct NoticeLine: SwiftUI.View {
                     Text(dayWords(notice.date.rawValue)).brand(page.of(28)).foregroundStyle(Muted)
                 }
                 .multilineTextAlignment(.leading)
+                .padding(.vertical, 12)
                 Spacer(minLength: 0)
             }
-            .padding(12)
-            .background(Plate, in: shapeOf(Round.panel))
+            .background(Raised)
+            .clipShape(shapeOf(Round.panel))
         }
         .buttonStyle(.plain)
         .reachable(

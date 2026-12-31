@@ -46,4 +46,15 @@ final class SearchRequestTests: XCTestCase {
         XCTAssertNil(emptyBrowseWord(for: "home"))
         XCTAssertNil(emptyBrowseWord(for: "series"))
     }
+
+    /// The menu lists a genre under series and again under films; the page of search offers it once.
+    func testEachGenreIsOfferedOnce() {
+        let nav = [
+            NavItem(id: "home", label: "Home", screen: .home),
+            NavItem(genre: "crime", id: "s-crime", label: "Crime", screen: .genre),
+            NavItem(genre: "drama", id: "s-drama", label: "Dramas", screen: .genre),
+            NavItem(genre: "crime", id: "f-crime", label: "Crime", screen: .genre),
+        ]
+        XCTAssertEqual(genresOf(nav).map(\.id), ["s-crime", "s-drama"])
+    }
 }

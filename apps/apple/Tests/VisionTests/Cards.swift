@@ -57,6 +57,35 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(drawn.width, 240, accuracy: 2, "the lettering is not fitted to its box")
     }
 
+    /// The dark side of a hero is the side its words stand on, whichever way the language runs.
+    func testTheShadeIsUnderTheWordsInBothDirections() {
+        for (way, darkIsLeft) in [(LayoutDirection.leftToRight, true), (.rightToLeft, false)] {
+            let drawer = ImageRenderer(
+                content: SideShade().frame(width: 200, height: 100).background(.white).environment(\.layoutDirection, way)
+            )
+            drawer.scale = 1
+            guard let image = drawer.cgImage, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+                return XCTFail("the shade was not drawn")
+            }
+            let light = { (x: Int) in Int(bytes[10 * image.bytesPerRow + x * image.bitsPerPixel / 8 + 1]) }
+            XCTAssertGreaterThan(abs(light(4) - light(195)), 100, "the shade has no dark side")
+            XCTAssertEqual(light(4) < light(195), darkIsLeft, "the dark side is not under the words")
+        }
+    }
+
+    /// The big numeral keeps the same digits in every language; what is read aloud does not.
+    func testTheDrawnRankIsTheSameInEveryLanguage() {
+        let before = Speaking.digits
+        defer { Speaking.digits = before }
+        var tile = Tile()
+        tile.badges = [Badge.with { $0.kind = .ranked; $0.rank = 10 }]
+        for digits in ["latn", "arab"] {
+            Speaking.digits = digits
+            XCTAssertEqual(drawnRank(tile), "10")
+        }
+        XCTAssertNotEqual(number(10), "10", "the language's own digits are not in use, so this proves nothing")
+    }
+
     /// A numeral is drawn against its poster and never turned round.
     func testANumeralStandsAgainstItsPoster() {
         let rect = CGRect(x: 0, y: 0, width: 90, height: 120)

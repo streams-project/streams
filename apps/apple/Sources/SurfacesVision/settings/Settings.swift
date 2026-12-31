@@ -151,7 +151,7 @@ struct LanguageGrid: SwiftUI.View {
                         }
                         .padding(.horizontal, 18)
                         .frame(minHeight: Reach.target)
-                        .background(on ? Quiet : Plate, in: shapeOf(Round.field))
+                        .background(on ? Quiet : Raised, in: shapeOf(Round.field))
                     }
                     .buttonStyle(.plain)
                     .reachable(says: one.name, state: on ? chosenWord : "", corner: Round.field)

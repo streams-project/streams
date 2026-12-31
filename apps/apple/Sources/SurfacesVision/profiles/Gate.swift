@@ -76,7 +76,7 @@ struct Gate: SwiftUI.View {
                         GateAdd(word: seen.say("profile.add"), page: page) { step = .add }
                     }
                 }
-                .frame(width: page.narrow ? nil : page.of(640), alignment: .leading)
+                .frame(width: page.narrow ? nil : page.of(600), alignment: .leading)
                 .padding(.leading, page.edge)
                 .padding(.vertical, 28)
             }
@@ -158,8 +158,10 @@ struct GateFeature: SwiftUI.View {
             if let shown {
                 Art(shell.pictures, images: shown.images, box: box)
                     .frame(width: box.width, height: box.height)
-                    .overlay(LinearGradient(stops: [.init(color: Back, location: 0), .init(color: .clear, location: 0.5)], startPoint: .leading, endPoint: .trailing))
                     .overlay(LinearGradient(stops: [.init(color: .clear, location: 0.6), .init(color: .black.opacity(0.7), location: 1)], startPoint: .top, endPoint: .bottom))
+                    // Last, so the picture has no edge where it meets the ground under the pencils.
+                    .overlay(LinearGradient(stops: [.init(color: Back, location: 0.12), .init(color: Back.opacity(0), location: 0.55)], startPoint: .leading, endPoint: .trailing)
+                        .flipsForRightToLeftLayoutDirection(true))
                 VStack(alignment: .trailing, spacing: 6) {
                     Text(shown.name).brand(page.of(56), 800).foregroundStyle(Ink).lineLimit(2)
                     Text(shown.tags.joined(separator: " · ")).brand(page.of(28)).foregroundStyle(InkSoft)

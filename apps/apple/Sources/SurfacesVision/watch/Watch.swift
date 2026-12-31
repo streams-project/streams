@@ -149,6 +149,8 @@ struct Watch: SwiftUI.View {
                     Spacer(minLength: 0)
                     moment(page)
                 }
+                .frame(maxWidth: panelWide)
+                .frame(maxWidth: .infinity)
                 if shown {
                     WatchPanel(
                         shell: shell, seen: seen, page: page, name: detail?.name ?? "", at: aim ?? seen.positionMs, playing: !paused,
@@ -173,7 +175,7 @@ struct Watch: SwiftUI.View {
                 rated = rated == picked ? nil : picked
                 shell.act(.command(ActionCommand(command: .rate(CommandRate(rating: rated, title: title)))))
             }
-            Text(seen.say("player.hint")).brand(17).foregroundStyle(Ink).lineLimit(2).frame(maxWidth: 340, alignment: .leading)
+            Text(seen.say("player.hint")).brand(17).foregroundStyle(Ink).lineLimit(3).frame(maxWidth: 340 * max(BrandFont.asked, 1), alignment: .leading)
         }
         .padding(12)
         .padding(.trailing, 12)
@@ -235,6 +237,9 @@ struct Watch: SwiftUI.View {
     }
 }
 
+/// The controls stop growing here; what stands above them keeps to the same two sides.
+private let panelWide: CGFloat = 1180
+
 /// The controls: where to go, where the film is, and what is heard and read.
 struct WatchPanel: SwiftUI.View {
     let shell: Shell
@@ -287,7 +292,7 @@ struct WatchPanel: SwiftUI.View {
             }
         }
         .padding(20)
-        .frame(maxWidth: 1180)
+        .frame(maxWidth: panelWide)
         .glass(Round.panel)
         .forward(Depth.controls)
         .frame(maxWidth: .infinity)

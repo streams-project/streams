@@ -10,12 +10,14 @@ struct ProfileCard: SwiftUI.View {
     let person: Profile
     let server: String
     var under = ""
+    /// False while the profile has no name yet and only its picture stands.
+    var named = true
     let page: Page
 
     var body: some SwiftUI.View {
         VStack(spacing: 14) {
             ProfileAvatar(pictures: pictures, profile: person, server: server, size: page.of(300), cornerRadius: Round.face(page.of(300)))
-            Text(person.name).brand(page.of(40), 700).foregroundStyle(Ink).lineLimit(1)
+            Text(person.name).brand(page.of(40), 700).foregroundStyle(Ink).lineLimit(1).opacity(named ? 1 : 0).accessibilityHidden(!named)
             if !under.isEmpty { Text(under).brand(page.of(30)).foregroundStyle(InkSoft) }
         }
         .frame(maxWidth: .infinity)
@@ -62,7 +64,7 @@ struct AddProfile: SwiftUI.View {
         let shown = Profile.with { $0.name = trimmed.isEmpty ? "+" : trimmed; $0.kids = kids }
         VStack(alignment: .leading, spacing: 24) {
             PageHead(title: seen.say("profile.add"), help: seen.say("profile.add.help"), backWord: seen.say("common.back"), page: page, back: finish)
-            ProfileSides(page: page, card: ProfileCard(pictures: shell.pictures, person: shown, server: seen.server, page: page)) {
+            ProfileSides(page: page, card: ProfileCard(pictures: shell.pictures, person: shown, server: seen.server, named: !trimmed.isEmpty, page: page)) {
                 Field(text: $name, word: seen.say("profile.name"), page: page, done: create)
                 if let refused { Text(refused).brand(page.of(28), 600).foregroundStyle(Ink) }
                 Text(seen.say("profile.add.kids")).brand(page.of(32), 700).foregroundStyle(Ink).padding(.top, 12).accessibilityAddTraits(.isHeader)

@@ -14,9 +14,9 @@ and the text under it is kept as the record of what was tried before.
 | The page is the system's glass, and an opaque ground is wrong | The page is the brand's `Back`, as on the televisions. Glass is for what floats: the bar, the player's panel, questions. |
 | Navigation is an ornament at the bottom | The system's own tab bar at the leading side, which opens to its words when it is looked at. The entries and their order are the television's; the face and the bell stand at the top of the page. |
 | Layout, order and sizes owe the television nothing | They start from the television's page 1920 wide and are brought down by the window's width (`Sizes.swift`, `Page`), between 0.6 and 0.85. |
-| The rank numeral of a Top 10 is void | Top 10 rows are the numeral and the poster, as on the televisions. |
+| The rank numeral of a Top 10 is void | Top 10 rows are the numeral and the poster, as on the televisions. The drawn numeral is 1 to 10 in the same shapes in every language (owner, 2026-12-31); VoiceOver says the rank in the language's own digits. |
 | A hero at 0.34 of the window's width | The television's hero, across the page. |
-| A title's name in text on its tile | The clean picture with the title's lettering on it, bottom leading, in one box that is there before the lettering loads; the name in text where there is no lettering. |
+| A title's name in text on its tile | The clean picture with the title's lettering on it in one box that is there before the lettering loads; the name in text where there is no lettering. The place, now bottom leading, is not settled (owner, 2026-12-31) and is one line, `WideCardLayout.place`. |
 | The player offers a dimmed space of its own | The system's own full player is offered by a button, and the system's surroundings are in it. |
 | A control ink that is the system's | The television's white and grey, by role. |
 

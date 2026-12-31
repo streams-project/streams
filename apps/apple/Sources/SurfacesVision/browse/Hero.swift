@@ -14,6 +14,8 @@ struct SideShade: SwiftUI.View {
                 stops: [.init(color: Back.opacity(0.85), location: 0), .init(color: Back.opacity(0), location: 0.62)],
                 startPoint: .leading, endPoint: .trailing
             )
+            // A gradient's leading point is always the left one, so the drawing is turned instead.
+            .flipsForRightToLeftLayoutDirection(true)
             LinearGradient(
                 stops: across
                     ? [.init(color: Back.opacity(0), location: 0), .init(color: Back.opacity(0.8), location: 0.6), .init(color: Back.opacity(0.9), location: 1)]

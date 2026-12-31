@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A title's own lettering, or its name in text, in one box that is there from the first frame.
 ///
-/// Both stand in the box's bottom leading corner. The box never changes size, so the lettering
+/// Both stand in the same corner of the box. The box never changes size, so the lettering
 /// takes the name's place when it arrives and nothing on the page moves.
 struct Lettering: SwiftUI.View {
     let pictures: Pictures
@@ -14,13 +14,14 @@ struct Lettering: SwiftUI.View {
     let box: CGSize
     let size: CGFloat
     var weight = 800
+    var place = Alignment.bottomLeading
 
     var body: some SwiftUI.View {
         TitleWordmark(
             pictures, logoURL: logo(images), title: name, box: box, fontSize: size,
-            line: (size * 1.1).rounded(), weight: weight, lines: 2, stand: .bottomLeading
+            line: (size * 1.1).rounded(), weight: weight, lines: 2, stand: place
         )
-        .frame(width: box.width, height: box.height, alignment: .bottomLeading)
+        .frame(width: box.width, height: box.height, alignment: place)
     }
 }
 
@@ -34,6 +35,10 @@ struct WideCardLayout {
         .init(color: Back.opacity(0), location: 0.5),
     ]
 
+    /// Where the lettering stands on a card. Not settled: the place is to come with each title from
+    /// the server (owner, 2026-12-31), and this is the one line to change when it does.
+    static let place = Alignment.bottomLeading
+
     let side: CGFloat
     let logo: CGSize
     let font: CGFloat
@@ -41,7 +46,8 @@ struct WideCardLayout {
     init(_ box: CGSize) {
         side = (box.width * Self.inset).rounded()
         logo = CGSize(width: (box.width - 2 * side) * 0.60, height: (box.height - 2 * side) * 0.40)
-        font = min(max(box.width * 0.06, 15), 20)
+        // Grows with the viewer's own text size, up to two lines of the box it stands in.
+        font = min(min(max(box.width * 0.06, 15), 20) * max(BrandFont.asked, 1), max(logo.height / 2.2, 15))
     }
 }
 
@@ -60,14 +66,14 @@ struct WideCard: SwiftUI.View {
     var body: some SwiftUI.View {
         let layout = WideCardLayout(box)
         let poster = posterOnly(tile.images)
-        ZStack(alignment: .bottomLeading) {
+        ZStack(alignment: WideCardLayout.place) {
             Raised
             Art(pictures, images: tile.images, box: box, fit: poster)
             if !poster {
                 LinearGradient(stops: WideCardLayout.shade, startPoint: .bottom, endPoint: .top)
                 Lettering(
                     pictures: pictures, images: tile.images, name: tile.name, box: layout.logo,
-                    size: BrandFont.fixed(layout.font), weight: 700
+                    size: BrandFont.fixed(layout.font), weight: 700, place: WideCardLayout.place
                 )
                 .padding(layout.side)
             }
