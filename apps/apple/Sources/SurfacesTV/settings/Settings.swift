@@ -35,6 +35,8 @@ public struct Settings: View {
     @State private var line = 0
     @State private var langPicker: LanguageTarget?
     @State private var pendingConfirm: SettingsAction?
+    /// The removal that waits for the password.
+    @State private var proving: SettingsAction?
     /// What was asked for and did not happen, said under the title until the next move on.
     @State private var refused: String?
     // The two line question a row can ask, and where the remote is on it. Both are `parts/Question`,
@@ -72,23 +74,27 @@ public struct Settings: View {
             historyCleared = true
             shell.act(.command(ActionCommand(command: .clearHistory(CommandClearHistory()))))
         case let .askRemoveDevice(id, _):
-            Task {
-                if await shell.write("DELETE", "/v1/devices?id=\(id)") == nil {
-                    refused = seen.words["error.no_server"]
-                }
-                await refreshDevices()
-            }
+            remove("/v1/devices?id=\(id)", for: action)
         case .askRemoveOtherDevices:
-            Task {
-                if await shell.write("DELETE", "/v1/devices") == nil {
-                    refused = seen.words["error.no_server"]
-                }
-                await refreshDevices()
-            }
+            remove("/v1/devices", for: action)
         case .askSignOutEverywhere:
             shell.act(.signOut(ActionSignOut(everywhere: true)))
         default:
             break
+        }
+    }
+
+    private func remove(_ path: String, for asked: SettingsAction) {
+        Task {
+            let (status, body) = await shell.sendStatus("DELETE", path)
+            if wantsPassword(status, body) {
+                proving = asked
+                return
+            }
+            if !(200...299).contains(status) {
+                refused = seen.words[pinRefusal(status, wrong: "error.try_again")]
+            }
+            await refreshDevices()
         }
     }
 
@@ -222,7 +228,12 @@ public struct Settings: View {
     }
 
     public var body: some View {
-        if let target = langPicker {
+        if let asked = proving {
+            ConfirmPassword(shell: shell, seen: seen) { proved in
+                proving = nil
+                if proved { executeConfirmed(asked) }
+            }
+        } else if let target = langPicker {
             let list = target == .subtitle
                 ? [Language.with { $0.code = ""; $0.dir = .ltr; $0.name = seen.words["settings.off"] ?? "" }] + languages
                 : languages

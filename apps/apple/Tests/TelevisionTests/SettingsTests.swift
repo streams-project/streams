@@ -78,6 +78,8 @@ final class Stage {
 
     func press(_ words: Word...) throws {
         for word in words {
+            // A change of page reaches the receivers on the next pass, after the words do.
+            settle()
             let receiver = try XCTUnwrap(remote(in: host.view), "the screen has no remote on it")
             _ = receiver.handler?(word)
             settle()
@@ -109,5 +111,39 @@ final class SettingsScreenTests: XCTestCase {
 
         XCTAssertEqual(shell.kept, ["false", "true", "true"])
     }
+
+    private func signOut(all: Bool) throws {
+        let shell = SettingsShell()
+        shell.seen.words = [
+            "settings.confirm_identity": "Confirm your password to continue",
+            "error.no_server": "Cannot reach the server",
+        ]
+        shell.answers["/v1/devices"] = try DeviceList.with { list in
+            list.devices = [DeviceSession.with { $0.id = "d1"; $0.name = "Den" }]
+        }.serializedData()
+        var proved = false
+        let needed = try ErrorBody.with { $0.code = .stepUpRequired }.serializedData()
+        shell.change = { _, path in
+            if path == "/v1/auth/confirm" { proved = true }
+            return proved ? (200, Data()) : (403, needed)
+        }
+        let stage = Stage(Settings(shell: shell, seen: shell.seen))
+        // Devices is the fifth section; "sign out all others" is the line under the one device.
+        try stage.press(.down, .down, .down, .down, .right)
+        if all { try stage.press(.down) }
+        try stage.press(.ok, .up, .ok)
+
+        XCTAssertTrue(stage.said.contains { $0.contains("Confirm your password to continue") }, "\(stage.said)")
+        XCTAssertFalse(stage.said.contains { $0.contains("Cannot reach the server") }, "\(stage.said)")
+        // One letter, then Next, the right hand pill under the letters.
+        try stage.press(.ok, .down, .down, .down, .down, .down, .right, .ok)
+
+        let removal = all ? "DELETE /v1/devices" : "DELETE /v1/devices?id=d1"
+        XCTAssertEqual(shell.sent, [removal, "POST /v1/auth/confirm", removal])
+    }
+
+    func testADeviceThatNeedsThePasswordFirstAsksForItAndIsThenSignedOut() throws { try signOut(all: false) }
+
+    func testSigningOutTheOtherDevicesAsksForThePasswordFirst() throws { try signOut(all: true) }
 }
 #endif
