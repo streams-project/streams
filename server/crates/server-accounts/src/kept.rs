@@ -139,6 +139,20 @@ impl<const N: usize> Drop for Writing<'_, N> {
     }
 }
 
+/// A bulk deletion whose affected sessions are not named individually.
+struct WritingAll<'a> {
+    epochs: &'a Epochs,
+    skip: bool,
+}
+
+impl Drop for WritingAll<'_> {
+    fn drop(&mut self) {
+        if !self.skip {
+            self.epochs.wrote_all();
+        }
+    }
+}
+
 #[async_trait]
 impl AccountStore for KeptAccounts {
     async fn session_by_access(&self, hash: &TokenHash) -> StoreResult<Option<DeviceSession>> {
@@ -395,9 +409,18 @@ impl AccountStore for KeptAccounts {
         events_before_ms: u64,
         now_ms: u64,
     ) -> StoreResult<u64> {
-        self.store
+        let mut writing = WritingAll {
+            epochs: &self.epochs,
+            skip: false,
+        };
+        let done = self
+            .store
             .prune(idle_before_ms, events_before_ms, now_ms)
-            .await
+            .await;
+        if matches!(done, Ok(0)) {
+            writing.skip = true;
+        }
+        done
     }
 
     async fn card(&self, session: SessionId) -> StoreResult<Option<serde_json::Value>> {

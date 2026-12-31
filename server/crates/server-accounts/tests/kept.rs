@@ -121,3 +121,16 @@ async fn nothing_is_kept_while_other_servers_are_not_heard() {
         Err(DoorError::Unauthorized)
     );
 }
+
+#[tokio::test]
+async fn a_pruned_session_is_refused_at_once() {
+    let two = two().await;
+    assert!(two.here.member(&two.access).await.is_ok());
+    let gone = two.kept.prune(2_000_000, 0, 2_000_000).await.unwrap();
+    assert_eq!(gone, 1);
+    assert_eq!(
+        two.here.member(&two.access).await,
+        Err(DoorError::Unauthorized),
+        "a session deleted by prune must not keep authenticating from cache"
+    );
+}

@@ -655,7 +655,7 @@ impl Player {
         play.tracks_set = false;
         play.heartbeat_mono = None;
         play.no_picture_since = None;
-        play.deadline_mono = Some(mono_ms + u64::from(deadline_ms));
+        play.deadline_mono = (!paused).then_some(mono_ms + u64::from(deadline_ms));
         self.open = true;
         if paused {
             tick.driver.push(DriverCommand::Pause);
@@ -843,19 +843,19 @@ impl Player {
             return;
         }
         play.paused = true;
+        play.deadline_mono = None;
         if open {
             tick.driver.push(DriverCommand::Pause);
         }
         if matches!(play.state, PlayState::Playing | PlayState::Stalled) {
             play.state = PlayState::Paused;
             play.heartbeat_mono = None;
-            play.deadline_mono = None;
             tick.view = true;
         }
         save(play, tick);
     }
 
-    pub(crate) fn unpause(&mut self, mono_ms: u64, tick: &mut Tick) {
+    pub(crate) fn unpause(&mut self, mono_ms: u64, deadline_ms: u32, tick: &mut Tick) {
         let open = self.open;
         let Some(play) = self.play.as_mut() else {
             return;
@@ -871,6 +871,9 @@ impl Player {
             play.state = PlayState::Playing;
             play.heartbeat_mono = Some(mono_ms + HEARTBEAT_MS);
             tick.view = true;
+        } else if open && matches!(play.state, PlayState::Starting | PlayState::Switching) {
+            play.deadline_mono = Some(mono_ms + u64::from(deadline_ms));
+            play.opened_mono = Some(mono_ms);
         }
     }
 
