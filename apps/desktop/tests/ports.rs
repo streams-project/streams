@@ -355,6 +355,70 @@ fn subprocess_player_builds_mpv_and_ffplay_args_and_falls_back_when_missing() {
 
 #[cfg(unix)]
 #[test]
+fn ffplay_applies_volume_to_the_running_film_and_the_next_film() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = folder("ffplay-live-mute");
+    let binary = dir.join("ffplay");
+    std::fs::write(&binary, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut player = SubprocessPlayer::with_binary(PlayerBackend::Ffplay, &binary);
+    let open = |generation| DriverCommand::Open {
+        url: format!("https://cdn.example/film-{generation}.mp4"),
+        headers: BTreeMap::new(),
+        start_at_ms: 5_000,
+        generation,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    };
+    let muted = |player: &SubprocessPlayer| {
+        player
+            .last_launch_args()
+            .unwrap()
+            .windows(2)
+            .any(|pair| pair == ["-volume", "0"])
+    };
+
+    player.command(open(1));
+    assert!(player.is_running());
+    player.command(DriverCommand::Volume { percent: 0 });
+    assert!(
+        muted(&player),
+        "ffplay kept running with its original launch volume"
+    );
+    assert!(player.is_running());
+    player.command(open(2));
+    assert!(muted(&player), "the next film opened at full volume");
+    player.command(DriverCommand::Volume { percent: 100 });
+    assert!(!muted(&player), "the running film stayed muted");
+}
+
+#[cfg(unix)]
+#[test]
+fn mpv_opens_a_new_film_at_the_volume_already_set() {
+    let mut player = SubprocessPlayer::with_binary(PlayerBackend::Mpv, "/usr/bin/true");
+    player.command(DriverCommand::Volume { percent: 0 });
+    player.command(DriverCommand::Open {
+        url: "https://cdn.example/film.mp4".into(),
+        headers: BTreeMap::new(),
+        start_at_ms: 0,
+        generation: 1,
+        max_height: None,
+        max_bitrate: None,
+        key: None,
+    });
+    assert!(
+        player
+            .last_launch_args()
+            .unwrap()
+            .iter()
+            .any(|arg| arg == "--volume=0")
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn subprocess_player_launches_seeks_pauses_resumes_and_cleans_up_mock_binary() {
     use std::os::unix::fs::PermissionsExt as _;
 

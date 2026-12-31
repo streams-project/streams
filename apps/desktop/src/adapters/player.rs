@@ -58,7 +58,6 @@ struct ActiveSource {
     headers: BTreeMap<String, String>,
     position_ms: u64,
     paused: bool,
-    volume_percent: u32,
     rate_percent: u32,
     audio_track: Option<String>,
     text_track: Option<String>,
@@ -71,6 +70,7 @@ struct ActiveSource {
 pub struct SubprocessPlayer {
     backend: Option<(PlayerBackend, PathBuf)>,
     active: Option<ActiveSource>,
+    volume_percent: u32,
     child: Option<Arc<Mutex<Option<Child>>>>,
     /// Raised while a playlist is still being read for the `ffplay` that will open one part of it.
     choosing: Arc<AtomicBool>,
@@ -123,6 +123,7 @@ impl SubprocessPlayer {
         Self {
             backend: Some((backend, program.into())),
             active: None,
+            volume_percent: 100,
             child: None,
             choosing: Arc::new(AtomicBool::new(false)),
             chosen: Arc::new(Mutex::new(None)),
@@ -170,6 +171,7 @@ impl SubprocessPlayer {
         Self {
             backend: None,
             active: None,
+            volume_percent: 100,
             child: None,
             choosing: Arc::new(AtomicBool::new(false)),
             chosen: Arc::new(Mutex::new(None)),
@@ -366,7 +368,7 @@ impl SubprocessPlayer {
             &active.url,
             &active.headers,
             active.position_ms,
-            active.volume_percent,
+            self.volume_percent,
             active.rate_percent,
             ipc_socket.as_deref(),
         );
@@ -462,6 +464,7 @@ impl SubprocessPlayer {
         active.started_at = Some(Instant::now());
         active.paused = false;
         let active = active.clone();
+        let volume_percent = self.volume_percent;
         let slot = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         self.child = Some(Arc::clone(&slot));
@@ -503,7 +506,7 @@ impl SubprocessPlayer {
                 &url,
                 &active.headers,
                 active.position_ms,
-                active.volume_percent,
+                volume_percent,
                 active.rate_percent,
                 None,
             );
@@ -608,7 +611,6 @@ impl Player for SubprocessPlayer {
                     headers,
                     position_ms: start_at_ms,
                     paused: false,
-                    volume_percent: 100,
                     rate_percent: 100,
                     audio_track: None,
                     text_track: None,
@@ -715,15 +717,26 @@ impl Player for SubprocessPlayer {
             }
             DriverCommand::Volume { percent } => {
                 let clamped = percent.min(100);
-                let running = self.is_running();
-                let ipc_sock = self.ipc_socket.as_deref();
-                if let Some(active) = self.active.as_mut() {
-                    active.volume_percent = clamped;
-                    if running {
-                        let cmd =
-                            format!("{{\"command\":[\"set_property\",\"volume\",{clamped}]}}\n");
-                        let _ = Self::try_mpv_ipc(ipc_sock, &cmd);
-                    }
+                if self.volume_percent == clamped {
+                    return;
+                }
+                self.volume_percent = clamped;
+                if !self.is_running() {
+                    return;
+                }
+                let cmd = format!("{{\"command\":[\"set_property\",\"volume\",{clamped}]}}\n");
+                if Self::try_mpv_ipc(self.ipc_socket.as_deref(), &cmd) {
+                    return;
+                }
+                let paused = self.active.as_ref().is_some_and(|active| active.paused);
+                if paused && !self.pause_on_first_frame.load(Ordering::Relaxed) {
+                    self.stop_child();
+                    return;
+                }
+                self.snapshot_elapsed_ms();
+                self.spawn_active();
+                if paused {
+                    self.command(DriverCommand::Pause);
                 }
             }
             DriverCommand::SelectAudio { track } => {
