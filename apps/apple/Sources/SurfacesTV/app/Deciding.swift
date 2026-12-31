@@ -12,6 +12,14 @@ func playerBack(blocked: Bool, paused: Bool, shown: Bool, onBar: Bool) -> Player
     !blocked && !paused && shown && !onBar ? .hideControls : .leave
 }
 
+/// The two ways out of a film that will not play, in the order they stand on the screen.
+enum FailedChoice: Equatable { case tryAgain, leave }
+
+/// Where Left and Right put the remote between the two. Up and Down move nothing.
+func failedMove(_ at: FailedChoice, left: Bool, right: Bool) -> FailedChoice {
+    left ? .tryAgain : right ? .leave : at
+}
+
 /// Where a press of Left or Right on the bar aims, or nil when there is nowhere to go: a live
 /// stream has no other place in it.
 func seekAim(from: Int64, by: Int64, length: Int64, live: Bool) -> Int64? {

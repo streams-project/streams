@@ -12,6 +12,13 @@ final class DecidingTests: XCTestCase {
         XCTAssertEqual(playerBack(blocked: true, paused: false, shown: true, onBar: false), .leave)
     }
 
+    func testAFilmThatWillNotPlayOffersTryAgainFirstAndBackBesideIt() {
+        XCTAssertEqual(failedMove(.tryAgain, left: false, right: true), .leave)
+        XCTAssertEqual(failedMove(.leave, left: false, right: true), .leave)
+        XCTAssertEqual(failedMove(.leave, left: true, right: false), .tryAgain)
+        XCTAssertEqual(failedMove(.leave, left: false, right: false), .leave)
+    }
+
     func testALiveStreamIsNotSought() {
         XCTAssertNil(seekAim(from: 5_000, by: 10_000, length: 0, live: true))
         XCTAssertEqual(seekAim(from: 5_000, by: -10_000, length: 60_000, live: false), 0)

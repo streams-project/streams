@@ -196,6 +196,8 @@ public struct Watch: View {
     @State private var detail: TitleDetail?
     @State private var rated: Rating?
     @State private var stay = 0
+    /// Try Again first, and first again at every new failure.
+    @State private var failedAt = FailedChoice.tryAgain
     @State private var track = 0
     @State private var aim: Int64?
     @State private var panel = TrackPanelState()
@@ -293,8 +295,13 @@ public struct Watch: View {
             let wasHidden = !shown
             awake += 1
             if failed {
-                if word == .ok, let play, play.hasTitle {
-                    shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                failedAt = failedMove(failedAt, left: word == .left, right: word == .right)
+                if word == .ok {
+                    if failedAt == .leave {
+                        leave()
+                    } else if let play, play.hasTitle {
+                        shell.act(.play(ActionPlay(episode: play.hasEpisode ? play.episode : nil, title: play.title)))
+                    }
                 }
                 return true
             }
@@ -363,7 +370,12 @@ public struct Watch: View {
         // without this a person using a screen reader hears nothing from the moment play starts.
         func hereIs() -> String {
             if asking { return seen.say(stay == 0 ? "player.still.yes" : "player.still.no") }
-            if failed { return seen.notice ?? seen.say("error.no_source") }
+            if failed {
+                return sayBoth(
+                    seen.notice ?? seen.say("error.no_source"),
+                    seen.say(failedAt == .tryAgain ? "problem.retry" : "player.back")
+                )
+            }
             if panel.open { return panel.saying(seen, sideTracks) }
             switch zone {
             case .top: return controls[safe: top].map { controlWord($0, seen) } ?? ""
@@ -394,12 +406,13 @@ public struct Watch: View {
                 EmptyView()
             }
             if failed {
-                VStack(spacing: 36.ref) {
+                VStack(spacing: 40.ref) {
                     Text(seen.notice ?? seen.say("error.no_source"))
                         .brand(40, 700).foregroundStyle(.white).multilineTextAlignment(.center)
                         .frame(width: 1100.ref)
-                    if !seen.say("problem.retry").isEmpty {
-                        Pill(seen.say("problem.retry"), on: true)
+                    HStack(spacing: 24.ref) {
+                        Pill(seen.say("problem.retry"), on: failedAt == .tryAgain)
+                        Pill(seen.say("player.back"), on: failedAt == .leave)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -466,6 +479,7 @@ public struct Watch: View {
             shown = false
             zone = .bar
         }
+        .onChange(of: failed) { failedAt = .tryAgain }
         .onChange(of: shown, initial: true) { _, now in shell.player.lift(now ? wordsHigh : wordsLow) }
         .task(id: play?.title) {
             guard let key = play?.title else { return }
