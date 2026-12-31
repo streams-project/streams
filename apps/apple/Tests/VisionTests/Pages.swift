@@ -58,13 +58,20 @@ final class PagesTests: XCTestCase {
         let shell = aBrowsingShell()
         var locked = person("Sam", "p2")
         locked.hasPin_p = true
-        let row = { (who: Profile) in
-            GateRow(pictures: shell.shown, person: who, server: "", words: visionWords, page: aPage, act: {}, edit: {})
+        let size = ProfileTile.size(for: aPage)
+        let tile = { (who: Profile, editing: Bool) in
+            ProfileTile(pictures: shell.shown, person: who, server: "", words: visionWords, page: aPage, size: size, editing: editing) {}
         }
-        let open = heardAtLeast(row(person("Ibrahim", "p1")), 2), shut = heardAtLeast(row(locked), 2)
-        hold("a profile", open, least: 2)
-        XCTAssertEqual(words(open), ["Ibrahim", visionWords["profile.edit"]! + "\nIbrahim"])
-        XCTAssertEqual(words(shut).first, visionWords["say.profile_locked"]!.fill("name", "Sam"))
+        let open = heardAtLeast(tile(person("Ibrahim", "p1"), false), 1)
+        let shut = heardAtLeast(tile(locked, false), 1)
+        let edit = heardAtLeast(tile(person("Ibrahim", "p1"), true), 1)
+        let add = heardAtLeast(AddProfileTile(word: "Add Profile", page: aPage, size: size) {}, 1)
+        hold("a profile", open, least: 1)
+        hold("an add tile", add, least: 1)
+        XCTAssertEqual(words(open), ["Ibrahim"])
+        XCTAssertEqual(words(shut), [visionWords["say.profile_locked"]!.fill("name", "Sam")])
+        XCTAssertEqual(words(edit), [visionWords["profile.edit"]! + "\nIbrahim"])
+        XCTAssertEqual(words(add), ["Add Profile"])
     }
 
     func testEveryKeyOfThePinPadIsBigEnoughToLookAt() {
