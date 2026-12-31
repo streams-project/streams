@@ -131,6 +131,167 @@ pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String,
     image_for_width(images, roles, u32::MAX)
 }
 
+/// The pictures a wide card may show, the best first. None of the wide ones carries the title's
+/// name: the card draws its lettering, always in the same place.
+pub const CARD_ROLES: [ImageRole; 3] = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+
+/// Whether a picture of this role already says which title it is of.
+#[must_use]
+pub const fn says_its_name(role: ImageRole) -> bool {
+    matches!(role, ImageRole::Poster)
+}
+
+fn reveal_pair_if_complete(
+    pair_ref: NodeRef<leptos::html::Span>,
+    backdrop_ref: NodeRef<leptos::html::Img>,
+    logo_ref: NodeRef<leptos::html::Img>,
+) {
+    let Some(pair) = pair_ref.get_untracked() else {
+        return;
+    };
+    let complete = |image: web_sys::HtmlImageElement| image.complete() && image.natural_width() > 0;
+    if backdrop_ref.get_untracked().is_some_and(complete)
+        && logo_ref.get_untracked().is_some_and(complete)
+    {
+        // Direct class update so cached pairs paint on the first frame without waiting on
+        // a reactive Effect, decode promise, or macrotask load event.
+        let _ = pair.set_attribute("class", "card-pair ready");
+    }
+}
+
+struct SyncRef<E: leptos::html::ElementType> {
+    node: NodeRef<E>,
+    pair_ref: NodeRef<leptos::html::Span>,
+    backdrop_ref: NodeRef<leptos::html::Img>,
+    logo_ref: NodeRef<leptos::html::Img>,
+    after_microtask: bool,
+}
+
+impl<E: leptos::html::ElementType> Clone for SyncRef<E> {
+    fn clone(&self) -> Self {
+        Self {
+            node: self.node,
+            pair_ref: self.pair_ref,
+            backdrop_ref: self.backdrop_ref,
+            logo_ref: self.logo_ref,
+            after_microtask: self.after_microtask,
+        }
+    }
+}
+
+impl<E> leptos::tachys::html::node_ref::NodeRefContainer<E> for SyncRef<E>
+where
+    E: leptos::html::ElementType + 'static,
+    E::Output: 'static,
+    NodeRef<E>: leptos::tachys::html::node_ref::NodeRefContainer<E>,
+{
+    fn load(self, el: &web_sys::Element) {
+        self.node.load(el);
+        let (pair_ref, backdrop_ref, logo_ref) = (self.pair_ref, self.backdrop_ref, self.logo_ref);
+        reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref);
+        if self.after_microtask {
+            wasm_bindgen_futures::spawn_local(async move {
+                // HTML "update the image data" populates `complete` and `naturalWidth` from
+                // the memory cache in a stable-state microtask after `src` is set; re-checking
+                // on the following microtask reveals cached pairs before the first frame paints.
+                let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
+                    &wasm_bindgen::JsValue::UNDEFINED,
+                ))
+                .await;
+                reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref);
+            });
+        }
+    }
+}
+
+/// The two files of a chosen card are revealed by the same state change. Both elements occupy
+/// their final boxes while loading so the browser can load near rows without shifting layout.
+#[component]
+pub(super) fn ChosenCard(
+    card: contract::screen::CardArt,
+    name: String,
+    pixels: u32,
+    loading: &'static str,
+    #[prop(default = "auto")] priority: &'static str,
+    #[prop(optional)] fallback_pixels: Option<u32>,
+) -> impl IntoView {
+    let picks = |pixels| {
+        let select = |role, pixels| {
+            card.compact_url(role, pixels)
+                .filter(|url| safe_image_url(url).is_some())
+                .or_else(|| image_for_width(&card.images, &[role], pixels).map(|(url, _)| url))
+        };
+        let picture = select(ImageRole::Backdrop, pixels)?;
+        let lettering_px = (u64::from(pixels) * u64::from(card.wide)).div_ceil(1000);
+        let logo = select(
+            ImageRole::Logo,
+            u32::try_from(lettering_px).unwrap_or(u32::MAX),
+        )?;
+        Some((picture, logo))
+    };
+    let chosen = picks(pixels);
+    let fallback = fallback_pixels
+        .and_then(picks)
+        .filter(|urls| Some(urls) != chosen.as_ref());
+    let chosen_failed = RwSignal::new(chosen.is_none());
+    let fallback_failed = RwSignal::new(fallback.is_none());
+    let style = format!(
+        "left:{}%;top:{}%;width:{}%;height:{}%",
+        f64::from(card.left) / 10.0,
+        f64::from(card.top) / 10.0,
+        f64::from(card.wide) / 10.0,
+        f64::from(card.high) / 10.0
+    );
+    let white = card.white == Some(true);
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let filter = format!(
+        "card-text-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let filter_ref = format!("url(#{filter})");
+    view! {
+        <span class="chosen-card" aria-hidden="true">
+            {white.then(|| view! {
+                <svg class="card-mask-def" width="0" height="0">
+                    <filter id=filter color-interpolation-filters="sRGB">
+                        <feFlood flood-color="var(--text)"></feFlood>
+                        <feComposite in2="SourceAlpha" operator="in"></feComposite>
+                    </filter>
+                </svg>
+            })}
+            {[(fallback, fallback_failed), (chosen, chosen_failed)].into_iter().filter_map(|(urls, failed)| {
+                let (picture, logo) = urls?;
+                let pair_ref = NodeRef::<leptos::html::Span>::new();
+                let backdrop_ref = NodeRef::<leptos::html::Img>::new();
+                let logo_ref = NodeRef::<leptos::html::Img>::new();
+                let style = style.clone();
+                let filter_style = white.then(|| filter_ref.clone());
+                Some(view! {
+                    <span class="card-pair" node_ref=SyncRef {
+                        node: pair_ref, pair_ref, backdrop_ref, logo_ref, after_microtask: false
+                    }>
+                        <img class="card-img" alt="" loading=loading fetchpriority=priority decoding="async"
+                            on:load=move |_| reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref)
+                            on:error=move |_| failed.set(true) src=picture
+                            node_ref=SyncRef {
+                                node: backdrop_ref, pair_ref, backdrop_ref, logo_ref, after_microtask: false
+                            }/>
+                        <img class="card-lettering" alt="" loading=loading fetchpriority=priority decoding="async"
+                            style=style style:filter=filter_style
+                            on:load=move |_| reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref)
+                            on:error=move |_| failed.set(true) src=logo
+                            node_ref=SyncRef {
+                                node: logo_ref, pair_ref, backdrop_ref, logo_ref, after_microtask: true
+                            }/>
+                    </span>
+                })
+            }).collect_view()}
+            {move || (chosen_failed.get() && fallback_failed.get())
+                .then(|| view! { <span class="card-name chosen-card-name">{name.clone()}</span> })}
+        </span>
+    }
+}
+
 /// Reactive viewport CSS width and device pixel ratio, updated when the window resizes or moves
 /// to another screen density so right-sized images track the display without reloads.
 #[derive(Clone, Copy)]
@@ -991,6 +1152,32 @@ mod tests {
                 &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster]
             ),
             Some((String::from("/img/backdrop.jpg"), ImageRole::Backdrop))
+        );
+    }
+
+    #[test]
+    fn a_card_takes_the_clean_wide_picture_and_is_told_unless_a_poster_stands_in() {
+        use contract::screen::{Image, ImageRole};
+
+        let img = |role: ImageRole, url: &str, width: Option<u32>| Image {
+            role,
+            url: url.to_owned(),
+            width,
+        };
+        let bare = vec![
+            img(ImageRole::Poster, "/w342/p.jpg", None),
+            img(ImageRole::Backdrop, "/w780/b.jpg", Some(780)),
+            img(ImageRole::Backdrop, "/w500/b.jpg", Some(500)),
+        ];
+        let of = |images: &[Image], wide| {
+            super::image_for_width(images, &super::CARD_ROLES, wide)
+                .map(|(url, role)| (url, super::says_its_name(role)))
+        };
+        assert_eq!(of(&bare, 684), Some((String::from("/w780/b.jpg"), false)));
+        assert_eq!(of(&bare, 342), Some((String::from("/w500/b.jpg"), false)));
+        assert_eq!(
+            of(&bare[..1], 684),
+            Some((String::from("/w342/p.jpg"), true))
         );
     }
 

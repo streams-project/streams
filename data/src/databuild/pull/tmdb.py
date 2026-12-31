@@ -98,24 +98,39 @@ def _j(value: Any) -> str:
 
 
 def pick_logo(logos: list[dict[str, Any]]) -> str | None:
-    """The English logo, else one without text, else any."""
-    english = (x for x in logos if x.get("iso_639_1") == "en")
-    no_text = (x for x in logos if x.get("iso_639_1") is None)
-    pick = next(english, None) or next(no_text, None) or (logos[0] if logos else None)
-    return pick.get("file_path") if pick else None
+    """The English logo, else one without text, else any. No app shows a drawing (`.svg`), so one
+    is picked only when there is no picture in English or without text."""
+    shown = [x for x in logos if not str(x.get("file_path") or "").endswith(".svg")]
+    for group in (shown, logos):
+        for language in ("en", None):
+            pick = next((x for x in group if x.get("iso_639_1") == language), None)
+            if pick:
+                return pick.get("file_path")
+    return logos[0].get("file_path") if logos else None
 
 
 def pick_art(posters: list[dict[str, Any]]) -> str | None:
     """A poster with no words on it, for a tall screen: the best rated, then the most voted, then
     the largest. None when every poster carries text."""
     plain = [x for x in posters if x.get("iso_639_1") is None and x.get("file_path")]
-    if not plain:
-        return None
+    return _best(plain) if plain else None
+
+
+def _best(pictures: list[dict[str, Any]]) -> str:
+    """The best rated, then the most voted, then the largest."""
     best = max(
-        plain,
+        pictures,
         key=lambda x: (x.get("vote_average") or 0, x.get("vote_count") or 0, x.get("width") or 0),
     )
     return best["file_path"]
+
+
+def pick_backdrop(first: str | None, backdrops: list[dict[str, Any]]) -> str | None:
+    """The source's own choice, unless words are known to stand on it and a wide picture without
+    any exists: the name is drawn over this one."""
+    worded = {x.get("file_path") for x in backdrops if x.get("iso_639_1") is not None}
+    plain = [x for x in backdrops if x.get("iso_639_1") is None and x.get("file_path")]
+    return _best(plain) if plain and (not first or first in worded) else first
 
 
 def _companies(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -223,6 +238,7 @@ def parse_title(
             "episodes": doc.get("number_of_episodes"),
         }
     companies = doc.get("production_companies", [])
+    backdrops = (doc.get("images") or {}).get("backdrops", [])
     row.update(
         media_type=kind,
         id=doc["id"],
@@ -234,7 +250,7 @@ def parse_title(
         vote_count=doc.get("vote_count"),
         popularity=doc.get("popularity"),
         poster_path=doc.get("poster_path"),
-        backdrop_path=doc.get("backdrop_path"),
+        backdrop_path=pick_backdrop(doc.get("backdrop_path"), backdrops),
         logo_path=pick_logo((doc.get("images") or {}).get("logos", [])),
         art_path=pick_art((doc.get("images") or {}).get("posters", [])),
         cast_members=_j(cast),

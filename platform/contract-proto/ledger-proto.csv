@@ -15,3 +15,5 @@ C7,contract.v1.KeptSession
 C100,contract.v1.KeptIndex
 C100,contract.v1.KeptEntry
 N18,contract.v1.KeptDownloads
+N19,contract.v1.Tile.card
+N19,contract.v1.CardArt

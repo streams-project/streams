@@ -83,9 +83,11 @@ private final class CinemaWindowProbe: NSView {
             MacAppDelegate.giveToolbar(window)
             reconcileAfterLayout()
         default:
-            if !entering && !window.styleMask.contains(.fullScreen) && window.toolbar == nil {
-                reconcileAfterLayout()
-            }
+            guard !entering, !window.styleMask.contains(.fullScreen) else { return }
+            if window.toolbar == nil { reconcileAfterLayout() }
+            // A resize lays the title bar out after the first two buttons have said they moved, and the
+            // last one is left where the system put it.
+            DispatchQueue.main.async { [weak self] in self?.centreButtons() }
         }
     }
 
@@ -154,7 +156,7 @@ struct MacApp: App {
         let store: Store = isolatedStateDir.map { FileStore(directory: URL(fileURLWithPath: $0)) } ?? FileStore()
         let avPlayer = AvPlayer()
         let host = CoreHost.Host(
-            network: UrlNetwork(),
+            network: UrlNetwork(compactCardArt: true),
             secrets: secrets,
             store: store,
             player: avPlayer,

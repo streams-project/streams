@@ -439,13 +439,19 @@ struct MacTitleCard: SwiftUI.View {
     let box: CGSize
 
     var body: some SwiftUI.View {
-        ZStack {
-            Raised
-            if wide(tile.images) != nil {
-                Art(pictures, images: tile.images, box: box, fit: macPosterOnly(tile) != nil)
-                    .frame(width: box.width, height: box.height)
+        Group {
+            if tile.hasCard {
+                MacWideCard(pictures: pictures, tile: tile, box: box, page: box.width)
+            } else {
+                ZStack {
+                    Raised
+                    if wide(tile.images) != nil {
+                        Art(pictures, images: tile.images, box: box, fit: macPosterOnly(tile) != nil)
+                            .frame(width: box.width, height: box.height)
+                    }
+                    MacTileCaption(name: tile.name)
+                }
             }
-            MacTileCaption(name: tile.name)
         }
         .frame(width: box.width, height: box.height)
         .clipShape(MacRounded(Corner.card))

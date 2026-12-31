@@ -431,6 +431,10 @@ fn named_tile(scene: &mut Scene, rect: Rect, tile: &Tile) {
             .touched(Touch::Does(Ask::Go(title_address(tile))))
             .saying(tile.name.clone()),
     );
+    if let Some(pair) = super::browse::chosen_card(scene, rect, tile, Corner::Card, None) {
+        scene.add(pair);
+        return;
+    }
     if let Some((url, role)) =
         image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
     {

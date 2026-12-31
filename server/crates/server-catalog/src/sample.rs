@@ -516,6 +516,39 @@ pub fn write_composed_sample(dir: &Path) -> PathBuf {
     path
 }
 
+/// The sample, with approved wide-card artwork choices added to titles that carry backdrops.
+///
+/// # Panics
+/// A test folder or catalogue cannot be written.
+#[must_use]
+pub fn write_sample_with_cards(dir: &Path) -> PathBuf {
+    let path = write_sample(dir);
+    let conn = Connection::open(dir.join("catalog.db")).expect("sample catalogue");
+    conn.execute_batch("ALTER TABLE catalog ADD COLUMN card_art TEXT")
+        .expect("card_art column");
+    conn.execute(
+        "UPDATE catalog
+         SET card_art = '{\"picture\":\"/clean_' || id || '.jpg\",\"logo\":\"/mark_' || id || '.png\",\"at\":[60,540,320,180],\"white\":true}'
+         WHERE backdrop_path IS NOT NULL",
+        [],
+    )
+    .expect("card_art choices");
+    drop(conn);
+    let text = std::fs::read(&path).expect("manifest");
+    let mut manifest: DatasetManifest = serde_json::from_slice(&text).expect("manifest");
+    manifest.files.insert(
+        role::CATALOG.to_owned(),
+        entry(dir, "catalog.db", true).expect("catalog entry"),
+    );
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(&manifest).expect("manifest"),
+    )
+    .expect("manifest file");
+    sign_sample(&path);
+    path
+}
+
 /// Write the sample into `dir` and return the manifest path. Its titles are new and coming around
 /// one fixed day, 2023-11-14, which is the time tests run at, and none is further away than 12
 /// days: tests count on what is left when those have passed.

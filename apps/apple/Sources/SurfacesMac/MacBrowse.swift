@@ -98,6 +98,9 @@ struct MacBrowseView: SwiftUI.View {
     @FocusState private var genreAt: String?
     /// The keys have moved in the list, so it shows where they stand.
     @State private var genreKeyed = false
+    /// Vertical travel direction for ahead-of-viewport card prefetching.
+    @State private var scrollingDown = true
+    @State private var lastScrollDown: CGFloat = 0
 
     var body: some SwiftUI.View {
         let isGames = seen.route?.screen == .games
@@ -211,11 +214,19 @@ struct MacBrowseView: SwiftUI.View {
                             } else if over != nil {
                                 Color.clear.frame(height: MacBrowseLayout.rowGap)
                             }
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { _, section in
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
                                 if section.kind == .notice && section.hasNotice {
                                     noticeCard(section.notice, layout: layout)
                                 } else {
-                                    MacRow(shell: shell, seen: seen, section: section, layout: layout)
+                                    let ahead = scrollingDown
+                                        ? Array(rows.dropFirst(index + 1).lazy.filter {
+                                            $0.kind != .notice && $0.kind != .ranked
+                                        }.prefix(3))
+                                        : Array(rows.prefix(index).reversed().lazy.filter {
+                                            $0.kind != .notice && $0.kind != .ranked
+                                        }.prefix(3))
+                                    MacRow(shell: shell, seen: seen, section: section, layout: layout,
+                                           nextTiles: ahead.flatMap { $0.tiles.prefix(layout.across) })
                                 }
                             }
                         }
@@ -242,6 +253,13 @@ struct MacBrowseView: SwiftUI.View {
                                 )
                                 Color.clear
                                     .preference(key: MacScrolled.self, value: minY < -8)
+                                    .onChange(of: down) { _, next in
+                                        let delta = next - lastScrollDown
+                                        if abs(delta) > 8 {
+                                            scrollingDown = delta > 0
+                                            lastScrollDown = next
+                                        }
+                                    }
                                     .onChange(of: needMore, initial: true) { _, near in
                                         if near { Task { await loadMore(activeScreen: activeScreen) } }
                                     }
@@ -646,6 +664,7 @@ struct MacRow: SwiftUI.View {
     let seen: Seen
     let section: Contract.Section
     let layout: MacBrowseLayout
+    var nextTiles: [Tile] = []
 
     /// The tile at the leading margin, which a drag moves as well as an arrow.
     @State private var first: String?
@@ -658,6 +677,7 @@ struct MacRow: SwiftUI.View {
     @State private var rowSeed: String = ""
     @State private var loadingTiles = false
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.displayScale) private var displayScale
 
     var body: some SwiftUI.View {
         let combined = section.tiles + extraTiles
@@ -749,6 +769,25 @@ struct MacRow: SwiftUI.View {
         }
         .padding(.bottom, MacBrowseLayout.rowGap)
         .modifier(MacRowAbove(hover: hover))
+        .background {
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named("page"))
+                let onScreen = frame.maxY > 0 && frame.minY < layout.page.height
+                let requests = onScreen ? nextTiles.compactMap {
+                    $0.hasCard ? MacCardRequests($0.card, box: layout.tile, scale: displayScale) : nil
+                } : []
+                Color.clear.task(id: requests, priority: .utility) {
+                    guard !requests.isEmpty else { return }
+                    // Give visible tiles the first opportunity to ask their picture port.
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard !Task.isCancelled else { return }
+                    for request in requests {
+                        shell.pictures.warm(request.picture)
+                        shell.pictures.warm(request.lettering)
+                    }
+                }
+            }
+        }
     }
 
     private func step(_ arrow: String, _ word: String, to place: Int, _ tiles: [Tile]) -> some SwiftUI.View {
@@ -785,9 +824,10 @@ struct MacRow: SwiftUI.View {
         return Button {
             shell.go(macTitleAddress(tile.title))
         } label: {
-            MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width, poster: rank != nil)
-                .overlay(alignment: .bottom) {
-                    if isNew { newMark.padding(.bottom, 8) }
+            MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width,
+                        poster: ranked, hasBadge: isNew)
+                .overlay(alignment: !ranked && tile.hasCard && tile.card.top + tile.card.high / 2 >= 500 ? .top : .bottom) {
+                    if isNew { newMark.padding(.vertical, 8) }
                 }
                 .overlay {
                     macCardShape(Corner.card + 4, poster: ranked)
@@ -826,7 +866,8 @@ struct MacRow: SwiftUI.View {
             }
         }
         .onHover(perform: moved)
-        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box, remove: section.kind == .continue ? { remove(tile) } : nil))
+        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box,
+                           remove: section.kind == .continue ? { remove(tile) } : nil, titled: !ranked))
         .says(tile.name)
         // The numeral goes on under the poster.
         .background(alignment: .topLeading) {
@@ -950,19 +991,25 @@ struct MacTileFace: SwiftUI.View {
     let box: CGSize
     let page: CGFloat
     var poster = false
+    var hasBadge = false
 
     var body: some SwiftUI.View {
-        let kind: PictureKind = poster ? .tall : .wide
-        let art = Art(pictures, images: tile.images, box: box, kind: kind, fit: !poster && macPosterOnly(tile) != nil)
-        ZStack {
-            Raised
-            Text(tile.name)
-                .line(size, 600, high: size * 1.25)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
-                .opacity(art.url == nil ? 1 : 0)
-            art
+        Group {
+            if poster {
+                let art = Art(pictures, images: tile.images, box: box, kind: .tall)
+                ZStack {
+                    Raised
+                    Text(tile.name)
+                        .line(size, 600, high: size * 1.25)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                        .opacity(art.url == nil ? 1 : 0)
+                    art
+                }
+            } else {
+                MacWideCard(pictures: pictures, tile: tile, box: box, page: page, hasBadge: hasBadge)
+            }
         }
         .frame(width: box.width, height: box.height)
         .clipShape(macCardShape(Corner.card, poster: poster))

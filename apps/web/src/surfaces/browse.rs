@@ -20,9 +20,9 @@ use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons, image_for_width,
-    image_with_role, label_text, maybe_text, notifications, on_window, row_tile_css_wide, title,
-    title_address, txt, watch_address,
+    CARD_ROLES, ChosenCard, display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons,
+    image_for_width, image_with_role, label_text, maybe_text, notifications, on_window,
+    row_tile_css_wide, says_its_name, title, title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::timers::Timeout;
@@ -112,7 +112,7 @@ struct Keyed<K, V> {
     value: V,
 }
 
-type RowTileEntry = Keyed<contract::TitleKey, (Option<u32>, bool, Tile)>;
+type RowTileEntry = Keyed<contract::TitleKey, (Option<u32>, bool, bool, Tile)>;
 type SectionEntry = Keyed<(String, String), (usize, Section)>;
 
 /// Reconcile `next` against `prev`, keeping the previous revision when `id` and `value` are
@@ -836,28 +836,48 @@ pub(super) fn Card(
     /// Load above-the-fold posters eagerly so the first row paints before off-screen rows.
     #[prop(default = false)]
     eager: bool,
+    #[prop(optional)] ahead: bool,
     /// Takes it out of its row, on a title that is being watched.
     #[prop(default = None)]
     remove: Option<Callback<()>>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let tile_images = StoredValue::new(tile.images.clone());
-    let picture = Memo::new(move |_| {
+    let selection = StoredValue::new(tile.card.as_deref().cloned());
+    let target = Memo::new(move |_| {
         let (vw, dpr) = display_metrics();
         let css_wide = if named {
             grid_tile_css_wide(vw)
         } else {
             row_tile_css_wide(vw)
         };
-        let target = drawn_px(css_wide, dpr);
-        tile_images.with_value(|images| {
-            image_for_width(
-                images,
-                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-                target,
-            )
-        })
+        drawn_px(css_wide, dpr)
     });
+    let chosen = Memo::new(move |_| {
+        selection.with_value(Option::is_some) && (rank.is_none() || display_metrics().0 < 960.0)
+    });
+    let badge_top = Memo::new(move |_| {
+        chosen.get()
+            && selection.with_value(|card| {
+                card.as_ref().is_some_and(|card| {
+                    let logo_below_centre = card.top + card.high / 2 >= 500;
+                    logo_below_centre == (display_metrics().0 >= 960.0)
+                })
+            })
+    });
+    let picture = Memo::new(move |_| {
+        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, target.get()))
+    });
+    // Where the name stands under every picture, nothing is written over it.
+    let bare = Memo::new(move |_| {
+        !named
+            && picture.with(|picture| {
+                picture
+                    .as_ref()
+                    .is_some_and(|(_, role)| !says_its_name(*role))
+            })
+    });
+    let told = tile.name.clone();
     let failed_url = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
     let percent = tile.percent.filter(|&percent| percent > 0);
@@ -887,7 +907,15 @@ pub(super) fn Card(
                 on:pointerleave=move |_| peek.off(me)
                 aria-label=says
             >
-                {move || match picture.get().filter(|(url, _)| failed_url.get().as_deref() != Some(url.as_str())) {
+                {move || {
+                    if chosen.get() && let Some(card) = selection.get_value() {
+                        return view! {
+                            <ChosenCard card=card name=name.clone() pixels=target.get()
+                                loading=if ahead { "eager" } else { loading }
+                                priority=if eager { "high" } else if ahead { "low" } else { "auto" }/>
+                        }.into_any();
+                    }
+                    match picture.get().filter(|(url, _)| failed_url.get().as_deref() != Some(url.as_str())) {
                     Some((url, role)) => {
                         let fail_for = url.clone();
                         let poster_url = poster.get();
@@ -909,10 +937,23 @@ pub(super) fn Card(
                         }.into_any()
                     }
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+                    }
                 }}
-                {caption.map(|name| view! {
-                    <span class="card-foot" aria-hidden="true"><span>{name}</span></span>
-                })}
+                {move || {
+                    let failed = picture.with(|p| {
+                        p.as_ref().is_some_and(|(url, _)| failed_url.get().as_ref() == Some(url))
+                    });
+                    (bare.get() && !chosen.get() && !failed).then(|| view! {
+                        <span class="card-told" aria-hidden="true"><span>{told.clone()}</span></span>
+                    })
+                }}
+                {move || if chosen.get() {
+                    None
+                } else {
+                    caption.clone().map(|name| view! {
+                        <span class="card-foot" aria-hidden="true"><span>{name}</span></span>
+                    })
+                }}
             </button>
             // How far through it is stands under the picture, where no round corner cuts it.
             {percent.map(|percent| view! {
@@ -945,7 +986,7 @@ pub(super) fn Card(
                 </svg>
             })}
             {new.then(|| view! {
-                <span class="badge" aria-hidden="true">{label_text(shared, "badge.new")}</span>
+                <span class="badge" class:badge-moved=badge_top aria-hidden="true">{label_text(shared, "badge.new")}</span>
             })}
         </div>
     }
@@ -954,7 +995,7 @@ pub(super) fn Card(
 /// A Continue Watching tile: the art with its progress, and the two controls the phone draws under
 /// it. `browse/Rows.kt:306-410`.
 #[component]
-fn ContinueCard(tile: Tile) -> impl IntoView {
+fn ContinueCard(tile: Tile, eager: bool, ahead: bool) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let menu = RwSignal::new(false);
     let gone = RwSignal::new(false);
@@ -970,7 +1011,7 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
     view! {
         {move || (!gone.get()).then(|| { let tile = tile.clone(); let details = details.clone(); view! {
             <div class="going">
-                <Card tile=tile remove=Some(Callback::new(move |()| remove()))/>
+                <Card tile=tile eager=eager ahead=ahead remove=Some(Callback::new(move |()| remove()))/>
                 <div class="going-row">
                     <button
                         class="plain"
@@ -1413,8 +1454,9 @@ fn Row(
                             .enumerate()
                             .map(|(place, tile)| {
                                 let eager = row_index == 0 && place < 6;
+                                let ahead = row_index > 0 && place < 6;
                                 let rank = tile_rank(ranked, place, &tile);
-                                (tile.title, (rank, eager, tile))
+                                (tile.title, (rank, eager, ahead, tile))
                             })
                             .collect();
                         let mut rev = tile_gen.get_value();
@@ -1465,11 +1507,11 @@ fn Row(
                             let:entry
                         >
                             {
-                                let (rank, eager, tile) = entry.value;
+                                let (rank, eager, ahead, tile) = entry.value;
                                 if going {
-                                    view! { <ContinueCard tile=tile/> }.into_any()
+                                    view! { <ContinueCard tile=tile eager=eager ahead=ahead/> }.into_any()
                                 } else {
-                                    view! { <Card tile=tile rank=rank eager=eager/> }.into_any()
+                                    view! { <Card tile=tile rank=rank eager=eager ahead=ahead/> }.into_any()
                                 }
                             }
                         </For>
@@ -1984,7 +2026,9 @@ pub fn Browse() -> impl IntoView {
         }) else {
             return;
         };
-        let needed = rows_needed(y, vw, vh, has_hero);
+        // Keep the rows immediately below the viewport in the DOM at low image priority.
+        // Previously visited rows stay mounted, so reversing direction reuses those requests.
+        let needed = rows_needed(y, vw, vh, has_hero) + if vw >= 960.0 { 3 } else { 1 };
         if needed > reveal.try_get_untracked().unwrap_or(usize::MAX) {
             let _ = reveal.try_set(needed);
         }
@@ -1998,7 +2042,7 @@ pub fn Browse() -> impl IntoView {
         );
         depth.start();
         reveal.set(INITIAL_ROWS);
-        idle_reveal.set_value(Timeout::set(0, raise_reveal));
+        idle_reveal.set_value(Timeout::set(50, raise_reveal));
     });
     on_window(leptos::ev::resize, move |_| raise_reveal());
     on_window(leptos::ev::scroll, move |_| {
@@ -3295,6 +3339,7 @@ mod tests {
             images: Vec::new(),
             episode: None,
             percent,
+            card: None,
             badges: rank
                 .map(|r| Badge {
                     kind: BadgeKind::Ranked,

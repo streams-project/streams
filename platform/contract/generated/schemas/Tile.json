@@ -25,6 +25,73 @@
       ],
       "type": "string"
     },
+    "CardArt": {
+      "description": "Approved artwork and lettering for a wide card. Image roles are backdrop and logo.\nCoordinates are physical, measured from the left and top in whole thousandths of\na 16:9 picture. The rectangle includes the logo file's transparent margins.",
+      "properties": {
+        "high": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "images": {
+          "items": {
+            "$ref": "#/$defs/Image"
+          },
+          "type": "array"
+        },
+        "left": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "logo": {
+          "type": "string"
+        },
+        "logo_widths": {
+          "description": "Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500.",
+          "items": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "picture": {
+          "description": "Templates use one `{width}` placeholder for the numeric width.",
+          "type": "string"
+        },
+        "picture_widths": {
+          "description": "Empty means the standard card backdrop widths, 500, 780 and 1280.",
+          "items": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "top": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "white": {
+          "description": "When true, use the logo's alpha as a mask in the text colour.",
+          "type": "boolean"
+        },
+        "wide": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "left",
+        "top",
+        "wide",
+        "high"
+      ],
+      "type": "object"
+    },
     "EpisodeRef": {
       "description": "One episode of a series. A film has none.",
       "properties": {
@@ -101,6 +168,10 @@
         "$ref": "#/$defs/Badge"
       },
       "type": "array"
+    },
+    "card": {
+      "$ref": "#/$defs/CardArt",
+      "description": "The chosen artwork for wide cards, when the catalogue has one."
     },
     "episode": {
       "$ref": "#/$defs/EpisodeRef"

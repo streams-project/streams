@@ -20,7 +20,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::core_msg::{Action, Event, EventBody};
 use contract::screen::AgeTone;
-use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Scene, ScrimDir, Ticket, Touch};
+use desktop::surfaces::scene::{
+    Align, Corner, Glyph, Ink, Mark, Rect, Scene, ScrimDir, Ticket, Touch,
+};
 use desktop::{
     Ask, DownloadItem, FileDownloads, Host, HostWaker, SavedDownload, Settings, Surface, Turn,
     Window, server_from_deployment,
@@ -63,6 +65,7 @@ struct PartDTO: Equatable, Hashable {
     let text: String?
     let url: String?
     let fallback: String?
+    let card: CardArtDTO?
     let says: String?
     let size: Double?
     let weight: Int?
@@ -83,6 +86,13 @@ struct PartDTO: Equatable, Hashable {
     let interactive: Bool
     let focused: Bool
     let focusColor: String
+}
+
+struct CardArtDTO: Equatable, Hashable {
+    let logo: String
+    let fallbackLogo: String?
+    let at: [Double]
+    let white: Bool
 }
 
 /// A run of the frame's parts that comes up over the rest of it and goes again.
@@ -217,6 +227,11 @@ func parseFrame(_ data: Data) -> FrameDTO? {
             text: d["text"] as? String,
             url: d["url"] as? String,
             fallback: d["fallback"] as? String,
+            card: (d["logo"] as? String).flatMap { logo in
+                guard let at = asDoubleArray(d["at"]), at.count == 4 else { return nil }
+                return CardArtDTO(logo: logo, fallbackLogo: d["fallbackLogo"] as? String,
+                                  at: at, white: d["white"] as? Bool ?? false)
+            },
             says: d["says"] as? String,
             size: asDouble(d["size"]),
             weight: asInt(d["weight"]),
@@ -490,7 +505,9 @@ var imageCacheTotalBytes = 0
 var imageCacheTick: UInt64 = 0
 var imageGeneration: UInt64 = 0
 var imageFailed: [String: Date] = [:]
-var imageInFlight: Set<String> = []
+var imageInFlight: [String: URLSessionDataTask] = [:]
+var lastCardAnchor: (String, Double)? = nil
+var scrollDown = true
 var redrawScheduled = false
 weak var redrawTarget: NSView?
 
@@ -622,6 +639,13 @@ func lookupCachedPicture(_ urlStr: String, targetBucket: Int) -> DecodedPicture?
     return hit.pic
 }
 
+func cachedCardImage(_ url: String, pixels: CGFloat) -> DecodedPicture? {
+    let choice = chooseCachedPicture(heldBuckets: imageUrlBuckets[url] ?? [],
+                                     fallbackBuckets: [], targetBucket: bucketForPixels(pixels))
+    guard let bucket = choice.drawBucket else { return nil }
+    return lookupCachedPicture(url, targetBucket: bucket)
+}
+
 func scheduleCoalescedRedraw(_ canvas: NSView?) {
     guard let canvas else { return }
     redrawTarget = canvas
@@ -633,7 +657,7 @@ func scheduleCoalescedRedraw(_ canvas: NSView?) {
     }
 }
 
-func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, synchronous: Bool, canvas: NSView?) -> DecodedPicture? {
+func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, synchronous: Bool, canvas: NSView?, ahead: Bool = false) -> DecodedPicture? {
     let targetBucket = synchronous ? 0 : bucketForPixels(maxPx)
     let held = imageUrlBuckets[urlStr] ?? []
     let fbHeld = (fallbackUrl.flatMap { imageUrlBuckets[$0] }) ?? []
@@ -668,13 +692,14 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
     if synchronous {
         let sem = DispatchSemaphore(value: 0)
         var loaded: DecodedPicture? = nil
-        URLSession.shared.dataTask(with: req) { data, resp, _ in
+        let task = URLSession.shared.dataTask(with: req) { data, resp, _ in
             if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                let data = data {
                 loaded = decodePictureData(data, url: url, targetBucket: targetBucket)
             }
             sem.signal()
-        }.resume()
+        }
+        task.resume()
         _ = sem.wait(timeout: .now() + 3.5)
         if let pic = loaded {
             storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
@@ -685,13 +710,16 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
         }
     }
     let flightKey = "\(urlStr)|\(targetBucket)"
-    if !imageInFlight.contains(flightKey) {
-        imageInFlight.insert(flightKey)
-        URLSession.shared.dataTask(with: req) { data, resp, _ in
+    if let existing = imageInFlight[flightKey] {
+        if !ahead && existing.priority < URLSessionTask.defaultPriority {
+            existing.priority = URLSessionTask.defaultPriority
+        }
+    } else {
+        let task = URLSession.shared.dataTask(with: req) { data, resp, _ in
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let data = data else {
                 DispatchQueue.main.async {
-                    imageInFlight.remove(flightKey)
+                    imageInFlight.removeValue(forKey: flightKey)
                     failedImage(urlStr)
                     scheduleCoalescedRedraw(canvas)
                 }
@@ -700,7 +728,7 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
             imageDecodeQueue.async {
                 let decoded = decodePictureData(data, url: url, targetBucket: targetBucket)
                 DispatchQueue.main.async {
-                    imageInFlight.remove(flightKey)
+                    imageInFlight.removeValue(forKey: flightKey)
                     if let pic = decoded {
                         storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
                         imageGeneration &+= 1
@@ -710,14 +738,17 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
                     scheduleCoalescedRedraw(canvas)
                 }
             }
-        }.resume()
+        }
+        if ahead { task.priority = URLSessionTask.lowPriority }
+        imageInFlight[flightKey] = task
+        task.resume()
     }
     return drawPic
 }
 
 func isImageLoading(_ urlStr: String, maxPx: CGFloat) -> Bool {
     let b = bucketForPixels(maxPx)
-    return imageInFlight.contains("\(urlStr)|\(b)") || imageInFlight.contains("\(urlStr)|0")
+    return imageInFlight["\(urlStr)|\(b)"] != nil || imageInFlight["\(urlStr)|0"] != nil
 }
 
 /// Pre-fetch and decode all visible pictures concurrently before synchronous PNG rendering.
@@ -736,6 +767,10 @@ func prefetchVisiblePictures(_ frame: FrameDTO) {
         if !rect.intersects(whole) { continue }
         if part.kind == "picture" || part.kind == "glow" || part.kind == "lettering" {
             want(part.url)
+        }
+        if let card = part.card {
+            want(part.url)
+            want(card.logo)
         }
     }
     guard !urls.isEmpty else { return }
@@ -2330,6 +2365,38 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             let along = min(typed + (typed > 0 ? 1.0 : 0.0), max(0, rect.width - 2.0))
             let cx = frame.rtl ? rect.maxX - along - 2.0 : rect.minX + along
             NSBezierPath(rect: NSRect(x: cx, y: rect.minY, width: 2.0, height: rect.height)).fill()
+        case "card_art":
+            guard let url = part.url, let card = part.card else { continue }
+            let bounds = NSRect(x: rect.minX + rect.width * card.at[0] / 1000,
+                                y: rect.minY + rect.height * card.at[1] / 1000,
+                                width: rect.width * card.at[2] / 1000,
+                                height: rect.height * card.at[3] / 1000)
+            let picture = loadPicture(url, maxPx: rect.width * px, synchronous: synchronousImages, canvas: canvas)
+            let lettering = loadPicture(card.logo, maxPx: bounds.width * px, synchronous: synchronousImages, canvas: canvas)
+            let earlier = part.fallback.flatMap { cachedCardImage($0, pixels: rect.width * px) }
+            let earlierLogo = card.fallbackLogo.flatMap { cachedCardImage($0, pixels: bounds.width * px) }
+            if let picture = picture ?? earlier, let lettering = lettering ?? earlierLogo {
+                ctx.saveGraphicsState()
+                outline(rect, part, radius, rtl: frame.rtl).addClip()
+                drawPictureUpright(picture, in: rect)
+                if card.white {
+                    let cg = ctx.cgContext
+                    cg.beginTransparencyLayer(auxiliaryInfo: nil)
+                    drawPictureUpright(lettering, in: bounds)
+                    cg.setBlendMode(.sourceIn)
+                    cg.setFillColor(color.cgColor)
+                    cg.fill(bounds)
+                    cg.endTransparencyLayer()
+                } else {
+                    drawPictureUpright(lettering, in: bounds)
+                }
+                ctx.restoreGraphicsState()
+            } else if (picture == nil && imageFailed[url] != nil)
+                        || (lettering == nil && imageFailed[card.logo] != nil) {
+                let margin = rect.width * 0.05
+                drawText(part.says ?? "", in: rect.insetBy(dx: margin, dy: margin),
+                         size: 14, weight: 700, color: color, align: "middle", rtl: frame.rtl)
+            }
         case "lettering":
             guard let url = part.url else { break }
             let maxPx = max(rect.width, rect.height) * px
@@ -2340,8 +2407,17 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let w = own.width * by, h = own.height * by
                 drawPictureUpright(pic, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.maxY - h, width: w, height: h), alpha: alpha)
             } else if imageFailed[url] != nil, let name = part.name {
+                let sz = CGFloat(part.size ?? 56)
                 let high = CGFloat(part.leading ?? 66)
-                drawText(name, in: NSRect(x: 0, y: rect.maxY - high, width: frame.wide, height: high).intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height)), size: CGFloat(part.size ?? 56), weight: part.weight ?? 800, color: color, align: "start", rtl: frame.rtl)
+                let fallbackBox: NSRect
+                if sz <= 24 {
+                    let h = min(rect.height, high * 2)
+                    fallbackBox = NSRect(x: rect.minX, y: rect.maxY - h, width: rect.width, height: h)
+                } else {
+                    fallbackBox = NSRect(x: 0, y: rect.maxY - high, width: frame.wide, height: high)
+                        .intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height))
+                }
+                drawText(name, in: fallbackBox, size: sz, weight: part.weight ?? 800, color: color, align: "start", rtl: frame.rtl, leading: sz <= 24 ? high : nil)
             }
         case "lockup":
             let maxPx = max(rect.width, rect.height) * px
@@ -2376,6 +2452,36 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             ring.lineWidth = 2.5
             nsColor(part.focusColor).setStroke()
             ring.stroke()
+        }
+    }
+    if !synchronousImages && upTo == nil && over == nil && within == nil {
+        // Track vertical scroll direction from a card present in both frames, then prefetch
+        // up to one viewport in the direction of travel at low priority after visible requests.
+        if let anchor = lastCardAnchor,
+           let moved = frame.parts.first(where: { $0.card != nil && $0.url == anchor.0 }) {
+            let delta = moved.y - anchor.1
+            if abs(delta) > 1 { scrollDown = delta < 0 }
+        }
+        if let first = frame.parts.first(where: { $0.card != nil && $0.url != nil }) {
+            lastCardAnchor = (first.url!, first.y)
+        }
+        let ahead: [PartDTO]
+        if scrollDown {
+            ahead = frame.parts.filter {
+                $0.card != nil && $0.y >= whole.maxY && $0.y < whole.maxY + whole.height
+                    && $0.x < whole.maxX && $0.x + $0.w > 0
+            }.sorted { $0.y < $1.y }
+        } else {
+            ahead = frame.parts.filter {
+                $0.card != nil && $0.y + $0.h <= whole.minY && $0.y > whole.minY - whole.height
+                    && $0.x < whole.maxX && $0.x + $0.w > 0
+            }.sorted { $0.y > $1.y }
+        }
+        for part in ahead.prefix(24) {
+            guard let url = part.url, let card = part.card else { continue }
+            _ = loadPicture(url, maxPx: part.w * px, synchronous: false, canvas: canvas, ahead: true)
+            _ = loadPicture(card.logo, maxPx: part.w * card.at[2] * px / 1000,
+                            synchronous: false, canvas: canvas, ahead: true)
         }
     }
 }
@@ -3012,6 +3118,40 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     ),
                 );
             }
+            Mark::CardArt {
+                picture,
+                logo,
+                at,
+                white,
+                ..
+            } => {
+                use std::fmt::Write as _;
+                let Rect { x, y, wide, high } = part.rect;
+                let picture = escape_xml(&palette.resolve_picture_url(picture));
+                let lettering = escape_xml(&palette.resolve_picture_url(logo));
+                let [left, top, logo_wide, logo_high] = at.map(|n| f64::from(n) / 1000.0);
+                let logo_x = x + wide * left;
+                let logo_y = y + high * top;
+                let logo_w = wide * logo_wide;
+                let logo_h = high * logo_high;
+                let _ = write!(
+                    out,
+                    r#"<defs><clipPath id="clip-{idx}"><rect x="{x}" y="{y}" width="{wide}" height="{high}" rx="{r}"/></clipPath></defs><g clip-path="url(#clip-{idx})"><title>{}</title><image href="{picture}" x="{x}" y="{y}" width="{wide}" height="{high}" preserveAspectRatio="none"/>"#,
+                    escape_xml(&part.says)
+                );
+                let logo = format!(
+                    r#"<image href="{lettering}" x="{logo_x}" y="{logo_y}" width="{logo_w}" height="{logo_h}" preserveAspectRatio="none"/>"#
+                );
+                if *white {
+                    let _ = write!(
+                        out,
+                        r#"<mask id="ink-{idx}" mask-type="alpha" maskUnits="userSpaceOnUse" x="{logo_x}" y="{logo_y}" width="{logo_w}" height="{logo_h}">{logo}</mask><rect x="{logo_x}" y="{logo_y}" width="{logo_w}" height="{logo_h}" fill="{fill}" mask="url(#ink-{idx})"/>"#
+                    );
+                } else {
+                    out.push_str(&logo);
+                }
+                out.push_str("</g>");
+            }
             Mark::Picture { url } => {
                 let resolved = palette.resolve_picture_url(url);
                 if !resolved.is_empty() {
@@ -3368,6 +3508,7 @@ fn scene_to_painter_json_into(
             Mark::Glyph { .. } => "glyph",
             Mark::Glow { .. } => "glow",
             Mark::Picture { .. } => "picture",
+            Mark::CardArt { .. } => "card_art",
             Mark::Words { .. } => "words",
             Mark::Numeral { .. } => "numeral",
             Mark::Ticket(_) => "ticket",
@@ -3386,6 +3527,7 @@ fn scene_to_painter_json_into(
             | Mark::Plate
             | Mark::Scrim { .. }
             | Mark::Picture { .. }
+            | Mark::CardArt { .. }
             | Mark::Words { .. } => r,
             _ => 0.0,
         };
@@ -3471,6 +3613,33 @@ fn scene_to_painter_json_into(
                 let resolved = palette.resolve_picture_url(url);
                 out.push_str(",\"url\":");
                 push_json_str(out, &resolved);
+            }
+            Mark::CardArt {
+                picture,
+                logo,
+                fallback,
+                at,
+                white,
+            } => {
+                if let Some(rd) = round {
+                    let _ = write!(out, ",\"round\":\"{rd}\"");
+                }
+                out.push_str(",\"url\":");
+                push_json_str(out, &palette.resolve_picture_url(picture));
+                out.push_str(",\"logo\":");
+                push_json_str(out, &palette.resolve_picture_url(logo));
+                if let Some((picture, logo)) = fallback {
+                    out.push_str(",\"fallback\":");
+                    push_json_str(out, &palette.resolve_picture_url(picture));
+                    out.push_str(",\"fallbackLogo\":");
+                    push_json_str(out, &palette.resolve_picture_url(logo));
+                }
+                let [x, y, wide, high] = at;
+                let _ = write!(
+                    out,
+                    ",\"at\":[{x},{y},{wide},{high}],\"white\":{white},\"says\":"
+                );
+                push_json_str(out, &part.says);
             }
             Mark::Picture { url } => {
                 if let Some(rd) = round {
@@ -3640,8 +3809,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v19.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v19");
+    let src_path = cache_dir.join("desktop_macos_painter_v24.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v24");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
@@ -5228,6 +5397,17 @@ mod tests {
         let first = buf.clone();
         scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
         assert_eq!(buf, first);
+    }
+
+    #[test]
+    fn failed_card_logo_falls_back_to_bounded_two_line_name_in_painter() {
+        assert!(
+            MACOS_PAINTER_SWIFT.contains("else if imageFailed[url] != nil, let name = part.name")
+        );
+        assert!(MACOS_PAINTER_SWIFT.contains(
+            "fallbackBox = NSRect(x: rect.minX, y: rect.maxY - h, width: rect.width, height: h)"
+        ));
+        assert!(MACOS_PAINTER_SWIFT.contains("leading: sz <= 24 ? high : nil"));
     }
 
     #[test]

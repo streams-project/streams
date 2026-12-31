@@ -31,6 +31,7 @@ fn cors() -> CorsLayer {
         "client-app",
         "client-version",
         "client-class",
+        contract::screen::CARD_ART_HEADER,
         "client-os",
     ]
     .map(HeaderName::from_static);

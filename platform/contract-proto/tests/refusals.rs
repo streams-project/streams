@@ -160,6 +160,10 @@ const CLASSIFIED: &[(&str, By)] = &[
         By::Rule(Rule::Closed, "contract.v1.TitleKey.kind"),
     ),
     (
+        "Tile.incomplete_card_art",
+        By::Rule(Rule::Required, "contract.v1.CardArt.left"),
+    ),
+    (
         "TitleKey.bare_id_number",
         By::Rule(Rule::Closed, "contract.v1.TitleKey.kind"),
     ),
@@ -240,7 +244,7 @@ fn the_table_names_every_refused_fixture_and_no_others() {
         extra.is_empty(),
         "these classified names have no fixture: {extra:?}"
     );
-    assert_eq!(on_disk.len(), 27, "the corpus changed size");
+    assert_eq!(on_disk.len(), 28, "the corpus changed size");
 }
 
 #[test]
@@ -255,13 +259,13 @@ fn the_counts_are_what_the_schema_claims() {
             By::GoneWithTheText(_) => gone += 1,
         }
     }
-    assert_eq!(by_rule, 21, "refused by a generated rule");
+    assert_eq!(by_rule, 22, "refused by a generated rule");
     assert_eq!(by_decoder, 4, "refused by the decoder");
     assert_eq!(
         gone, 2,
         "no longer refused, because the text they refused is gone"
     );
-    assert_eq!(by_rule + by_decoder + gone, 27);
+    assert_eq!(by_rule + by_decoder + gone, 28);
     // Nothing is accepted with nothing to catch it. That is the whole claim.
 }
 
@@ -362,6 +366,25 @@ fn a_bare_id_is_refused_wherever_a_title_key_appears() {
         }),
         Rule::Closed,
         "contract.v1.TitleKey.kind",
+    );
+}
+
+#[test]
+fn the_optional_card_requires_its_coordinates_when_present() {
+    expect(
+        v::tile(&c::Tile {
+            title: Some(c::TitleKey { kind: 1, id: 7 }),
+            name: Some("Pilot".into()),
+            card: Some(c::CardArt {
+                top: Some(60),
+                wide: Some(300),
+                high: Some(200),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        Rule::Required,
+        "contract.v1.CardArt.left",
     );
 }
 
