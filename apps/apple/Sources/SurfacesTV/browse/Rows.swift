@@ -184,6 +184,10 @@ private func withoutRankBadge(_ tile: Tile) -> Tile {
     return plain
 }
 
+/// What is drawn for a place: the same figures in every language. What a tile says of its place is in
+/// the language's own digits.
+func rankFigures(_ rank: Int) -> String { String(rank) }
+
 /// A rank numeral, an outline with no fill, standing in the gutter before the tile it counts.
 /// It is drawn under the tiles, so a number too wide for the gutter tucks behind the one before.
 private struct RankMark: View {
@@ -193,7 +197,7 @@ private struct RankMark: View {
         // Asking for the brand's text while the view is built, where every other caller asks, puts
         // its letters in the hands of the process by name before the shape asks Core Text for them.
         _ = BrandFont.of(10, 700)
-        return RankShape(text: number(rank))
+        return RankShape(text: rankFigures(rank))
             .stroke(.white.opacity(0.5), lineWidth: rankLine.ref)
             .frame(width: rankedGutter.ref, height: rankHigh.ref)
             // The numeral is an outline of a figure drawn in the gutter beside the tile it counts.

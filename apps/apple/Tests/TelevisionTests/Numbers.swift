@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import SwiftUI
+import SurfacesShared
 import XCTest
 
 @testable import SurfacesTV
@@ -20,6 +21,15 @@ final class NumbersTests: XCTestCase {
     func testTheReadWindowCoversTheRowsTheViewerCanAlreadySee() {
         XCTAssertEqual(rowsBelowFocus, 1, "the surface draws one row under the focus")
         XCTAssertEqual(readNear, rowsBelowFocus + 1, "the window is the focused row plus the rows under it")
+    }
+
+    func testThePlaceIsDrawnInTheSameFiguresInEveryLanguage() {
+        let before = Speaking.digits
+        defer { Speaking.digits = before }
+        for digits in ["latn", "arab", "arabext"] {
+            Speaking.digits = digits
+            XCTAssertEqual((1...10).map(rankFigures), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], digits)
+        }
     }
 
     /// The treatment box on a focused row card.
