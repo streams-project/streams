@@ -1552,9 +1552,18 @@ final class FlippedCanvas: NSView {
 
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command),
-           let chars = event.charactersIgnoringModifiers?.lowercased(),
-           chars == "q" || chars == "w" {
-            window?.close()
+           let chars = event.charactersIgnoringModifiers?.lowercased() {
+            if chars == "q" || chars == "w" {
+                window?.close()
+                return
+            }
+            if chars == "[" {
+                emit(["ev": "key", "key": "Back"])
+                return
+            }
+        }
+        if event.modifierFlags.contains(.command), event.keyCode == 123 {
+            emit(["ev": "key", "key": "Back"])
             return
         }
         let shift = event.modifierFlags.contains(.shift)
@@ -1610,10 +1619,15 @@ final class OverView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    /// As large as its parts and the shadow round them, and what it starts from.
+    /// As large as its visible parts and the shadow round them, and what it starts from.
     private func settle() {
+        let whole = NSRect(x: 0, y: 0, width: shown.wide, height: shown.high)
         var box = NSRect.null
-        for part in shown.parts[over.range] { box = box.union(NSRect(x: part.x, y: part.y, width: part.w, height: part.h)) }
+        for part in shown.parts[over.range] {
+            let clipped = NSRect(x: part.x, y: part.y, width: part.w, height: part.h).intersection(whole)
+            if !clipped.isNull { box = box.union(clipped) }
+        }
+        if box.isNull { box = whole }
         let small = NSRect(x: over.about[0] + (box.minX - over.about[0]) * over.from, y: over.about[1] + (box.minY - over.about[1]) * over.from,
                            width: box.width * over.from, height: box.height * over.from)
         let targetFrame = box.union(small).insetBy(dx: -40, dy: -40).integral
@@ -3649,8 +3663,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v20_cards.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v20_cards");
+    let src_path = cache_dir.join("desktop_macos_painter_v21.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v21");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;

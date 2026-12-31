@@ -1894,6 +1894,50 @@ pub fn Browse() -> impl IntoView {
     let reveal = RwSignal::new(INITIAL_ROWS);
     let idle_reveal = StoredValue::new_local(None::<Timeout>);
     provide_context(peek);
+    // Opening a title directly by its own address (`/title/...`) has no browse screen loaded yet:
+    // fetch Home (and nav if absent) so Home draws behind the pop-up and is chosen in the bar.
+    let backdrop_asked = StoredValue::new(false);
+    Effect::new(move |_| {
+        let on_title = shared
+            .route
+            .with(|route| route.as_ref().is_some_and(|r| r.target == Target::Title));
+        let signed_in = shared.session.with(|session| {
+            session
+                .as_ref()
+                .is_some_and(|s| s.state == SessionState::SignedIn)
+        });
+        let missing_screen = shared.screen.with(Option::is_none);
+        if on_title && signed_in && missing_screen && !shared.search.open.get() {
+            if !backdrop_asked.get_value() {
+                backdrop_asked.set_value(true);
+                host::ask(
+                    HttpMethod::Get,
+                    "/v1/screens/home",
+                    None,
+                    move |status, bytes| {
+                        if (200..300).contains(&status)
+                            && let Some(screen) = host::read::<Screen>(&bytes)
+                            && shared.screen.with_untracked(Option::is_none)
+                        {
+                            let _ = shared.screen.try_set(Some(screen));
+                        }
+                    },
+                );
+                if shared.nav.with_untracked(Vec::is_empty) {
+                    host::ask(HttpMethod::Get, "/v1/nav", None, move |status, bytes| {
+                        if (200..300).contains(&status)
+                            && let Some(nav) = host::read::<contract::screen::Nav>(&bytes)
+                            && shared.nav.with_untracked(Vec::is_empty)
+                        {
+                            let _ = shared.nav.try_set(nav.items);
+                        }
+                    });
+                }
+            }
+        } else {
+            backdrop_asked.set_value(false);
+        }
+    });
     // One page and one set of depths per answer, both started again on the same stamp.
     // Opening a title modal over the browse page leaves the underlying screen intact, so the
     // stamp stays pinned while `Target::Title` is active and nothing behind the modal resets.
@@ -1901,7 +1945,8 @@ pub fn Browse() -> impl IntoView {
         let on_title = shared
             .route
             .with(|route| route.as_ref().is_some_and(|r| r.target == Target::Title));
-        if on_title && let Some(prev) = prev {
+        let has_screen = shared.screen.with(Option::is_some);
+        if on_title && let Some(prev) = prev && (!has_screen || prev.contains('|') && prev.split('|').count() > 2) {
             return prev.clone();
         }
         page_stamp(shared)
