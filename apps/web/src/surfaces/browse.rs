@@ -958,6 +958,8 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let menu = RwSignal::new(false);
     let gone = RwSignal::new(false);
+    let trigger = NodeRef::<leptos::html::Button>::new();
+    let list = NodeRef::<leptos::html::Div>::new();
     let keyed = tile.title;
     let details = title_address(keyed);
     let remove = move || {
@@ -967,13 +969,75 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
             command: Command::Hide { title: keyed },
         });
     };
+    // Match AccountMenu and GenreMenu: outside press closes, open moves keyboard in, arrows walk
+    // the menu, Tab closes, and Escape closes back to the trigger.
+    on_window(leptos::ev::pointerdown, move |event| {
+        if !menu.get_untracked() {
+            return;
+        }
+        let pressed = event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Node>().ok());
+        let on_trigger = trigger
+            .get_untracked()
+            .is_some_and(|btn| btn.contains(pressed.as_ref()));
+        let in_list = list
+            .get_untracked()
+            .is_some_and(|el| el.contains(pressed.as_ref()));
+        if !on_trigger && !in_list {
+            menu.set(false);
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(list) = list.get() {
+            focus::walk(&list, focus::Walk::First);
+        }
+    });
+    let keys = move |event: leptos::ev::KeyboardEvent| {
+        let Some(list) = list.get_untracked() else {
+            let on_trigger = trigger.get_untracked().is_some_and(|btn| {
+                event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                    .is_some_and(|node| btn.is_same_node(Some(&node)))
+            });
+            if on_trigger && matches!(event.key().as_str(), "ArrowDown" | "ArrowUp") {
+                event.prevent_default();
+                menu.set(true);
+            }
+            return;
+        };
+        let walk = match event.key().as_str() {
+            "ArrowDown" => focus::Walk::Next,
+            "ArrowUp" => focus::Walk::Back,
+            "Home" => focus::Walk::First,
+            "End" => focus::Walk::Last,
+            "Escape" => {
+                event.prevent_default();
+                event.stop_propagation();
+                menu.set(false);
+                if let Some(trigger) = trigger.get_untracked() {
+                    let _ = trigger.focus();
+                }
+                return;
+            }
+            "Tab" => {
+                menu.set(false);
+                return;
+            }
+            _ => return,
+        };
+        event.prevent_default();
+        focus::walk(&list, walk);
+    };
     view! {
         {move || (!gone.get()).then(|| { let tile = tile.clone(); let details = details.clone(); view! {
-            <div class="going">
+            <div class="going" on:keydown=keys>
                 <Card tile=tile remove=Some(Callback::new(move |()| remove()))/>
                 <div class="going-row">
                     <button
                         class="plain"
+                        type="button"
                         aria-label=txt(shared, "common.more_info")
                         on:click=move |_| host::go(&details)
                     >
@@ -981,7 +1045,10 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
                     </button>
                     <button
                         class="plain"
+                        type="button"
+                        node_ref=trigger
                         aria-label=txt(shared, "say.more_options")
+                        aria-haspopup="menu"
                         aria-expanded=move || if menu.get() { "true" } else { "false" }
                         on:click=move |_| menu.update(|open| *open = !*open)
                     >
@@ -989,8 +1056,13 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
                     </button>
                 </div>
                 {move || menu.get().then(|| view! {
-                    <div class="going-menu" role="menu">
-                        <button class="plain" role="menuitem" on:click=move |_| remove()>
+                    <div
+                        class="going-menu"
+                        role="menu"
+                        node_ref=list
+                        aria-label=txt(shared, "say.more_options")
+                    >
+                        <button class="plain" type="button" role="menuitem" on:click=move |_| remove()>
                             {label_text(shared, "row.continue.remove")}
                         </button>
                     </div>
@@ -2261,6 +2333,32 @@ mod tests {
             label: String::from("Label"),
             screen,
             genre: genre.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn continue_watching_options_menu_supports_keyboard_escape_and_outside_close() {
+        let code = source("apps/web/src/surfaces/browse.rs");
+        let card = code
+            .split_once("fn ContinueCard(")
+            .expect("ContinueCard")
+            .1
+            .split_once("#[component]\nfn Hero(")
+            .expect("Hero follows ContinueCard")
+            .0;
+        for needed in [
+            r#"aria-haspopup="menu""#,
+            "focus::walk",
+            "leptos::ev::pointerdown",
+            r#""ArrowDown""#,
+            r#""ArrowUp""#,
+            r#""Escape""#,
+            r#""Tab""#,
+        ] {
+            assert!(
+                card.contains(needed),
+                "ContinueCard menu missing {needed}"
+            );
         }
     }
 
