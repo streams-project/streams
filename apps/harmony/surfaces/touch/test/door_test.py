@@ -144,6 +144,10 @@ def suite_wiring() -> None:
         and "ActivateScreen({" in root_text,
     )
     ok(
+        "a button that cannot be pressed is dimmed once, as a whole",
+        page_text.count(".opacity(this.on ? 1 : OFF)") == 4 and re.search(r"argb\([^)]*OFF\)", page_text) is None,
+    )
+    ok(
         "Root.ets isBrowse() excludes both notifications and search screens",
         "return target === 'screen' && !this.isNotifications() && !this.isSearch();" in root_text,
     )
