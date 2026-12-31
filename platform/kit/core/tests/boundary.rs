@@ -96,7 +96,11 @@ use serde_json::{Value, json};
 /// Adding `CardArt` to `contract.v1.rs` and `validate.rs` shifted generated validator line numbers
 /// and function layout in `contract-proto`, adding 4 bytes to the code section (501,604 to
 /// 501,608).
-const SIZE_CEILING: u64 = 543_067;
+///
+/// 2026-12-31: from 543_067, for 128 bytes: a pause while a film is still starting now clears the
+/// start deadline and playing again sets it anew, and a client that only keeps downloads starts
+/// ready. Both are faults a viewer met, so the bytes stay.
+const SIZE_CEILING: u64 = 543_195;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -122,7 +126,8 @@ const SIZE_CEILING: u64 = 543_067;
 /// 2026-12-29: from 153_068, for the downloads types written above `SIZE_CEILING`.
 /// 2026-12-31: from 156_980, for 4 bytes from the `contract-proto` layout and validator line-number
 /// shift written above `SIZE_CEILING`; no `CardArt` code or data reaches `core.wasm`.
-const GZIP_CEILING: u64 = 156_984;
+/// 2026-12-31: from 156_984, for the two fixes written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 157_020;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
