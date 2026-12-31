@@ -263,3 +263,42 @@ async fn sign_in_holds_on_a_real_database() {
 
     drop(running);
 }
+
+/// A code belongs to the account that asked for it, not to whoever holds the address next.
+#[tokio::test]
+async fn a_code_ends_when_its_account_leaves_the_address() {
+    let (running, pool) = database("left").await;
+    let post = Arc::new(Letterbox::default());
+    let auth = BuiltInAuth::new(pool, post.clone());
+    let ada = auth.sign_up(EMAIL, PASSWORD).await.expect("joins");
+    auth.sign_up("taken@example.test", PASSWORD)
+        .await
+        .expect("joins");
+    auth.send_code(EMAIL).await.expect("a code");
+    let code = post.last();
+    auth.send_recovery(EMAIL).await.expect("a code");
+    let recovery = post.last();
+
+    // An address that cannot be taken changes nothing, codes included.
+    let refused = auth.set_email(ada.account, "taken@example.test").await;
+    assert_eq!(refused, Err(AuthError::Taken));
+    assert!(auth.check_code(EMAIL, &code).await.is_ok());
+    auth.send_code(EMAIL).await.expect("a code");
+    let code = post.last();
+
+    auth.set_email(ada.account, "new@example.test")
+        .await
+        .expect("moves");
+    auth.sign_up(EMAIL, PASSWORD)
+        .await
+        .expect("somebody else joins");
+    assert_eq!(
+        auth.check_code(EMAIL, &code).await.err(),
+        Some(AuthError::Refused)
+    );
+    assert_eq!(
+        auth.take_recovery(EMAIL, &recovery).await.err(),
+        Some(AuthError::Refused)
+    );
+    drop(running);
+}

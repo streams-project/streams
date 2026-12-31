@@ -260,6 +260,22 @@ fn person(row: &sqlx::postgres::PgRow) -> Identity {
     }
 }
 
+/// End every code sent to the address this account holds.
+async fn end_codes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account: AccountId,
+) -> Result<(), AuthError> {
+    sqlx::query(
+        "delete from auth.login_codes \
+         where email in (select lower(email) from auth.users where id = $1)",
+    )
+    .bind(account.0)
+    .execute(&mut **tx)
+    .await
+    .map_err(gone)?;
+    Ok(())
+}
+
 /// A database that did not answer is an outage, never a sign out.
 fn gone(_: sqlx::Error) -> AuthError {
     AuthError::Unavailable
@@ -415,13 +431,17 @@ impl AuthService for BuiltInAuth {
     }
 
     async fn set_email(&self, account: AccountId, email: &str) -> Result<(), AuthError> {
+        let mut tx = self.pool.begin().await.map_err(gone)?;
+        // A code in flight goes with the address it was sent to. Whoever joins with that address
+        // next must not be opened by a code somebody else was sent.
+        end_codes(&mut tx, account).await?;
         let done = sqlx::query("update auth.users set email = $1 where id = $2")
             .bind(address(email))
             .bind(account.0)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await;
         match done {
-            Ok(_) => Ok(()),
+            Ok(_) => tx.commit().await.map_err(gone),
             Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
                 Err(AuthError::Taken)
             }
@@ -445,14 +465,7 @@ impl AuthService for BuiltInAuth {
     /// the address of a deleted account. `holdings::HELD` names this function as the remover.
     async fn delete(&self, account: AccountId) -> Result<(), AuthError> {
         let mut tx = self.pool.begin().await.map_err(gone)?;
-        sqlx::query(
-            "delete from auth.login_codes \
-             where email in (select lower(email) from auth.users where id = $1)",
-        )
-        .bind(account.0)
-        .execute(&mut *tx)
-        .await
-        .map_err(gone)?;
+        end_codes(&mut tx, account).await?;
         sqlx::query("delete from auth.users where id = $1")
             .bind(account.0)
             .execute(&mut *tx)
