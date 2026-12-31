@@ -297,13 +297,15 @@ impl Saved {
                         || held.item.expires_at_ms != Some(grant.expires_at_ms))
                 {
                     held.item.expires_at_ms = Some(grant.expires_at_ms);
+                    let file = file_of(grant, wifi_only);
                     if state == DownloadState::Expired {
                         // The host may have dropped the file at its end, so it says what it holds.
                         held.item.state = DownloadState::Queued;
+                        self.files.insert(key.clone(), file.clone());
                     }
                     self.write = true;
                     self.show = true;
-                    out.push(start(key, file_of(grant, wifi_only)));
+                    out.push(start(key, file));
                 }
             }
             Answer::Grant(_) if state == DownloadState::Paused => {}

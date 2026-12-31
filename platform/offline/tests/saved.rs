@@ -594,3 +594,36 @@ fn pausing_while_a_grant_is_in_flight_does_not_retry_the_paused_download() {
         phone.asked
     );
 }
+
+#[test]
+fn wifi_only_reaches_an_expired_download_restarted_by_a_renewed_grant() {
+    let mut phone = Phone::started(true);
+    phone.ask(DownloadOp::Add, film(7));
+    phone.report(film(7), TransferState::Done, None);
+
+    // Expire locally, then restart online with a renewed grant for the same file.
+    phone.online = false;
+    phone.mono += DAY;
+    phone.send(Vec::new());
+    assert_eq!(phone.states(), [DownloadState::Expired]);
+
+    phone.online = true;
+    phone.grant = Box::new(|ask| {
+        let grant = grant(ask.title, None, 'a', NOW + 3 * DAY);
+        (200, Wire::Proto.write(&grant))
+    });
+    phone.restart();
+    assert_eq!(phone.states(), [DownloadState::Queued]);
+    assert_eq!(phone.ops(), [TransferOp::Start]);
+
+    // Toggling wifi_only while the host is re-checking/moving it must reach the transfer.
+    phone.told.clear();
+    phone.act(Action::DownloadsWifiOnly { on: false });
+    assert_eq!(
+        phone.ops(),
+        [TransferOp::Start],
+        "wifi_only change must reach a renewed transfer: {:?}",
+        phone.told
+    );
+    assert!(!phone.told[0].2.as_ref().unwrap().wifi_only);
+}
