@@ -552,8 +552,19 @@ async fn a_visitors_page_made_without_the_catalogue_file_is_kept_by_nobody() {
     ]);
     let file = server.dir.join("catalog.db");
     let away = server.dir.join("catalog.away");
+    // One that comes out later takes a road of its own.
+    let set = server.state.data.as_ref().unwrap().load();
+    let today = server_catalog::fresh::ymd((common::START_MS / 86_400_000) as i64);
+    let viewer = server_rules::Viewer::visitor(server_rules::Tier::Fifteen);
+    let coming = set.fresh.items.iter().find(|item| {
+        let key = server_catalog::item_key(&item.media_type, item.id);
+        item.release_date > today && viewer.see(&*set, key).is_some()
+    });
+    let coming = coming.expect("a coming title");
+    let coming = format!("/v1/titles/{}/{}", coming.media_type, coming.id);
     let paths = [
         "/v1/titles/movie/100",
+        coming.as_str(),
         "/v1/public/titles/movie/100",
         "/v1/public/trending",
     ];

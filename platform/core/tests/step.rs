@@ -982,3 +982,22 @@ fn a_renewal_answered_after_sign_out_does_not_sign_in_again() {
     assert!(out.effects.is_empty(), "kept or used: {:?}", out.effects);
     assert!(out.view.and_then(|view| view.session).is_none());
 }
+
+#[test]
+fn of_two_picks_in_a_row_the_last_one_wins_and_neither_overtakes_a_batch() {
+    const ENTER_P3: &str = "/v1/profiles/p3/enter";
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![batch("b1"), enter("p2"), enter("p3")]);
+    assert_eq!((sent(&out, ENTER_P2), sent(&out, ENTER_P3)), (0, 0));
+    let out = step(&mut core, 7, vec![http_done("b1", 200, None)]);
+    assert_eq!((sent(&out, ENTER_P2), sent(&out, ENTER_P3)), (0, 1));
+
+    // The first is already on its way, so the second waits for its answer.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let first = effect_id(&out, ENTER_P2);
+    let out = step(&mut core, 7, vec![enter("p3")]);
+    assert_eq!(sent(&out, ENTER_P3), 0);
+    let out = step(&mut core, 8, vec![entered(&first, "p2")]);
+    assert_eq!(sent(&out, ENTER_P3), 1);
+}

@@ -345,3 +345,15 @@ async fn a_profile_made_a_kids_one_and_deleted_at_once_ends_in_neither_error() {
     deleted.expect("the deletion goes through");
     assert_eq!(changed.err(), Some(server_domain::StoreError::NotFound));
 }
+
+#[tokio::test]
+async fn a_profile_that_moved_takes_no_pin_from_the_account_it_left() {
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_profile_that_moved_takes_no_pin_from_the_account_it_left(&both).await;
+}

@@ -155,3 +155,14 @@ async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit() {
     };
     conformance::a_kids_profile_told_again_that_it_is_one_keeps_its_limit(&both).await;
 }
+
+#[tokio::test]
+async fn a_profile_that_moved_takes_no_pin_from_the_account_it_left() {
+    let (store, one, two) = both().await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_profile_that_moved_takes_no_pin_from_the_account_it_left(&both).await;
+}

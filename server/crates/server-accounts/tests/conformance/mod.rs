@@ -609,3 +609,30 @@ pub async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit(both: &Bot
         ("PG", "older_kids")
     );
 }
+
+/// A PIN is written by the account that holds the profile now, on both stores.
+///
+/// # Panics
+/// When the store refuses the move, or takes the PIN.
+pub async fn a_profile_that_moved_takes_no_pin_from_the_account_it_left(both: &Both<'_>) {
+    let rows = both.store.profiles_of(both.one).await.expect("profiles");
+    let row = rows.iter().find(|row| !row.is_main).expect("one that may");
+    let name = only_name("Moving");
+    let renamed = both.store.update_profile(both.one, row.id, &name).await;
+    renamed.expect("a rename");
+    let moved = both.store.move_profile(both.one, row.id, both.two, 5).await;
+    moved.expect("the move");
+    let hash = Some(String::from("a-pin-hash"));
+    assert_eq!(
+        both.store.set_pin(both.one, row.id, hash).await,
+        Err(StoreError::NotFound)
+    );
+    let there = both.store.profile(both.two, row.id).await.expect("a read");
+    assert!(!there.expect("the profile").has_pin);
+    let check = PinCheck {
+        pin: None,
+        now_ms: NOW_MS,
+    };
+    let entry = both.store.pin_attempt(row.id, check).await;
+    assert_eq!(entry.expect("a check"), PinOutcome::Pass);
+}
