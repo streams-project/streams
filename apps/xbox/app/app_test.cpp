@@ -289,6 +289,7 @@ public:
     }
 
     bool respond_to_start = false;
+    std::vector<contract::Profile> starting_profiles;
 
 private:
     int seq_ = 0;
@@ -316,7 +317,8 @@ private:
                 "\"playback\":true,\"start_deadline_ms\":[{\"class\":\"tv\",\"value\":12000}],"
                 "\"ttl_s\":300}"));
             CoreRoute r;
-            r.target = "start";
+            r.target = starting_profiles.empty() ? "start" : "profiles";
+            if (!starting_profiles.empty()) out.view->profiles = starting_profiles;
             out.view->route = r;
         } else if (addr == "/login") {
             CoreRoute r;
@@ -514,6 +516,47 @@ int main() {
     cfg.brand_name = "Demo";
     cfg.offline_words["error.no_server"] = "No server";
     cfg.offline_words["problem.retry"] = "Try Again";
+
+    {
+        using streams::gate::Step;
+        auto review = std::make_unique<FakeBridge>();
+        review->respond_to_start = true;
+        for (const char *id : {"p1", "p2"}) {
+            contract::Profile profile;
+            profile.id = id;
+            profile.name = id;
+            profile.has_pin = true;
+            profile.language = "en";
+            review->starting_profiles.push_back(profile);
+        }
+        App gate_app(std::move(review));
+        std::int64_t tick = 100;
+        gate_app.start(cfg, 1700000000000LL + tick, tick);
+        pumpHttp(gate_app, {{"/v1/strings/en", sampleStringsJson()}}, tick);
+        auto press = [&](Word word) { gate_app.press(word, 1700000000000LL + tick, tick); };
+        press(Word::Left);
+        press(Word::Ok);
+        press(Word::Ok);
+        const auto first = gate_app.outbox().http.back();
+        gate_app.clearOutbox();
+        press(Word::Back);
+        press(Word::Down);
+        press(Word::Left);
+        press(Word::Ok);
+        ok(first.path == "/v1/profiles/p1/enter" && gate_app.gate().step() == Step::Pin &&
+               gate_app.gate().entered()->id == "p2", "second locked profile has its own PIN panel");
+        gate_app.onHttpDone(first.id, 200, {}, "", 1700000000000LL + tick, tick);
+        ok(gate_app.gate().step() == Step::Pin && gate_app.gate().editor() == nullptr,
+           "first profile's late PIN success cannot open the second profile editor");
+        gate_app.clearOutbox();
+        press(Word::Ok);
+        if (!gate_app.outbox().http.empty()) {
+            const auto second = gate_app.outbox().http.back();
+            gate_app.onHttpDone(second.id, 200, {}, "", 1700000000000LL + tick, tick);
+        }
+        ok(gate_app.gate().editor() && gate_app.gate().editor()->person().id == "p2",
+           "the current profile's own PIN success opens its editor");
+    }
 
     std::int64_t t = 1000;
     ok(app.start(cfg, 1700000000000LL + t, t), "app starts and opens core");

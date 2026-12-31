@@ -165,6 +165,7 @@ public:
 
 private:
     using AskReply = std::function<void(int status, const std::string &body)>;
+    static AskReply whileCurrent(const std::uint64_t &generation, AskReply reply);
 
     struct InFlightHttp {
         std::string path;
@@ -362,7 +363,7 @@ private:
     std::string gate_feature_profile_;
     std::set<std::string> gate_feature_busy_;
     bool gate_meta_loaded_ = false;
-    std::string gate_pin_profile_id_;
+    std::uint64_t gate_step_generation_ = 0;
 
     std::map<std::string, BrowsePageState> browse_pages_;
     std::string active_browse_key_;

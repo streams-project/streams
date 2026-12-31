@@ -1024,6 +1024,13 @@ void App::ask(const std::string &path, AskReply reply, std::int64_t now_ms, std:
     sendRequest("GET", path, std::nullopt, std::move(reply), now_ms, mono_ms);
 }
 
+App::AskReply App::whileCurrent(const std::uint64_t &generation, AskReply reply) {
+    return [&generation, wanted = generation, reply = std::move(reply)](
+               int status, const std::string &body) {
+        if (generation == wanted) reply(status, body);
+    };
+}
+
 void App::sendRequest(const std::string &method, const std::string &path,
                       const std::optional<std::string> &body, AskReply reply, std::int64_t now_ms,
                       std::int64_t mono_ms) {
@@ -1152,6 +1159,7 @@ ActiveScreen App::activeScreen() const {
 }
 
 void App::onRouteChanged(std::int64_t now_ms, std::int64_t mono_ms) {
+    ++gate_step_generation_;
     profile_menu_open_ = false;
     cancelTimer(kTimerBrowseDetail);
     cancelTimer(kTimerOffline);
@@ -2260,7 +2268,9 @@ void App::pressDoorSignIn(streams::remote::Word word, std::int64_t now_ms, std::
 }
 
 void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    const auto previous = gate_.step();
     const auto did = gate_.press(word);
+    if (gate_.step() != previous) ++gate_step_generation_;
     switch (did) {
     case streams::gate::Did::Moved:
         if (gate_.step() == streams::gate::Step::Chooser) {
@@ -2320,11 +2330,14 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
     case streams::gate::Did::Asks: {
         const auto *who = gate_.entered();
         if (who != nullptr && bridge_) {
-            gate_pin_profile_id_ = who->id;
+            ++gate_step_generation_;
             const std::string pin_val = gate_.pin();
             const std::string body = bridge_->encodeProfileEnter(pin_val);
             sendRequest("POST", "/v1/profiles/" + who->id + "/enter", body,
+                        whileCurrent(gate_step_generation_,
                         [this, pid = who->id, pin_val](int status, const std::string &) {
+                            const auto *entered = gate_.entered();
+                            if (!entered || entered->id != pid) return;
                             const auto res = gate_.answered(status);
                             if (res == streams::gate::Did::Enter) {
                                 CoreActionMsg a;
@@ -2335,7 +2348,7 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
                                 act(std::move(a), 0, 0);
                             }
                             outbox_.needs_redraw = true;
-                        },
+                        }),
                         now_ms, mono_ms);
         }
         break;
