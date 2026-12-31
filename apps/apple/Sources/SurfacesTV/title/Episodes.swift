@@ -148,6 +148,10 @@ struct Episodes: View {
     let shell: Shell
     let seen: Seen
     let data: TitleDetail
+    /// The episode on screen when this lies over the player; the title page has none.
+    var on: EpisodeRef? = nil
+    /// What choosing a card does with its address. The title page goes there.
+    var open: ((String) -> Void)? = nil
     let leave: () -> Void
     // The page opens on the season and episode the viewer is on, so Play next is one press away.
     @State private var chosen = 0
@@ -160,6 +164,7 @@ struct Episodes: View {
 
     var body: some View {
         let seasons = data.seasons ?? []
+        let onNow = on ?? (data.hasResume && data.resume.hasEpisode ? data.resume.episode : nil)
         let path = data.title.rawValue.replacingOccurrences(of: ":", with: "/")
         let number = seasons[safe: chosen]?.number ?? 1
         // The cards of the season the page is on, which is none of them until it answers.
@@ -185,7 +190,7 @@ struct Episodes: View {
                 // The season the card came from, which `cardsOf` has already made the chosen
                 // one: naming it here is what keeps the two from being able to disagree.
                 } else if let address = watchAddress(path, arrived, Int(number), card) {
-                    shell.go(address)
+                    if let open { open(address) } else { shell.go(address) }
                 }
             case .back: leave()
             }
@@ -256,7 +261,7 @@ struct Episodes: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .remote(says: hereIs) { press($0) }
         .onAppear {
-            if let now = (data.hasResume ? data.resume : nil)?.episode, let at = seasons.firstIndex(where: { $0.number == now.season }) {
+            if let now = onNow, let at = seasons.firstIndex(where: { $0.number == now.season }) {
                 chosen = at
                 line = at
             }
@@ -271,7 +276,7 @@ struct Episodes: View {
             // changes season again.
             if Task.isCancelled { return }
             arrived = Arrived(season: Int(number), episodes: brought)
-            if !placed, let now = (data.hasResume ? data.resume : nil)?.episode, number == now.season {
+            if !placed, let now = onNow, number == now.season {
                 card = brought.firstIndex { $0.number == now.episode } ?? 0
                 placed = true
             } else {

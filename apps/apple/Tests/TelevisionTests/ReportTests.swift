@@ -7,7 +7,7 @@ import XCTest
 @testable import SurfacesTV
 
 /// A player that plays nothing.
-private final class NoFilm: Player {
+final class NoFilm: Player {
     func command(_ given: DriverCommand) {}
     func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {}
     func picture(_ context: Any) -> Any { UIView() }

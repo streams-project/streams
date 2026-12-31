@@ -38,8 +38,11 @@ final class SettingsShell: Shell {
     var player: Player { film ?? { fatalError("no screen under test plays") }() }
     var reel: Reel { fatalError("no screen under test reels") }
     func retry() {}
-    func go(_ address: String) {}
-    func swap(_ address: String) {}
+    /// The pages gone to, and the ones that took another's place.
+    private(set) var went: [String] = []
+    private(set) var swapped: [String] = []
+    func go(_ address: String) { went.append(address) }
+    func swap(_ address: String) { swapped.append(address) }
     func back() {}
     func act(_ action: Action) { acted.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
@@ -95,8 +98,9 @@ final class Stage {
 
     var said: [String] { heard(in: host.view).map(\.label) }
 
+    /// The receiver that takes the keys: a page drawn over another has its own, and the one under it lets go.
     private func remote(in view: UIView) -> RemoteUIView? {
-        if let found = view as? RemoteUIView { return found }
+        if let found = view as? RemoteUIView, found.on { return found }
         return view.subviews.lazy.compactMap { self.remote(in: $0) }.first
     }
 }
