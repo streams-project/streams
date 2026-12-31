@@ -1044,3 +1044,77 @@ async fn a_kids_profile_cannot_list_the_accounts_passkeys() {
         assert_eq!(listed.body["label"], "error.kids_profile");
     }
 }
+
+/// Sign in with a passkey whose authenticator says this about the person: 0x01 somebody touched
+/// it, 0x04 it checked who. The answer's access token.
+async fn passkey_sign_in(
+    server: &common::Harness,
+    sk: &SigningKey,
+    flags: u8,
+    count: u32,
+) -> String {
+    let start = call(Method::POST, "/v1/auth/passkeys/login/start")
+        .on(&server.state)
+        .await;
+    let challenge = start.body["challenge"].as_str().unwrap();
+    let mut signed = Sha256::digest(b"localhost").to_vec();
+    signed.push(flags);
+    signed.extend_from_slice(&count.to_be_bytes());
+    let data = URL_SAFE_NO_PAD.encode(&signed);
+    let client = json!({
+        "type": "webauthn.get", "challenge": challenge, "origin": "http://localhost"
+    });
+    let client = client.to_string();
+    signed.extend_from_slice(&Sha256::digest(client.as_bytes()));
+    let finish = call(Method::POST, "/v1/auth/passkeys/login/finish")
+        .json(json!({
+            "challenge": challenge,
+            "credential_id": URL_SAFE_NO_PAD.encode(b"a-key"),
+            "signature": URL_SAFE_NO_PAD.encode(sk.sign(&signed).to_bytes()),
+            "sign_count": count,
+            "authenticator_data": data,
+            "client_data_json": URL_SAFE_NO_PAD.encode(client),
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(finish.status, StatusCode::OK, "{}", finish.body);
+    finish.body["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Whoever holds a key that asks nothing of them may sign in with it. A password or an address is
+/// changed only by somebody the key has checked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passkey_that_did_not_check_the_person_is_no_fresh_proof() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let (access, _) = sign_up_and_in(&server, "touch@example.com", None).await;
+    let sk = SigningKey::from_bytes(&[8u8; 32]);
+    let start = call(Method::POST, "/v1/auth/passkeys/register/start")
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    let challenge = start.body["challenge"].as_str().unwrap();
+    let signature = sk.sign(&compact_payload(challenge, "localhost", 0));
+    let made = call(Method::POST, "/v1/auth/passkeys/register/finish")
+        .token(&access)
+        .json(json!({
+            "challenge": challenge,
+            "credential_id": URL_SAFE_NO_PAD.encode(b"a-key"),
+            "public_key": URL_SAFE_NO_PAD.encode(sk.verifying_key().to_bytes()),
+            "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes()),
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+
+    for (flags, count, wanted) in [(0x01, 1, StatusCode::FORBIDDEN), (0x05, 2, StatusCode::OK)] {
+        let access = passkey_sign_in(&server, &sk, flags, count).await;
+        let changed = call(Method::POST, "/v1/account/password")
+            .token(&access)
+            .json(json!({ "new_password": "new correct horse battery" }))
+            .on(&server.state)
+            .await;
+        assert_eq!(changed.status, wanted, "{}", changed.body);
+    }
+}

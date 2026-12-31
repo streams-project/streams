@@ -135,20 +135,31 @@ impl Door {
             .await
     }
 
-    /// Sign in an account after WebAuthn passkey assertion verification.
+    /// Sign in an account after WebAuthn passkey assertion verification. Only a passkey that
+    /// `checked` who the person is counts as a step up: a key that asks for a touch proves that
+    /// somebody holds it, and opens a session with no such power, as a device code does.
     ///
     /// # Errors
     /// `RateLimited` past the meter, `Refused` when unknown, `Unavailable` in an outage.
     pub async fn passkey_sign_in(
         &self,
         account: AccountId,
+        checked: bool,
         from: Origin<'_>,
     ) -> Result<SignedIn, DoorError> {
         self.meter_call(from.address)?;
         let identity = self.auth()?.identity(account).await?;
-        let signed = self
-            .sign_in(identity, from.device, StepUpMethod::Password)
-            .await?;
+        let signed = if checked {
+            self.sign_in(identity, from.device, StepUpMethod::Password)
+                .await?
+        } else {
+            let (session, tokens) = self.open_device_session(account, from.device).await?;
+            SignedIn {
+                identity,
+                session,
+                tokens,
+            }
+        };
         self.store().log_event(account, "passkey_sign_in").await?;
         Ok(signed)
     }

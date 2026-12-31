@@ -372,6 +372,7 @@ fn map_webauthn_err(err: WebAuthnError) -> ApiError {
     }
 }
 
+/// What the authenticator signed, and whether it says it checked who the person is.
 fn build_signed_payload(
     challenge: &[u8],
     rp_id: &str,
@@ -379,7 +380,7 @@ fn build_signed_payload(
     expected_client_type: &str,
     authenticator_data_b64: Option<&str>,
     client_data_json_b64: Option<&str>,
-) -> ApiResult<Vec<u8>> {
+) -> ApiResult<(Vec<u8>, bool)> {
     match (authenticator_data_b64, client_data_json_b64) {
         (Some(auth_b64), Some(client_b64)) => {
             let auth_data = decode_b64(auth_b64, "authenticator_data")?;
@@ -418,7 +419,7 @@ fn build_signed_payload(
             let mut msg = Vec::with_capacity(auth_data.len() + cd_hash.len());
             msg.extend_from_slice(&auth_data);
             msg.extend_from_slice(&cd_hash);
-            Ok(msg)
+            Ok((msg, auth_data[32] & 0x04 != 0))
         }
         (None, None) => {
             let mut msg = Vec::with_capacity(challenge.len() + rp_id.len() + 6);
@@ -427,7 +428,8 @@ fn build_signed_payload(
             msg.extend_from_slice(rp_id.as_bytes());
             msg.push(b'|');
             msg.extend_from_slice(&sign_count.to_be_bytes());
-            Ok(msg)
+            // This form carries no word about the person.
+            Ok((msg, false))
         }
         _ => Err(ApiError::bad("webauthn")),
     }
@@ -496,7 +498,7 @@ pub async fn passkey_register_finish(
     if public_key.len() != 32 {
         return Err(ApiError::bad("public_key"));
     }
-    let msg = build_signed_payload(
+    let (msg, _) = build_signed_payload(
         &challenge_bytes,
         &state.webauthn_rp_id,
         asked.sign_count,
@@ -617,7 +619,7 @@ pub async fn passkey_login_finish(
     .await?
     .ok_or(DoorError::Unauthorized)?;
 
-    let msg = build_signed_payload(
+    let (msg, checked) = build_signed_payload(
         &challenge_bytes,
         &state.webauthn_rp_id,
         asked.sign_count,
@@ -637,7 +639,8 @@ pub async fn passkey_login_finish(
     .await?;
 
     let mut found =
-        deadline::store(door(&state)?.passkey_sign_in(cred.user_id, from.as_origin())).await?;
+        deadline::store(door(&state)?.passkey_sign_in(cred.user_id, checked, from.as_origin()))
+            .await?;
     state
         .mint_access_if_hybrid(
             found.session,
