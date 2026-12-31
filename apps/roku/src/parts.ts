@@ -64,6 +64,19 @@ export function faceRound(size: number): number {
   return Math.round(size * 0.16);
 }
 
+/** Chinese, Japanese and Korean letters, each as wide as the type is high. */
+const WIDE_LETTER = /[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+
+/**
+ * How wide the Kids plate on a face of `size` is. It follows the word, which runs from two letters
+ * to eight among the languages, and stays inside the face. (`ProfileRow.kt`)
+ */
+export function kidsPlateWide(word: string, size: number): number {
+  let drawn = 0;
+  for (const letter of Array.from(word)) drawn += WIDE_LETTER.test(letter) ? 26 : 17;
+  return Math.min(size - 8, drawn + 16);
+}
+
 /** The panel of letters. (`parts/Keyboard.kt`) */
 export const LETTERS = {
   top: 302,

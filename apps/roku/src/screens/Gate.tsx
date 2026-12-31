@@ -13,7 +13,7 @@ import { GATE_LAYOUT, GateFocus, gateColumn, gateLineText, type GateDid, type Ga
 import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import { COLOUR, PAGE_EDGE, ROUND, SCREEN_HIGH, SCREEN_WIDE, across, lineStart } from "../numbers";
-import { black, faceRound, white } from "../parts";
+import { black, faceRound, kidsPlateWide, white } from "../parts";
 import type { Pictures, Shell } from "../ports";
 import { KEY, say, sayBoth } from "../words";
 import { EditProfile, PinPage } from "./EditProfile";
@@ -388,7 +388,8 @@ function Column(props: {
           const entry = () => places().get(seen().profiles.indexOf(person)) ?? { index: 0, y: GATE_LAYOUT.columnY, focused: false };
           const size = () => (entry().focused ? GATE_LAYOUT.faceLarge : GATE_LAYOUT.faceSmall);
           const rawX = () => (entry().focused ? GATE_LAYOUT.faceLargeX : GATE_LAYOUT.faceSmallX);
-          const kidsWide = () => Math.round(size() * 0.56);
+          const kidsWord = () => say(seen().words, KEY.profileBadgeKids).toUpperCase();
+          const kidsWide = () => kidsPlateWide(kidsWord(), size());
           return (
             <group translation={[0, entry().y]}>
               {/* The pencil, to the left of the face in focus (`ProfileRow.kt`). */}
@@ -416,7 +417,7 @@ function Column(props: {
                 <Show when={person.kids}>
                   <group
                     translation={[
-                      across(size() - kidsWide() - 10, kidsWide(), rtl(), size()),
+                      across(size() - kidsWide() - Math.min(8, (size() - kidsWide()) / 2), kidsWide(), rtl(), size()),
                       size() - 36,
                     ]}
                   >
@@ -427,13 +428,13 @@ function Column(props: {
                       effect={<effect borderRadius={ROUND.chip} />}
                     />
                     <label
-                      text={say(seen().words, KEY.profileBadgeKids)}
+                      text={kidsWord()}
                       width={kidsWide()}
                       height={28}
                       horizAlign="center"
                       vertAlign="center"
                       maxLines={1}
-                      font={scaledFont("small", true, scale())}
+                      font={scaledFont("small", true)}
                       color={COLOUR.text}
                     />
                   </group>

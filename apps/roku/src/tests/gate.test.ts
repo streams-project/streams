@@ -1,9 +1,10 @@
 // Profile Gate vertical column, PIN entry, GateLine formatting, and Profile Menu overlay tests.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Profile } from "../contract";
+import { kidsPlateWide } from "../parts";
 import { GateFocus, ProfileMenuFocus, gateColumn, gateLineText } from "../focus";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -90,6 +91,27 @@ describe("GateFocus vertical TV column", () => {
     expect(seasonsComing).not.toContain("{date}");
 
     expect(gateLineText({ kind: "coming", date: "2026-13-45" }, "movie:204", EN, "en", today)).toBe("");
+  });
+});
+
+/** How wide the word comes out at 24, measured in Arial Unicode with a bold face's 6% on top. */
+const KIDS_DRAWN: Record<string, number> = {
+  ar: 75, de: 95, en: 59, es: 81, fa: 89, fr: 119, he: 57, hi: 57, it: 105, ja: 76, ko: 51, nl: 59, pl: 84, pt: 113, ru: 68, sv: 70, tr: 91, zh: 51,
+};
+
+describe("the Kids plate on a face", () => {
+  it("has room for its word in every language, and stays inside the face", () => {
+    const folder = join(__dirname, "../../../../strings");
+    const languages = readdirSync(folder).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5));
+    expect(Object.keys(KIDS_DRAWN).sort()).toEqual(languages.sort());
+    for (const language of languages) {
+      const words = JSON.parse(readFileSync(join(folder, `${language}.json`), "utf8")) as Record<string, string>;
+      for (const size of [130, 194]) {
+        const plate = kidsPlateWide(words["profile.badge.kids"]!.toUpperCase(), size);
+        expect({ language, size, room: plate >= KIDS_DRAWN[language]! }).toEqual({ language, size, room: true });
+        expect(plate).toBeLessThanOrEqual(size - 8);
+      }
+    }
   });
 });
 
