@@ -21,11 +21,11 @@ void buildSettingsScene(Frame &frame, const SettingsSceneView &view, const Conte
 
     // 1. Full-screen 4-column LanguagePicker sub-view (`Settings.kt:132-154`).
     if (st.pickingLanguage()) {
-        std::string_view sub_key =
+        std::string_view heading_key =
             (st.languageTarget() == streams::settings::Settings::LangTarget::Audio)
                 ? "settings.audio_language"
                 : "settings.subtitle_language";
-        drawPageHead(frame, word(ctx, "settings.title"), word(ctx, sub_key), ctx.rtl);
+        drawPageHead(frame, word(ctx, heading_key), word(ctx, "profile.language.help"), ctx.rtl);
         const auto &picker = st.languagePicker();
         std::vector<std::string_view> labels;
         labels.reserve(picker.options().size());
