@@ -146,6 +146,15 @@ def suite_wiring() -> None:
         )
 
 
+def suite_choices() -> None:
+    print("== what is chosen in the audio and subtitles sheet")
+    code = no_comments((TOUCH / "Watch.ets").read_text(encoding="utf-8"))
+    row = code[code.index("trackOptionRow(label: string") :]
+    row = row[: row.index(".onClick(pick)")]
+    ok("the chosen line is marked in white, as on the iPhone, and not in the accent",
+       "ICON_CHECK" in row and "ACCENT" not in row)
+
+
 def strip_types_for_node(ts_code: str) -> str:
     """Extracts the pure functions from Watch.ets and Words.ets as plain JS for node."""
     code = no_comments(ts_code)
@@ -366,6 +375,7 @@ console.log(JSON.stringify(results));
 
 def main() -> int:
     suite_wiring()
+    suite_choices()
     suite_runtime()
     print()
     print(f"{held - len(failed)} of {held} held")

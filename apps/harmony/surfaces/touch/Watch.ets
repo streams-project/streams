@@ -1442,7 +1442,7 @@ export struct Watch {
         .fontFamily(brandFont(this.seen, chosen ? 700 : 400))
         .fontSize(WATCH_OPTION_TYPE)
         .fontWeight(chosen ? FontWeight.Bold : FontWeight.Normal)
-        .fontColor(chosen ? ACCENT : INK)
+        .fontColor(INK)
         .layoutWeight(1)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1450,7 +1450,7 @@ export struct Watch {
         Image(ICON_CHECK)
           .width(WATCH_SMALL_ICON)
           .height(WATCH_SMALL_ICON)
-          .fillColor(ACCENT)
+          .fillColor(INK)
           .accessibilityLevel(SKIP_ALL)
       }
     }
