@@ -74,8 +74,6 @@ pub async fn delete(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     crate::erase::account(&state, &member).await?;
-    state.revoke_session_now(member.session_id());
-    state.bump_account_epoch_now(member.account()).await;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -101,7 +99,7 @@ pub async fn export(
 ) -> ApiResult<Response> {
     let door = door(&state)?;
     deadline::store(door.require_not_kids(&member)).await?;
-    door.check_step_up(&member).await?;
+    door.require_step_up(&member)?;
     let profiles = deadline::store(door.profiles(&member)).await?;
     let sessions = deadline::store(door.devices(&member)).await?;
     let mut shape = serde_json::Map::new();
@@ -289,7 +287,7 @@ pub async fn password(
     Body(asked): Body<PasswordChange>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.change_password(&member, &asked.new_password)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -301,7 +299,7 @@ pub async fn email(
     Body(asked): Body<EmailChange>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.change_email(&member, &asked.email)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -313,7 +311,7 @@ pub async fn phone(
     Body(asked): Body<PhoneChange>,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.change_phone(&member, &asked.phone)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -393,7 +391,7 @@ pub async fn delete_passkey(
 ) -> ApiResult<Response> {
     let door = door(&state)?;
     deadline::store(door.require_not_kids(&member)).await?;
-    deadline::store(door.check_step_up(&member)).await?;
+    door.require_step_up(&member)?;
     let cred_id = Uuid::parse_str(&id).map_err(|_| ApiError::bad("id"))?;
     let removed = deadline::store(async {
         state

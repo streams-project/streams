@@ -1,10 +1,9 @@
 //! The core, the server and the finder, each the real thing, as one system. The core goes through
 //! the same boundary a device host calls, and every request it asks for goes over a real socket.
 
+mod processes;
+
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use contract::Body;
@@ -28,75 +27,10 @@ use core_rules::Wire;
 use core_rules::net::route_of;
 use core_rules::wire::Wired;
 use kit_core::boundary::Boundary;
+use processes::{built, free_port, migrated, start, wait_for};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "a-service-token-for-this-run-only";
-
-struct Running(Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-    listener.local_addr().expect("address").port()
-}
-
-fn built(name: &str) -> PathBuf {
-    static BUILT: OnceLock<()> = OnceLock::new();
-    let test = std::env::current_exe().expect("this test");
-    let binary = test
-        .parent()
-        .and_then(Path::parent)
-        .expect("the profile folder")
-        .join(name);
-    if std::env::var_os("WIRED_BINARIES_READY").is_some() && binary.is_file() {
-        return binary;
-    }
-    BUILT.get_or_init(|| {
-        let status = Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "--quiet",
-                "--locked",
-                "-p",
-                "server",
-                "-p",
-                "finder-open-films",
-            ])
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "the binaries build");
-    });
-    binary
-}
-
-fn start(binary: &Path, pairs: &[(&str, String)]) -> Running {
-    let mut command = Command::new(binary);
-    command
-        .env_clear()
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    for (name, value) in pairs {
-        command.env(name, value);
-    }
-    Running(command.spawn().expect("the process starts"))
-}
-
-async fn wait_for(url: &str) {
-    let began = Instant::now();
-    while reqwest::get(url).await.is_err() {
-        assert!(
-            began.elapsed() < Duration::from_secs(30),
-            "{url} did not answer"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
 
 /// A host in the plainest form: it drives the real ABI 2 C boundary over protobuf,
 /// performs every effect for real, and writes down what it saw.
@@ -479,28 +413,6 @@ fn proto_value(name: &str, bytes: &[u8]) -> Value {
         SignedIn,
         TitleDetail,
     )
-}
-
-/// A real database, migrated from nothing by the server's own command.
-async fn migrated(dir: &Path, server: &Path) -> launcher::postgres::Postgres {
-    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("database");
-    let bin = launcher::postgres::install(&cache)
-        .await
-        .expect("the database installs");
-    let database = launcher::postgres::Postgres::start(&bin, &dir.join("db/data"), free_port())
-        .expect("the database starts");
-    let migrated = Command::new(server)
-        .arg("migrate")
-        .env_clear()
-        .env("DATABASE_URL", &database.url)
-        .output()
-        .expect("the server runs");
-    assert!(
-        migrated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&migrated.stderr)
-    );
-    database
 }
 
 /// The first title key anywhere in a page.

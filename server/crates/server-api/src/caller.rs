@@ -145,7 +145,9 @@ async fn authenticate_ht1(
         .map_err(|_| DoorError::Unauthorized)?;
     match decision {
         AccessDecision::Verified(claims) => {
-            let member = door.member_from_claims(&claims);
+            // The snapshot knows accounts, not the one device that was signed out somewhere else.
+            let member =
+                deadline::store(door.member_known(claims.session_id, claims.account_id)).await?;
             Ok(Some((claims, member, true)))
         }
         AccessDecision::VerifyWithDb(claims) => {

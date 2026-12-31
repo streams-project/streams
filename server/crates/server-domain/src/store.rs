@@ -57,6 +57,16 @@ pub trait AccountStore: Send + Sync {
     async fn session_by_access(&self, hash: &TokenHash) -> StoreResult<Option<DeviceSession>>;
     /// One session by id.
     async fn session(&self, id: SessionId) -> StoreResult<Option<DeviceSession>>;
+    /// One session of an account, to say who is asking. A store may answer from memory as long as
+    /// nothing it wrote or heard of touched the row, so a rotation of tokens reads `session`.
+    async fn known_session(
+        &self,
+        account: AccountId,
+        id: SessionId,
+    ) -> StoreResult<Option<DeviceSession>> {
+        let found = self.session(id).await?;
+        Ok(found.filter(|session| session.account == account))
+    }
     /// Write only the token fields and last seen of a session, and only while the row still holds
     /// the two refresh hashes that were read. Each field group has its own write, so a refresh
     /// racing a profile change or a consent change loses neither. `false` means another refresh of

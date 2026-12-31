@@ -5,6 +5,7 @@
 //! signed out, a profile's limits or a moved profile hold from the next request on, as they did
 //! when every request read them. How long a token still lasts is judged by the door each time.
 
+use std::hash::Hash;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -41,6 +42,8 @@ pub struct KeptAccounts {
     store: Arc<dyn AccountStore>,
     epochs: Epochs,
     sessions: Cache<TokenHash, (ReadUnder, DeviceSession)>,
+    /// The same rows by id, which is all a signed token names.
+    sessions_by_id: Cache<SessionId, (ReadUnder, DeviceSession)>,
     profiles: Cache<ProfileId, (ReadUnder, Profile)>,
 }
 
@@ -49,6 +52,13 @@ pub struct KeptAccounts {
 pub fn ticks() -> u64 {
     static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
     u64::try_from(STARTED.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn cache<K: Hash + Eq + Send + Sync + 'static, V: Clone + Send + Sync + 'static>() -> Cache<K, V> {
+    Cache::builder()
+        .max_capacity(KEPT)
+        .time_to_live(KEPT_AT_MOST)
+        .build()
 }
 
 impl std::fmt::Debug for KeptAccounts {
@@ -64,14 +74,9 @@ impl KeptAccounts {
         Self {
             store,
             epochs: Epochs::new(ticks),
-            sessions: Cache::builder()
-                .max_capacity(KEPT)
-                .time_to_live(KEPT_AT_MOST)
-                .build(),
-            profiles: Cache::builder()
-                .max_capacity(KEPT)
-                .time_to_live(KEPT_AT_MOST)
-                .build(),
+            sessions: cache(),
+            sessions_by_id: cache(),
+            profiles: cache(),
         }
     }
 
@@ -169,6 +174,25 @@ impl AccountStore for KeptAccounts {
             && self.epochs.any() == before
         {
             self.sessions.insert(*hash, (now, session.clone()));
+        }
+        Ok(found)
+    }
+
+    async fn known_session(
+        &self,
+        account: AccountId,
+        id: SessionId,
+    ) -> StoreResult<Option<DeviceSession>> {
+        let now = self.now_of(account, Who::Session(id));
+        if let Some((read_under, session)) = self.sessions_by_id.get(&id)
+            && Some(read_under) == now
+            && session.account == account
+        {
+            return Ok(Some(session));
+        }
+        let found = self.store.known_session(account, id).await?;
+        if let (Some(now), Some(session)) = (now, &found) {
+            self.sessions_by_id.insert(id, (now, session.clone()));
         }
         Ok(found)
     }

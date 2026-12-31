@@ -14,8 +14,9 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::json;
 use server_accounts::{
     AccessDecision, DEFAULT_MAX_STALENESS_MS, KeyRing, MemoryRevocationSyncSource, RevocationCache,
+    RevocationState, RevocationSyncSource,
 };
-use server_domain::Clock as _;
+use server_domain::{AccountId, Clock as _};
 use sha2::{Digest as _, Sha256};
 
 fn enable_hybrid(
@@ -198,7 +199,6 @@ async fn ht1_immediate_revocation_on_signout_password_change_and_profile_delete(
             .status,
         StatusCode::UNAUTHORIZED
     );
-    // tok2's row is deleted, so only a route that reads no row shows the epoch ended it.
     assert_eq!(
         get("/v1/profiles")
             .token(&tok2)
@@ -894,9 +894,55 @@ async fn passkeys_require_step_up_and_refuse_kids_sessions() {
     assert_eq!(no_step_del.body["label"], "error.step_up_required");
 }
 
+/// A database that does not take the end of the old tokens.
+struct Refusing;
+
+#[async_trait::async_trait]
+impl RevocationSyncSource for Refusing {
+    async fn fetch_revocation_state(&self, _now_ms: u64) -> Result<RevocationState, String> {
+        Ok(RevocationState::default())
+    }
+
+    async fn bump_account_epoch(&self, _account: AccountId) -> Result<u64, String> {
+        Err(String::from("not written"))
+    }
+}
+
+/// Only this server would know that the old tokens ended, so the change is not called done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_whose_end_of_old_tokens_was_not_written_is_not_reported_as_done() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let state = Arc::get_mut(&mut server.state).expect("single owner before tests");
+    state.with_revocation_sync(Arc::new(Refusing));
+    let (access, _) = sign_up_and_in(&server, "unwritten@example.com", None).await;
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    let main = profiles.body["profiles"][0]["id"].as_str().expect("id");
+    let limits = json!({ "age_rating": "PG", "blocked_titles": [] });
+    for (method, path, body) in [
+        (Method::PUT, format!("/v1/profiles/{main}/limits"), limits),
+        (
+            Method::PUT,
+            format!("/v1/profiles/{main}/pin"),
+            json!({ "pin": "4821" }),
+        ),
+        (
+            Method::POST,
+            String::from("/v1/account/password"),
+            json!({ "new_password": "new correct horse battery" }),
+        ),
+    ] {
+        let answer = call(method, &path)
+            .token(&access)
+            .json(body)
+            .on(&server.state)
+            .await;
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+    }
+}
+
 /// Recovery is how an account is taken back, so a token a stranger already holds must stop there
-/// and then, not when it lapses. A token verified in memory reads no session row, so only the
-/// account's permission epoch can end it.
+/// and then, not when it lapses.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recovery_ends_every_ht1_token_at_once() {
     let mut server = harness_with_auth(&[]);

@@ -28,6 +28,8 @@ use tokio::sync::Semaphore;
 
 use crate::answer::CachedSlice;
 use crate::config::Config;
+use crate::deadline;
+use crate::error::ApiResult;
 use crate::live::LiveFile;
 use crate::metrics::RouteMetrics;
 use crate::pressed::Pressed;
@@ -401,7 +403,8 @@ impl AppState {
         }
     }
 
-    /// Immediately revoke one session in the local `RevocationCache` and evict its cached scope.
+    /// Refuse this session from here on with no read at all. Every other server, and this one
+    /// after a restart, refuses it because its row is gone.
     pub fn revoke_session_now(&self, session: SessionId) {
         if let Some((_, cache)) = &self.hybrid_auth {
             cache.revoke_session(session, self.clock.now_ms());
@@ -472,20 +475,28 @@ impl AppState {
         self.session_profiles.invalidate(&session);
     }
 
-    /// Immediately bump an account's `permission_epoch` in the authoritative sync source (when set)
-    /// and in the local `RevocationCache`.
-    pub async fn bump_account_epoch_now(&self, account: AccountId) {
+    /// Make every signed token of this account lapse now, so its devices ask for one that was
+    /// made after the change.
+    ///
+    /// # Errors
+    /// Busy, when the database did not take it: only this server would know then, so the change
+    /// is not reported as done.
+    pub async fn bump_account_epoch_now(&self, account: AccountId) -> ApiResult<()> {
         let Some((_, cache)) = &self.hybrid_auth else {
-            return;
+            return Ok(());
         };
         let next = match &self.revocation_sync {
-            Some(sync) => sync
-                .bump_account_epoch(account)
-                .await
-                .unwrap_or_else(|_| cache.account_epoch(account).saturating_add(1)),
+            Some(sync) => {
+                deadline::store(async {
+                    let bumped = sync.bump_account_epoch(account).await;
+                    bumped.map_err(|_| DoorError::Unavailable { retry_after_s: 2 })
+                })
+                .await?
+            }
             None => cache.account_epoch(account).saturating_add(1),
         };
         cache.bump_account_epoch(account, next, self.clock.now_ms());
+        Ok(())
     }
 
     /// Verify `claims.permission_epoch` against the authoritative sync source on fail-closed DB checks.

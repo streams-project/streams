@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, Response, StatusCode};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
-use server_accounts::{AuthService, Door, MemoryAuth, MemoryStore, StepUpMethod, new_account_id};
+use server_accounts::{
+    AuthService, Door, KeptAccounts, MemoryAuth, MemoryStore, StepUpMethod, new_account_id,
+};
 use server_api::{AppState, Config, Shared};
 use server_catalog::DataSlot;
 use server_catalog::sample::{
@@ -124,7 +126,8 @@ fn make(
     // One clock in the test server: the double stamps its audit rows with the same scripted
     // clock the door prunes by, as Postgres stamps them with the clock the database prunes by.
     let rows = Arc::new(MemoryStore::with_clock(clock.clone()));
-    let store: Arc<dyn AccountStore> = rows.clone();
+    // In front of the rows what the real server has in front of Postgres.
+    let store: Arc<dyn AccountStore> = Arc::new(KeptAccounts::new(rows.clone()));
     let mut door = Door::new(store, clock.clone(), DEFAULT_LIMITS);
     if let Some(auth) = auth {
         door = door.with_auth(auth);

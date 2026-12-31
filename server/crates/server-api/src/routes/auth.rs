@@ -202,14 +202,13 @@ pub async fn recovery_finish(
     headers: HeaderMap,
     Body(asked): Body<RecoveryFinish>,
 ) -> ApiResult<Response> {
-    let account = deadline::store(door(&state)?.recovery_finish(
+    deadline::store(door(&state)?.recovery_finish(
         &asked.email,
         &asked.code,
         &asked.new_password,
         &from.address,
     ))
     .await?;
-    state.bump_account_epoch_now(account).await;
     send(&headers, &Done { done: true }, Keep::Never)
 }
 
@@ -452,7 +451,7 @@ pub async fn passkey_register_start(
 ) -> ApiResult<Response> {
     let d = door(&state)?;
     deadline::store(d.require_not_kids(&member)).await?;
-    deadline::store(d.check_step_up(&member)).await?;
+    d.require_step_up(&member)?;
     let mut challenge = vec![0u8; 32];
     rand::rng().fill_bytes(&mut challenge);
     let now = state.clock.now_ms();
@@ -489,7 +488,7 @@ pub async fn passkey_register_finish(
 ) -> ApiResult<Response> {
     let d = door(&state)?;
     deadline::store(d.require_not_kids(&member)).await?;
-    deadline::store(d.check_step_up(&member)).await?;
+    d.require_step_up(&member)?;
     let challenge_bytes = decode_b64(&asked.challenge, "challenge")?;
     let credential_id = decode_b64(&asked.credential_id, "credential_id")?;
     let public_key = decode_b64(&asked.public_key, "public_key")?;

@@ -213,7 +213,7 @@ pub async fn update(
     if let Some(code) = &asked.language {
         keep_language(&state, profile, code).await?;
     }
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &shown(&state, &row).await?, Keep::Never)
 }
 
@@ -225,7 +225,7 @@ pub async fn delete(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     crate::erase::profile(&state, &member, ProfileId::parse(&id)?).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -266,7 +266,7 @@ pub async fn set_pin(
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.set_pin(&member, ProfileId::parse(&id)?, asked.pin.as_deref()))
         .await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -278,7 +278,7 @@ pub async fn set_main(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.set_main_profile(&member, ProfileId::parse(&id)?)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -296,7 +296,7 @@ pub async fn transfer(
         &asked.to_account_email,
     ))
     .await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -309,7 +309,7 @@ pub async fn limits(
 ) -> ApiResult<Response> {
     let profile = ProfileId::parse(&id)?;
     let d = door(&state)?;
-    if deadline::store(d.active_profile(&member)).await? != Some(profile) {
+    if member.active_profile() != Some(profile) {
         deadline::store(d.require_not_kids(&member)).await?;
     }
     let row = deadline::store(d.profile(&member, profile)).await?;
@@ -340,6 +340,6 @@ pub async fn set_limits(
         blocked_names: asked.blocked_titles.clone(),
     };
     deadline::store(door(&state)?.set_limits(&member, ProfileId::parse(&id)?, row)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &asked, Keep::Never)
 }
