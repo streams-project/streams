@@ -200,6 +200,7 @@ pub(crate) mod tests {
             backdrop_path: None,
             logo_path: None,
             art_path: None,
+            card_path: None,
             vote_average: 7.0,
             popularity: 10.0,
             is_anime: false,

@@ -62,6 +62,7 @@ pub fn row_to_item(row: &rusqlite::Row, said: &mut Said) -> rusqlite::Result<Cat
         backdrop_path,
         logo_path: path(23).unwrap_or(None),
         art_path: path(24).unwrap_or(None).filter(|path| !path.is_empty()),
+        card_path: path(25).unwrap_or(None).filter(|path| !path.is_empty()),
         vote_average: row.get::<_, f64>(8).unwrap_or(0.0) as f32,
         popularity: row.get::<_, f64>(9).unwrap_or(0.0) as f32,
         is_anime,
@@ -113,7 +114,7 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
         "SELECT {id_col}, media_type, title, release_year, genres,
                 overview, poster_path, backdrop_path,
                 vote_average, popularity, is_anime, NULL, director,
-                {vc}, {ad}, {ol}, {tt}, {oc}, {kw}, {rt}, {ce}, {nw}, {on}, {lg}, {ar}
+                {vc}, {ad}, {ol}, {tt}, {oc}, {kw}, {rt}, {ce}, {nw}, {on}, {lg}, {ar}, {ca}
          FROM catalog",
         vc = opt("vote_count", "0"),
         ad = opt("adult", "0"),
@@ -127,6 +128,7 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
         on = opt("other_names", "NULL"),
         lg = opt("logo_path", "NULL"),
         ar = opt("art_path", "NULL"),
+        ca = opt("card_path", "NULL"),
     );
     Ok((sql, id_col))
 }

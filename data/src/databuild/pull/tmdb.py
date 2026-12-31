@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS titles (
   network_logos TEXT, spoken_languages TEXT, collection TEXT, tv_type TEXT, seasons INTEGER,
   episodes INTEGER, status TEXT, adult INTEGER, imdb_id TEXT, videos TEXT, translations TEXT,
   source TEXT, fetched_at INTEGER, art_path TEXT, shops TEXT, extra INTEGER,
+  card_path TEXT,
   PRIMARY KEY (media_type, id));
 CREATE TABLE IF NOT EXISTS seasons (
   id INTEGER, season_number INTEGER, name TEXT, overview TEXT, air_date TEXT, poster_path TEXT,
@@ -87,10 +88,21 @@ COLUMNS = (
     "genres vote_average vote_count popularity poster_path backdrop_path logo_path directors "
     "creators cast_members crew keywords certs origin_country production_companies company_logos "
     "networks network_logos spoken_languages collection tv_type seasons episodes status adult "
-    "imdb_id videos translations source fetched_at art_path shops extra"
+    "imdb_id videos translations source fetched_at art_path shops extra "
+    "card_path"
 ).split()
 # Columns added after the first pull files were made, with their type. Opening a file adds them.
-ADDED_COLUMNS = (("art_path", "TEXT"), ("shops", "TEXT"), ("extra", "INTEGER"))
+ADDED_COLUMNS = (
+    ("art_path", "TEXT"),
+    ("shops", "TEXT"),
+    ("extra", "INTEGER"),
+    ("card_path", "TEXT"),
+)
+
+
+# A tile's own picture: at least this wide, and wider than it is tall by this much.
+CARD_WIDTH = 780
+CARD_SHAPE = 1.5
 
 
 def _j(value: Any) -> str:
@@ -98,24 +110,53 @@ def _j(value: Any) -> str:
 
 
 def pick_logo(logos: list[dict[str, Any]]) -> str | None:
-    """The English logo, else one without text, else any."""
-    english = (x for x in logos if x.get("iso_639_1") == "en")
-    no_text = (x for x in logos if x.get("iso_639_1") is None)
-    pick = next(english, None) or next(no_text, None) or (logos[0] if logos else None)
-    return pick.get("file_path") if pick else None
+    """The English logo, else one without text, else any. No app shows a drawing (`.svg`), so one
+    is picked only when there is no picture in English or without text."""
+    shown = [x for x in logos if not str(x.get("file_path") or "").endswith(".svg")]
+    for group in (shown, logos):
+        for language in ("en", None):
+            pick = next((x for x in group if x.get("iso_639_1") == language), None)
+            if pick:
+                return pick.get("file_path")
+    return logos[0].get("file_path") if logos else None
 
 
 def pick_art(posters: list[dict[str, Any]]) -> str | None:
     """A poster with no words on it, for a tall screen: the best rated, then the most voted, then
     the largest. None when every poster carries text."""
     plain = [x for x in posters if x.get("iso_639_1") is None and x.get("file_path")]
-    if not plain:
-        return None
+    return _best(plain) if plain else None
+
+
+def _best(pictures: list[dict[str, Any]]) -> str:
+    """The best rated, then the most voted, then the largest."""
     best = max(
-        plain,
+        pictures,
         key=lambda x: (x.get("vote_average") or 0, x.get("vote_count") or 0, x.get("width") or 0),
     )
     return best["file_path"]
+
+
+def pick_card(backdrops: list[dict[str, Any]]) -> str | None:
+    """A wide picture with the title's English name on it, for a tile that says nothing itself.
+    None when no wide picture carries the name."""
+    named = [
+        x
+        for x in backdrops
+        if x.get("iso_639_1") == "en"
+        and x.get("file_path")
+        and (x.get("width") or 0) >= CARD_WIDTH
+        and (x.get("width") or 0) >= CARD_SHAPE * (x.get("height") or 1)
+    ]
+    return _best(named) if named else None
+
+
+def pick_backdrop(first: str | None, backdrops: list[dict[str, Any]]) -> str | None:
+    """The source's own choice, unless words are known to stand on it and a wide picture without
+    any exists: the name is drawn over this one."""
+    worded = {x.get("file_path") for x in backdrops if x.get("iso_639_1") is not None}
+    plain = [x for x in backdrops if x.get("iso_639_1") is None and x.get("file_path")]
+    return _best(plain) if plain and (not first or first in worded) else first
 
 
 def _companies(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -223,6 +264,7 @@ def parse_title(
             "episodes": doc.get("number_of_episodes"),
         }
     companies = doc.get("production_companies", [])
+    backdrops = (doc.get("images") or {}).get("backdrops", [])
     row.update(
         media_type=kind,
         id=doc["id"],
@@ -234,9 +276,10 @@ def parse_title(
         vote_count=doc.get("vote_count"),
         popularity=doc.get("popularity"),
         poster_path=doc.get("poster_path"),
-        backdrop_path=doc.get("backdrop_path"),
+        backdrop_path=pick_backdrop(doc.get("backdrop_path"), backdrops),
         logo_path=pick_logo((doc.get("images") or {}).get("logos", [])),
         art_path=pick_art((doc.get("images") or {}).get("posters", [])),
+        card_path=pick_card(backdrops),
         cast_members=_j(cast),
         crew=_j(
             [

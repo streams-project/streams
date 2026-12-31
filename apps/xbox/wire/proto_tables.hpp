@@ -1986,6 +1986,7 @@ inline constexpr EnumValue values_24[] = {
     {4, "still"},
     {5, "avatar"},
     {6, "art"},
+    {7, "card"},
 };
 inline constexpr EnumValue values_25[] = {
     {0, nullptr},
@@ -2265,7 +2266,7 @@ inline constexpr Enum enums[] = {
     {"contract.v1.HelpBlockKind", values_21, 7},
     {"contract.v1.HttpClass", values_22, 4},
     {"contract.v1.HttpMethod", values_23, 6},
-    {"contract.v1.ImageRole", values_24, 7},
+    {"contract.v1.ImageRole", values_24, 8},
     {"contract.v1.InputKind", values_25, 7},
     {"contract.v1.KeySystem", values_26, 5},
     {"contract.v1.LogLevel", values_27, 5},
