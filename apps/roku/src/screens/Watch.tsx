@@ -1291,14 +1291,14 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                       horizAlign={lineStart(!seen().rtl)}
                       vertAlign="center"
                       font={scaledFont(22, true, scale())}
-                      color={here() ? COLOUR.accent : COLOUR.muted}
+                      color={here() ? COLOUR.text : COLOUR.muted}
                     />
                   </Show>
                   <rectangle
                     translation={[0, PANEL.head + PANEL.gap]}
                     width={column.wide}
                     height={3}
-                    color={here() ? COLOUR.accent : white(14)}
+                    color={here() ? COLOUR.text : white(14)}
                   />
                   <For each={items().slice(pushed(column.col), pushed(column.col) + PANEL_ROWS)}>
                     {(item, rIdx: () => number) => {
@@ -1309,14 +1309,8 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                           <rectangle
                             width={column.wide}
                             height={PANEL.high}
-                            color={focused() ? COLOUR.focus : item.active ? seeThrough(COLOUR.accent, 22) : COLOUR.none}
-                            effect={
-                              <effect
-                                borderRadius={ROUND.button(PANEL.high)}
-                                borderWidth={item.active && !focused() ? 2 : 0}
-                                borderColor={seeThrough(COLOUR.accent, 55)}
-                              />
-                            }
+                            color={focused() ? COLOUR.focus : item.active ? white(14) : COLOUR.none}
+                            effect={<effect borderRadius={ROUND.button(PANEL.high)} />}
                           />
                           <Show when={item.active}>
                             <poster
@@ -1326,7 +1320,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                               ]}
                               width={PANEL.tick}
                               height={PANEL.tick}
-                              blendColor={focused() ? COLOUR.background : COLOUR.accent}
+                              blendColor={focused() ? COLOUR.background : COLOUR.text}
                               uri={icon(ICON.check)}
                             />
                           </Show>

@@ -161,6 +161,12 @@ describe("where the controls stand", () => {
     expect(second! - (first! + 300)).toBe(24);
   });
 
+  it("marks what is chosen in the panel in white, as the menus do, and never in the accent", () => {
+    const panel = SCREEN.slice(SCREEN.indexOf("<Show when={panelOpen()}>"), SCREEN.indexOf("<Show when={asking()}>"));
+    expect(panel).toContain("item.active ? white(14)");
+    expect(panel).not.toContain("COLOUR.accent");
+  });
+
   it("fits the panel's columns and lines inside it", () => {
     for (const speed of [true, false]) {
       const last = panelColumns(speed)[speed ? 2 : 1]!;
