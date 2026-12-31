@@ -20,9 +20,9 @@ use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons, image_for_width,
-    image_with_role, label_text, maybe_text, notifications, on_window, row_tile_css_wide, title,
-    title_address, txt, watch_address,
+    CARD_ROLES, Told, display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons,
+    image_for_width, image_with_role, label_text, maybe_text, notifications, on_window,
+    row_tile_css_wide, says_its_name, title, title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::timers::Timeout;
@@ -850,14 +850,23 @@ pub(super) fn Card(
             row_tile_css_wide(vw)
         };
         let target = drawn_px(css_wide, dpr);
-        tile_images.with_value(|images| {
-            image_for_width(
-                images,
-                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-                target,
-            )
-        })
+        // Where the name stands under every picture, the picture itself says none.
+        let roles = if named {
+            &CARD_ROLES[1..]
+        } else {
+            &CARD_ROLES[..]
+        };
+        tile_images.with_value(|images| image_for_width(images, roles, target))
     });
+    let bare = Memo::new(move |_| {
+        !named
+            && picture.with(|picture| {
+                picture
+                    .as_ref()
+                    .is_some_and(|(_, role)| !says_its_name(*role))
+            })
+    });
+    let told = tile.name.clone();
     let failed_url = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
     let percent = tile.percent.filter(|&percent| percent > 0);
@@ -909,6 +918,14 @@ pub(super) fn Card(
                         }.into_any()
                     }
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+                }}
+                {move || {
+                    let failed = picture.with(|p| {
+                        p.as_ref().is_some_and(|(url, _)| failed_url.get().as_ref() == Some(url))
+                    });
+                    (bare.get() && !failed).then(|| view! {
+                        <Told images=tile_images.get_value() name=told.clone()/>
+                    })
                 }}
                 {caption.map(|name| view! {
                     <span class="card-foot" aria-hidden="true"><span>{name}</span></span>

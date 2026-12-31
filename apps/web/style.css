@@ -1220,6 +1220,17 @@ video::cue {
   object-fit: contain;
   background: var(--raised);
 }
+/* What a card says where its picture does not: the title's lettering, else its name. Shares of the
+   card, so it holds at every width. */
+.card-told { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 5% 5%; pointer-events: none; background: linear-gradient(to top, rgb(from var(--background) r g b / 80%), rgb(from var(--background) r g b / 60%) 16.67%, rgb(from var(--background) r g b / 20%) 33.33%, transparent 50%); font-size: clamp(13px, 1.1vw, 18px); font-weight: 700; line-height: 1.2; text-align: start;
+  & > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  & > img { max-width: 60%; max-height: 34%; object-fit: contain; object-position: left bottom; }
+}
+[dir="rtl"] .card-told > img { object-position: right bottom; }
+@media (min-width: 960px) {
+  .tile.ranked .card-told { display: none; }
+  .tile:has(.badge) .card-told { padding-bottom: 36px; }
+}
 .hero-img {
   position: absolute;
   inset: 0;

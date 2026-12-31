@@ -2354,8 +2354,17 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let w = own.width * by, h = own.height * by
                 drawPictureUpright(pic, in: NSRect(x: frame.rtl ? rect.maxX - w : rect.minX, y: rect.maxY - h, width: w, height: h), alpha: alpha)
             } else if imageFailed[url] != nil, let name = part.name {
+                let sz = CGFloat(part.size ?? 56)
                 let high = CGFloat(part.leading ?? 66)
-                drawText(name, in: NSRect(x: 0, y: rect.maxY - high, width: frame.wide, height: high).intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height)), size: CGFloat(part.size ?? 56), weight: part.weight ?? 800, color: color, align: "start", rtl: frame.rtl)
+                let fallbackBox: NSRect
+                if sz <= 24 {
+                    let h = min(rect.height, high * 2)
+                    fallbackBox = NSRect(x: rect.minX, y: rect.maxY - h, width: rect.width, height: h)
+                } else {
+                    fallbackBox = NSRect(x: 0, y: rect.maxY - high, width: frame.wide, height: high)
+                        .intersection(NSRect(x: frame.rtl ? 0 : rect.minX, y: rect.minY, width: frame.rtl ? rect.maxX : frame.wide - rect.minX, height: rect.height))
+                }
+                drawText(name, in: fallbackBox, size: sz, weight: part.weight ?? 800, color: color, align: "start", rtl: frame.rtl, leading: sz <= 24 ? high : nil)
             }
         case "lockup":
             let maxPx = max(rect.width, rect.height) * px
@@ -3654,8 +3663,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v20.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v20");
+    let src_path = cache_dir.join("desktop_macos_painter_v21.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v21");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
@@ -5242,6 +5251,17 @@ mod tests {
         let first = buf.clone();
         scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
         assert_eq!(buf, first);
+    }
+
+    #[test]
+    fn failed_card_logo_falls_back_to_bounded_two_line_name_in_painter() {
+        assert!(
+            MACOS_PAINTER_SWIFT.contains("else if imageFailed[url] != nil, let name = part.name")
+        );
+        assert!(MACOS_PAINTER_SWIFT.contains(
+            "fallbackBox = NSRect(x: rect.minX, y: rect.maxY - h, width: rect.width, height: h)"
+        ));
+        assert!(MACOS_PAINTER_SWIFT.contains("leading: sz <= 24 ? high : nil"));
     }
 
     #[test]

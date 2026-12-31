@@ -11899,6 +11899,7 @@ public final class Contract {
         public static final ImageRole STILL = new ImageRole("still");
         public static final ImageRole AVATAR = new ImageRole("avatar");
         public static final ImageRole ART = new ImageRole("art");
+        public static final ImageRole CARD = new ImageRole("card");
 
         private final String value;
 

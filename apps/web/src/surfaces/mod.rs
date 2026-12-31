@@ -131,6 +131,38 @@ pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String,
     image_for_width(images, roles, u32::MAX)
 }
 
+/// The pictures a wide card at rest may show, the best first: the one with the title's name on it.
+pub const CARD_ROLES: [ImageRole; 4] = [
+    ImageRole::Card,
+    ImageRole::Backdrop,
+    ImageRole::Still,
+    ImageRole::Poster,
+];
+
+/// Whether a picture of this role already says which title it is of.
+#[must_use]
+pub const fn says_its_name(role: ImageRole) -> bool {
+    matches!(role, ImageRole::Card | ImageRole::Poster)
+}
+
+/// The title's lettering, or its name, in the foot of a card whose picture says neither. A reader
+/// has the name from the card itself.
+#[component]
+pub fn Told(images: Vec<Image>, name: String) -> impl IntoView {
+    let lettering = image_with_role(&images, &[ImageRole::Logo]).map(|(url, _)| url);
+    let failed = RwSignal::new(false);
+    view! {
+        <span class="card-told" aria-hidden="true">
+            {move || match lettering.clone().filter(|_| !failed.get()) {
+                Some(url) => view! {
+                    <img src=url alt="" loading="lazy" decoding="async" on:error=move |_| failed.set(true)/>
+                }.into_any(),
+                None => view! { <span>{name.clone()}</span> }.into_any(),
+            }}
+        </span>
+    }
+}
+
 /// Reactive viewport CSS width and device pixel ratio, updated when the window resizes or moves
 /// to another screen density so right-sized images track the display without reloads.
 #[derive(Clone, Copy)]
@@ -991,6 +1023,36 @@ mod tests {
                 &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster]
             ),
             Some((String::from("/img/backdrop.jpg"), ImageRole::Backdrop))
+        );
+    }
+
+    #[test]
+    fn a_card_takes_the_picture_that_says_its_name_and_is_told_otherwise() {
+        use contract::screen::{Image, ImageRole};
+
+        let img = |role: ImageRole, url: &str, width: Option<u32>| Image {
+            role,
+            url: url.to_owned(),
+            width,
+        };
+        let bare = vec![
+            img(ImageRole::Poster, "/w342/p.jpg", None),
+            img(ImageRole::Backdrop, "/w780/b.jpg", Some(780)),
+            img(ImageRole::Backdrop, "/w500/b.jpg", Some(500)),
+        ];
+        let mut named = bare.clone();
+        named.push(img(ImageRole::Card, "/w780/c.jpg", Some(780)));
+        named.push(img(ImageRole::Card, "/w500/c.jpg", Some(500)));
+        let of = |images: &[Image], wide| {
+            super::image_for_width(images, &super::CARD_ROLES, wide)
+                .map(|(url, role)| (url, super::says_its_name(role)))
+        };
+        assert_eq!(of(&named, 684), Some((String::from("/w780/c.jpg"), true)));
+        assert_eq!(of(&named, 342), Some((String::from("/w500/c.jpg"), true)));
+        assert_eq!(of(&bare, 684), Some((String::from("/w780/b.jpg"), false)));
+        assert_eq!(
+            of(&bare[..1], 684),
+            Some((String::from("/w342/p.jpg"), true))
         );
     }
 
