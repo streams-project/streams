@@ -17,11 +17,14 @@ import {
   DriverCommand,
   DriverEvent,
   Limits,
+  Nav,
   NavItem,
+  NotificationCount,
   PlayView,
   Profile,
   RouteTarget,
   Screen,
+  Strings,
   TitleDetail,
   Track,
   TransferFile,
@@ -249,6 +252,15 @@ export class NoPictures implements Pictures {
       done();
     }
   }
+}
+
+/** Decodes server protobuf answer payloads off the main UI thread when backed by a worker pool. */
+export interface AnswerDecoder {
+  screen(body: ArrayBuffer): Promise<Screen | null>;
+  nav(body: ArrayBuffer): Promise<Nav | null>;
+  title(body: ArrayBuffer): Promise<TitleDetail | null>;
+  notificationCount(body: ArrayBuffer): Promise<NotificationCount | null>;
+  strings(body: ArrayBuffer, brand: string): Promise<Strings | null>;
 }
 
 /**

@@ -89,6 +89,10 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== decoded PixelMap refcounting, byte budget, and low-memory cache rules"
     node apps/harmony/adapters/test/picture_cache_test.mjs
+
+    echo
+    echo "== off-main answer decoding and stale-generation guards"
+    node apps/harmony/core/test/decoder_test.mjs
 fi
 
 echo

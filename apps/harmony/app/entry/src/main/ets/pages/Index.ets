@@ -13,6 +13,7 @@ import { HttpNetwork } from '../adapters/HttpNetwork';
 import { ImagePictures } from '../adapters/ImagePictures';
 import { RequestDownloads } from '../adapters/RequestDownloads';
 import { SystemSharing } from '../adapters/SystemSharing';
+import { TaskPoolDecoder } from '../adapters/TaskPoolDecoder';
 import { SERVER_URL } from '../ServerConfig';
 
 @Entry
@@ -39,6 +40,7 @@ struct Index {
       () => (this.getUIContext().getHostContext() as common.UIAbilityContext | undefined) ?? null,
     ),
     BUILT_IN_WORDS,
+    new TaskPoolDecoder(),
   );
 
   @Monitor('edges.memorySeq')
