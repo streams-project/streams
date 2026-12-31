@@ -13,6 +13,7 @@
 #include "../scene/gate_scene.h"
 #include "../scene/parts.h"
 #include "../scene/scene.h"
+#include "../scene/search_scene.h"
 #include "../scene/title_scene.h"
 #include "mac_painter.h"
 
@@ -323,6 +324,33 @@ int main(int argc, char **argv) {
         buildEpisodesScene(frame, {&detail, &eps}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "06-episodes", "gtv-after-episodes-real.png",
                        "06 · Episodes");
+    }
+
+    // 8. Search
+    {
+        streams::search::Search s;
+        s.setNav({{"Home", "home"},           {"Series", "series"}, {"Films", "films"},
+                  {"New & Popular", "new"},   {"Games", "games"},   {"My Streams", "list"}},
+                 {}, "Test", false, 0);
+        s.setText("a");
+        int sg = s.nextSuggestGeneration();
+        s.landSuggestions(sg, {"Amtor Meadfel", "Ammor Lanmir", "Amzal Statgan", "Amsun Compard",
+                               "Amber Orchlom"});
+        std::vector<streams::place::Feed::Card> res;
+        for (const char *n : {"Amtor Meadfel", "Ammor Lanmir", "Amzal Statgan", "Amsun Compard",
+                              "Amber Orchlom", "Amwyn", "Ampen", "Amvex"}) {
+            streams::place::Feed::Card c;
+            c.key = std::string("mv:") + n;
+            c.name = n;
+            res.push_back(c);
+        }
+        int qg = s.nextSearchGeneration();
+        s.landResults(qg, res, false);
+        streams::place::Feed::Who who{"Test", "", false};
+        frame.reset();
+        buildSearchScene(frame, {&s, &who}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "07-search", "gtv-08-search.png",
+                       "07 · Search");
     }
 
     return 0;

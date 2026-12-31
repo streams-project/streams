@@ -215,6 +215,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     -o "$out/episodes_scene"
 "$out/episodes_scene"
 
+echo
+echo "== search scene: 7-across letter grid, suggestions, genres, 4-across results, RTL"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/search_scene_test.cpp -o "$out/search_scene"
+"$out/search_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
