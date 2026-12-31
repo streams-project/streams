@@ -465,6 +465,20 @@ void drawTextCommand(CGContextRef ctx, CGColorSpaceRef cs, const Command &cmd,
     CFRelease(str);
 }
 
+CGImageRef loadImageFromBytes(const std::string &bytes) {
+    if (bytes.empty()) return nullptr;
+    CFDataRef data = CFDataCreateWithBytesNoCopy(
+        kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(bytes.data()),
+        static_cast<CFIndex>(bytes.size()), kCFAllocatorNull);
+    if (!data) return nullptr;
+    CGImageSourceRef src = CGImageSourceCreateWithData(data, nullptr);
+    CFRelease(data);
+    if (!src) return nullptr;
+    CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, nullptr);
+    CFRelease(src);
+    return img;
+}
+
 CGImageRef loadLocalImage(const std::string &path) {
     if (path.empty() || !std::filesystem::exists(path)) return nullptr;
     CFStringRef cf_path = CFStringCreateWithCString(kCFAllocatorDefault, path.c_str(),
@@ -597,7 +611,8 @@ bool writeCgImageToPng(CGImageRef image, const std::string &out_png_path) {
 
 } // namespace
 
-bool renderPng(const Frame &frame, const std::string &out_png_path, const std::string &asset_root) {
+bool renderPngImpl(const Frame &frame, const std::string &out_png_path, const ImageCache *images,
+                   const std::string &asset_root) {
     constexpr int W = streams::paint::Ref::W;
     constexpr int H = streams::paint::Ref::H;
 
@@ -701,17 +716,26 @@ bool renderPng(const Frame &frame, const std::string &out_png_path, const std::s
                 CGContextSetAlpha(ctx, cmd.opacity);
             }
             std::string_view url = frame.view(cmd.span);
-            std::string resolved;
-            if (!url.empty()) {
-                if (url.starts_with("file://")) {
-                    resolved = std::string(url.substr(7));
-                } else if (url.starts_with("/")) {
-                    resolved = std::string(url);
-                } else if (!asset_root.empty()) {
-                    resolved = asset_root + "/" + std::string(url);
+            CGImageRef img = nullptr;
+            if (!url.empty() && images != nullptr) {
+                auto it = images->find(std::string(url));
+                if (it != images->end()) {
+                    img = loadImageFromBytes(it->second);
                 }
             }
-            CGImageRef img = loadLocalImage(resolved);
+            if (!img) {
+                std::string resolved;
+                if (!url.empty()) {
+                    if (url.starts_with("file://")) {
+                        resolved = std::string(url.substr(7));
+                    } else if (url.starts_with("/")) {
+                        resolved = std::string(url);
+                    } else if (!asset_root.empty()) {
+                        resolved = asset_root + "/" + std::string(url);
+                    }
+                }
+                img = loadLocalImage(resolved);
+            }
             if (img) {
                 double iw = static_cast<double>(CGImageGetWidth(img));
                 double ih = static_cast<double>(CGImageGetHeight(img));
@@ -811,6 +835,15 @@ bool renderPng(const Frame &frame, const std::string &out_png_path, const std::s
     CGContextRelease(ctx);
     CGColorSpaceRelease(cs);
     return ok;
+}
+
+bool renderPng(const Frame &frame, const std::string &out_png_path, const std::string &asset_root) {
+    return renderPngImpl(frame, out_png_path, nullptr, asset_root);
+}
+
+bool renderPngWithImages(const Frame &frame, const std::string &out_png_path,
+                         const ImageCache &images, const std::string &asset_root) {
+    return renderPngImpl(frame, out_png_path, &images, asset_root);
 }
 
 bool composeSheet(const std::string &left_png_path, const std::string &right_png_path,

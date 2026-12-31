@@ -128,6 +128,7 @@ public:
     const streams::help::GetHelp &help() const { return help_; }
     const streams::notifications::Spot &notifications() const { return notifications_; }
     bool profileMenuOpen() const { return profile_menu_open_; }
+    const streams::gate::ProfileMenu &profileMenu() const { return profile_menu_; }
     bool videoActive() const { return activeScreen() == ActiveScreen::Watch; }
 
 private:

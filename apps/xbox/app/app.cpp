@@ -1433,7 +1433,7 @@ void App::fetchGateFeature(const std::string &profile_id, std::int64_t now_ms,
     gate_feature_profile_ = profile_id;
     if (gate_features_.find(profile_id) != gate_features_.end()) return;
     if (!gate_feature_busy_.insert(profile_id).second) return;
-    ask("/v1/profiles/" + profile_id + "/gate",
+    ask("/v1/profiles/gate",
         [this, profile_id](int status, const std::string &body) {
             gate_feature_busy_.erase(profile_id);
             if (status >= 200 && status <= 299 && bridge_) {

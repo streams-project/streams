@@ -311,11 +311,25 @@ private:
             return;
         }
 
-        auto http_ops = std::move(out.http);
-        auto store_ops = std::move(out.store);
-        auto secret_ops = std::move(out.secret);
-        auto timer_ops = std::move(out.timers);
-        auto player_ops = std::move(out.player);
+        // Fast path for focus moves that only emit timer ops and redraws: preserve outbox vector
+        // capacities so subsequent focus moves allocate zero heap memory.
+        if (out.http.empty() && out.store.empty() && out.secret.empty() && out.player.empty()) {
+            for (const auto &t : out.timers) {
+                if (t.kind == streams::app::TimerOp::Kind::Set) {
+                    timers_.schedule(t.id, t.delay_ms);
+                } else {
+                    timers_.cancel(t.id);
+                }
+            }
+            out.clear();
+            return;
+        }
+
+        auto http_ops = out.http;
+        auto store_ops = out.store;
+        auto secret_ops = out.secret;
+        auto timer_ops = out.timers;
+        auto player_ops = out.player;
         out.clear();
 
         for (auto &t : timer_ops) {

@@ -7,9 +7,13 @@ namespace streams::scene {
 
 std::string_view word(const Context &ctx, std::string_view key) {
     if (ctx.words == nullptr || key.empty()) return {};
-    thread_local std::string key_buf;
-    key_buf.assign(key.data(), key.size());
-    auto found = ctx.words->find(key_buf);
+    struct KeyBuf {
+        std::string s;
+        KeyBuf() { s.reserve(128); }
+    };
+    thread_local KeyBuf key_buf;
+    key_buf.s.assign(key.data(), key.size());
+    auto found = ctx.words->find(key_buf.s);
     if (found == ctx.words->end()) return {};
     return found->second;
 }
