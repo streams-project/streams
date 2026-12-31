@@ -216,6 +216,8 @@ struct TileCacheKey {
     lang: String,
     today: i64,
     key: u32,
+    /// Its place in a Top 10, which its badge says.
+    rank: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -600,7 +602,7 @@ impl Pages {
             let today = server_catalog::fresh::days_of_ms(ask.now_ms);
             let mut en_tiles = rustc_hash::FxHashMap::default();
             for key in pool.collect_item_ids() {
-                if let Some(held) = self.held_tile(data, shape.tier, key, today, "") {
+                if let Some(held) = self.held_tile(data, shape.tier, key, None, today, "") {
                     en_tiles.insert(key, (held.proof, held.tile));
                 }
             }
@@ -614,6 +616,7 @@ impl Pages {
         data: &DataSet,
         tier_viewer: &Viewer,
         key: u32,
+        rank: Option<u32>,
         today: i64,
         lang: &str,
     ) -> Option<(server_rules::TierVisible, SafeTile)> {
@@ -625,7 +628,7 @@ impl Pages {
             .get(&item.media_type, item.title_id)
             .map(|fresh| fresh.release_date.as_str());
         let extras = TileExtras {
-            badges: item_badges(None, release, today),
+            badges: item_badges(rank, release, today),
             tags: item_tags(data.profiles.get(item.id), &item.genres, 3),
             episode: None,
             percent: None,
@@ -734,19 +737,21 @@ impl Pages {
         data: &DataSet,
         tier: Tier,
         key: u32,
+        rank: Option<u32>,
         today: i64,
         language: &str,
     ) -> Option<CachedTile> {
         let cache_key = TileCacheKey {
             data_hash: data.data_hash.clone(),
             tier: tier.as_str(),
-            lang: self.words.speaking(language).lang().to_owned(),
+            lang: self.words.code_of(language).to_owned(),
+            rank,
             today,
             key,
         };
         self.tiles.get_with(cache_key, || {
             let visitor = Viewer::visitor(tier);
-            let (proof, tile) = self.build_base_tile(data, &visitor, key, today, language)?;
+            let (proof, tile) = self.build_base_tile(data, &visitor, key, rank, today, language)?;
             Some(CachedTile { proof, tile })
         })
     }
@@ -757,10 +762,11 @@ impl Pages {
         data: &DataSet,
         viewer: &Viewer,
         key: u32,
+        rank: Option<u32>,
         today: i64,
         language: &str,
     ) -> Option<SafeTile> {
-        let held = self.held_tile(data, viewer.tier(), key, today, language)?;
+        let held = self.held_tile(data, viewer.tier(), key, rank, today, language)?;
         // Always verify caller's per-profile blocked_titles + tier against the cached proof.
         viewer.visible(data, held.proof)?;
         Some(held.tile)
@@ -778,10 +784,9 @@ impl Pages {
         pool: Option<&SharedPagePool>,
     ) -> Option<SafeTile> {
         let today = server_catalog::fresh::days_of_ms(ask.now_ms);
-        if rank.is_none() && row.archetype != "continue" {
-            let words = self.words.speaking(&ask.language);
-            let lang_code = words.lang();
-            if lang_code == crate::words::ENGLISH_CODE
+        if row.archetype != "continue" {
+            if rank.is_none()
+                && self.words.code_of(&ask.language) == crate::words::ENGLISH_CODE
                 && let Some(p) = pool
                 && p.en_tiles_tier == viewer.tier().as_str()
                 && let Some((proof, tile)) = p.en_tiles.get(&key)
@@ -789,7 +794,7 @@ impl Pages {
                 let _visible = viewer.visible(data, *proof)?;
                 return Some(tile.clone());
             }
-            return self.plain_tile(data, viewer, key, today, &ask.language);
+            return self.plain_tile(data, viewer, key, rank, today, &ask.language);
         }
 
         let title = viewer.see(data, key)?;
@@ -813,11 +818,11 @@ impl Pages {
 
     /// A tile named as the language names its title, when the catalog has a translation.
     fn named_tile(&self, data: &DataSet, key: u32, lang: &str, tile: SafeTile) -> SafeTile {
-        let words = self.words.speaking(lang);
-        if words.lang() == crate::words::ENGLISH_CODE {
+        let code = self.words.code_of(lang);
+        if code == crate::words::ENGLISH_CODE {
             return tile;
         }
-        match data.title_name(key, words.lang()) {
+        match data.title_name(key, code) {
             Some(name) => tile.named(&name),
             None => tile,
         }
@@ -1362,7 +1367,7 @@ impl Pages {
         let today = server_catalog::fresh::days_of_ms(now_ms);
         let tiles: Vec<SafeTile> = keys
             .iter()
-            .filter_map(|key| self.plain_tile(data, viewer, *key, today, language))
+            .filter_map(|key| self.plain_tile(data, viewer, *key, None, today, language))
             .collect();
         let section = SafeSection::new(
             String::from("results"),
@@ -1824,6 +1829,34 @@ mod tests {
         pages.ready(&third);
         assert_eq!(pages.sets.lock().expect("sets").len(), SETS);
         assert!(!Arc::ptr_eq(&held, &pages.facts(&first)), "let go of");
+    }
+
+    #[test]
+    fn a_kept_tile_with_a_place_in_a_chart_is_not_the_one_without() {
+        let data = sample_data("ranked");
+        let pages = Pages::new(Images::default());
+        let viewer = Viewer::visitor(Tier::Adult);
+        let key = data
+            .catalog
+            .chart_keys
+            .iter()
+            .copied()
+            .find(|key| {
+                pages
+                    .plain_tile(&data, &viewer, *key, None, 0, "")
+                    .is_some()
+            })
+            .expect("a title with a tile");
+        let badges = |rank| {
+            let tile = pages.plain_tile(&data, &viewer, key, rank, 0, "");
+            tile.expect("a tile").wire().badges.clone()
+        };
+        // Twice, so that the second is the kept one.
+        for _ in 0..2 {
+            for rank in [None, Some(1), Some(2)] {
+                assert_eq!(badges(rank), item_badges(rank, None, 0));
+            }
+        }
     }
 
     #[test]

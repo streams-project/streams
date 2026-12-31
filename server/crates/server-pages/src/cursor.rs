@@ -35,7 +35,7 @@ pub enum CursorError {
 /// The key cursors are signed with. Made at start, so old cursors die with the process and a
 /// client reads the screen again.
 #[derive(Clone)]
-pub struct CursorKey([u8; 32]);
+pub struct CursorKey(Hmac<Sha256>);
 
 impl std::fmt::Debug for CursorKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -66,19 +66,19 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 impl CursorKey {
     /// A key from bytes.
     #[must_use]
-    pub const fn new(bytes: [u8; 32]) -> Self {
-        Self(bytes)
+    pub fn new(bytes: [u8; 32]) -> Self {
+        // Made once: taking the key in costs as much as signing a short text.
+        Self(Hmac::new_from_slice(&bytes).unwrap_or_else(|_| unreachable!()))
     }
 
     /// A random key.
     #[must_use]
     pub fn random() -> Self {
-        let bytes: [u8; 32] = rand::random();
-        Self(bytes)
+        Self::new(rand::random())
     }
 
     fn tag(&self, body: &[u8]) -> Vec<u8> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).unwrap_or_else(|_| unreachable!());
+        let mut mac = self.0.clone();
         mac.update(body);
         mac.finalize().into_bytes()[..TAG_BYTES].to_vec()
     }
@@ -100,7 +100,7 @@ impl CursorKey {
             unhex(body).ok_or(CursorError::Forged)?,
             unhex(tag).ok_or(CursorError::Forged)?,
         );
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).map_err(|_| CursorError::Forged)?;
+        let mut mac = self.0.clone();
         mac.update(&body);
         mac.verify_truncated_left(&tag)
             .map_err(|_| CursorError::Forged)?;
