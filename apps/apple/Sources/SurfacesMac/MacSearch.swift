@@ -113,6 +113,9 @@ struct MacSearchView: SwiftUI.View {
     let seen: Seen
     @Bindable var search: MacSearch
     @FocusState private var typing: Bool
+    @FocusState private var focusedTile: TitleKey?
+    @State private var focusPage = UUID()
+    @Environment(\.macTitleFocus) private var titleFocus
 
     /// How far down the page was when it was last left.
     @State private var left: CGFloat = 0
@@ -134,6 +137,9 @@ struct MacSearchView: SwiftUI.View {
             }
         }
         .task { await search.offer(shell) }
+        .onChange(of: titleFocus?.returning) { _, target in
+            if let target, target.page == focusPage { focusedTile = target.title }
+        }
     }
 
     private func results(_ layout: MacBrowseLayout) -> some SwiftUI.View {
@@ -297,11 +303,16 @@ struct MacSearchView: SwiftUI.View {
             spacing: layout.found.between
         ) {
             ForEach(tiles, id: \.title.rawValue) { tile in
-                Button { shell.go(macTitleAddress(tile.title)) } label: {
+                let open = {
+                    titleFocus?.opened(tile.title, on: focusPage)
+                    shell.go(macTitleAddress(tile.title))
+                }
+                Button(action: open) {
                     MacTitleCard(pictures: shell.pictures, tile: tile, box: layout.found.tile)
                 }
                 .buttonStyle(MacCardStyle())
-                .modifier(MacPeeks(tile: tile, high: layout.found.tile.height))
+                .focused($focusedTile, equals: tile.title)
+                .modifier(MacPeeks(tile: tile, box: layout.found.tile, open: open))
                 .says(tile.name)
             }
         }
@@ -441,8 +452,8 @@ struct MacTitleCard: SwiftUI.View {
     var body: some SwiftUI.View {
         ZStack {
             Raised
-            if let url = wide(tile.images) ?? tall(tile.images) {
-                Art(pictures, url, box: box, fit: url == macPosterOnly(tile))
+            if wide(tile.images) != nil {
+                Art(pictures, images: tile.images, box: box, fit: macPosterOnly(tile) != nil)
                     .frame(width: box.width, height: box.height)
             }
             MacTileCaption(name: tile.name)

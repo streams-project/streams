@@ -6,6 +6,7 @@ import SwiftUI
 private let step: CGFloat = 328
 private let ahead = 5
 private let nextPosters = 6
+private let posterBox = CGSize(width: 311, height: 504)
 private let slide = 0.24
 private let fade = 0.2
 
@@ -78,7 +79,7 @@ struct Poster: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Raised
-            if let url = tall(tile.images) { Art(pictures, url, box: CGSize(width: 311, height: 504)) }
+            Art(pictures, images: tile.images, box: posterBox, kind: .tall)
             TileBadges(ranked ? withoutRankBadge(tile) : tile, words).padding(12.ref)
             if tile.hasPercent && tile.percent > 0 { WatchedBar(percent: tile.percent) }
         }
@@ -104,7 +105,8 @@ private struct OpenCard: View {
         let shape = shapeOf(Round.card)
         ZStack(alignment: .bottomLeading) {
             Raised
-            Art(pictures, wide(tile.images), box: CGSize(width: openWide, height: openHigh))
+            Art(pictures, images: tile.images, box: CGSize(width: openWide, height: openHigh),
+                fallbackBox: posterBox, fallbackKind: .tall)
                 .id(tile.title)
                 .transition(reduceMotion ? .identity : .opacity.animation(.linear(duration: slide)))
             cardFoot.frame(height: 200.ref)

@@ -192,7 +192,7 @@ struct TitleLine: View {
                 shell.go(titleAddress(tile.title))
             } label: {
                 HStack(spacing: PhoneTokens.searchThumbGap) {
-                    Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: CGSize(width: PhoneTokens.searchThumbWidth, height: PhoneTokens.searchRowHeight))
+                    Art(shell.pictures, images: tile.images, box: CGSize(width: PhoneTokens.searchThumbWidth, height: PhoneTokens.searchRowHeight))
                         .frame(width: PhoneTokens.searchThumbWidth, height: PhoneTokens.searchRowHeight)
                         .background(Plate)
                         .clipShape(RoundedRectangle(cornerRadius: Corner.card))

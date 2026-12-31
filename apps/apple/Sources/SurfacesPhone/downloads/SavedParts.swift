@@ -47,11 +47,16 @@ extension DownloadView {
     var stopped: Bool { [.noRoom, .failed, .expired].contains(state) }
 }
 
+let savedArtworkBox = CGSize(width: 130, height: 80)
+
 /// What the list draws for it with no connection.
-func cardOf(_ detail: TitleDetail, _ episode: Episode?) -> DownloadCard {
+func cardOf(_ detail: TitleDetail, _ episode: Episode?, scale: CGFloat = 1) -> DownloadCard {
     .with {
         $0.name = detail.name
-        if let picture = episode.flatMap({ wide($0.images) }) ?? wide(detail.images) { $0.image = picture }
+        let pixels = pictureWidth(savedArtworkBox.width, scale)
+        if let picture = episode.flatMap({ wide($0.images, pixels: pixels) }) ?? wide(detail.images, pixels: pixels) {
+            $0.image = picture
+        }
         if let episode {
             if !episode.name.isEmpty { $0.episodeName = episode.name }
             if episode.runtimeMin > 0 { $0.runtimeMin = episode.runtimeMin }
@@ -167,6 +172,7 @@ struct SaveButton: View {
     let seen: Seen
     let data: TitleDetail
     @Environment(Place.self) private var place: Place?
+    @Environment(\.displayScale) private var scale
     @State private var episode: Episode?
 
     private var next: EpisodeRef? { data.hasResume && data.resume.hasEpisode ? data.resume.episode : nil }
@@ -184,7 +190,7 @@ struct SaveButton: View {
                     if let held {
                         place?.show { DownloadSheet(shell: shell, words: words, item: held) { Task { await place?.open(shell, held) } } }
                     } else {
-                        shell.keep(.add, data.title, which, cardOf(data, episode))
+                        shell.keep(.add, data.title, which, cardOf(data, episode, scale: scale))
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -223,6 +229,7 @@ struct SaveArrow: View {
     let season: UInt32
     let episode: Episode
     @Environment(Place.self) private var place: Place?
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let words = seen.anyWords
@@ -232,7 +239,7 @@ struct SaveArrow: View {
             if let held {
                 place?.show { DownloadSheet(shell: shell, words: words, item: held) { Task { await place?.open(shell, held) } } }
             } else {
-                shell.keep(.add, data.title, which, cardOf(data, episode))
+                shell.keep(.add, data.title, which, cardOf(data, episode, scale: scale))
             }
         } label: {
             DownloadMark(item: held).frame(width: 48, height: 48)

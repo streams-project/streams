@@ -199,8 +199,8 @@ struct SavedRow: View {
         HStack(spacing: 0) {
             Button(action: open) {
                 HStack(spacing: 12) {
-                    Art(shell.pictures, item.card.hasImage ? item.card.image : nil, box: CGSize(width: 130, height: 80))
-                        .frame(width: 130, height: 80)
+                    Art(shell.pictures, item.card.hasImage ? item.card.image : nil, box: savedArtworkBox)
+                        .frame(width: savedArtworkBox.width, height: savedArtworkBox.height)
                         .opacity(isSeries || item.state == .done ? 1 : 0.5)
                         .background(Plate)
                         .overlay { if !isSeries, item.state == .done, picked == nil { PlayDisc(size: 36) } }

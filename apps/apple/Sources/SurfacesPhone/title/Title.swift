@@ -619,7 +619,7 @@ private struct PhoneEpisodeRow: View {
         } label: {
             VStack(alignment: .leading, spacing: PhoneTokens.episodeOverviewTop) {
                 HStack(alignment: .center, spacing: PhoneTokens.episodeRowGap) {
-                    Art(shell.pictures, wide(episode.images), box: CGSize(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight))
+                    Art(shell.pictures, images: episode.images, box: CGSize(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight))
                         .frame(width: PhoneTokens.episodeThumbWidth, height: PhoneTokens.episodeThumbHeight)
                         .background(Plate)
                         .overlay { PlayDisc(size: PhoneTokens.episodePlayRing, iconSize: PhoneTokens.episodePlayIcon) }

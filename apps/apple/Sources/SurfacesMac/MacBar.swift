@@ -127,6 +127,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.macWindowButtons) private var windowButtons
     @Environment(\.macMenuTo) private var menuTo
+    @Environment(\.macTitleBackground) private var titleBackground
     @Namespace private var glass
 
     private static var chip: CGSize { CGSize(width: 78, height: macChromeControl) }
@@ -164,7 +165,8 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         }
     }
 
-    private var here: ScreenName? { seen.route.flatMap { $0.hasScreen ? $0.screen : nil } }
+    private var route: RouteTarget? { titleBackground?.route ?? seen.route }
+    private var here: ScreenName? { route.flatMap { $0.hasScreen ? $0.screen : nil } }
 
     /// Signed in with a profile, or in the kids' home, which has no bell.
     private var isSignedIn: Bool { seen.active != nil || !seen.profiles.isEmpty }
@@ -220,7 +222,7 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
         let tabs = macBarTabs(seen.nav)
         return HStack(spacing: MacCapsule.gap) {
             ForEach(Array(zip(tabs, capsule.wides)), id: \.0.id) { item, itsWidth in
-                let on = macNavHere(seen.route, item)
+                let on = macNavHere(route, item)
                 let shape = MacRounded(Corner.button)
                 Button { shell.go(macNavAddress(item)) } label: {
                     Text(item.label)

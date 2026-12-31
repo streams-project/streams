@@ -259,7 +259,7 @@ struct ContinueCard: View {
 
         VStack(spacing: 0) {
             Button(action: play) {
-                Art(pictures, tall(tile.images), box: box)
+                Art(pictures, images: tile.images, box: box, kind: .tall)
                     .frame(width: box.width, height: box.height)
                     .overlay { PlayDisc() }
             }
@@ -314,7 +314,7 @@ struct TileCard: View {
 
     var body: some View {
         Button(action: open) {
-            Art(pictures, tall(tile.images), box: box)
+            Art(pictures, images: tile.images, box: box, kind: .tall)
                 .frame(width: box.width, height: box.height)
                 .overlay(alignment: .topLeading) { if rank != nil { TopTen(words: words["badge.top_10"] ?? "") } }
                 .overlay(alignment: .bottom) {

@@ -125,7 +125,7 @@ struct NoticeLine: View {
                 .fill(item.unread ? Accent : .clear)
                 .frame(width: 7, height: 7)
                 .frame(width: 19, height: 62)
-            Art(shell.pictures, wide(item.tile.images) ?? tall(item.tile.images), box: CGSize(width: 110, height: 62))
+            Art(shell.pictures, images: item.tile.images, box: CGSize(width: 110, height: 62))
                 .frame(width: 110, height: 62)
                 .background(Plate)
                 .clipShape(RoundedRectangle(cornerRadius: Corner.card))
