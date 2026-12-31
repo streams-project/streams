@@ -17,6 +17,9 @@ import {
   stillYes,
 } from "../screens/watching";
 import { BUILD, REPORT_KINDS, reportDetail, reportOffered, reportOpened, reportPress } from "../screens/watching";
+import { episodesOffered, isPlaying, topControlsOf } from "../screens/watching";
+import type { TitleDetail } from "../contract";
+import { EpisodesFocus } from "../title";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Watch.tsx"), "utf8");
@@ -244,5 +247,51 @@ describe("saying something is wrong with what is playing", () => {
     expect(SCREEN.indexOf("if (report() !== null) {")).toBeLessThan(SCREEN.indexOf("if (panelOpen()) {\n      const col"));
     expect(SCREEN).toContain('props.shell.send("POST", ROUTE.reports()');
     expect(SCREEN).toContain('stands: status >= 200 && status < 300 ? "sent" : "failed"');
+  });
+});
+
+describe("choosing another episode from the player", () => {
+  const series = {
+    title: "tv:102",
+    seasons: [{ number: 1, episode_count: 2 }, { number: 2, episode_count: 2 }],
+    resume: { episode: { season: 1, episode: 1 } },
+  } as unknown as TitleDetail;
+
+  it("has its button between the next episode and the flag, as the other televisions do", () => {
+    expect(topControlsOf({ seekable: true, next: true, episodes: true, report: true })).toEqual([
+      "back",
+      "restart",
+      "next",
+      "episodes",
+      "report",
+    ]);
+    expect(topControlsOf({ seekable: false, next: true, episodes: true, report: false })).toEqual(["back"]);
+  });
+
+  it("is offered for an episode of the series in hand, and not for a film or another title's seasons", () => {
+    expect(episodesOffered({ title: "tv:102", episode: { season: 1, episode: 1 } }, series)).toBe(true);
+    expect(episodesOffered({ title: "movie:205" }, series)).toBe(false);
+    expect(episodesOffered({ title: "tv:7", episode: { season: 1, episode: 1 } }, series)).toBe(false);
+    expect(episodesOffered({ title: "tv:102", episode: { season: 1, episode: 1 } }, null)).toBe(false);
+  });
+
+  it("opens on the episode playing, not the one kept to go on from", () => {
+    const focus = new EpisodesFocus(series, { season: 2, episode: 2 });
+    expect(focus.seasonNumber).toBe(2);
+    focus.land(2, [{ number: 1 }, { number: 2 }] as never);
+    expect(focus.card).toBe(1);
+  });
+
+  it("goes back to the one playing rather than starting it again", () => {
+    expect(isPlaying({ season: 2, episode: 2 }, 2, 2)).toBe(true);
+    expect(isPlaying({ season: 2, episode: 2 }, 1, 2)).toBe(false);
+    expect(isPlaying(undefined, 1, 1)).toBe(false);
+  });
+
+  it("draws the page over the film, which takes the keys until it is left", () => {
+    expect(SCREEN).toContain("<Episodes");
+    expect(SCREEN).toContain('focusId={{ id: "player-episodes" }}');
+    expect(SCREEN).toContain("if (browsing() || asking() || failed()) return false;");
+    expect(SCREEN).toContain("!panelOpen() && !asking() && !browsing() && report() === null");
   });
 });

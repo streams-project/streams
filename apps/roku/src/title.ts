@@ -307,9 +307,10 @@ export class EpisodesFocus {
   private readonly resumeSeason: number | null;
   private readonly resumeEpisode: number | null;
 
-  constructor(data: TitleDetail) {
+  /** `playing` is the episode on screen when the page lies over the player: it opens there. */
+  constructor(data: TitleDetail, playing?: { season: number; episode: number }) {
     this.seasons = data.seasons ?? [];
-    const on = data.resume?.episode;
+    const on = playing ?? data.resume?.episode;
     this.resumeSeason = on?.season ?? null;
     this.resumeEpisode = on?.episode ?? null;
     const found =

@@ -16,7 +16,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { ROUTE, watchAddress } from "../api";
 import { encodeReport } from "../encode";
 import { logo } from "../art";
-import type { Attempt, DriverCommand, Rating, Track } from "../contract";
+import type { Attempt, DriverCommand, Rating, TitleDetail, Track } from "../contract";
 import { ICON, RATING_ICONS, icon } from "../icons";
 import { decodeProfileSettings } from "../decode";
 import type { MediaWord, Word } from "../keys";
@@ -52,6 +52,8 @@ import {
   SPEED_WORKS,
   Waiting,
   cueLook,
+  episodesOffered,
+  isPlaying,
   knobAt,
   pairPlaces,
   panelColumns,
@@ -63,15 +65,17 @@ import {
   reportPress,
   seekSeconds,
   stillYes,
+  topControlsOf,
   type ReportPanel,
+  type TopControl,
 } from "./watching";
 import { KEY, fill, number as localizedDigits, say, sayBoth } from "../words";
+import { Episodes } from "./Episodes";
 import { AgeTicket, Pill, pillWide } from "./Parts";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
 
 type Reach = "top" | "rate" | "bar" | "tracks";
-type TopControl = "back" | "restart" | "next" | "report";
 
 interface StripChoice {
   kind: "pair" | "other" | "next_subtitle" | "speed";
@@ -130,6 +134,10 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
 
   /** The report open over the film, or none. */
   const [report, setReport] = createSignal<ReportPanel | null>(null);
+  /** The episodes over the film, which waits for them. */
+  const [browsing, setBrowsing] = createSignal(false);
+  let listed = false;
+  let waited = false;
   const [panelOpen, setPanelOpen] = createSignal(false);
   const [panelCol, setPanelCol] = createSignal<0 | 1 | 2>(1);
   const [panelRow, setPanelRow] = createSignal(0);
@@ -254,15 +262,13 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     }
   });
 
-  const topControls = (): TopControl[] => {
-    const out: TopControl[] = ["back"];
-    if (seekable()) {
-      out.push("restart");
-      if (play()?.next_episode !== undefined) out.push("next");
-    }
-    if (reportOffered(seen().profiles.length, seen().words)) out.push("report");
-    return out;
-  };
+  const topControls = (): TopControl[] =>
+    topControlsOf({
+      seekable: seekable(),
+      next: play()?.next_episode !== undefined,
+      episodes: episodesOffered(play(), seen().detail),
+      report: reportOffered(seen().profiles.length, seen().words),
+    });
 
   const audioLines = (): Track[] => oneOfEachTrack(seen().audio);
   const subtitleLines = (): Track[] => mergedSubtitleLines(seen().text, sidecarTracksOf(play()));
@@ -408,6 +414,41 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
     if (!seekable() || !nextEp || !title) return;
     props.shell.swap(watchAddress(title, nextEp.season, nextEp.episode));
   }
+
+  function browse(): void {
+    waited = !paused();
+    if (waited) props.shell.act({ action: "pause" });
+    listed = true;
+    setBrowsing(true);
+  }
+
+  /** Takes the episodes down and the remote back. */
+  function closeEpisodes(): boolean {
+    if (!listed) return false;
+    listed = false;
+    setBrowsing(false);
+    focusFilm();
+    return true;
+  }
+
+  function stopBrowsing(): void {
+    if (!closeEpisodes()) return;
+    if (waited) props.shell.act({ action: "unpause" });
+    wake();
+  }
+
+  function chooseEpisode(season: number, episode: number): void {
+    const now = play();
+    if (!now || isPlaying(now.episode, season, episode)) stopBrowsing();
+    else props.shell.swap(watchAddress(now.title, season, episode));
+  }
+
+  // They close when the film moves on to another episode.
+  const onFilm = createMemo(() => `${play()?.title} ${play()?.episode?.season}x${play()?.episode?.episode}`);
+  createEffect(() => {
+    onFilm();
+    closeEpisodes();
+  });
 
   function retryPlayback(): void {
     const title = play()?.title ?? seen().route?.title;
@@ -644,6 +685,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           if (ctrl === "back") leave();
           else if (ctrl === "restart" && seekable()) props.shell.act({ action: "seek", to_ms: 0 });
           else if (ctrl === "next") goNextEpisode();
+          else if (ctrl === "episodes") browse();
           else if (ctrl === "report") setReport(reportOpened());
         }
         return true;
@@ -652,7 +694,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   }
 
   function media(word: MediaWord): boolean {
-    if (asking() || failed()) return false;
+    if (browsing() || asking() || failed()) return false;
     switch (word) {
       case "play_pause":
         wake();
@@ -716,7 +758,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
             ? KEY.playerRestart
             : ctrl === "report"
               ? KEY.reportProblem
-              : KEY.playerNext,
+              : ctrl === "episodes"
+                ? KEY.titleEpisodes
+                : KEY.playerNext,
       );
     }
     if (zone() === "rate") {
@@ -729,7 +773,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
   }
 
   // Player timeline is ALWAYS LTR (`Watch.kt:452`), regardless of interface reading direction.
-  const { ref } = screenRemote({ read, rtl: () => false, says, media });
+  const { ref, focus: focusFilm } = screenRemote({ read, rtl: () => false, says, media });
 
   /** The lines of a column above its top: only the one the remote is on moves. */
   const pushed = (col: 0 | 1 | 2): number => (panelCol() === col ? panelPushed(panelRow()) : 0);
@@ -944,7 +988,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
       </Show>
 
       {/* Transport & choice controls overlay (`Watch.kt:520-531`) */}
-      <Show when={!failed() && shown() && !panelOpen() && !asking() && report() === null}>
+      <Show when={!failed() && shown() && !panelOpen() && !asking() && !browsing() && report() === null}>
         <group>
           {/* Top & bottom scrim gradients */}
           <rectangle
@@ -985,7 +1029,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                     ? KEY.playerRestart
                     : ctrl === "report"
                       ? KEY.reportProblem
-                      : KEY.playerNext;
+                      : ctrl === "episodes"
+                        ? KEY.titleEpisodes
+                        : KEY.playerNext;
               const iconName =
                 ctrl === "back"
                   ? ICON.back
@@ -993,7 +1039,9 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                     ? ICON.restart
                     : ctrl === "report"
                       ? ICON.report
-                      : ICON.next;
+                      : ctrl === "episodes"
+                        ? ICON.episodes
+                        : ICON.next;
               const cx = PLAYER.top.x + idx() * PLAYER.top.step;
               const word = () => say(seen().words, labelKey);
               return (
@@ -1504,6 +1552,20 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
           />
           {pair(say(seen().words, KEY.problemRetry), say(seen().words, KEY.playerBack), failedAt, 560)}
         </group>
+      </Show>
+
+      {/* Another episode, over the film. (`Episodes.kt`) */}
+      <Show when={browsing() && seen().detail} keyed>
+        {(series: TitleDetail) => (
+          <Episodes
+            shell={props.shell}
+            data={series}
+            on={play()?.episode}
+            open={chooseEpisode}
+            leave={stopBrowsing}
+            focusId={{ id: "player-episodes" }}
+          />
+        )}
       </Show>
     </group>
   );

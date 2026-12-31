@@ -193,3 +193,30 @@ export function cueLook(style: SubtitleStyle): {
     dark: style.background === "black" ? 92 : 60,
   };
 }
+
+export type TopControl = "back" | "restart" | "next" | "episodes" | "report";
+
+/** The controls at the top of the film, in the order of the other televisions. A live one cannot be moved about in. */
+export function topControlsOf(of: { seekable: boolean; next: boolean; episodes: boolean; report: boolean }): TopControl[] {
+  const out: TopControl[] = ["back"];
+  if (of.seekable) {
+    out.push("restart");
+    if (of.next) out.push("next");
+    if (of.episodes) out.push("episodes");
+  }
+  if (of.report) out.push("report");
+  return out;
+}
+
+/** Whether there is another episode to choose: an episode is playing and its own series' seasons are in hand. */
+export function episodesOffered(
+  play: { title: string; episode?: EpisodeRef } | null | undefined,
+  detail: { title: string; seasons?: readonly unknown[] } | null | undefined,
+): boolean {
+  return play?.episode !== undefined && detail?.title === play.title && (detail?.seasons?.length ?? 0) > 0;
+}
+
+/** Choosing the episode that is playing goes back to it rather than starting it again. */
+export function isPlaying(on: EpisodeRef | undefined, season: number, episode: number): boolean {
+  return on?.season === season && on.episode === episode;
+}

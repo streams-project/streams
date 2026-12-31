@@ -324,6 +324,7 @@ export const KEY = {
   titleResume: "title.resume",
   titleContinueEpisode: "title.continue_episode",
   titlePlayEpisode: "title.play_episode",
+  titleEpisodes: "title.episodes",
   titleEpisodesMore: "title.episodes_more",
   titleEpisode: "title.episode",
   titleSeasonNumber: "title.season.number",
