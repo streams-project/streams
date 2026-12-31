@@ -705,17 +705,20 @@ fun Watch(shell: Shell, seen: Seen) {
         if (browsing && series != null) {
             val playingNow = play?.episode
             val here = play?.title?.text?.replace(':', '/')
-            Episodes(
-                shell,
-                seen,
-                series,
-                on = playingNow,
-                open = { address ->
-                    // Choosing the one that is playing goes back to it rather than starting it again.
-                    if (address == "${Address.WATCH}$here/${playingNow?.season}/${playingNow?.episode}") stopBrowsing() else shell.swap(address)
-                },
-                leave = ::stopBrowsing,
-            )
+            // The page over the player reads as it does on the title page; only the film's controls stay left to right.
+            CompositionLocalProvider(LocalLayoutDirection provides if (seen.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                Episodes(
+                    shell,
+                    seen,
+                    series,
+                    on = playingNow,
+                    open = { address ->
+                        // Choosing the one that is playing goes back to it rather than starting it again.
+                        if (address == "${Address.WATCH}$here/${playingNow?.season}/${playingNow?.episode}") stopBrowsing() else shell.swap(address)
+                    },
+                    leave = ::stopBrowsing,
+                )
+            }
         }
     }
     }

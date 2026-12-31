@@ -56,8 +56,9 @@ class PlayerEpisodesTest {
         compose.onNodeWithText(text, useUnmergedTree = true).assertExists()
     }.isSuccess
 
-    private fun open(): Watching {
+    private fun open(rtl: Boolean = false): Watching {
         val seen = Seen(
+            rtl = rtl,
             words = book,
             language = "en",
             play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_PLAYING).setTitle(keyOf("tv:102"))
@@ -103,5 +104,13 @@ class PlayerEpisodesTest {
         assertFalse("the episodes are still shown", shown("The Stair"))
         assertEquals(listOf(ActionPause, ActionUnpause), shell.acted)
         assertEquals(emptyList<String>(), shell.went)
+    }
+
+    @Test fun `in a right to left language the episodes are read that way`() {
+        val shell = open(rtl = true)
+        browse(shell)
+        // Right is towards the start of the line, where the seasons are; Down stays among them.
+        press(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(emptyList<String>(), shell.swapped)
     }
 }
