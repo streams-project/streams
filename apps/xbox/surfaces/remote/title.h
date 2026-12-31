@@ -372,7 +372,9 @@ public:
 
     // The episodes page, which exists only while it is open.
     Episodes *episodes() { return page_ == Page::Episodes ? &episodes_ : nullptr; }
+    const Episodes *episodes() const { return page_ == Page::Episodes ? &episodes_ : nullptr; }
     Posters *posters() { return page_ == Page::More ? &posters_ : nullptr; }
+    const Posters *posters() const { return page_ == Page::More ? &posters_ : nullptr; }
 
     // One word from the remote, routed to the page that is showing.
     //

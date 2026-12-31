@@ -280,6 +280,27 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     -o "$out/status_scene"
 "$out/status_scene"
 
+echo
+echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"
+$cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/door.cpp \
+    apps/xbox/surfaces/remote/gate.cpp apps/xbox/surfaces/remote/title.cpp \
+    apps/xbox/surfaces/remote/search.cpp apps/xbox/surfaces/remote/notifications.cpp \
+    apps/xbox/surfaces/remote/settings.cpp apps/xbox/surfaces/remote/help.cpp \
+    apps/xbox/surfaces/remote/watch.cpp apps/xbox/surfaces/remote/reading.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/door_scene.cpp apps/xbox/scene/gate_scene.cpp \
+    apps/xbox/scene/browse_scene.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/search_scene.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/settings_scene.cpp \
+    apps/xbox/scene/help_scene.cpp apps/xbox/scene/watch_scene.cpp \
+    apps/xbox/scene/status_scene.cpp \
+    apps/xbox/app/app.cpp apps/xbox/app/app_test.cpp \
+    -o "$out/app_test"
+"$out/app_test"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
