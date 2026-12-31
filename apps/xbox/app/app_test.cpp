@@ -1010,6 +1010,28 @@ int main() {
         ok(app.outbox().sound == SoundCue::None, "disabled sound suppresses Move cue");
         app.setSoundEnabled(true);
 
+        // Same-frame focus move (Point 6): pressing Left updates the rendered focused tile index
+        // in the very next render() call with zero frame lag.
+        const auto &before_f = app.render(1700000000000LL + t, t);
+        int focused_before = -1;
+        for (const auto &c : before_f.commands()) {
+            if (c.focused && c.role == streams::scene::Role::Tile) {
+                focused_before = c.index;
+                break;
+            }
+        }
+        app.press(Word::Left, 1700000000000LL + t, t);
+        const auto &after_f = app.render(1700000000000LL + t, t);
+        int focused_after = -1;
+        for (const auto &c : after_f.commands()) {
+            if (c.focused && c.role == streams::scene::Role::Tile) {
+                focused_after = c.index;
+                break;
+            }
+        }
+        ok(focused_before >= 0 && focused_after >= 0 && focused_after != focused_before,
+           "focus moves in the exact same frame as the press (zero frame lag)");
+
         // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
         app.onSuspend(1700000000000LL + t, t);
         app.clearOutbox();

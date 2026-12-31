@@ -659,6 +659,24 @@ int main(int argc, char **argv) {
         std::printf("[perf] focus-move (200 press+render on live Home): %.1f us/move, %zu heap allocs\n",
                     avg_us, allocs);
         check(allocs == 0, "perf: 0 heap allocations through live App::press + App::render");
+
+        // Measure end-to-end press-to-picture latency on macOS (App::press + App::render + full
+        // 1920x1080 CoreGraphics/CoreText/ImageIO rasterisation into RGBA framebuffer).
+        constexpr int kPicCycles = 10;
+        const auto p0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < kPicCycles; ++i) {
+            host.mono_ms += 16;
+            host.app.press((i % 2 == 0) ? Word::Right : Word::Left, host.nowMs(), host.mono_ms);
+            const auto &f = host.app.render(host.nowMs(), host.mono_ms);
+            (void)streams::preview::rasteriseFrameWithImages(f, host.images);
+            host.app.clearOutbox();
+        }
+        const auto p1 = std::chrono::steady_clock::now();
+        const double avg_pic_ms =
+            std::chrono::duration<double, std::milli>(p1 - p0).count() /
+            static_cast<double>(kPicCycles);
+        std::printf("[perf] press-to-picture (press + scene + 1080p CoreGraphics): %.2f ms/frame\n",
+                    avg_pic_ms);
     }
 
     // 9. Search (Back -> Hero -> Top -> Left to Search -> OK -> type a letter -> debounce)

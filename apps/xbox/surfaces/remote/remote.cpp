@@ -123,39 +123,69 @@ bool Heard::holds(Word word) const {
 bool Repeat::speaks(bool held, Word word, std::int64_t mono_ms) {
     if (!held) {
         on_ = false;
+        repeats_ = 0;
         return false;
     }
     if (!on_ || word_ != word) {
         on_ = true;
         word_ = word;
+        repeats_ = 0;
         next_ms_ = mono_ms + Hold;
         return true;
     }
     if (mono_ms >= next_ms_) {
-        next_ms_ = mono_ms + Gap;
+        repeats_ += 1;
+        const std::int64_t step = (repeats_ >= AccelerateAfter) ? FastGap : Gap;
+        next_ms_ = mono_ms + step;
         return true;
     }
     return false;
 }
 
-bool Stick::pushed(int x, int y, Word &word) {
+bool Stick::isOpposite(Word a, Word b) {
+    return (a == Word::Left && b == Word::Right) || (a == Word::Right && b == Word::Left) ||
+           (a == Word::Up && b == Word::Down) || (a == Word::Down && b == Word::Up);
+}
+
+bool Stick::pushed(int x, int y, std::int64_t mono_ms, Word &word) {
     // Squared, so the circle needs no square root and no floating point. The axes reach 32767, so
     // the largest sum is about 2.1e9 and the arithmetic is done in 64 bits.
     const std::int64_t far = static_cast<std::int64_t>(x) * x + static_cast<std::int64_t>(y) * y;
     const std::int64_t rest = static_cast<std::int64_t>(Rest) * Rest;
     const std::int64_t push = static_cast<std::int64_t>(Push) * Push;
     if (far <= rest) {
-        // Back near the middle: the stick may speak again.
+        // Back near the middle: record release so an immediate opposite spring rebound is ignored.
+        if (spoken_ && mono_ms >= 0) {
+            has_release_ = true;
+            released_word_ = last_word_;
+            released_at_ms_ = mono_ms;
+        }
         spoken_ = false;
         return false;
     }
     if (far < push) {
         // Between the two: whatever the stick was doing it carries on doing, and a stick that has
         // not spoken yet stays quiet.
-        return spoken_ ? holdsOn(x, y, word) : false;
+        if (!spoken_) return false;
+        if (holdsOn(x, y, word)) {
+            last_word_ = word;
+            return true;
+        }
+        return false;
     }
+    if (!holdsOn(x, y, word)) {
+        return false;
+    }
+    if (!spoken_ && has_release_ && mono_ms >= 0 && isOpposite(word, released_word_) &&
+        (mono_ms - released_at_ms_) < ReboundMs) {
+        // Spring snap-back past center into the opposite direction: ignore so no doubled/reverse
+        // step occurs when releasing a flicked thumbstick.
+        return false;
+    }
+    has_release_ = false;
     spoken_ = true;
-    return holdsOn(x, y, word);
+    last_word_ = word;
+    return true;
 }
 
 // The direction a reading points. Separate so the band between `Rest` and `Push` can answer with
@@ -237,7 +267,7 @@ Heard Pad::frame(std::uint16_t buttons, int x, int y, std::uint8_t left_trigger,
         held = true;
         way = left ? Word::Left : Word::Right;
     } else {
-        held = stick_.pushed(x, y, way);
+        held = stick_.pushed(x, y, mono_ms, way);
     }
 
     if (repeat_.speaks(held, way, mono_ms)) {

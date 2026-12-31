@@ -140,6 +140,10 @@ class Repeat {
 public:
     static constexpr std::int64_t Hold = 500;
     static constexpr std::int64_t Gap = 120;
+    // After `AccelerateAfter` repeats in one unbroken hold, step at `FastGap` so crossing a long
+    // row feels crisp and unhurried at the start without bogging down mid-row.
+    static constexpr int AccelerateAfter = 4;
+    static constexpr std::int64_t FastGap = 65;
 
     // True when the word should be said now. `held` false means nothing is pushed, which disarms
     // the repeat; a different direction starts over, so rolling from right to down steps once.
@@ -148,6 +152,7 @@ public:
 private:
     bool on_ = false;
     Word word_ = Word::Up;
+    int repeats_ = 0;
     std::int64_t next_ms_ = 0;
 };
 
@@ -159,23 +164,32 @@ private:
 // https://learn.microsoft.com/en-us/windows/win32/xinput/getting-started-with-xinput (ms.date
 // 2025-07-14, read 2026-11-12). `Rest` is lower than `Push` on purpose: a stick that has spoken
 // must fall back under `Rest` before it speaks again, so a hand resting at the edge of the dead
-// zone cannot shiver a row back and forth. `Rest` is a choice, not a measurement.
+// zone cannot shiver a row back and forth. `ReboundMs` guards against a released thumbstick's
+// return spring briefly overshooting past the middle into the opposite direction.
 class Stick {
 public:
     static constexpr int Push = 7849;
     static constexpr int Rest = 5000;
     static constexpr int Full = 32767;
+    static constexpr std::int64_t ReboundMs = 60;
 
     // The direction this reading pushes, or false for none. Positive y is up and positive x is
     // right, as the XINPUT_GAMEPAD reference states. The larger axis wins, so a diagonal says one
-    // word and never two.
-    bool pushed(int x, int y, Word &word);
+    // word and never two. Passing `mono_ms >= 0` enables the opposite-direction spring rebound
+    // guard when a flicked stick snaps back through the middle.
+    bool pushed(int x, int y, std::int64_t mono_ms, Word &word);
+    bool pushed(int x, int y, Word &word) { return pushed(x, y, -1, word); }
 
 private:
     // The direction a reading points, with no dead zone in it.
     bool holdsOn(int x, int y, Word &word) const;
+    static bool isOpposite(Word a, Word b);
 
     bool spoken_ = false;
+    Word last_word_ = Word::Up;
+    bool has_release_ = false;
+    Word released_word_ = Word::Up;
+    std::int64_t released_at_ms_ = 0;
 };
 
 // One analogue trigger (0..255 in `XINPUT_GAMEPAD.bLeftTrigger` / `bRightTrigger`).

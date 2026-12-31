@@ -207,6 +207,66 @@ int main() {
         ok(only(controller.frame(pad::A, 0, 0, 16), Word::Ok), "and OK is still OK");
     }
 
+    // Point 6 (The hand): stick & D-pad exact repeat parity, quickening after sustained hold,
+    // no doubled/reverse step when a flicked stick rebounds through the middle.
+    {
+        Pad dpad;
+        Pad stick;
+        bool parity_held = true;
+        int dpad_steps = 0;
+        int stick_steps = 0;
+        // Walk 1.5 seconds in 1 ms steps holding D-pad right vs stick right.
+        for (std::int64_t ms = 0; ms <= 1500; ++ms) {
+            const Heard dh = dpad.frame(pad::DPadRight, 0, 0, ms);
+            const Heard sh = stick.frame(0, Stick::Full, 0, ms);
+            if (dh.count() != sh.count() || (dh.count() > 0 && dh.at(0) != sh.at(0))) {
+                parity_held = false;
+                break;
+            }
+            dpad_steps += dh.count();
+            stick_steps += sh.count();
+        }
+        ok(parity_held && dpad_steps == stick_steps && dpad_steps > 10,
+           "stick and D-pad repeat at identical timestamps and step counts");
+
+        // Verify repeat starts at Hold, uses Gap for the first AccelerateAfter repeats, then
+        // quickens to FastGap.
+        Pad accel;
+        std::int64_t now = 0;
+        ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+           "held direction steps immediately on frame 0");
+        now += Repeat::Hold;
+        ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+           "first repeat lands at Hold");
+        for (int r = 1; r < Repeat::AccelerateAfter; ++r) {
+            ok(accel.frame(pad::DPadRight, 0, 0, now + Repeat::Gap - 1).count() == 0,
+               "initial repeats wait full Gap");
+            now += Repeat::Gap;
+            ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+               "initial repeat lands at Gap");
+        }
+        // After AccelerateAfter repeats, the next repeat quickens to FastGap.
+        ok(accel.frame(pad::DPadRight, 0, 0, now + Repeat::FastGap - 1).count() == 0,
+           "accelerated repeat waits FastGap");
+        now += Repeat::FastGap;
+        ok(only(accel.frame(pad::DPadRight, 0, 0, now), Word::Right),
+           "sustained hold quickens to FastGap");
+    }
+
+    // Stick snap-back across center within ReboundMs must not emit a spurious opposite step.
+    {
+        Pad controller;
+        ok(only(controller.frame(0, Stick::Full, 0, 0), Word::Right),
+           "stick flick right steps once");
+        ok(controller.frame(0, 0, 0, 16).count() == 0,
+           "stick returns to center (release recorded at 16 ms)");
+        ok(controller.frame(0, -Stick::Push - 2000, 0, 32).count() == 0,
+           "opposite spring overshoot within ReboundMs is suppressed (no reverse double step)");
+        ok(controller.frame(0, 0, 0, 48).count() == 0, "stick settles at center");
+        ok(only(controller.frame(0, -Stick::Push - 2000, 0, 16 + Stick::ReboundMs), Word::Left),
+           "intentional opposite push after ReboundMs steps cleanly");
+    }
+
     if (failures > 0) {
         std::printf("%d of %d failed\n", failures, checks);
         return 1;
