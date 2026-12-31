@@ -559,7 +559,7 @@ private fun LikedTileCard(
  * the reference has no tall first row and no text on a tile at all, so both are gone.
  */
 @Composable
-private fun TileCard(
+internal fun TileCard(
     tile: Tile,
     rank: Int?,
     percent: Int?,
@@ -591,17 +591,25 @@ private fun TileCard(
             )
         }
         if (tile.badgesList.orEmpty().any { it.kind == BadgeKind.BADGE_KIND_NEW }) {
-            Text(
-                words["badge.new"] ?: "New",
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .background(Accent, RoundedCornerShape((Corner.CHIP / 3).dp))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            val newWord = words["badge.new"].orEmpty()
+            if (newWord.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .height(18.dp)
+                        .background(Accent, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        newWord,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         if (percent != null) {
             Box(
