@@ -13,13 +13,16 @@ use contract::core_msg::{Action, HttpMethod};
 use contract::screen::{ImageRole, Tile, TitleDetail};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::Closure;
 
 use super::age::AgeTicket;
 use super::sizes::page_edge;
 use super::title::{length_of, play_first, play_from};
-use super::{icons, image_with_role, label_text, on_window, title_address, watch_address};
+use super::{
+    display_metrics, drawn_px, icons, image_for_width, image_with_role, label_text, on_window,
+    title_address, txt, watch_address,
+};
 use crate::host;
+use crate::ports::timers::Timeout;
 use crate::state::Shared;
 
 /// How long the pointer rests on a tile before its card comes, and how long the card takes to leave.
@@ -81,7 +84,7 @@ pub(super) struct Peek {
     /// The tile the pointer rests on, by its number.
     on: StoredValue<Option<u32>>,
     next: StoredValue<u32>,
-    timer: StoredValue<Option<i32>>,
+    timer: StoredValue<Option<Timeout>, LocalStorage>,
     /// Where the pointer was last seen, on the screen. A page moving under a pointer that is still
     /// says "moved" and it is not.
     seen: StoredValue<(i32, i32)>,
@@ -89,17 +92,12 @@ pub(super) struct Peek {
     leaving: RwSignal<bool>,
 }
 
-fn after(ms: i32, then: impl FnOnce() + 'static) -> Option<i32> {
-    let fire = Closure::once_into_js(then);
-    host::window()
-        .set_timeout_with_callback_and_timeout_and_arguments_0(fire.unchecked_ref(), ms)
-        .ok()
+fn after(ms: i32, then: impl FnOnce() + 'static) -> Option<Timeout> {
+    Timeout::set(ms, then)
 }
 
-fn stop(timer: StoredValue<Option<i32>>) {
-    if let Some(Some(old)) = timer.try_update_value(Option::take) {
-        host::window().clear_timeout_with_handle(old);
-    }
+fn stop(timer: StoredValue<Option<Timeout>, LocalStorage>) {
+    let _ = timer.try_update_value(Option::take);
 }
 
 impl Peek {
@@ -107,7 +105,7 @@ impl Peek {
         let peek = Self {
             on: StoredValue::new(None),
             next: StoredValue::new(0),
-            timer: StoredValue::new(None),
+            timer: StoredValue::new_local(None),
             seen: StoredValue::new((i32::MIN, i32::MIN)),
             shown: RwSignal::new(None),
             leaving: RwSignal::new(false),
@@ -229,12 +227,12 @@ impl Peek {
         }
         self.leaving.set(true);
         stop(self.timer);
-        after(LEAVES_MS, move || {
+        self.timer.set_value(after(LEAVES_MS, move || {
             if self.leaving.try_get_untracked() == Some(true) {
                 self.shown.set(None);
                 self.leaving.set(false);
             }
-        });
+        }));
     }
 }
 
@@ -304,11 +302,15 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
     let details = title_address(title);
     let more = details.clone();
     let words = details.clone();
-    let picture = image_with_role(
-        &tile.images,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-    );
-    let failed = RwSignal::new(false);
+    let (_, dpr) = display_metrics();
+    let roles = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+    // The URL already decoded on the card underneath, and the wider URL for the grown hover card.
+    // Keeping the card image visible until the wider image loads prevents any blank flash.
+    let card_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide / GROWN, dpr));
+    let wide_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide, dpr));
+    let base_failed = RwSignal::new(false);
+    let hi_ready = RwSignal::new(false);
+    let hi_failed = RwSignal::new(false);
     let lettering = image_with_role(&tile.images, &[ImageRole::Logo]).map(|(url, _)| url);
     let lettering_failed = RwSignal::new(false);
     let name = tile.name.clone();
@@ -389,15 +391,50 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
             on:pointerleave=move |_| peek.leave()
         >
             <button class="peek-art" tabindex="-1" aria-label=art_says on:click=move |_| host::go(&details)>
-                {move || picture.clone().filter(|_| !failed.get()).map(|(url, role)| view! {
-                    <img
-                        class:card-img-poster=role == ImageRole::Poster
-                        src=url
-                        alt=""
-                        decoding="async"
-                        on:error=move |_| failed.set(true)
-                    />
-                })}
+                {move || {
+                    let base = card_picture.clone().filter(|_| !base_failed.get());
+                    let wide = wide_picture.clone().filter(|_| !hi_failed.get());
+                    match (base, wide) {
+                        (Some((base_url, base_role)), Some((wide_url, wide_role)))
+                            if base_url != wide_url =>
+                        {
+                            view! {
+                                <img
+                                    class:card-img-poster=base_role == ImageRole::Poster
+                                    src=base_url
+                                    alt=""
+                                    decoding="sync"
+                                    on:error=move |_| base_failed.set(true)
+                                />
+                                <img
+                                    class="peek-img-hi"
+                                    class:ready=move || hi_ready.get()
+                                    class:card-img-poster=wide_role == ImageRole::Poster
+                                    src=wide_url
+                                    alt=""
+                                    decoding="async"
+                                    on:load=move |_| hi_ready.set(true)
+                                    on:error=move |_| hi_failed.set(true)
+                                />
+                            }
+                            .into_any()
+                        }
+                        (_, Some((url, role))) | (Some((url, role)), None) => view! {
+                            <img
+                                class:card-img-poster=role == ImageRole::Poster
+                                src=url
+                                alt=""
+                                decoding="async"
+                                on:error=move |_| {
+                                    hi_failed.set(true);
+                                    base_failed.set(true);
+                                }
+                            />
+                        }
+                        .into_any(),
+                        (None, None) => ().into_any(),
+                    }
+                }}
                 <span class="peek-name" aria-hidden="true">
                     {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
                         Some(url) => view! {
@@ -407,7 +444,7 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
                     }}
                 </span>
                 {ranked.then(|| view! {
-                    <span class="peek-ten" aria-hidden="true">{move || label_text(shared, "badge.top_10")}</span>
+                    <span class="peek-ten" aria-hidden="true">{txt(shared, "badge.top_10")}</span>
                 })}
             </button>
             <div class="peek-does">
@@ -425,25 +462,25 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
                         class="disc"
                         type="button"
                         tabindex="-1"
-                        aria-label=move || label_text(shared, "row.continue.remove")
+                        aria-label=txt(shared, "row.continue.remove")
                         on:click=move |_| {
                             peek.leave();
                             remove.run(());
                         }
                     >
                         {icons::icon(icons::CROSS)}
-                        <span class="tip" aria-hidden="true">{move || label_text(shared, "row.continue.remove")}</span>
+                        <span class="tip" aria-hidden="true">{txt(shared, "row.continue.remove")}</span>
                     </button>
                 })}
                 <button
                     class="disc peek-more"
                     type="button"
                     tabindex="-1"
-                    aria-label=move || label_text(shared, "common.more_info")
+                    aria-label=txt(shared, "common.more_info")
                     on:click=move |_| host::go(&more)
                 >
                     {icons::icon(icons::DOWN)}
-                    <span class="tip" aria-hidden="true">{move || label_text(shared, "common.more_info")}</span>
+                    <span class="tip" aria-hidden="true">{txt(shared, "common.more_info")}</span>
                 </button>
             </div>
             <button class="peek-words" tabindex="-1" aria-hidden="true" on:click=move |_| host::go(&words)>
@@ -518,7 +555,7 @@ pub(super) fn Rate(
     let said = move || detail.with(|detail| detail.as_ref().and_then(|detail| detail.rating));
     let whole = NodeRef::<leptos::html::Div>::new();
     let face = NodeRef::<leptos::html::Button>::new();
-    let timer = StoredValue::new(None);
+    let timer = StoredValue::new_local(None);
     on_cleanup(move || stop(timer));
     let say = move |target: Rating| {
         let rating = (said() != Some(target)).then_some(target);
@@ -559,7 +596,7 @@ pub(super) fn Rate(
             class:open=move || open.get()
             node_ref=whole
             role="group"
-            aria-label=move || label_text(shared, "player.hint")
+            aria-label=txt(shared, "player.hint")
             on:pointerenter=move |event| {
                 if event.pointer_type() == "mouse" && detail.with_untracked(Option::is_some) {
                     stop(timer);

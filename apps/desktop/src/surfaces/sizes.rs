@@ -49,17 +49,36 @@ pub fn page_step(wide: f64) -> f64 {
     content(wide) + GUTTER
 }
 
-/// The window a screen draws into, in the window's own pixels.
+/// The window a screen draws into, in the window's own logical pixels plus its backing scale
+/// factor (1.0 on standard displays, 2.0 on Retina).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
     pub wide: f64,
     pub high: f64,
+    pub scale: f64,
 }
 
 impl Window {
     #[must_use]
     pub const fn new(wide: f64, high: f64) -> Self {
-        Self { wide, high }
+        Self {
+            wide,
+            high,
+            scale: 2.0,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_scale(mut self, scale: f64) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// Physical pixel width a box of `logical_wide` points occupies on this window's display.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn drawn_px(self, logical_wide: f64) -> u32 {
+        (logical_wide.max(1.0) * self.scale.max(1.0)).ceil() as u32
     }
 }
 

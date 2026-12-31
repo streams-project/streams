@@ -445,6 +445,7 @@ button { cursor: pointer; border: 0; background: none; }
   --tile-wide: calc((100% - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across));
   & > .tile, & > .card, & > .going { flex: 0 0 var(--tile-wide); scroll-snap-align: start; }
 }
+.strip-placeholder { min-height: calc((100vw - var(--edge) * 2 - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across) * 0.5614 + var(--unit) * 4); }
 .strip[data-paging] { scroll-snap-type: none; }
 /* The control that moves a row, and the band it stands in.
    A scrolling row overflows under its own side padding - a browser clips a scroller at its padding
@@ -2059,6 +2060,8 @@ body:has(.watch) .notice { bottom: 136px; }
   }
   .peek-art { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border-start-start-radius: var(--radius-panel); border-start-end-radius: var(--radius-panel); background: var(--raised);
     & > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    & > .peek-img-hi { opacity: 0; }
+    & > .peek-img-hi.ready { opacity: 1; }
     & > .card-img-poster { object-fit: contain; }
   }
   .peek-name { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 16px 14px; background: linear-gradient(to top, rgb(from var(--surface) r g b / 80%), rgb(from var(--surface) r g b / 74.6%) 8.33%, rgb(from var(--surface) r g b / 60%) 16.67%, rgb(from var(--surface) r g b / 40%) 25%, rgb(from var(--surface) r g b / 20%) 33.33%, rgb(from var(--surface) r g b / 5.4%) 41.67%, transparent 50%); font-size: 18px; font-weight: 700; line-height: 22px; text-align: start;
