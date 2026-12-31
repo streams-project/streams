@@ -240,7 +240,7 @@ impl<S: Step> Layer<S> {
     }
 
     fn load(&mut self, out: &mut Merged) {
-        if !self.durable {
+        if !self.durable || (self.config.downloads_only && !KEEPS_DOWNLOADS) {
             self.phase = Phase::Ready;
             return;
         }
