@@ -917,7 +917,8 @@ private struct MacRankPlace: SwiftUI.View {
         let (from, to): (CGFloat, CGFloat) = rank < 10 ? (0.64, 1.03) : (0.15, 1.25)
         let room = half * 0.1
         Canvas { context, canvas in
-            let digits = BrandFont.outline(number(rank), half * size, 800)
+            // Drawn shapes, 1 to 10 in every language.
+            let digits = BrandFont.outline(String(rank), half * size, 800)
             let at = room + half * start
             let left = direction == .rightToLeft ? canvas.width - at - digits.wide : at
             let path = Path(digits.path).applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: left, ty: room + half * foot))
