@@ -9,6 +9,7 @@
 
 #include "../scene/parts.h"
 #include "../scene/scene.h"
+#include "brand_shape.h"
 #include "mac_painter.h"
 
 namespace {
@@ -46,7 +47,7 @@ int main(int argc, char **argv) {
     namespace paint = streams::paint;
 
     std::map<std::string, std::string> words = {{"badge.new", "New"}, {"badge.ranked", "Top {rank}"}};
-    Context ctx{&words, "http://127.0.0.1:8080", "en", "Streams", "", false, 0};
+    Context ctx{&words, "http://127.0.0.1:8080", "en", streams::paint::brand::name, "", false, 0};
 
     streams::place::Feed feed;
     feed.has_who = true;

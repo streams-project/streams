@@ -16,7 +16,7 @@ int main() {
         {"notifications.kind.new_episode", "New episode"},
         {"notifications.kind.reminder_live", "Now available"},
     };
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     // 1. Empty feed shows centred empty message and heading.
     streams::notifications::Notices empty_feed;

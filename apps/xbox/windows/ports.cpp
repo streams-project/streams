@@ -12,7 +12,6 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Security.Cryptography.h>
-#include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Web.Http.Headers.h>
 
 namespace streams::xbox {
@@ -29,10 +28,6 @@ using winrt::Windows::Storage::ApplicationData;
 using winrt::Windows::Storage::CreationCollisionOption;
 using winrt::Windows::Storage::FileIO;
 using winrt::Windows::Storage::StorageFile;
-using winrt::Windows::Storage::Streams::Buffer;
-using winrt::Windows::Storage::Streams::IBuffer;
-using winrt::Windows::Storage::Streams::IInputStream;
-using winrt::Windows::Storage::Streams::InputStreamOptions;
 using winrt::Windows::Web::Http::HttpBufferContent;
 using winrt::Windows::Web::Http::HttpClient;
 using winrt::Windows::Web::Http::HttpCompletionOption;
@@ -83,9 +78,9 @@ IAsyncOperation<HttpResponse> HttpPort::requestAsync(
             req.Headers().TryAppendWithoutValidation(toHString(k), toHString(v));
         }
         if (!body.empty()) {
-            Buffer buf(static_cast<std::uint32_t>(body.size()));
-            buf.Length(static_cast<std::uint32_t>(body.size()));
-            std::memcpy(buf.data(), body.data(), body.size());
+            const auto *raw = reinterpret_cast<const std::uint8_t *>(body.data());
+            auto buf = CryptographicBuffer::CreateFromByteArray(
+                winrt::array_view<const std::uint8_t>(raw, raw + body.size()));
             HttpBufferContent content(buf);
             if (auto it = headers.find("Content-Type"); it != headers.end()) {
                 content.Headers().TryAppendWithoutValidation(L"Content-Type", toHString(it->second));
@@ -93,8 +88,8 @@ IAsyncOperation<HttpResponse> HttpPort::requestAsync(
             req.Content(content);
         }
 
-        // Stream response headers first so we can enforce `max_decoded_bytes` incrementally as
-        // `HttpBaseProtocolFilter` inflates gzip payloads.
+        // Read headers first so known oversized responses are refused before buffering, then
+        // enforce `max_decoded_bytes` after `HttpBaseProtocolFilter` inflates gzip payloads.
         HttpResponseMessage resp =
             co_await client_.SendRequestAsync(req, HttpCompletionOption::ResponseHeadersRead);
         result.status = static_cast<int>(resp.StatusCode());
@@ -105,23 +100,23 @@ IAsyncOperation<HttpResponse> HttpPort::requestAsync(
             if (resp.Content().Headers().ContentType() != nullptr) {
                 result.content_type = toUtf8(resp.Content().Headers().ContentType().MediaType());
             }
-            IInputStream stream = co_await resp.Content().ReadAsInputStreamAsync();
-            constexpr std::uint32_t kChunk = 64u * 1024u;
-            Buffer chunk(kChunk);
-            while (true) {
-                IBuffer read = co_await stream.ReadAsync(chunk, kChunk, InputStreamOptions::Partial);
-                const std::uint32_t n = read.Length();
-                if (n == 0) break;
-                if (result.body.size() + n > max_decoded_bytes) {
-                    result.body.clear();
+            const auto content_len = resp.Content().Headers().ContentLength();
+            if (content_len && content_len.Value() > max_decoded_bytes) {
+                result.truncated_over_cap = true;
+                result.error = "response_exceeds_decoded_cap";
+                result.fail_reason = "offline";
+            } else {
+                auto buf = co_await resp.Content().ReadAsBufferAsync();
+                winrt::com_array<std::uint8_t> decoded;
+                CryptographicBuffer::CopyToByteArray(buf, decoded);
+                if (decoded.size() > max_decoded_bytes) {
                     result.truncated_over_cap = true;
                     result.error = "response_exceeds_decoded_cap";
                     result.fail_reason = "offline";
-                    break;
+                } else if (!decoded.empty()) {
+                    result.body.assign(reinterpret_cast<const char *>(decoded.data()),
+                                       decoded.size());
                 }
-                const std::size_t off = result.body.size();
-                result.body.resize(off + n);
-                std::memcpy(result.body.data() + off, read.data(), n);
             }
         }
     } catch (const winrt::hresult_error &e) {
@@ -144,11 +139,10 @@ IAsyncOperation<StoreResult> FileStore::readAsync(std::string key) const {
             co_return res;
         }
         auto file = item.as<StorageFile>();
-        IBuffer buf = co_await FileIO::ReadBufferAsync(file);
-        std::string out(buf.Length(), '\0');
-        if (buf.Length() > 0) {
-            std::memcpy(out.data(), buf.data(), buf.Length());
-        }
+        auto buf = co_await FileIO::ReadBufferAsync(file);
+        winrt::com_array<std::uint8_t> raw;
+        CryptographicBuffer::CopyToByteArray(buf, raw);
+        std::string out(reinterpret_cast<const char *>(raw.data()), raw.size());
         res.ok = true;
         res.value = std::move(out);
     } catch (...) {
@@ -162,12 +156,9 @@ IAsyncOperation<StoreResult> FileStore::writeAsync(std::string key, std::string 
     try {
         auto file = co_await folder_.CreateFileAsync(safeFileName(key),
                                                      CreationCollisionOption::ReplaceExisting);
-        Buffer buf(static_cast<std::uint32_t>(bytes.size()));
-        buf.Length(static_cast<std::uint32_t>(bytes.size()));
-        if (!bytes.empty()) {
-            std::memcpy(buf.data(), bytes.data(), bytes.size());
-        }
-        co_await FileIO::WriteBufferAsync(file, buf);
+        const auto *raw = reinterpret_cast<const std::uint8_t *>(bytes.data());
+        co_await FileIO::WriteBytesAsync(
+            file, winrt::array_view<const std::uint8_t>(raw, raw + bytes.size()));
         res.ok = true;
     } catch (...) {
         res.ok = false;
@@ -250,13 +241,14 @@ std::int64_t TimerPort::wallMs() {
 }
 
 std::string TimerPort::randomSeedHex() {
-    IBuffer buf = CryptographicBuffer::GenerateRandom(16);
+    auto buf = CryptographicBuffer::GenerateRandom(16);
+    winrt::com_array<std::uint8_t> raw;
+    CryptographicBuffer::CopyToByteArray(buf, raw);
     std::string hex;
-    hex.reserve(32);
-    const auto *raw = buf.data();
+    hex.reserve(raw.size() * 2);
     char pair[3];
-    for (std::uint32_t i = 0; i < buf.Length(); ++i) {
-        std::snprintf(pair, sizeof(pair), "%02x", static_cast<unsigned int>(raw[i]));
+    for (std::uint8_t b : raw) {
+        std::snprintf(pair, sizeof(pair), "%02x", static_cast<unsigned int>(b));
         hex.append(pair, 2);
     }
     return hex;

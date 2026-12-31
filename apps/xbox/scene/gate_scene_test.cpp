@@ -55,7 +55,7 @@ static std::map<std::string, std::string> gateWords() {
 
 static void testChooserFocusZeroAllocAndRtl() {
     auto words = gateWords();
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     std::vector<streams::gate::Person> people = {
         {"p1", "Test", "", false, true, "en", true, ""},
@@ -120,7 +120,7 @@ static void testChooserFocusZeroAllocAndRtl() {
 
 static void testPinEditorAndAdder() {
     auto words = gateWords();
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     std::vector<streams::gate::Person> people = {
         {"p1", "Test", "", false, true, "en", true, ""},

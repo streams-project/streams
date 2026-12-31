@@ -1,5 +1,7 @@
 #include "help_scene.h"
 
+#include "brand_shape.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -192,7 +194,7 @@ void buildHelpScene(Frame &frame, const HelpSceneView &view, const Context &ctx)
 
     // 2. Left rail menu at `(94, 136, 560)` (`GetHelp.kt:162-167`).
     auto lines = gh.lines();
-    std::string_view brand = ctx.brand.empty() ? std::string_view("Streams") : ctx.brand;
+    std::string_view brand = ctx.brand.empty() ? streams::paint::brand::name : ctx.brand;
     std::array<Span, 12> label_spans{};
     std::array<MenuItem, 12> items{};
     std::size_t n = std::min(lines.size(), items.size());

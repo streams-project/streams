@@ -27,6 +27,16 @@ set(BRIDGE_LIB "${REPO_ROOT}/target/x86_64-pc-windows-msvc/native/bridge_c.lib"
     CACHE FILEPATH "Path to the x64 static library built from platform/bridges/c")
 set(XBOX_BOUND_SERVER "" CACHE STRING "Bound server URL compiled into the Xbox package")
 
+# Read brand display name from brand.json and generate Package.appxmanifest into the build dir.
+file(READ "${REPO_ROOT}/brand.json" XBOX_BRAND_JSON)
+string(JSON XBOX_BRAND_NAME GET "${XBOX_BRAND_JSON}" "name")
+set(GENERATED_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/Package.appxmanifest")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest.in"
+    "${GENERATED_MANIFEST}"
+    @ONLY
+)
+
 # Generate brand_shape.h from brand.json into the build directory.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(BRAND_SHAPE_H "${CMAKE_CURRENT_BINARY_DIR}/brand_shape.h")
@@ -83,7 +93,7 @@ add_executable(streams_xbox WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/input.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ports.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest"
+    "${GENERATED_MANIFEST}"
     "${XBOX_ROOT}/assets/inter.ttf"
 )
 

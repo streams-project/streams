@@ -43,7 +43,7 @@ static streams::place::Feed sampleFeed() {
     feed.active = 0;
     feed.server = "http://127.0.0.1:18080";
     feed.tabs = {{"Home", "home"}, {"Series", "series"}, {"Films", "films"},
-                 {"New & Popular", "new"}, {"My Streams", "list"}};
+                 {"New & Popular", "new"}, {"My List", "list"}};
 
     feed.has_hero = true;
     feed.hero.key = "mv:hero";
@@ -98,11 +98,11 @@ static void testHeroOpenRowCullingAndZeroAlloc() {
         {"menu.switch", "Switch Profiles"},
         {"menu.settings", "Settings"},
         {"menu.help", "Get Help"},
-        {"menu.exit", "Exit Streams"},
+        {"menu.exit", "Exit {brand}"},
         {"badge.new", "New"},
         {"badge.ranked", "Top {rank}"},
     };
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     auto feed = sampleFeed();
     streams::place::Place place(feed, 0);

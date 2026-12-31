@@ -31,7 +31,7 @@ int main() {
         {"player.still.no", "Exit"},
         {"error.no_source", "Cannot play right now"},
     };
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     streams::watch::Play play;
     play.title = "mv:breakwater";

@@ -1,5 +1,7 @@
 #include "door_scene.h"
 
+#include "brand_shape.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -213,7 +215,7 @@ void buildDoorLanding(Frame &frame, const DoorLandingView &view, const Context &
         Span mark_url =
             ctx.server.empty() ? Span{} : frame.internJoin(ctx.server, "/mark.svg");
         frame.pictureSpan(mark_r, mark_url, Crop::Contain, 0.0f, 1.0f, 0u, Role::BrandMark);
-        std::string_view brand = ctx.brand.empty() ? std::string_view("Streams") : ctx.brand;
+        std::string_view brand = ctx.brand.empty() ? streams::paint::brand::name : ctx.brand;
         Rect word_r = mirrorX({edge + kLockupHigh + 14.0f, ly, 360.0f, kLockupHigh}, ctx.rtl);
         frame.text(word_r, brand, 44.0f, Weight::ExtraBold, kWhite, 1, Align::Start, VAlign::Center,
                    false, ctx.rtl, Role::BrandMark);

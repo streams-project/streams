@@ -41,7 +41,7 @@ int main() {
         {"settings.clear_history.ask", "Clear all viewing history?"},
         {"common.cancel", "Cancel"},
     };
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     streams::settings::Settings st("en");
     st.setLanguages({{"en", "English", false}, {"ar", "العربية", true}, {"fr", "Français", false}});

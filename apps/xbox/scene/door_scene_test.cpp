@@ -57,7 +57,7 @@ static std::map<std::string, std::string> doorWords() {
 
 static void testLandingGeometryFocusAndCulling() {
     auto words = doorWords();
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "", false, 0};
 
     std::vector<streams::door::Card> cards = {
         {"mv:1", "Vellin Compbel"},
@@ -142,7 +142,7 @@ static void testLandingGeometryFocusAndCulling() {
 
 static void testSignInPhoneAndRemote() {
     auto words = doorWords();
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "", false, 0};
 
     streams::door::SignIn si;
     si.setPhone(streams::door::PhoneState::Ready, "http://127.0.0.1:18080/activate", "XHQCGZHC");

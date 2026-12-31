@@ -31,7 +31,7 @@ int main() {
         {"help.language", "Language"},
         {"help.policies", "Policies"},
     };
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     streams::help::GetHelp::Info info;
     info.signed_in = true;
@@ -51,14 +51,14 @@ int main() {
     assert(clipsAndOpacityBalanced(frame));
     assert(countFocused(frame, Role::MenuItem) == 1);
 
-    // Verify Member facts and `{brand}` substitution ("Reload Streams", "Exit Streams").
+    // Verify Member facts and `{brand}` substitution ("Reload Example", "Exit Example").
     bool saw_email = false;
     bool saw_reload = false;
     for (const auto &c : frame.commands()) {
         if (c.kind == Kind::Text) {
             auto t = frame.view(c.span);
             if (t == "tvtest@streams.local") saw_email = true;
-            if (t == "Reload Streams") saw_reload = true;
+            if (t == "Reload Example") saw_reload = true;
         }
     }
     assert(saw_email && saw_reload);

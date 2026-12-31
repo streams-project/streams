@@ -51,7 +51,7 @@ Feed makeFeed() {
     f.who.name = "Alex";
     f.has_bell = true;
     f.active = 0;
-    f.tabs = {{"Home", "home"}, {"Series", "series"}, {"Films", "films"}, {"My Streams", "list"}};
+    f.tabs = {{"Home", "home"}, {"Series", "series"}, {"Films", "films"}, {"My List", "list"}};
     return f;
 }
 
@@ -114,7 +114,7 @@ int main() {
         checkSafeArea(frame, "waiting");
     }
 
-    // 3. Empty page with TopBar focused on My Streams.
+    // 3. Empty page with TopBar focused on My List.
     {
         Feed f = makeFeed();
         f.active = 3;

@@ -80,7 +80,7 @@ static void testRtlMirroring() {
 
 static void testTopBarLayoutAndNoOverlap() {
     std::map<std::string, std::string> words = {{"nav.search", "Search"}};
-    Context ctx{&words, "http://127.0.0.1:8080", "en", "Streams", "", false, 0};
+    Context ctx{&words, "http://127.0.0.1:8080", "en", "Example", "", false, 0};
 
     streams::place::Feed feed;
     feed.has_who = true;
@@ -157,7 +157,7 @@ static void testKeyboardRaggedFocusAndZeroAlloc() {
 
     // Measure allocations across repeated focus moves on a reused Frame.
     std::map<std::string, std::string> words = {{"badge.new", "New"}, {"badge.ranked", "Top {rank}"}};
-    Context ctx{&words, "http://127.0.0.1:8080", "en", "Streams", "", false, 0};
+    Context ctx{&words, "http://127.0.0.1:8080", "en", "Example", "", false, 0};
     streams::place::Feed feed;
     feed.has_who = true;
     feed.who.name = "Sam";

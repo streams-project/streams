@@ -47,7 +47,7 @@ static std::map<std::string, std::string> titleWords() {
 
 static void testTitleSummaryMoreLikeAndReminder() {
     auto words = titleWords();
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
 
     streams::title::Detail detail;
     detail.key = "mv:pappen";

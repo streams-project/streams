@@ -20,6 +20,7 @@
 #include "../scene/status_scene.h"
 #include "../scene/title_scene.h"
 #include "../scene/watch_scene.h"
+#include "brand_shape.h"
 #include "mac_painter.h"
 
 namespace {
@@ -104,7 +105,9 @@ int main(int argc, char **argv) {
 
     std::filesystem::create_directories(out_dir);
     auto words = loadWords(words_path);
-    Context ctx{&words, "http://127.0.0.1:18080", "en", "Streams", "2026-12-30", false, 0};
+    const std::string brand_str(streams::paint::brand::name);
+    const std::string my_brand_tab = "My " + brand_str;
+    Context ctx{&words, "http://127.0.0.1:18080", "en", brand_str, "2026-12-30", false, 0};
     Frame frame;
 
     // 1. Door — Landing
@@ -186,7 +189,7 @@ int main(int argc, char **argv) {
         feed.active = 0;
         feed.server = "http://127.0.0.1:18080";
         feed.tabs = {{"Home", "home"},           {"Series", "series"}, {"Films", "films"},
-                     {"New & Popular", "new"},   {"Games", "games"},   {"My Streams", "list"}};
+                     {"New & Popular", "new"},   {"Games", "games"},   {my_brand_tab, "list"}};
         feed.has_hero = true;
         feed.hero.key = "mv:hero";
         feed.hero.name = "Copsun Lanbel";
@@ -335,7 +338,7 @@ int main(int argc, char **argv) {
     {
         streams::search::Search s;
         s.setNav({{"Home", "home"},           {"Series", "series"}, {"Films", "films"},
-                  {"New & Popular", "new"},   {"Games", "games"},   {"My Streams", "list"}},
+                  {"New & Popular", "new"},   {"Games", "games"},   {my_brand_tab, "list"}},
                  {}, "Test", false, 0);
         s.setText("a");
         int sg = s.nextSuggestGeneration();
@@ -434,7 +437,7 @@ int main(int argc, char **argv) {
                        "11b · Player — Audio, Subtitles & Speed Panel");
     }
 
-    // 13. Status screens: Empty My Streams (vs gtv-after-library.png), Offline / Lost, Problem
+    // 13. Status screens: Empty library (vs gtv-after-library.png), Offline / Lost, Problem
     {
         streams::place::Feed f;
         f.has_who = true;
@@ -442,14 +445,14 @@ int main(int argc, char **argv) {
         f.has_bell = true;
         f.active = 5;
         f.tabs = {{"Home", "home"},           {"Series", "series"}, {"Films", "films"},
-                  {"New & Popular", "new"},   {"Games", "games"},   {"My Streams", "list"}};
+                  {"New & Popular", "new"},   {"Games", "games"},   {my_brand_tab, "list"}};
         const std::string empty_msg =
             words.count("mine.empty") ? words.at("mine.empty")
                                       : "Titles you save, like or start will show up here.";
         frame.reset();
         buildEmptyScene(frame, &f, 5, empty_msg, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "12-status-empty", "gtv-after-library.png",
-                       "12 · Empty Screen (My Streams)");
+                       "12 · Empty Screen (My Library)");
 
         frame.reset();
         buildLostScene(frame, "http://127.0.0.1:18080", words, &words, ctx);

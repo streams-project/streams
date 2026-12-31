@@ -1,5 +1,7 @@
 #include "browse_scene.h"
 
+#include "brand_shape.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -385,7 +387,7 @@ void drawProfileMenuOverlay(Frame &frame, const streams::gate::ProfileMenu &menu
             } else {
                 ic = IconId::Leave;
                 std::string_view brand =
-                    ctx.brand.empty() ? std::string_view("Streams") : ctx.brand;
+                    ctx.brand.empty() ? streams::paint::brand::name : ctx.brand;
                 lbl_span = frame.internFill(word(ctx, "menu.exit"), "{brand}", brand);
             }
             Rect ir = mirrorX({face_x + (P::MENU_FACE - 38.0f) * 0.5f,
