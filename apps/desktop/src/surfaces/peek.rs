@@ -11,7 +11,7 @@ use contract::core_msg::Action;
 use contract::screen::{ImageRole, SectionKind, Tile, TitleDetail};
 use contract::{Rating, TitleKind};
 
-use super::browse::{TILE_ART, image, length, title_address};
+use super::browse::{TILE_ART, length, title_address};
 use super::letters::{wide_of, wide_of_ticket};
 use super::scene::{Corner, Glyph, Ink, Over, Part, Rect, Scene, ScrimDir, Ticket, Touch};
 use super::{Ask, LocalMove, Surface, Window, sizes};
@@ -518,45 +518,60 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 fn face(surface: &Surface, scene: &mut Scene, shown: &Shown, art: Rect) {
     let tile = &shown.tile;
     let opens = Touch::Does(Ask::Go(title_address(tile)));
-    let wide_px = scene.window.drawn_px(art.wide);
-    let card_px = scene.window.drawn_px(shown.wide);
-    let card_url =
-        super::browse::image_for_width(&tile.images, &TILE_ART, card_px).map(|(url, _)| url);
-    let picture = super::browse::image_for_width(&tile.images, &TILE_ART, wide_px).map_or_else(
-        || Part::plate(art, Ink::Raised, Corner::PanelHead),
-        |(url, role)| {
-            let mut part = Part::picture(art, Corner::PanelHead, url.clone())
-                .fitted(role == ImageRole::Poster);
-            if let Some(fb) = card_url
-                && fb != url
-            {
-                part = part.with_fallback(fb);
-            }
-            part
-        },
-    );
-    scene.add(picture.touched(opens).saying(tile.name.clone()));
-    let half = art.high / 2.0;
-    scene.add(Part::scrim(
-        Rect::new(art.x, art.y + half, art.wide, half),
-        Ink::Surface,
-        Corner::Square,
-        ScrimDir::BottomToTop,
-        0.80,
-        0.0,
-    ));
-    let (size, line, up) = NAME;
-    let foot = art.bottom() - up;
-    if let Some(url) = image(tile, &[ImageRole::Logo]) {
-        let rect = Rect::new(art.x + IN, foot - 56.0, art.wide / 2.0, 56.0);
-        scene.add(Part::lettering(rect, url, tile.name.clone()).named_as(size, 700, line));
+    if let Some(pair) =
+        super::browse::chosen_card(scene, art, tile, Corner::PanelHead, Some(shown.wide))
+    {
+        scene.add(
+            Part::plate(art, Ink::Raised, Corner::PanelHead)
+                .touched(opens)
+                .saying(tile.name.clone()),
+        );
+        scene.add(pair);
     } else {
+        let wide_px = scene.window.drawn_px(art.wide);
+        let card_px = scene.window.drawn_px(shown.wide);
+        let card_url =
+            super::browse::image_for_width(&tile.images, &TILE_ART, card_px).map(|(url, _)| url);
+        let picture = super::browse::image_for_width(&tile.images, &TILE_ART, wide_px).map_or_else(
+            || Part::plate(art, Ink::Raised, Corner::PanelHead),
+            |(url, role)| {
+                let mut part = Part::picture(art, Corner::PanelHead, url.clone())
+                    .fitted(role == ImageRole::Poster);
+                if let Some(fb) = card_url
+                    && fb != url
+                {
+                    part = part.with_fallback(fb);
+                }
+                part
+            },
+        );
+        scene.add(picture.touched(opens).saying(tile.name.clone()));
+        let half = art.high / 2.0;
+        scene.add(Part::scrim(
+            Rect::new(art.x, art.y + half, art.wide, half),
+            Ink::Surface,
+            Corner::Square,
+            ScrimDir::BottomToTop,
+            0.80,
+            0.0,
+        ));
+        let (size, line, up) = NAME;
+        let foot = art.bottom() - up;
         let rect = Rect::new(art.x + IN, foot - line, art.wide - 2.0 * IN, line);
         scene.add(Part::words(rect, Ink::Text, tile.name.clone(), size, 700));
     }
     if shown.kind == SectionKind::Ranked {
         let (inside, wide, high, size, line) = TEN;
-        let mark = Rect::new(art.x + inside, art.y + inside, wide, high);
+        let y = if tile
+            .card
+            .as_ref()
+            .is_some_and(|card| card.top + card.high / 2 < 500)
+        {
+            art.bottom() - inside - high
+        } else {
+            art.y + inside
+        };
+        let mark = Rect::new(art.x + inside, y, wide, high);
         scene.add(Part::plate(mark, Ink::Join, Corner::Face));
         let words = surface.text("badge.top_10");
         let rows = super::letters::lines_of(&words, size, 800, wide, 2) as f64;
@@ -910,6 +925,7 @@ mod tests {
             ],
             episode: None,
             percent: None,
+            card: None,
             badges: Vec::new(),
             tags: Vec::new(),
         };

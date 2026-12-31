@@ -1084,36 +1084,50 @@ pub(super) const fn says_its_name(role: ImageRole) -> bool {
 /// `apps/web/style.css`.
 const CARD_TOLD_PAD_SHARE: f64 = 0.05;
 const CARD_TOLD_BADGE_PAD: f64 = 36.0;
-const CARD_LOGO_MAX_WIDE_SHARE: f64 = 0.60;
-const CARD_LOGO_MAX_HIGH_SHARE: f64 = 0.34;
 const CARD_TITLE_VW: f64 = 0.011;
 const CARD_TITLE_MIN: f64 = 13.0;
 const CARD_TITLE_MAX: f64 = 18.0;
 const CARD_TITLE_LINE_RATIO: f64 = 1.2;
 const CARD_TITLE_SHADE: f64 = 0.80;
 
-/// What a wide card at rest draws over its artwork when the artwork itself does not say its name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum WideCardOverlay {
-    /// Step 2: bottom shade + title logo (falls back to `tile.name` if the logo fails to load).
-    Logo(String),
-    /// Step 3: bottom shade + `tile.name` text (at most two lines, then truncated).
-    Name,
+pub(super) fn chosen_card(
+    scene: &Scene,
+    rect: Rect,
+    tile: &Tile,
+    corner: Corner,
+    source_wide: Option<f64>,
+) -> Option<Part> {
+    let card = tile.card.as_ref()?;
+    let share = f64::from(card.wide) / 1000.0;
+    let urls = |wide| {
+        let (picture, _) = image_for_width(
+            &card.images,
+            &[ImageRole::Backdrop],
+            scene.window.drawn_px(wide),
+        )?;
+        let (logo, _) = image_for_width(
+            &card.images,
+            &[ImageRole::Logo],
+            scene.window.drawn_px(wide * share),
+        )?;
+        Some((picture, logo))
+    };
+    let (picture, logo) = urls(rect.wide)?;
+    let fallback = source_wide
+        .and_then(urls)
+        .filter(|(p, l)| p != &picture || l != &logo);
+    let mut part = Part::plate(rect, Ink::Text, corner).saying(tile.name.clone());
+    part.mark = super::scene::Mark::CardArt {
+        picture,
+        logo,
+        fallback,
+        at: [card.left, card.top, card.wide, card.high],
+        white: card.white == Some(true),
+    };
+    Some(part)
 }
 
-/// Choose the overlay for a wide card whose chosen artwork does not carry its name.
-#[must_use]
-pub(super) fn wide_card_overlay(tile: &Tile, logo_px: u32) -> WideCardOverlay {
-    if let Some((url, _)) = image_for_width(&tile.images, &[ImageRole::Logo], logo_px) {
-        WideCardOverlay::Logo(url)
-    } else {
-        WideCardOverlay::Name
-    }
-}
-
-/// Draw the `.card-told` bottom shade (`Ink::Background`, 80%->0% over lower 50%) and either the
-/// title's `Logo` (up to 60% wide x 34% high of the padded box) or `tile.name` (at most two lines,
-/// then cut) in the bottom-leading corner of a wide card at rest.
+/// Draw the title where a wide picture has no chosen lettering.
 pub(super) fn draw_wide_card_overlay(scene: &mut Scene, rect: Rect, tile: &Tile, has_badge: bool) {
     let half = rect.high / 2.0;
     scene.add(Part::scrim(
@@ -1131,34 +1145,17 @@ pub(super) fn draw_wide_card_overlay(scene: &mut Scene, rect: Rect, tile: &Tile,
         pad_x
     };
     let avail_w = (rect.wide - 2.0 * pad_x).max(20.0);
-    let avail_h = (rect.high - pad_bottom).max(16.0);
     let size = (scene.window.wide * CARD_TITLE_VW).clamp(CARD_TITLE_MIN, CARD_TITLE_MAX);
     let line = size * CARD_TITLE_LINE_RATIO;
-    let logo_w = avail_w * CARD_LOGO_MAX_WIDE_SHARE;
-    let logo_h = avail_h * CARD_LOGO_MAX_HIGH_SHARE;
-    match wide_card_overlay(tile, scene.window.drawn_px(logo_w)) {
-        WideCardOverlay::Logo(url) => {
-            let logo_rect = Rect::new(
-                rect.x + pad_x,
-                rect.bottom() - pad_bottom - logo_h,
-                logo_w,
-                logo_h,
-            );
-            scene.add(Part::lettering(logo_rect, url, tile.name.clone()).named_as(size, 700, line));
-        }
-        WideCardOverlay::Name => {
-            let rows = lines_of(&tile.name, size, 700, avail_w, 2).clamp(1, 2);
-            let high = rows as f64 * line;
-            let text_rect = Rect::new(
-                rect.x + pad_x,
-                rect.bottom() - pad_bottom - high,
-                avail_w,
-                high,
-            );
-            scene
-                .add(Part::words(text_rect, Ink::Text, tile.name.clone(), size, 700).leading(line));
-        }
-    }
+    let rows = lines_of(&tile.name, size, 700, avail_w, 2).clamp(1, 2);
+    let high = rows as f64 * line;
+    let text_rect = Rect::new(
+        rect.x + pad_x,
+        rect.bottom() - pad_bottom - high,
+        avail_w,
+        high,
+    );
+    scene.add(Part::words(text_rect, Ink::Text, tile.name.clone(), size, 700).leading(line));
 }
 
 /// The pictures a wide card may wear, best first. None of the wide ones carries the title's name:
@@ -1171,7 +1168,7 @@ pub(super) const TILE_ART: [ImageRole; 3] =
 const POSTER_ART: [ImageRole; 2] = [ImageRole::Poster, ImageRole::Art];
 
 /// The numeral of a place in a Top 10 row, beside this poster: drawn shapes, 1 to 10 in every language.
-fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
+fn rank_place(scene: &mut Scene, poster: Rect, tile: &Tile) {
     let Some(rank) = tile.badges.iter().find_map(|badge| badge.rank) else {
         return;
     };
@@ -1206,7 +1203,14 @@ fn new_mark(surface: &Surface, scene: &mut Scene, picture: Rect, tile: &Tile) {
     let wide = wide_of(&words, size, 700) + 2.0 * beside;
     let mark = Rect::new(
         picture.x + (picture.wide - wide) / 2.0,
-        picture.bottom() - up - high,
+        if tile.card.as_ref().is_some_and(|card| {
+            (picture.high - picture.wide * 9.0 / 16.0).abs() < 1.0
+                && card.top + card.high / 2 >= 500
+        }) {
+            picture.y + up
+        } else {
+            picture.bottom() - up - high
+        },
         wide,
         high,
     );
@@ -1234,7 +1238,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         let half = rect.wide / 2.0;
         let poster = Rect::new(rect.x + half, rect.y, half, half * sizes::RANKED_HIGH);
         // Its end goes under the poster, so it is drawn first.
-        rank_place(surface, scene, poster, tile);
+        rank_place(scene, poster, tile);
         spot(scene);
         scene.add(
             Part::plate(poster, Ink::Raised, Corner::CardEnd)
@@ -1274,7 +1278,9 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             .touched(Touch::Does(ask))
             .saying(tile.name.clone()),
     );
-    if let Some((url, role)) =
+    if let Some(pair) = chosen_card(scene, rect, tile, Corner::Card, None) {
+        scene.add(pair);
+    } else if let Some((url, role)) =
         image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
     {
         scene.add(
@@ -1475,18 +1481,20 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
             let half = rect.wide / 2.0;
             let poster = Rect::new(rect.x + half, rect.y, half, rect.high);
             if let Some(tile) = place.and_then(|place| section.tiles.get(place)) {
-                rank_place(surface, scene, poster, tile);
+                rank_place(scene, poster, tile);
             }
             (&POSTER_ART[..], poster)
         } else {
             (&TILE_ART[..], rect)
         };
-        let target_px = scene.window.drawn_px(rect.wide);
-        if let Some((url, _)) = place
-            .and_then(|place| section.tiles.get(place))
-            .and_then(|tile| image_for_width(&tile.images, roles, target_px))
-        {
-            scene.add(Part::picture(rect, Corner::Card, url).running_past());
+        if let Some(tile) = place.and_then(|place| section.tiles.get(place)) {
+            if !ranked && let Some(pair) = chosen_card(scene, rect, tile, Corner::Card, None) {
+                scene.add(pair.running_past());
+            } else if let Some((url, _)) =
+                image_for_width(&tile.images, roles, scene.window.drawn_px(rect.wide))
+            {
+                scene.add(Part::picture(rect, Corner::Card, url).running_past());
+            }
         }
     }
     let start = from.saturating_sub(1);
@@ -3309,16 +3317,15 @@ mod tests {
     }
 
     #[test]
-    fn wide_cards_draw_logo_or_two_line_name_matching_web_sheet() {
+    fn wide_cards_draw_the_chosen_pair_or_a_two_line_name() {
         use super::{
-            CARD_LOGO_MAX_HIGH_SHARE, CARD_LOGO_MAX_WIDE_SHARE, CARD_TITLE_LINE_RATIO,
-            CARD_TITLE_MAX, CARD_TITLE_MIN, CARD_TITLE_SHADE, CARD_TITLE_VW, CARD_TOLD_BADGE_PAD,
-            CARD_TOLD_PAD_SHARE, WideCardOverlay, says_its_name, wide_card_overlay,
+            CARD_TITLE_LINE_RATIO, CARD_TITLE_MAX, CARD_TITLE_MIN, CARD_TITLE_VW,
+            CARD_TOLD_BADGE_PAD, CARD_TOLD_PAD_SHARE, says_its_name,
         };
-        use crate::surfaces::scene::{Ink, Mark, Rect, Scene, ScrimDir};
+        use crate::surfaces::scene::{Ink, Mark, Rect, Scene};
         use contract::screen::{BadgeKind, ImageRole, SectionKind, Tile};
 
-        let tile_with_logo = Tile {
+        let mut tile_with_logo = Tile {
             title: contract::TitleKey::parse("movie:10").unwrap(),
             name: String::from("Harbor Signal"),
             images: vec![
@@ -3339,6 +3346,7 @@ mod tests {
                 rank: None,
             }],
             percent: None,
+            card: None,
             episode: None,
         };
         let tile_without_logo = Tile {
@@ -3354,6 +3362,7 @@ mod tests {
             tags: Vec::new(),
             badges: Vec::new(),
             percent: None,
+            card: None,
             episode: None,
         };
         let poster_only_tile = Tile {
@@ -3367,6 +3376,7 @@ mod tests {
             tags: Vec::new(),
             badges: Vec::new(),
             percent: None,
+            card: None,
             episode: None,
         };
         let ranked_tile = Tile {
@@ -3390,21 +3400,37 @@ mod tests {
                 rank: Some(1),
             }],
             percent: None,
+            card: None,
             episode: None,
         };
 
-        // Pure role selection checks.
+        tile_with_logo.card = Some(Box::new(contract::screen::CardArt {
+            images: vec![
+                contract::screen::Image {
+                    role: ImageRole::Backdrop,
+                    url: "/w500/clean.jpg".into(),
+                    width: Some(500),
+                },
+                contract::screen::Image {
+                    role: ImageRole::Logo,
+                    url: "/w92/chosen.png".into(),
+                    width: Some(92),
+                },
+                contract::screen::Image {
+                    role: ImageRole::Logo,
+                    url: "/w500/chosen.png".into(),
+                    width: Some(500),
+                },
+            ],
+            left: 470,
+            top: 720,
+            wide: 300,
+            high: 190,
+            white: Some(true),
+        }));
         assert!(says_its_name(ImageRole::Poster));
         assert!(!says_its_name(ImageRole::Backdrop));
         assert!(!says_its_name(ImageRole::Still));
-        assert_eq!(
-            wide_card_overlay(&tile_with_logo, 320),
-            WideCardOverlay::Logo(String::from("https://img.example/logo/10.png"))
-        );
-        assert_eq!(
-            wide_card_overlay(&tile_without_logo, 320),
-            WideCardOverlay::Name
-        );
 
         let window = Window::new(1440.0, 900.0);
         let surface = Surface::new();
@@ -3427,9 +3453,7 @@ mod tests {
             Mark::Scrim { .. } | Mark::Lettering { .. } | Mark::Words { .. }
         )));
 
-        // Step 1: backdrop + bottom Ink::Background shade + logo box <= 60% x 34% of padded box;
-        // New badge lifts bottom padding to 36 px.
-        let mut s_logo = Scene::new(crate::surfaces::Face::Browse, window);
+        let mut s_logo = Scene::new(crate::surfaces::Face::Browse, window.with_scale(1.0));
         super::tile_at(
             &surface,
             &mut s_logo,
@@ -3437,31 +3461,30 @@ mod tests {
             &tile_with_logo,
             SectionKind::Row,
         );
-        assert!(s_logo.parts.iter().any(|p| p.ink == Ink::Background
-            && matches!(
-                p.mark,
-                Mark::Scrim { dir: ScrimDir::BottomToTop, from_alpha, .. } if (from_alpha - CARD_TITLE_SHADE).abs() < 0.01
-            )));
-        let logo_part = s_logo
+        let pair = s_logo
             .parts
             .iter()
-            .find(|p| matches!(p.mark, Mark::Lettering { .. }))
-            .expect("logo lettering part");
-        assert!(
-            logo_part.says.is_empty(),
-            "logo must be decorative (no spoken name)"
+            .find(|p| matches!(p.mark, Mark::CardArt { .. }))
+            .unwrap();
+        assert_eq!(pair.rect, rect);
+        assert_eq!(
+            pair.mark,
+            Mark::CardArt {
+                picture: "/w500/clean.jpg".into(),
+                logo: "/w92/chosen.png".into(),
+                fallback: None,
+                at: [470, 720, 300, 190],
+                white: true,
+            }
         );
-        assert!(logo_part.rect.wide <= (rect.wide - 2.0 * pad_x) * CARD_LOGO_MAX_WIDE_SHARE + 0.01);
+        let badge = s_logo.parts.iter().find(|p| p.ink == Ink::Join).unwrap();
+        assert!(badge.rect.bottom() < rect.y + 0.72 * rect.high);
         assert!(
-            logo_part.rect.high
-                <= (rect.high - CARD_TOLD_BADGE_PAD) * CARD_LOGO_MAX_HIGH_SHARE + 0.01
+            !s_logo
+                .parts
+                .iter()
+                .any(|p| matches!(p.mark, Mark::Scrim { .. } | Mark::Lettering { .. }))
         );
-        assert!((logo_part.rect.x - (rect.x + pad_x)).abs() < 0.01);
-        assert!((logo_part.rect.bottom() - (rect.bottom() - CARD_TOLD_BADGE_PAD)).abs() < 0.01);
-        if let Mark::Lettering { name, else_as, .. } = &logo_part.mark {
-            assert_eq!(name, "Harbor Signal");
-            assert_eq!(else_as, &(expected_size, 700, expected_line));
-        }
 
         // Step 2: backdrop + bottom shade + 2-line title text at clamp(13, 1.1vw, 18), 5% inset.
         let mut s_text = Scene::new(crate::surfaces::Face::Browse, window);
@@ -3509,11 +3532,6 @@ mod tests {
             format!(
                 "font-size: clamp({CARD_TITLE_MIN}px, {:.1}vw, {CARD_TITLE_MAX}px); font-weight: 700; line-height: {CARD_TITLE_LINE_RATIO};",
                 CARD_TITLE_VW * 100.0
-            ),
-            format!(
-                "max-width: {}%; max-height: {}%;",
-                (CARD_LOGO_MAX_WIDE_SHARE * 100.0).round() as u32,
-                (CARD_LOGO_MAX_HIGH_SHARE * 100.0).round() as u32
             ),
             format!("padding-bottom: {CARD_TOLD_BADGE_PAD}px;"),
         ] {

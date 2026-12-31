@@ -189,6 +189,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         episode: 1,
                     }),
                     percent: None,
+                    card: None,
                 }],
             },
             Section {
@@ -206,6 +207,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         tags: Vec::new(),
                         episode: None,
                         percent: Some(64),
+                        card: None,
                     },
                     Tile {
                         title: TitleKey::new(TitleKind::Tv, 202).unwrap(),
@@ -218,6 +220,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                             episode: 3,
                         }),
                         percent: Some(38),
+                        card: None,
                     },
                     Tile {
                         title: TitleKey::new(TitleKind::Movie, 203).unwrap(),
@@ -227,6 +230,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         tags: Vec::new(),
                         episode: None,
                         percent: Some(82),
+                        card: None,
                     },
                     Tile {
                         title: TitleKey::new(TitleKind::Movie, 204).unwrap(),
@@ -236,6 +240,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         tags: Vec::new(),
                         episode: None,
                         percent: Some(22),
+                        card: None,
                     },
                     Tile {
                         title: TitleKey::new(TitleKind::Movie, 205).unwrap(),
@@ -245,6 +250,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         tags: Vec::new(),
                         episode: None,
                         percent: Some(46),
+                        card: None,
                     },
                     Tile {
                         title: TitleKey::new(TitleKind::Movie, 206).unwrap(),
@@ -254,6 +260,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         tags: Vec::new(),
                         episode: None,
                         percent: Some(50),
+                        card: None,
                     },
                 ],
             },
@@ -275,6 +282,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                         tags: Vec::new(),
                         episode: None,
                         percent: None,
+                        card: None,
                     })
                     .collect(),
             },
@@ -518,6 +526,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                     tags: Vec::new(),
                     episode: None,
                     percent: None,
+                    card: None,
                 },
                 date: CalendarDay::parse("2026-12-27").unwrap(),
                 unread: true,
@@ -533,6 +542,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                     tags: Vec::new(),
                     episode: None,
                     percent: None,
+                    card: None,
                 },
                 date: CalendarDay::parse("2026-12-24").unwrap(),
                 unread: true,
@@ -548,6 +558,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
                     tags: Vec::new(),
                     episode: None,
                     percent: None,
+                    card: None,
                 },
                 date: CalendarDay::parse("2027-01-12").unwrap(),
                 unread: false,
