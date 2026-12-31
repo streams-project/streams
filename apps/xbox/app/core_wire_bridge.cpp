@@ -44,6 +44,12 @@ Node buildCommand(const CoreCommandMsg &cmd) {
         c.put("rate", std::move(arm));
         break;
     }
+    case CoreCommandMsg::Kind::Hide: {
+        Node arm = Node::makeMessage();
+        arm.put("title", Node::makeText(cmd.title));
+        c.put("hide", std::move(arm));
+        break;
+    }
     case CoreCommandMsg::Kind::ClearHistory:
         c.put("clear_history", Node::makeMessage());
         break;

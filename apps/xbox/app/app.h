@@ -259,6 +259,7 @@ private:
     void scheduleBrowseDetail(std::int64_t now_ms, std::int64_t mono_ms);
     void fetchBrowseDetailNow(std::int64_t now_ms, std::int64_t mono_ms);
     void syncTitlePage(std::int64_t now_ms, std::int64_t mono_ms);
+    void hideFromContinueWatching(const std::string &title_key);
     void fetchSeasonIfNeeded(TitlePageState &state, std::int64_t now_ms, std::int64_t mono_ms);
     void syncGateState(std::int64_t now_ms, std::int64_t mono_ms);
     void fetchGateFeature(const std::string &profile_id, std::int64_t now_ms, std::int64_t mono_ms);

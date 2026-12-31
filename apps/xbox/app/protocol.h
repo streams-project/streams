@@ -239,7 +239,7 @@ struct CoreConfigMsg {
 };
 
 struct CoreCommandMsg {
-    enum class Kind : std::uint8_t { List, Rate, ClearHistory, Setting, Remind };
+    enum class Kind : std::uint8_t { List, Rate, Hide, ClearHistory, Setting, Remind };
 
     Kind kind = Kind::List;
     std::string title;

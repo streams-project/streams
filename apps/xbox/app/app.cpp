@@ -1641,6 +1641,58 @@ void App::syncTitlePage(std::int64_t now_ms, std::int64_t mono_ms) {
     }
 }
 
+void App::hideFromContinueWatching(const std::string &title_key) {
+    // Drop the hidden title from every cached Continue Watching section for this profile so
+    // returning to Home reflects the removal immediately before the next screen refresh.
+    for (auto &[key, answer] : screen_answers_) {
+        bool changed = false;
+        auto &sections = answer.page.sections;
+        for (auto &sec : sections) {
+            if (sec.kind.value != contract::SectionKind::continue_ || !sec.tiles.has_value()) {
+                continue;
+            }
+            auto &tiles = *sec.tiles;
+            const auto prev = tiles.size();
+            tiles.erase(std::remove_if(tiles.begin(), tiles.end(),
+                                       [&](const contract::Tile &tile) {
+                                           return tile.title.value == title_key;
+                                       }),
+                        tiles.end());
+            if (tiles.size() != prev) changed = true;
+        }
+        if (changed) {
+            sections.erase(std::remove_if(sections.begin(), sections.end(),
+                                          [](const contract::Section &sec) {
+                                              return sec.kind.value ==
+                                                         contract::SectionKind::continue_ &&
+                                                     (!sec.tiles.has_value() || sec.tiles->empty());
+                                          }),
+                           sections.end());
+        }
+    }
+    for (auto &[key, page] : browse_pages_) {
+        bool changed = false;
+        for (auto &row : page.feed.rows) {
+            if (!row.isContinue()) continue;
+            const auto prev = row.cards.size();
+            row.cards.erase(std::remove_if(row.cards.begin(), row.cards.end(),
+                                           [&](const streams::place::Feed::Card &card) {
+                                               return card.key == title_key;
+                                           }),
+                            row.cards.end());
+            if (row.cards.size() != prev) changed = true;
+        }
+        if (changed) {
+            page.feed.rows.erase(std::remove_if(page.feed.rows.begin(), page.feed.rows.end(),
+                                                [](const streams::place::Feed::Row &row) {
+                                                    return row.isContinue() && row.cards.empty();
+                                                }),
+                                 page.feed.rows.end());
+            page.place.arrived(page.feed);
+        }
+    }
+}
+
 void App::fetchSeasonIfNeeded(TitlePageState &state, std::int64_t now_ms, std::int64_t mono_ms) {
     auto *eps = state.title.episodes();
     if (!eps) return;
@@ -2842,6 +2894,24 @@ void App::pressTitle(streams::remote::Word word, std::int64_t now_ms, std::int64
         a.command.title = st->detail.key;
         a.command.flag = st->title.summary().inList();
         act(std::move(a), now_ms, mono_ms);
+        outbox_.needs_redraw = true;
+        break;
+    }
+    case streams::title::Did::Hidden: {
+        CoreActionMsg a;
+        a.kind = CoreActionMsg::Kind::Command;
+        a.command.kind = CoreCommandMsg::Kind::Hide;
+        a.command.title = st->detail.key;
+        act(std::move(a), now_ms, mono_ms);
+        st->detail.has_resume = false;
+        st->detail.resume_episode = false;
+        st->detail.resume_season = 0;
+        st->detail.resume_number = 0;
+        st->detail.resume_position_s = 0;
+        if (detail_.has_value() && detail_->title.value == st->detail.key) {
+            detail_->resume.reset();
+        }
+        hideFromContinueWatching(st->detail.key);
         outbox_.needs_redraw = true;
         break;
     }

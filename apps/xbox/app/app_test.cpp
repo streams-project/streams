@@ -492,7 +492,8 @@ std::string sampleStringsJson(bool rtl = false) {
            "\"signin.password\":\"Password\",\"common.back\":\"Back\","
            "\"common.next\":\"Next\",\"common.play\":\"Play\","
            "\"title.episodes\":\"Episodes\",\"title.episodes_more\":\"Episodes & More\","
-           "\"title.more_like\":\"More Like This\","
+           "\"title.more_like\":\"More Like This\",\"title.resume\":\"Resume\","
+           "\"row.continue.remove\":\"Remove from row\","
            "\"title.length.minutes.one\":\"{n} minute\",\"title.length.minutes.many\":\"{n} minutes\","
            "\"player.back\":\"Back\",\"player.restart\":\"Start Over\",\"player.next\":\"Next Episode\","
            "\"list.add\":\"Add to My List\",\"list.added\":\"In My List\","
@@ -1312,6 +1313,95 @@ int main() {
         app.onResume(1700000000000LL + t, t);
         ok(app.activeScreen() == ActiveScreen::DoorSignIn,
            "Quick Resume with signed-out session routes cleanly to Sign In");
+    }
+
+    // ------------------------------------------------------------------ Gap 11: Remove from Continue Watching
+    {
+        auto cw_bridge = std::make_unique<FakeBridge>();
+        auto *cw_core = cw_bridge.get();
+        cw_core->respond_to_start = true;
+        contract::Profile p1;
+        p1.id = "p1";
+        p1.name = "Alex";
+        p1.kids = false;
+        p1.main = true;
+        p1.has_pin = false;
+        p1.language = "en";
+        cw_core->starting_profiles = {p1};
+        App cw_app(std::move(cw_bridge));
+        std::int64_t ct = 2000;
+        const std::string cw_home =
+            "{\"name\":\"home\",\"ttl_s\":300,\"refresh_on\":[\"focus\"],\"sections\":["
+            "{\"id\":\"cw\",\"title\":\"Continue Watching\",\"kind\":\"continue\",\"tiles\":["
+            "{\"title\":\"movie:10\",\"name\":\"Started Film\",\"images\":[],\"percent\":42},"
+            "{\"title\":\"movie:11\",\"name\":\"Other Started\",\"images\":[],\"percent\":15}]},"
+            "{\"id\":\"row-1\",\"title\":\"Popular\",\"kind\":\"row\",\"tiles\":["
+            "{\"title\":\"movie:12\",\"name\":\"Popular Film\",\"images\":[]}]}]}";
+        const std::string cw_detail =
+            "{\"title\":\"movie:10\",\"name\":\"Started Film\",\"overview\":\"Half watched.\","
+            "\"year\":2025,\"genres\":[\"Drama\"],\"runtime_min\":95,"
+            "\"resume\":{\"position_s\":1800}}";
+        std::map<std::string, std::string> cw_routes{
+            {"/v1/strings/en", sampleStringsJson(false)},
+            {"/v1/nav", sampleNavJson()},
+            {"/v1/screens/home", cw_home},
+            {"/v1/titles/movie/10", cw_detail},
+            {"/v1/notifications/count", "{\"unread\":0}"},
+        };
+        cw_app.start(cfg, 1700000000000LL + ct, ct);
+        pumpHttp(cw_app, cw_routes, ct);
+        cw_app.press(Word::Ok, 1700000000000LL + ct, ct); // enter profile p1 -> Home
+        pumpHttp(cw_app, cw_routes, ct);
+
+        // Focus Continue Watching row (row 0, movie:10) and open its Title page.
+        while (cw_app.currentBrowsePlace() != nullptr &&
+               cw_app.currentBrowsePlace()->where() != streams::place::Place::Where::Row) {
+            cw_app.press(Word::Down, 1700000000000LL + ct, ct);
+        }
+        cw_app.press(Word::Ok, 1700000000000LL + ct, ct);
+        pumpHttp(cw_app, cw_routes, ct);
+        ok(cw_app.activeScreen() == ActiveScreen::Title,
+           "opening a Continue Watching tile enters its Title page");
+
+        auto hasText = [](const streams::scene::Frame &fr, std::string_view needle) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && fr.view(c.span) == needle) return true;
+            }
+            return false;
+        };
+        const auto &before_rm = cw_app.render(1700000000000LL + ct, ct);
+        ok(hasText(before_rm, "Remove from row"),
+           "a title with resume progress offers Remove from row on its Title page");
+
+        // Menu: Resume (0), My List (1), Remove from row (2). Move to Remove and press OK.
+        cw_app.press(Word::Down, 1700000000000LL + ct, ct);
+        cw_app.press(Word::Down, 1700000000000LL + ct, ct);
+        cw_app.press(Word::Ok, 1700000000000LL + ct, ct);
+        bool sent_hide = false;
+        for (const auto &a : cw_core->actions) {
+            if (a.kind == CoreActionMsg::Kind::Command &&
+                a.command.kind == CoreCommandMsg::Kind::Hide && a.command.title == "movie:10") {
+                sent_hide = true;
+            }
+        }
+        ok(sent_hide, "Remove from row emits Command::Hide for the title");
+        const auto &after_rm = cw_app.render(1700000000000LL + ct, ct);
+        ok(!hasText(after_rm, "Remove from row") && hasText(after_rm, "Play"),
+           "removing from Continue Watching clears the Remove from row line and restores Play");
+
+        // Back to Browse (before any HTTP reload): movie:10 is already removed from Continue Watching.
+        cw_app.press(Word::Back, 1700000000000LL + ct, ct);
+        const auto *place = cw_app.currentBrowsePlace();
+        bool still_in_cw = false;
+        if (place != nullptr) {
+            for (const auto &row : place->feed().rows) {
+                if (!row.isContinue()) continue;
+                for (const auto &card : row.cards) {
+                    if (card.key == "movie:10") still_in_cw = true;
+                }
+            }
+        }
+        ok(!still_in_cw, "removed title disappears from Continue Watching on Home immediately");
     }
 
     if (g_failures > 0) {

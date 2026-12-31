@@ -489,6 +489,22 @@ int main() {
            "arrived TitleDetail updates the summary's placed credit lines");
     }
 
+    // --------------------------------------------------------- Continue Watching removal (Gap 11)
+    {
+        Detail started = film();
+        started.has_resume = true;
+        started.resume_position_s = 120;
+        Title title(started, streams::paint::Grid::ACROSS);
+        ok(title.summary().lines().size() == 3 && title.summary().lines()[2] == Line::Remove,
+           "a title with resume progress appends Remove to the summary menu");
+        ok(title.press(Word::Down) == Did::Moved && title.press(Word::Down) == Did::Moved &&
+               title.summary().line() == 2,
+           "Down reaches the Remove line");
+        ok(title.press(Word::Ok) == Did::Hidden && !title.detail().has_resume &&
+               title.summary().lines().size() == 2 && title.summary().line() == 1,
+           "OK on Remove emits Did::Hidden, clears resume, removes the line, and clamps focus");
+    }
+
     std::printf("\n%d of %d held\n", checks - failures, checks);
     return failures == 0 ? 0 : 1;
 }
