@@ -206,14 +206,17 @@ fun EditProfile(
             .orEmpty()
     }
 
+    // What the viewer has set here: an answer read before that is older than it.
+    val edited = remember(person.id) { mutableSetOf<SettingKey>() }
+
     LaunchedEffect(person.id, isActive) {
         if (!isActive) return@LaunchedEffect
         shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
-            autoplayNext = loaded.autoplayNext
-            autoplayPreviews = loaded.autoplayPreviews
-            audioLang = loaded.takeIf { it.hasAudioLanguage() }?.audioLanguage
-            subLang = loaded.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage
-            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
+            if (SettingKey.SETTING_KEY_AUTOPLAY_NEXT !in edited) autoplayNext = loaded.autoplayNext
+            if (SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS !in edited) autoplayPreviews = loaded.autoplayPreviews
+            if (SettingKey.SETTING_KEY_AUDIO_LANGUAGE !in edited) audioLang = loaded.takeIf { it.hasAudioLanguage() }?.audioLanguage
+            if (SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE !in edited) subLang = loaded.takeIf { it.hasSubtitleLanguage() }?.subtitleLanguage
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() && SettingKey.SETTING_KEY_SUBTITLE_STYLE !in edited }?.let { style ->
                 subSize = style["size"] ?: "1"
                 subColor = style["color"] ?: "#ffffff"
                 subBg = style["background"] ?: "none"
@@ -222,6 +225,7 @@ fun EditProfile(
     }
 
     fun sendSetting(key: SettingKey, value: String) {
+        edited += key
         shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
     }
 

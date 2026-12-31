@@ -5,16 +5,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import contract.v1.Profile
+import contract.v1.ProfileSettings
 import contract.v1.ProfileUpdate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +83,23 @@ class EditProfileSavingTest {
     private fun answer(status: Int, name: String) {
         compose.runOnIdle { shell.sent.last().reply(status, person.toBuilder().setName(name).build().toByteArray()) }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun `a delayed settings read preserves the switch touched while it was pending`() {
+        val active = Showing(shell.seen.value.copy(active = person.id))
+        compose.setContent { Brand { EditProfile(active, active.seen.value, person) {} } }
+        val next = compose.onNode(hasText(words.getValue("settings.autoplay_next")) and hasClickAction())
+        val previews = compose.onNode(hasText(words.getValue("settings.autoplay_previews")) and hasClickAction())
+        next.performScrollTo().performClick()
+
+        val settings = ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).build()
+        compose.runOnIdle {
+            active.answerWhere(200, settings.toByteArray()) { it == "/v1/profiles/me/settings" }
+        }
+        val off = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, words.getValue("settings.off"))
+        next.assert(off)
+        previews.assert(off)
     }
 
     @Test

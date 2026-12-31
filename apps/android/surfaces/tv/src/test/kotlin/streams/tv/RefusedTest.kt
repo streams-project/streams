@@ -11,6 +11,7 @@ import contract.v1.DeviceSession
 import contract.v1.Language
 import contract.v1.LanguageList
 import contract.v1.Profile
+import contract.v1.ProfileSettings
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +51,22 @@ class RefusedTest {
 
     private fun heard(): String =
         HeardScreen.under(compose.onRoot().fetchSemanticsNode()).firstOrNull { it.focusable }?.label.orEmpty()
+
+    @Test fun `a delayed settings read preserves the playback choice already made`() {
+        val shell = Watching(seen)
+        compose.setContent { Settings(shell, seen) }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+
+        val initial = ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).build()
+        compose.runOnIdle {
+            shell.answerWhere(200, initial.toByteArray()) { it == "/v1/profiles/me/settings" }
+        }
+        val off = book.getValue("settings.off")
+        assertTrue("the first choice flipped back: ${heard()}", heard().contains(off))
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("the untouched setting did not load: ${heard()}", heard().contains(off))
+    }
 
     private fun signOutDevice(all: Boolean) {
         val shell = Watching(seen).apply { changesAnswered = 0 }

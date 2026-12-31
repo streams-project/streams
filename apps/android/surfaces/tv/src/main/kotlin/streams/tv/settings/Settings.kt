@@ -86,13 +86,16 @@ fun Settings(shell: Shell, seen: Seen) {
             .orEmpty()
     }
 
+    // What the viewer has set here: an answer read before that is older than it.
+    val edited = remember(seen.active) { mutableSetOf<SettingKey>() }
+
     LaunchedEffect(seen.active) {
         shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
-            if (loaded.hasAutoplayNext()) autoplayNext = loaded.autoplayNext
-            if (loaded.hasAutoplayPreviews()) autoplayPreviews = loaded.autoplayPreviews
-            audioLanguage = loaded.audioLanguage.takeIf { loaded.hasAudioLanguage() }
-            subtitleLanguage = loaded.subtitleLanguage.takeIf { loaded.hasSubtitleLanguage() }
-            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
+            if (loaded.hasAutoplayNext() && SettingKey.SETTING_KEY_AUTOPLAY_NEXT !in edited) autoplayNext = loaded.autoplayNext
+            if (loaded.hasAutoplayPreviews() && SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS !in edited) autoplayPreviews = loaded.autoplayPreviews
+            if (SettingKey.SETTING_KEY_AUDIO_LANGUAGE !in edited) audioLanguage = loaded.audioLanguage.takeIf { loaded.hasAudioLanguage() }
+            if (SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE !in edited) subtitleLanguage = loaded.subtitleLanguage.takeIf { loaded.hasSubtitleLanguage() }
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() && SettingKey.SETTING_KEY_SUBTITLE_STYLE !in edited }?.let { style ->
                 subSize = style["size"] ?: "1"
                 subColor = style["color"] ?: "#ffffff"
                 subBg = style["background"] ?: "none"
@@ -117,6 +120,7 @@ fun Settings(shell: Shell, seen: Seen) {
     var confirmAt by remember { mutableIntStateOf(1) }
 
     fun sendSetting(key: SettingKey, value: String) {
+        edited += key
         shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
     }
 
