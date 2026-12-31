@@ -141,7 +141,7 @@ export function TopBar(props: {
     const count = unreadCount();
     if (count > 0) {
       const template = say(props.words, KEY.sayNotificationsUnread);
-      if (template !== "") return fill(template, "count", formatNumber(count, digits()));
+      if (template !== "") return fill(template, "n", formatNumber(count, digits()));
     }
     return say(props.words, KEY.notificationsTitle);
   };
@@ -275,7 +275,7 @@ export function TopBar(props: {
                 height={BAR_COUNT_HIGH}
                 horizAlign="center"
                 vertAlign="center"
-                font={scaledFont("small", true)}
+                font={scaledFont(20, true, scale())}
                 color={COLOUR.text}
               />
             </group>

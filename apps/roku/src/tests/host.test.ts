@@ -1199,4 +1199,14 @@ describe("hello, visitor access, and profile tiers", () => {
     all.host.act({ action: "sign_out", everywhere: false });
     expect(all.seen().unreadNotifications).toBe(0);
   });
+
+  it("loads unread notification count whenever setProfile selects an active profile", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    all.host.setProfile([MAIN_PROFILE], MAIN_PROFILE.id);
+    expect(all.network.paths()).toContain("https://streams.example/v1/notifications/count");
+    all.network.answer("/v1/notifications/count", 200, JSON.stringify({ unread: 3 }));
+    expect(all.seen().unreadNotifications).toBe(3);
+  });
 });
