@@ -77,6 +77,10 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== right-sized picture selection in Pick.ets"
     node apps/harmony/surfaces/touch/test/pick_test.mjs
+
+    echo
+    echo "== Settings About metadata and Arabic storage legend order"
+    node apps/harmony/surfaces/touch/test/settings_test.mjs
 fi
 
 echo

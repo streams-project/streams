@@ -40,6 +40,21 @@ export function canManageAccount(seen: Seen): boolean {
   return active !== undefined && active.kids === false;
 }
 
+/** About/Device summary matching Android and iPhone without exposing language codes or server URLs. */
+export function deviceSummaryOf(seen: Seen): string {
+  const parts: string[] = [];
+  if (seen.appVersion.length > 0) {
+    parts.push(word(seen, 'help.app_version') + ': \u2068' + seen.appVersion + '\u2069');
+  }
+  if (seen.softwareVersion.length > 0) {
+    parts.push(word(seen, 'help.software') + ': \u2068' + seen.softwareVersion + '\u2069');
+  }
+  if (seen.deviceModel.length > 0) {
+    parts.push(word(seen, 'help.model') + ': \u2068' + seen.deviceModel + '\u2069');
+  }
+  return parts.join('\n');
+}
+
 const CONFIRM_NONE: number = 0;
 const CONFIRM_SIGN_OUT: number = 1;
 const CONFIRM_SIGN_OUT_ALL: number = 2;
@@ -274,14 +289,7 @@ export struct SettingsScreen {
   }
 
   private deviceSummary(): string {
-    const parts: string[] = [];
-    if (this.seen.language.length > 0) {
-      parts.push(word(this.seen, 'help.language') + ': ' + this.seen.language);
-    }
-    if (this.seen.server.length > 0) {
-      parts.push(word(this.seen, 'help.server') + ': ' + this.seen.server);
-    }
-    return parts.join('\n');
+    return deviceSummaryOf(this.seen);
   }
 
   private emailSubtitle(): string {
@@ -398,7 +406,9 @@ export struct SettingsScreen {
     this.openCard(ICON_QUESTION, word(this.seen, 'help.title'), '', false, () => this.shell.go(ADDRESS.HELP))
 
     this.sectionTitle(word(this.seen, 'settings.about'))
-    this.infoCard(Mark.PHONE, word(this.seen, 'help.device'), this.deviceSummary())
+    if (this.deviceSummary().length > 0) {
+      this.infoCard(Mark.PHONE, word(this.seen, 'help.device'), this.deviceSummary())
+    }
     if (canManageAccount(this.seen)) {
       this.openCard(ICON_PERSON, word(this.seen, 'settings.account'), this.emailSubtitle(), false, () => this.pushPage(SETTINGS_PAGE_ACCOUNT))
     } else if (!this.signedIn()) {
@@ -467,7 +477,7 @@ export struct SettingsScreen {
     this.infoCard(
       ICON_PERSON,
       this.fullName().length > 0 ? this.fullName() : (this.account?.email ?? word(this.seen, 'settings.account')),
-      this.fullName().length > 0 ? (this.account?.email ?? '') : this.seen.server,
+      this.fullName().length > 0 ? (this.account?.email ?? '') : '',
     )
 
     if (canManageAccount(this.seen)) {

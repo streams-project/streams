@@ -100,6 +100,12 @@ export function fileSize(seen: Seen, bytes: number): string {
   return fill(word(seen, 'size.gb'), 'n', number(raw));
 }
 
+/** Legend text with RTL isolate wrapping so Latin labels keep Arabic "[dot] label • size" order. */
+export function storageLegendText(seen: Seen, label: string, bytes: number): string {
+  const size = fileSize(seen, bytes);
+  return seen.rtl ? '\u2068' + label + '\u2069 • ' + size : label + ' • ' + size;
+}
+
 export function downloadShare(item: DownloadView): number | null {
   const total = item.total_bytes;
   if (total === undefined || total <= 0) {
@@ -490,10 +496,11 @@ export struct StorageBar {
         .height(STORAGE_DOT)
         .backgroundColor(ink)
         .accessibilityLevel(SKIP_ALL)
-      Text(label + ' • ' + fileSize(this.seen, bytes))
+      Text(storageLegendText(this.seen, label, bytes))
         .fontFamily(brandFont(this.seen, 400))
         .fontSize(STORAGE_TEXT_TYPE)
         .fontColor(MUTED)
+        .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }

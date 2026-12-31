@@ -105,6 +105,12 @@ export interface Machine {
    * when it is null, which is what this file did unconditionally while the call was unknown.
    */
   language(): string | null;
+  /** Version label read from the package manifest, if available to the platform wiring. */
+  appVersion?(): string;
+  /** Operating system version string reported by the platform wiring. */
+  softwareVersion?(): string;
+  /** Device model name reported by the platform wiring. */
+  deviceModel?(): string;
 }
 
 /** This address with every trailing slash taken off. */
@@ -192,6 +198,10 @@ export class Host implements Shell {
     this.form = form;
     this.version = version;
     this.server = server;
+    const bundleVersion = this.machine.appVersion !== undefined ? this.machine.appVersion() : '';
+    this.seen.appVersion = bundleVersion.length > 0 ? bundleVersion : version;
+    this.seen.softwareVersion = this.machine.softwareVersion !== undefined ? this.machine.softwareVersion() : '';
+    this.seen.deviceModel = this.machine.deviceModel !== undefined ? this.machine.deviceModel() : '';
     this.seen.offlineWords = this.pickOfflineWords(this.machine.language() ?? DEFAULT_LANGUAGE);
     this.network.watch((online: boolean) => {
       this.seen.offline = !online;

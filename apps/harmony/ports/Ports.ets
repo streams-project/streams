@@ -303,6 +303,12 @@ export class Seen {
   account: AccountStepView | null = null;
   /** What the server allows: how short a password may be, how long a code is and how long it lives. */
   limits: Limits | null = null;
+  /** Version label of this application shown in About/Device settings. */
+  appVersion: string = '';
+  /** Operating system version shown in About/Device settings. */
+  softwareVersion: string = '';
+  /** Device model name shown in About/Device settings. */
+  deviceModel: string = '';
 
   /**
    * This, as a second object with the same fields.
@@ -349,6 +355,9 @@ export class Seen {
     made.localPlayback = this.localPlayback;
     made.account = this.account;
     made.limits = this.limits;
+    made.appVersion = this.appVersion;
+    made.softwareVersion = this.softwareVersion;
+    made.deviceModel = this.deviceModel;
     return made;
   }
 }
