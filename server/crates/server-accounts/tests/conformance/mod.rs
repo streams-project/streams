@@ -184,7 +184,7 @@ pub async fn tmp8_a_moved_profile_leaves_its_pin_and_kids_flag_behind(both: &Bot
         .await
         .expect("a rename");
     both.store
-        .set_pin(kids.id, Some(String::from("a-pin-hash")))
+        .set_pin(both.one, kids.id, Some(String::from("a-pin-hash")))
         .await
         .expect("a PIN");
 
@@ -257,7 +257,7 @@ pub async fn tmp8_a_refused_move_changes_nothing(both: &Both<'_>) {
         .find(|row| !row.is_main)
         .expect("a profile that may move");
     both.store
-        .set_pin(mine.id, Some(String::from("a-pin-hash")))
+        .set_pin(both.one, mine.id, Some(String::from("a-pin-hash")))
         .await
         .expect("a PIN");
 
@@ -368,7 +368,7 @@ pub async fn s55_deleting_an_account_leaves_nothing_of_it(
     assert!(!profiles.is_empty(), "a new account has profiles");
     for row in &profiles {
         both.store
-            .set_pin(row.id, Some(String::from("a-pin-hash")))
+            .set_pin(row.account, row.id, Some(String::from("a-pin-hash")))
             .await
             .expect("a PIN");
     }

@@ -833,11 +833,13 @@ impl Door {
                 let hashed = hash_pin_async(shared_bcrypt_limiter(), pin)
                     .await
                     .map_err(|_| DoorError::Unavailable { retry_after_s: 2 })?;
-                self.store.set_pin(profile, Some(hashed)).await?;
+                self.store
+                    .set_pin(member.account(), profile, Some(hashed))
+                    .await?;
                 "pin_set"
             }
             None => {
-                self.store.set_pin(profile, None).await?;
+                self.store.set_pin(member.account(), profile, None).await?;
                 "pin_cleared"
             }
         };

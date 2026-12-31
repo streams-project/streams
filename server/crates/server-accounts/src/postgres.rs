@@ -559,8 +559,28 @@ heard!("s", "id")
         Ok(outcome)
     }
 
-    async fn set_pin(&self, profile: ProfileId, hash: Option<String>) -> StoreResult<()> {
+    async fn set_pin(
+        &self,
+        account: AccountId,
+        profile: ProfileId,
+        hash: Option<String>,
+    ) -> StoreResult<()> {
         let mut tx = self.pool.begin().await.map_err(fail)?;
+        // First, and it holds the row: a profile that moved to another account since it was looked
+        // up gets no PIN from the one it left.
+        let done = sqlx::query(concat!(
+            "update profiles set has_pin = $2 where id = $1 and user_id = $3 returning ",
+            heard!("p", "id")
+        ))
+        .bind(profile.0)
+        .bind(hash.is_some())
+        .bind(account.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(fail)?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
         match &hash {
             Some(hash) => {
                 sqlx::query(
@@ -582,15 +602,6 @@ heard!("s", "id")
                     .map_err(fail)?;
             }
         }
-        sqlx::query(concat!(
-            "update profiles set has_pin = $2 where id = $1 returning ",
-            heard!("p", "id")
-        ))
-        .bind(profile.0)
-        .bind(hash.is_some())
-        .execute(&mut *tx)
-        .await
-        .map_err(fail)?;
         tx.commit().await.map_err(fail)
     }
 

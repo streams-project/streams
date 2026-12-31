@@ -115,8 +115,14 @@ pub trait AccountStore: Send + Sync {
     /// Run a PIN check under the row lock. `decide` is `pin::decide`; the store writes its answer.
     async fn pin_attempt(&self, profile: ProfileId, check: PinCheck<'_>)
     -> StoreResult<PinOutcome>;
-    /// Store a PIN hash, or clear it with `None`. Keeps `has_pin` in step.
-    async fn set_pin(&self, profile: ProfileId, hash: Option<String>) -> StoreResult<()>;
+    /// Store a PIN hash, or clear it with `None`, while the profile is this account's. Keeps
+    /// `has_pin` in step.
+    async fn set_pin(
+        &self,
+        account: AccountId,
+        profile: ProfileId,
+        hash: Option<String>,
+    ) -> StoreResult<()>;
     /// Write age limit and blocked names. Only the step up command reaches this.
     async fn set_limits(
         &self,

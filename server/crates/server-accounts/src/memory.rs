@@ -402,11 +402,17 @@ impl AccountStore for MemoryStore {
         Ok(outcome)
     }
 
-    async fn set_pin(&self, profile: ProfileId, hash: Option<String>) -> StoreResult<()> {
+    async fn set_pin(
+        &self,
+        account: AccountId,
+        profile: ProfileId,
+        hash: Option<String>,
+    ) -> StoreResult<()> {
         let mut rows = self.guard()?;
         let row = rows
             .profiles
             .get_mut(&profile)
+            .filter(|row| row.account == account)
             .ok_or(StoreError::NotFound)?;
         row.has_pin = hash.is_some();
         match hash {

@@ -325,9 +325,14 @@ impl AccountStore for KeptAccounts {
         self.store.pin_attempt(profile, check).await
     }
 
-    async fn set_pin(&self, profile: ProfileId, hash: Option<String>) -> StoreResult<()> {
+    async fn set_pin(
+        &self,
+        account: AccountId,
+        profile: ProfileId,
+        hash: Option<String>,
+    ) -> StoreResult<()> {
         let writing = self.writing([Who::Profile(profile)]);
-        let done = self.store.set_pin(profile, hash).await;
+        let done = self.store.set_pin(account, profile, hash).await;
         writing.ended();
         done
     }

@@ -568,3 +568,28 @@ async fn tmt1_the_token_that_promoted_answers_the_same_twice() {
         "and it is still signed in"
     );
 }
+
+/// The hash of a PIN takes a while, and the profile may have gone to another account by then.
+#[tokio::test]
+async fn a_pin_is_never_written_to_a_profile_that_moved_away_meanwhile() {
+    let bench = bench().await;
+    let (member, _) = bench.sign_in().await;
+    let extra = bench.door.create_profile(&member, "Tom", false).await;
+    let extra = extra.unwrap().id;
+    let other = NewAccount {
+        id: new_account_id(),
+        email: "b@example.test".into(),
+        first_name: "B".into(),
+        last_name: "C".into(),
+    };
+    bench.door.create_account(&other).await.unwrap();
+    // The first runs until it waits for the hash, then the second runs whole.
+    let (set, moved) = tokio::join!(
+        bench.door.set_pin(&member, extra, Some("9876")),
+        bench.store.move_profile(bench.account, extra, other.id, 5),
+    );
+    moved.unwrap();
+    let row = bench.store.profile(other.id, extra).await.unwrap().unwrap();
+    assert!(!row.has_pin, "the PIN of the account it left");
+    assert_eq!(set, Err(DoorError::NotFound));
+}
