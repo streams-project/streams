@@ -291,13 +291,16 @@ private struct MacPeekCard: SwiftUI.View {
 
     private func picture(_ box: CGSize) -> some SwiftUI.View {
         Group {
-            if shown.titled {
+            if shown.titled || tile.hasCard {
                 MacWideCard(pictures: shell.pictures, tile: tile, box: box, page: page, fallbackBox: shown.sourceBox)
             } else {
                 cleanPicture(box)
             }
         }
         .frame(width: box.width, height: box.height)
+        .overlay(alignment: tile.hasCard && tile.card.top + tile.card.high / 2 < 500 ? .bottomLeading : .topLeading) {
+            if shown.ranked { rankBadge }
+        }
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: Corner.panel, topTrailingRadius: Corner.panel, style: .circular))
         .contentShape(Rectangle())
     }
@@ -311,22 +314,21 @@ private struct MacPeekCard: SwiftUI.View {
                     .frame(width: box.width, height: box.height)
             }
             LinearGradient(stops: macEased(Plate, from: 0.80, to: 0.5), startPoint: .bottom, endPoint: .top)
-            TitleWordmark(shell.pictures, logoURL: logo(tile.images), title: tile.name, box: CGSize(width: box.width / 2, height: 56), fontSize: 18, line: 22, weight: 700, lines: 1, stand: .bottomLeading)
+            TitleWordmark(shell.pictures, logoURL: nil, title: tile.name, box: CGSize(width: box.width / 2, height: 56), fontSize: 18, line: 22, weight: 700, lines: 1, stand: .bottomLeading)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
         }
         .frame(width: box.width, height: box.height)
-        .overlay(alignment: .topLeading) {
-            if shown.ranked {
-                Text(macFallbackWord(seen, "badge.top_10", "TOP 10"))
-                    .line(11, 800, high: 12)
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .frame(width: 32, height: 34)
-                    .background(Join, in: MacRounded(Corner.field / 2))
-                    .padding(12)
-            }
-        }
+    }
+
+    private var rankBadge: some SwiftUI.View {
+        Text(macFallbackWord(seen, "badge.top_10", "TOP 10"))
+            .line(11, 800, high: 12)
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .frame(width: 32, height: 34)
+            .background(Join, in: MacRounded(Corner.field / 2))
+            .padding(12)
     }
 
     private var coming: Bool { detail?.hasAvailableFrom == true }

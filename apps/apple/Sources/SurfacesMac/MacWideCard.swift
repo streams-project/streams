@@ -46,13 +46,23 @@ struct MacWideCard: SwiftUI.View {
     let page: CGFloat
     var hasBadge = false
     var fallbackBox: CGSize? = nil
-    @Environment(\.displayScale) private var scale
-
     static func needsName(_ images: [Contract.Image]) -> Bool {
         macPosterOnly(images) == nil
     }
 
     var body: some SwiftUI.View {
+        Group {
+            if tile.hasCard {
+                MacChosenCard(pictures: pictures, art: tile.card, title: tile.name, box: box, fallbackBox: fallbackBox)
+            } else {
+                unchosen
+            }
+        }
+        .frame(width: box.width, height: box.height)
+        .accessibilityHidden(true)
+    }
+
+    private var unchosen: some SwiftUI.View {
         let poster = macPosterOnly(tile) != nil
         return ZStack(alignment: .bottomLeading) {
             Raised
@@ -60,22 +70,95 @@ struct MacWideCard: SwiftUI.View {
 
             if Self.needsName(tile.images) {
                 let layout = MacWideCardLayout(box: box, page: page, hasBadge: hasBadge)
-                let fallback = fallbackBox.flatMap { source in
-                    let sourceHasBadge = tile.badges.contains { $0.kind == .new }
-                    let old = MacWideCardLayout(box: source, page: page, hasBadge: sourceHasBadge).logo
-                    return logo(tile.images, pixels: pictureWidth(old.width, scale)).map { wanted($0, old, scale) }
-                }
                 LinearGradient(stops: MacWideCardLayout.shade, startPoint: .bottom, endPoint: .top)
-                TitleWordmark(pictures, logoURL: logo(tile.images, pixels: pictureWidth(layout.logo.width, scale)),
+                TitleWordmark(pictures, logoURL: nil,
                               title: tile.name, box: layout.logo, fontSize: layout.font, line: layout.line,
                               weight: MacWideCardLayout.weight, lines: MacWideCardLayout.lines,
-                              stand: .bottomLeading, fallback: fallback)
+                              stand: .bottomLeading)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(.horizontal, layout.side)
                     .padding(.bottom, layout.foot)
             }
         }
-        .frame(width: box.width, height: box.height)
-        .accessibilityHidden(true)
+    }
+}
+
+struct MacCardRequests: Hashable {
+    let picture: Want
+    let lettering: Want
+
+    init?(_ art: CardArt, box: CGSize, scale: CGFloat) {
+        let logoBox = Self.logoRect(art, in: box).size
+        guard let picture = PictureKind.wide.request(in: art.images, box: box, scale: scale),
+              let letteringURL = logo(art.images, pixels: pictureWidth(logoBox.width, scale)) else { return nil }
+        self.picture = picture
+        lettering = wanted(letteringURL, logoBox, scale)
+    }
+
+    static func logoRect(_ art: CardArt, in box: CGSize) -> CGRect {
+        CGRect(x: box.width * CGFloat(art.left) / 1000, y: box.height * CGFloat(art.top) / 1000,
+               width: box.width * CGFloat(art.wide) / 1000, height: box.height * CGFloat(art.high) / 1000)
+    }
+}
+
+/// Paints the two decoded images in one Canvas pass, including when the hover card upgrades them.
+private struct MacChosenCard: SwiftUI.View {
+    let pictures: Ports.Pictures
+    let art: CardArt
+    let title: String
+    let box: CGSize
+    let fallbackBox: CGSize?
+    @Environment(\.displayScale) private var scale
+    @State private var settled: MacCardRequests?
+    @State private var fetched: Pair?
+
+    private struct Pair {
+        let picture: SwiftUI.Image
+        let lettering: SwiftUI.Image
+    }
+
+    private func kept(_ requests: MacCardRequests) -> Pair? {
+        guard let picture = drawn(pictures.kept(requests.picture)),
+              let lettering = drawn(pictures.kept(requests.lettering)) else { return nil }
+        return Pair(picture: picture, lettering: lettering)
+    }
+
+    var body: some SwiftUI.View {
+        let requests = MacCardRequests(art, box: box, scale: scale)
+        let fallback = fallbackBox.flatMap { MacCardRequests(art, box: $0, scale: scale) }
+        let pair = requests.flatMap(kept) ?? (settled == requests ? fetched : nil) ?? fallback.flatMap(kept)
+        ZStack {
+            Raised
+            if let pair {
+                Canvas { context, size in
+                    let whole = CGRect(origin: .zero, size: size)
+                    let place = MacCardRequests.logoRect(art, in: size)
+                    context.draw(pair.picture, in: whole)
+                    if art.white {
+                        var ink = context
+                        ink.clipToLayer { mask in mask.draw(pair.lettering, in: place) }
+                        ink.fill(Path(place), with: .foreground)
+                    } else {
+                        context.draw(pair.lettering, in: place)
+                    }
+                }
+            } else if requests == nil || settled == requests {
+                Text(title).brand(14, 700).multilineTextAlignment(.center).lineLimit(2).padding(10)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .task(id: requests) {
+            guard let requests, kept(requests) == nil else { return }
+            async let picture = pictures.picture(requests.picture)
+            async let lettering = pictures.picture(requests.lettering)
+            let pair = await (picture, lettering)
+            guard !Task.isCancelled else { return }
+            if let picture = drawn(pair.0), let lettering = drawn(pair.1) {
+                fetched = Pair(picture: picture, lettering: lettering)
+            } else {
+                fetched = nil
+            }
+            settled = requests
+        }
     }
 }

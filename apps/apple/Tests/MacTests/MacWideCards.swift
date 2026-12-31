@@ -48,14 +48,14 @@ final class MacWideCards: XCTestCase {
     }
 
     @MainActor
-    func testAPosterSkipsTheOverlayAndAFailedLogoKeepsTheName() async throws {
+    func testAPosterSkipsTheOverlayAndAnUnchosenWideCardUsesTheName() async throws {
         let backdrop = Contract.Image(role: .backdrop, url: "backdrop")
         let logo = Contract.Image(role: .logo, url: "logo")
         let poster = Contract.Image(role: .poster, url: "poster")
         let box = CGSize(width: 256, height: 144)
         for (images, wanted, name) in [
             ([poster, logo], Set(["poster"]), false),
-            ([backdrop, logo], Set(["backdrop", "logo"]), true),
+            ([backdrop, logo], Set(["backdrop"]), true),
             ([backdrop], Set(["backdrop"]), true),
         ] {
             XCTAssertEqual(MacWideCard.needsName(images), name)
@@ -102,15 +102,32 @@ final class MacWideCards: XCTestCase {
         XCTAssertEqual(layout.logo.height, 34.85, accuracy: 0.001)
         XCTAssertEqual(layout.font, 15.84, accuracy: 0.001)
         XCTAssertEqual(layout.line, 19.008, accuracy: 0.001)
-        let percentages = (Int(MacWideCardLayout.logoWidth * 100), Int(MacWideCardLayout.logoHeight * 100))
         let inset = Int(MacWideCardLayout.inset * 100)
         XCTAssertTrue(card.contains("padding: 0 \(inset)% \(inset)%"))
-        XCTAssertTrue(card.contains("max-width: \(percentages.0)%; max-height: \(percentages.1)%"))
         XCTAssertTrue(card.contains("padding-bottom: \(Int(MacWideCardLayout.badgeInset))px"))
         let vw = String(format: "%.1f", MacWideCardLayout.fontShare * 100)
         XCTAssertTrue(card.contains("font-size: clamp(\(Int(MacWideCardLayout.minimumFont))px, \(vw)vw, \(Int(MacWideCardLayout.maximumFont))px); font-weight: \(MacWideCardLayout.weight); line-height: \(MacWideCardLayout.lineRatio)"))
         XCTAssertTrue(card.contains("-webkit-line-clamp: \(MacWideCardLayout.lines)"))
         XCTAssertEqual(MacWideCardLayout.shade.map(\.location), [0, 0.1667, 0.3333, 0.5])
         XCTAssertTrue(card.contains("/ 80%), rgb(from var(--background) r g b / 60%) 16.67%, rgb(from var(--background) r g b / 20%) 33.33%, transparent 50%"))
+    }
+
+    func testChosenLetteringUsesItsPhysicalBoxAndTheSmallestFillingWidth() throws {
+        var art = CardArt()
+        art.images = [
+            Contract.Image(role: .backdrop, url: "picture", width: 780),
+            Contract.Image(role: .logo, url: "small", width: 92),
+            Contract.Image(role: .logo, url: "medium", width: 185),
+            Contract.Image(role: .logo, url: "large", width: 500),
+        ]
+        art.left = 600
+        art.top = 55
+        art.wide = 300
+        art.high = 200
+        let box = CGSize(width: 256, height: 144)
+        XCTAssertEqual(MacCardRequests.logoRect(art, in: box).minX, 153.6, accuracy: 0.001)
+        XCTAssertEqual(MacCardRequests.logoRect(art, in: box).minY, 7.92, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(MacCardRequests(art, box: box, scale: 1)).lettering.url, "small")
+        XCTAssertEqual(try XCTUnwrap(MacCardRequests(art, box: box, scale: 2)).lettering.url, "medium")
     }
 }

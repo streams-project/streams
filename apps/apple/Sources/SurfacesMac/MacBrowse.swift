@@ -211,11 +211,13 @@ struct MacBrowseView: SwiftUI.View {
                             } else if over != nil {
                                 Color.clear.frame(height: MacBrowseLayout.rowGap)
                             }
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { _, section in
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, section in
                                 if section.kind == .notice && section.hasNotice {
                                     noticeCard(section.notice, layout: layout)
                                 } else {
-                                    MacRow(shell: shell, seen: seen, section: section, layout: layout)
+                                    let next = rows.dropFirst(index + 1).first { $0.kind != .notice }
+                                    MacRow(shell: shell, seen: seen, section: section, layout: layout,
+                                           nextTiles: next?.kind == .ranked ? [] : Array(next?.tiles.prefix(layout.across) ?? []))
                                 }
                             }
                         }
@@ -646,6 +648,7 @@ struct MacRow: SwiftUI.View {
     let seen: Seen
     let section: Contract.Section
     let layout: MacBrowseLayout
+    var nextTiles: [Tile] = []
 
     /// The tile at the leading margin, which a drag moves as well as an arrow.
     @State private var first: String?
@@ -658,6 +661,7 @@ struct MacRow: SwiftUI.View {
     @State private var rowSeed: String = ""
     @State private var loadingTiles = false
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.displayScale) private var displayScale
 
     var body: some SwiftUI.View {
         let combined = section.tiles + extraTiles
@@ -749,6 +753,25 @@ struct MacRow: SwiftUI.View {
         }
         .padding(.bottom, MacBrowseLayout.rowGap)
         .modifier(MacRowAbove(hover: hover))
+        .background {
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named("page"))
+                let onScreen = frame.maxY > 0 && frame.minY < layout.page.height
+                let requests = onScreen ? nextTiles.compactMap {
+                    $0.hasCard ? MacCardRequests($0.card, box: layout.tile, scale: displayScale) : nil
+                } : []
+                Color.clear.task(id: requests, priority: .utility) {
+                    guard !requests.isEmpty else { return }
+                    // Give visible tiles the first opportunity to ask their picture port.
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    for request in requests {
+                        shell.pictures.warm(request.picture)
+                        shell.pictures.warm(request.lettering)
+                    }
+                }
+            }
+        }
     }
 
     private func step(_ arrow: String, _ word: String, to place: Int, _ tiles: [Tile]) -> some SwiftUI.View {
@@ -787,8 +810,8 @@ struct MacRow: SwiftUI.View {
         } label: {
             MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width,
                         poster: ranked, hasBadge: isNew)
-                .overlay(alignment: .bottom) {
-                    if isNew { newMark.padding(.bottom, 8) }
+                .overlay(alignment: !ranked && tile.hasCard && tile.card.top + tile.card.high / 2 >= 500 ? .top : .bottom) {
+                    if isNew { newMark.padding(.vertical, 8) }
                 }
                 .overlay {
                     macCardShape(Corner.card + 4, poster: ranked)
