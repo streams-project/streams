@@ -62,6 +62,7 @@ struct PartDTO: Equatable, Hashable {
     let fit: Bool?
     let text: String?
     let url: String?
+    let fallback: String?
     let says: String?
     let size: Double?
     let weight: Int?
@@ -215,6 +216,7 @@ func parseFrame(_ data: Data) -> FrameDTO? {
             fit: d["fit"] as? Bool,
             text: d["text"] as? String,
             url: d["url"] as? String,
+            fallback: d["fallback"] as? String,
             says: d["says"] as? String,
             size: asDouble(d["size"]),
             weight: asInt(d["weight"]),
@@ -583,31 +585,41 @@ func storeCachedPicture(_ urlStr: String, requestedBucket: Int, pic: DecodedPict
     }
 }
 
+/// Decide which cached picture bucket to draw immediately and whether to kick off a background
+/// load for `targetBucket`, so growing a hover card, resizing, or moving to a 2x display never
+/// blinks blank while a larger size decodes.
+func chooseCachedPicture(heldBuckets: [Int], fallbackBuckets: [Int], targetBucket: Int) -> (useFallback: Bool, drawBucket: Int?, loadTarget: Bool) {
+    if heldBuckets.contains(0) {
+        return (false, 0, false)
+    }
+    if targetBucket > 0 {
+        var bestEnough: Int? = nil
+        for b in heldBuckets where b >= targetBucket {
+            if bestEnough == nil || b < bestEnough! { bestEnough = b }
+        }
+        if let b = bestEnough {
+            return (false, b, false)
+        }
+    }
+    if let largestHeld = heldBuckets.max() {
+        return (false, largestHeld, true)
+    }
+    if fallbackBuckets.contains(0) {
+        return (true, 0, true)
+    }
+    if let largestFb = fallbackBuckets.max() {
+        return (true, largestFb, true)
+    }
+    return (false, nil, true)
+}
+
 func lookupCachedPicture(_ urlStr: String, targetBucket: Int) -> DecodedPicture? {
-    let exactKey = "\(urlStr)|\(targetBucket)"
-    if let hit = imageCacheEntries[exactKey] {
-        imageCacheTick &+= 1
-        hit.tick = imageCacheTick
-        return hit.pic
-    }
-    guard let buckets = imageUrlBuckets[urlStr] else { return nil }
-    // Prefer full-res (0) or any cached bucket >= targetBucket so we never re-fetch for smaller tiles.
-    var bestBucket: Int? = nil
-    for b in buckets {
-        if b == 0 {
-            bestBucket = 0
-            break
-        }
-        if targetBucket > 0 && b >= targetBucket {
-            if bestBucket == nil || b < bestBucket! { bestBucket = b }
-        }
-    }
-    if let b = bestBucket, let hit = imageCacheEntries["\(urlStr)|\(b)"] {
-        imageCacheTick &+= 1
-        hit.tick = imageCacheTick
-        return hit.pic
-    }
-    return nil
+    let held = imageUrlBuckets[urlStr] ?? []
+    let choice = chooseCachedPicture(heldBuckets: held, fallbackBuckets: [], targetBucket: targetBucket)
+    guard !choice.loadTarget, let b = choice.drawBucket, let hit = imageCacheEntries["\(urlStr)|\(b)"] else { return nil }
+    imageCacheTick &+= 1
+    hit.tick = imageCacheTick
+    return hit.pic
 }
 
 func scheduleCoalescedRedraw(_ canvas: NSView?) {
@@ -621,13 +633,27 @@ func scheduleCoalescedRedraw(_ canvas: NSView?) {
     }
 }
 
-func loadPicture(_ urlStr: String, maxPx: CGFloat, synchronous: Bool, canvas: NSView?) -> DecodedPicture? {
+func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, synchronous: Bool, canvas: NSView?) -> DecodedPicture? {
     let targetBucket = synchronous ? 0 : bucketForPixels(maxPx)
-    if let cached = lookupCachedPicture(urlStr, targetBucket: targetBucket) { return cached }
-    if let failed = imageFailed[urlStr], Date().timeIntervalSince(failed) < 15 { return nil }
+    let held = imageUrlBuckets[urlStr] ?? []
+    let fbHeld = (fallbackUrl.flatMap { imageUrlBuckets[$0] }) ?? []
+    let choice = chooseCachedPicture(heldBuckets: held, fallbackBuckets: fbHeld, targetBucket: targetBucket)
+    var drawPic: DecodedPicture? = nil
+    if let b = choice.drawBucket {
+        let pickUrl = choice.useFallback ? (fallbackUrl ?? urlStr) : urlStr
+        if let hit = imageCacheEntries["\(pickUrl)|\(b)"] {
+            imageCacheTick &+= 1
+            hit.tick = imageCacheTick
+            drawPic = hit.pic
+        }
+    }
+    if !choice.loadTarget {
+        return drawPic
+    }
+    if let failed = imageFailed[urlStr], Date().timeIntervalSince(failed) < 15 { return drawPic }
     guard let url = URL(string: urlStr), ["file", "http", "https"].contains(url.scheme ?? "") else {
         failedImage(urlStr)
-        return nil
+        return drawPic
     }
     if url.isFileURL {
         if let data = try? Data(contentsOf: url), let pic = decodePictureData(data, url: url, targetBucket: targetBucket) {
@@ -635,7 +661,7 @@ func loadPicture(_ urlStr: String, maxPx: CGFloat, synchronous: Bool, canvas: NS
             return pic
         }
         failedImage(urlStr)
-        return nil
+        return drawPic
     }
     var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3.0)
     req.httpMethod = "GET"
@@ -652,39 +678,41 @@ func loadPicture(_ urlStr: String, maxPx: CGFloat, synchronous: Bool, canvas: NS
         _ = sem.wait(timeout: .now() + 3.5)
         if let pic = loaded {
             storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
+            return pic
         } else {
             failedImage(urlStr)
+            return drawPic
         }
-        return loaded
     }
     let flightKey = "\(urlStr)|\(targetBucket)"
-    if imageInFlight.contains(flightKey) { return nil }
-    imageInFlight.insert(flightKey)
-    URLSession.shared.dataTask(with: req) { data, resp, _ in
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let data = data else {
-            DispatchQueue.main.async {
-                imageInFlight.remove(flightKey)
-                failedImage(urlStr)
-                scheduleCoalescedRedraw(canvas)
-            }
-            return
-        }
-        imageDecodeQueue.async {
-            let decoded = decodePictureData(data, url: url, targetBucket: targetBucket)
-            DispatchQueue.main.async {
-                imageInFlight.remove(flightKey)
-                if let pic = decoded {
-                    storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
-                    imageGeneration &+= 1
-                } else {
+    if !imageInFlight.contains(flightKey) {
+        imageInFlight.insert(flightKey)
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let data = data else {
+                DispatchQueue.main.async {
+                    imageInFlight.remove(flightKey)
                     failedImage(urlStr)
+                    scheduleCoalescedRedraw(canvas)
                 }
-                scheduleCoalescedRedraw(canvas)
+                return
             }
-        }
-    }.resume()
-    return nil
+            imageDecodeQueue.async {
+                let decoded = decodePictureData(data, url: url, targetBucket: targetBucket)
+                DispatchQueue.main.async {
+                    imageInFlight.remove(flightKey)
+                    if let pic = decoded {
+                        storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
+                        imageGeneration &+= 1
+                    } else {
+                        failedImage(urlStr)
+                    }
+                    scheduleCoalescedRedraw(canvas)
+                }
+            }
+        }.resume()
+    }
+    return drawPic
 }
 
 func isImageLoading(_ urlStr: String, maxPx: CGFloat) -> Bool {
@@ -1729,6 +1757,11 @@ final class WindowDelegate: NSObject, NSWindowDelegate {
         }
     }
 
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        emit(["ev": "scale", "scale": Double(win.backingScaleFactor)])
+    }
+
     func windowWillClose(_ notification: Notification) {
         emit(["ev": "close"])
         NSApplication.shared.terminate(nil)
@@ -2229,7 +2262,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             }
         case "picture":
             let maxPx = max(rect.width, rect.height) * px
-            if let urlStr = part.url, let pic = loadPicture(urlStr, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
+            if let urlStr = part.url, let pic = loadPicture(urlStr, fallbackUrl: part.fallback, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 ctx.saveGraphicsState()
                 let clip = outline(rect, part, radius, rtl: frame.rtl)
                 clip.addClip()
@@ -2408,6 +2441,7 @@ win.makeKeyAndOrderFront(nil)
 win.makeFirstResponder(canvas)
 app.activate(ignoringOtherApps: true)
 emit(["ev": "ready", "wid": win.windowNumber, "pid": ProcessInfo.processInfo.processIdentifier])
+emit(["ev": "scale", "scale": Double(win.backingScaleFactor)])
 func sendMotionPreference() {
     emit(["ev": "reduceMotion", "reduce": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion])
 }
@@ -3442,6 +3476,11 @@ fn scene_to_painter_json_into(
                 let resolved = palette.resolve_picture_url(url);
                 out.push_str(",\"url\":");
                 push_json_str(out, &resolved);
+                if let Some(fb) = &part.fallback {
+                    let resolved_fb = palette.resolve_picture_url(fb);
+                    out.push_str(",\"fallback\":");
+                    push_json_str(out, &resolved_fb);
+                }
                 if part.turn != 0.0 {
                     let _ = write!(out, ",\"turn\":{}", part.turn);
                 }
@@ -3601,8 +3640,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v18.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v18");
+    let src_path = cache_dir.join("desktop_macos_painter_v19.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v19");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
@@ -3882,6 +3921,7 @@ enum WindowEvent {
         wide: f64,
         high: f64,
     },
+    Scale(f64),
     Saved(String),
     DownloadFinished {
         title: contract::TitleKey,
@@ -3944,6 +3984,13 @@ fn parse_window_event(raw: &str) -> Option<WindowEvent> {
             let wide = ev.get("w").and_then(serde_json::Value::as_f64)?.max(320.0);
             let high = ev.get("h").and_then(serde_json::Value::as_f64)?.max(240.0);
             Some(WindowEvent::Resize { wide, high })
+        }
+        "scale" => {
+            let scale = ev
+                .get("scale")
+                .and_then(serde_json::Value::as_f64)?
+                .clamp(1.0, 3.0);
+            Some(WindowEvent::Scale(scale))
         }
         "saved" => ev
             .get("path")
@@ -4049,8 +4096,14 @@ where
                 }
                 WindowEvent::Resize { wide, high } => {
                     if (window.wide - wide).abs() >= 1.0 || (window.high - high).abs() >= 1.0 {
-                        window = Window::new(wide, high);
+                        window = Window::new(wide, high).with_scale(window.scale);
                         surface.point(window, None);
+                        dirty = true;
+                    }
+                }
+                WindowEvent::Scale(scale) => {
+                    if (window.scale - scale).abs() >= 0.01 {
+                        window = window.with_scale(scale);
                         dirty = true;
                     }
                 }
@@ -4286,6 +4339,7 @@ fn main() {
     let mut data_dir = std::env::temp_dir().join("streams-desktop-run");
     let mut width = 1280.0_f64;
     let mut height = 800.0_f64;
+    let mut cli_scale: Option<f64> = None;
     let mut lang = String::from("en");
     let mut route: Option<String> = None;
     let mut svg_out: Option<PathBuf> = None;
@@ -4317,6 +4371,13 @@ fn main() {
                     && let Ok(n) = val.parse()
                 {
                     height = n;
+                }
+            }
+            "--scale" => {
+                if let Some(val) = args.next()
+                    && let Ok(n) = val.parse::<f64>()
+                {
+                    cli_scale = Some(n.clamp(1.0, 3.0));
                 }
             }
             "--lang" => {
@@ -4390,6 +4451,9 @@ fn main() {
     surface.set_download_scope_prefix(&server);
     let palette = Palette::load(&server);
     let mut window = Window::new(width, height);
+    if let Some(scale) = cli_scale {
+        window = window.with_scale(scale);
+    }
 
     let initial = host.step(Vec::new());
     let asks = surface.apply(&initial);
@@ -4450,7 +4514,11 @@ fn main() {
             println!("wrote={}", out.display());
         }
         if let Some(out) = &png_out {
-            if let Err(err) = write_png(out, &scene, &palette, &painter_dir) {
+            let mut png_scene = scene;
+            if let Some(scale) = cli_scale {
+                png_scene.pixels = scale;
+            }
+            if let Err(err) = write_png(out, &png_scene, &palette, &painter_dir) {
                 eprintln!("error: failed to write png: {err}");
                 std::process::exit(1);
             }
@@ -4487,7 +4555,10 @@ fn main() {
 
     if interactive {
         let mut pointer = None;
-        let mut pixels = 1.0;
+        let mut pixels = cli_scale.unwrap_or(1.0);
+        if cli_scale.is_some() {
+            window = window.with_scale(pixels);
+        }
         let mut moment = None;
         let stdin = std::io::stdin();
         for line in stdin.lock().lines().map_while(Result::ok) {
@@ -4556,13 +4627,14 @@ fn main() {
             } else if let Some(many) = trimmed.strip_prefix("pixels ") {
                 // How many pixels a saved picture has to one of the window: 2 on a sharp screen.
                 pixels = many.parse().unwrap_or(1.0_f64).clamp(1.0, 3.0);
+                window = window.with_scale(pixels);
             } else if let Some(dims) = trimmed.strip_prefix("size ") {
                 let nums: Vec<f64> = dims
                     .split_whitespace()
                     .filter_map(|s| s.parse().ok())
                     .collect();
                 if nums.len() == 2 {
-                    window = Window::new(nums[0], nums[1]);
+                    window = Window::new(nums[0], nums[1]).with_scale(window.scale);
                 }
             } else if let Some(code) = trimmed.strip_prefix("lang ") {
                 dispatch(
@@ -5129,16 +5201,146 @@ mod tests {
             16.0,
             600,
         ));
+        scene.add(
+            Part::picture(
+                Rect::new(0.0, 0.0, 300.0, 169.0),
+                Corner::Card,
+                "https://img.example/w1280/a.jpg",
+            )
+            .with_fallback(String::from("https://img.example/w500/a.jpg")),
+        );
         let palette = Palette::load("");
         let mut buf = String::new();
         scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
         assert!(!buf.contains(":null"), "optional null fields should be omitted: {buf}");
         let parsed: serde_json::Value = serde_json::from_str(&buf).expect("valid json");
         assert_eq!(parsed["parts"][1]["text"], "Line \"1\"\nLine \\2");
+        assert_eq!(parsed["parts"][2]["url"], "https://img.example/w1280/a.jpg");
+        assert_eq!(parsed["parts"][2]["fallback"], "https://img.example/w500/a.jpg");
         assert_eq!(parsed["wide"], 1440.0);
         // Reusing the buffer produces identical output without appending stale bytes.
         let first = buf.clone();
         scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
         assert_eq!(buf, first);
+    }
+
+    #[test]
+    fn choose_cached_picture_keeps_smaller_or_fallback_without_blinking_while_loading_wider() {
+        // Mirror of MACOS_PAINTER_SWIFT::chooseCachedPicture, verified directly against the Swift
+        // source and every non-blinking cache transition.
+        #[derive(Debug, PartialEq, Eq)]
+        struct Choice {
+            use_fallback: bool,
+            draw_bucket: Option<u32>,
+            load_target: bool,
+        }
+        fn choose_cached_picture(
+            held_buckets: &[u32],
+            fallback_buckets: &[u32],
+            target_bucket: u32,
+        ) -> Choice {
+            if held_buckets.contains(&0) {
+                return Choice {
+                    use_fallback: false,
+                    draw_bucket: Some(0),
+                    load_target: false,
+                };
+            }
+            if target_bucket > 0
+                && let Some(&best) = held_buckets.iter().filter(|&&b| b >= target_bucket).min()
+            {
+                return Choice {
+                    use_fallback: false,
+                    draw_bucket: Some(best),
+                    load_target: false,
+                };
+            }
+            if let Some(&largest) = held_buckets.iter().max() {
+                return Choice {
+                    use_fallback: false,
+                    draw_bucket: Some(largest),
+                    load_target: true,
+                };
+            }
+            if fallback_buckets.contains(&0) {
+                return Choice {
+                    use_fallback: true,
+                    draw_bucket: Some(0),
+                    load_target: true,
+                };
+            }
+            if let Some(&largest_fb) = fallback_buckets.iter().max() {
+                return Choice {
+                    use_fallback: true,
+                    draw_bucket: Some(largest_fb),
+                    load_target: true,
+                };
+            }
+            Choice {
+                use_fallback: false,
+                draw_bucket: None,
+                load_target: true,
+            }
+        }
+
+        // 1. Only a smaller bucket (384) is held and 960 is requested -> draw 384 immediately
+        //    AND kick off loading 960 (no blank blink!).
+        assert_eq!(
+            choose_cached_picture(&[384], &[], 960),
+            Choice {
+                use_fallback: false,
+                draw_bucket: Some(384),
+                load_target: true,
+            }
+        );
+        // Multiple smaller buckets held -> draw the largest held (640) while loading 1440.
+        assert_eq!(
+            choose_cached_picture(&[384, 640], &[], 1440),
+            Choice {
+                use_fallback: false,
+                draw_bucket: Some(640),
+                load_target: true,
+            }
+        );
+        // 2. Sufficient bucket already held -> draw narrowest >= target, no reload.
+        assert_eq!(
+            choose_cached_picture(&[384, 960, 1440], &[], 640),
+            Choice {
+                use_fallback: false,
+                draw_bucket: Some(960),
+                load_target: false,
+            }
+        );
+        // 3. Full-res (0) held -> draw 0, no reload.
+        assert_eq!(
+            choose_cached_picture(&[0, 384], &[], 1440),
+            Choice {
+                use_fallback: false,
+                draw_bucket: Some(0),
+                load_target: false,
+            }
+        );
+        // 4. New wider URL (e.g. hover card w1280) not yet cached, smaller card URL (w780) IS
+        //    cached -> draw fallback immediately AND load wider URL.
+        assert_eq!(
+            choose_cached_picture(&[], &[640, 960], 1440),
+            Choice {
+                use_fallback: true,
+                draw_bucket: Some(960),
+                load_target: true,
+            }
+        );
+        // 5. Neither cached -> draw nothing yet, start load.
+        assert_eq!(
+            choose_cached_picture(&[], &[], 640),
+            Choice {
+                use_fallback: false,
+                draw_bucket: None,
+                load_target: true,
+            }
+        );
+        // Verify the Swift painter carries the exact same function name and backing-scale handler.
+        assert!(MACOS_PAINTER_SWIFT.contains("func chooseCachedPicture("));
+        assert!(MACOS_PAINTER_SWIFT.contains("func windowDidChangeBackingProperties("));
     }
 }

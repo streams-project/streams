@@ -513,9 +513,22 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 fn face(surface: &Surface, scene: &mut Scene, shown: &Shown, art: Rect) {
     let tile = &shown.tile;
     let opens = Touch::Does(Ask::Go(title_address(tile)));
-    let picture = super::browse::image_with_role(&tile.images, &TILE_ART).map_or_else(
+    let wide_px = scene.window.drawn_px(art.wide);
+    let card_px = scene.window.drawn_px(shown.wide);
+    let card_url =
+        super::browse::image_for_width(&tile.images, &TILE_ART, card_px).map(|(url, _)| url);
+    let picture = super::browse::image_for_width(&tile.images, &TILE_ART, wide_px).map_or_else(
         || Part::plate(art, Ink::Raised, Corner::PanelHead),
-        |(url, role)| Part::picture(art, Corner::PanelHead, url).fitted(role == ImageRole::Poster),
+        |(url, role)| {
+            let mut part =
+                Part::picture(art, Corner::PanelHead, url.clone()).fitted(role == ImageRole::Poster);
+            if let Some(fb) = card_url
+                && fb != url
+            {
+                part = part.with_fallback(fb);
+            }
+            part
+        },
     );
     scene.add(picture.touched(opens).saying(tile.name.clone()));
     let half = art.high / 2.0;
@@ -862,5 +875,84 @@ mod tests {
                 assert!(card.y >= CLEAR && card.bottom() <= 900.0 - CLEAR + 0.01);
             }
         }
+    }
+
+    #[test]
+    fn hover_card_uses_wider_url_at_2x_with_card_url_as_fallback_and_no_fallback_at_1x() {
+        use super::super::scene::Mark;
+        use contract::screen::{Image, ImageRole, SectionKind, Tile};
+        use contract::{TitleKey, TitleKind};
+
+        let tile = Tile {
+            title: TitleKey::new(TitleKind::Movie, 42).expect("key"),
+            name: String::from("Test Film"),
+            images: vec![
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: String::from("/w1280/b.jpg"),
+                    width: Some(1280),
+                },
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: String::from("/w780/b.jpg"),
+                    width: Some(780),
+                },
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: String::from("/w500/b.jpg"),
+                    width: Some(500),
+                },
+            ],
+            episode: None,
+            percent: None,
+            badges: Vec::new(),
+            tags: Vec::new(),
+        };
+        let shown = Shown {
+            tile,
+            kind: SectionKind::Row,
+            x: 48.0,
+            wide: 262.4,
+            foot: 500.0,
+        };
+        let surface = Surface::new();
+        // At 2x (1440x900): card is 525px -> w780, grown hover card is 788px -> w1280 with w780 fallback.
+        let mut scene_2x = Scene::new(
+            super::super::Face::Browse,
+            Window::new(1440.0, 900.0).with_scale(2.0),
+        );
+        let art = Rect::new(48.0, 200.0, 262.4 * GROWN, 262.4 * GROWN * 9.0 / 16.0);
+        face(&surface, &mut scene_2x, &shown, art);
+        let pic_2x = scene_2x
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Picture { .. }))
+            .expect("2x picture");
+        assert_eq!(
+            pic_2x.mark,
+            Mark::Picture {
+                url: String::from("/w1280/b.jpg")
+            }
+        );
+        assert_eq!(pic_2x.fallback.as_deref(), Some("/w780/b.jpg"));
+
+        // At 1x (1440x900): card is 263px -> w500, grown hover card is 394px -> w500 (same URL, no fallback).
+        let mut scene_1x = Scene::new(
+            super::super::Face::Browse,
+            Window::new(1440.0, 900.0).with_scale(1.0),
+        );
+        face(&surface, &mut scene_1x, &shown, art);
+        let pic_1x = scene_1x
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Picture { .. }))
+            .expect("1x picture");
+        assert_eq!(
+            pic_1x.mark,
+            Mark::Picture {
+                url: String::from("/w500/b.jpg")
+            }
+        );
+        assert_eq!(pic_1x.fallback, None);
     }
 }

@@ -40,17 +40,50 @@ fn row_has_progress(section: &Section) -> bool {
         .any(|tile| tile.percent.is_some_and(|percent| percent > 0))
 }
 
-/// The first image of the first role that has one.
+/// Pick the best image URL and matched role for a drawn width in physical pixels (`target_px` =
+/// layout width * display scale factor).
+///
+/// Chooses the first preferred role present in `images`. Within that role, returns the narrowest
+/// image whose `width >= target_px`; if none is wide enough, returns the widest; if none carries
+/// a `width`, returns the first.
+#[must_use]
+pub(super) fn image_for_width(
+    images: &[contract::screen::Image],
+    roles: &[ImageRole],
+    target_px: u32,
+) -> Option<(String, ImageRole)> {
+    roles.iter().find_map(|role| {
+        let mut first: Option<&str> = None;
+        let mut narrowest_enough: Option<(u32, &str)> = None;
+        let mut widest: Option<(u32, &str)> = None;
+        for image in images.iter().filter(|image| image.role == *role) {
+            if first.is_none() {
+                first = Some(image.url.as_str());
+            }
+            if let Some(w) = image.width.filter(|&w| w > 0) {
+                if w >= target_px && narrowest_enough.is_none_or(|(best, _)| w < best) {
+                    narrowest_enough = Some((w, image.url.as_str()));
+                }
+                if widest.is_none_or(|(best, _)| w > best) {
+                    widest = Some((w, image.url.as_str()));
+                }
+            }
+        }
+        let chosen = narrowest_enough
+            .or(widest)
+            .map(|(_, url)| url)
+            .or(first)?;
+        Some((chosen.to_owned(), *role))
+    })
+}
+
+/// The widest image (or first when widths are absent) of the first role that has one. Used for
+/// large surfaces (hero, title header, player) that always keep full resolution.
 pub(super) fn image_with_role(
     images: &[contract::screen::Image],
     roles: &[ImageRole],
 ) -> Option<(String, ImageRole)> {
-    roles.iter().find_map(|role| {
-        images
-            .iter()
-            .find(|image| image.role == *role)
-            .map(|image| (image.url.clone(), *role))
-    })
+    image_for_width(images, roles, u32::MAX)
 }
 
 pub(super) fn image(tile: &Tile, roles: &[ImageRole]) -> Option<String> {
@@ -378,6 +411,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         straight: false,
         past: false,
         tip: false,
+        fallback: None,
     });
 
     let signed_in = surface.signed_in();
@@ -1120,7 +1154,9 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
                 .touched(Touch::Does(ask.clone()))
                 .saying(tile.name.clone()),
         );
-        if let Some(url) = image(tile, &POSTER_ART) {
+        if let Some((url, _)) =
+            image_for_width(&tile.images, &POSTER_ART, scene.window.drawn_px(poster.wide))
+        {
             scene.add(Part::picture(poster, Corner::CardEnd, url).saying(tile.name.clone()));
         } else {
             let pad = sizes::GUTTER;
@@ -1149,7 +1185,9 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             .touched(Touch::Does(ask))
             .saying(tile.name.clone()),
     );
-    if let Some((url, role)) = image_with_role(&tile.images, &TILE_ART) {
+    if let Some((url, role)) =
+        image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
+    {
         scene.add(
             Part::picture(rect, Corner::Card, url)
                 .fitted(role == ImageRole::Poster)
@@ -1349,9 +1387,10 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
         } else {
             (&TILE_ART[..], rect)
         };
-        if let Some(url) = place
+        let target_px = scene.window.drawn_px(rect.wide);
+        if let Some((url, _)) = place
             .and_then(|place| section.tiles.get(place))
-            .and_then(|tile| image(tile, roles))
+            .and_then(|tile| image_for_width(&tile.images, roles, target_px))
         {
             scene.add(Part::picture(rect, Corner::Card, url).running_past());
         }
@@ -3109,5 +3148,63 @@ mod tests {
                 ("/img/poster-only.jpg", false),
             ]
         );
+    }
+
+    #[test]
+    fn image_for_width_picks_narrowest_covering_target_else_widest_else_first() {
+        use super::{TILE_ART, image_for_width, image_with_role};
+        use contract::screen::{Image, ImageRole};
+
+        let img = |role: ImageRole, url: &str, width: Option<u32>| Image {
+            role,
+            url: url.to_owned(),
+            width,
+        };
+        let multi = vec![
+            img(ImageRole::Backdrop, "/w1280/b.jpg", Some(1280)),
+            img(ImageRole::Backdrop, "/w500/b.jpg", Some(500)),
+            img(ImageRole::Backdrop, "/w780/b.jpg", Some(780)),
+            img(ImageRole::Poster, "/w342/p.jpg", Some(342)),
+        ];
+        // Narrowest >= target_px regardless of list order
+        assert_eq!(
+            image_for_width(&multi, &TILE_ART, 263),
+            Some((String::from("/w500/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            image_for_width(&multi, &TILE_ART, 500),
+            Some((String::from("/w500/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            image_for_width(&multi, &TILE_ART, 525),
+            Some((String::from("/w780/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            image_for_width(&multi, &TILE_ART, 781),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // None wide enough -> widest
+        assert_eq!(
+            image_for_width(&multi, &TILE_ART, 2560),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // Large surfaces (`image_with_role`) always keep widest
+        assert_eq!(
+            image_with_role(&multi, &TILE_ART),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // No widths -> first
+        let no_width = vec![
+            img(ImageRole::Backdrop, "/first.jpg", None),
+            img(ImageRole::Backdrop, "/second.jpg", None),
+        ];
+        assert_eq!(
+            image_for_width(&no_width, &TILE_ART, 300),
+            Some((String::from("/first.jpg"), ImageRole::Backdrop))
+        );
+        // Scale factor changes drawn_px on 1440px tile (262.4pt): 1x -> 263 (500), 2x -> 525 (780)
+        let tile_w = sizes::tile(1440.0);
+        assert_eq!(Window::new(1440.0, 900.0).with_scale(1.0).drawn_px(tile_w), 263);
+        assert_eq!(Window::new(1440.0, 900.0).with_scale(2.0).drawn_px(tile_w), 525);
     }
 }

@@ -151,7 +151,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         }
 
         scene.add(Part::plate(art, Ink::Raised, Corner::Card));
-        if let Some((url, role)) = super::browse::image_with_role(
+        if let Some((url, role)) = super::browse::image_for_width(
             &item.tile.images,
             &[
                 ImageRole::Still,
@@ -159,6 +159,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 ImageRole::Poster,
                 ImageRole::Art,
             ],
+            scene.window.drawn_px(art.wide),
         ) {
             scene.add(Part::picture(art, Corner::Card, url).fitted(role == ImageRole::Poster));
         }

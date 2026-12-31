@@ -100,14 +100,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     report::draw(surface, scene, report::About::Title(detail.title));
 }
 
-/// The first picture of the first of these roles that has one, and its role.
+/// The widest picture of the first of these roles that has one, and its role.
 fn picture_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String, ImageRole)> {
-    roles.iter().find_map(|role| {
-        images
-            .iter()
-            .find(|image| image.role == *role)
-            .map(|image| (image.url.clone(), *role))
-    })
+    super::browse::image_with_role(images, roles)
 }
 
 fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
@@ -565,7 +560,11 @@ fn episode(
     y: f64,
 ) -> f64 {
     let episode = &season.episodes[place];
-    let shot = picture_with_role(&episode.images, &EPISODE_ART);
+    let shot = super::browse::image_for_width(
+        &episode.images,
+        &EPISODE_ART,
+        scene.window.drawn_px(STILL.0),
+    );
     let still_at = inside.x + NUMBER;
     let (beside, most) = WORDS;
     let words_at = if shot.is_some() {
@@ -723,7 +722,11 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
                 .touched(Touch::Does(Ask::Go(address(tile.title))))
                 .saying(tile.name.clone()),
         );
-        if let Some((url, role)) = picture_with_role(&tile.images, &ART) {
+        if let Some((url, role)) = super::browse::image_for_width(
+            &tile.images,
+            &ART,
+            scene.window.drawn_px(rect.wide),
+        ) {
             scene.add(
                 Part::picture(rect, Corner::Card, url)
                     .fitted(role == ImageRole::Poster)
