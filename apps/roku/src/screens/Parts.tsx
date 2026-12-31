@@ -36,7 +36,7 @@ import {
   faceColour,
   faceRound,
 } from "../parts";
-import { textWide, laidOut } from "../type";
+import { laidOut, textWide, typeFactor } from "../type";
 import { KEY } from "../words";
 import { scaledFont } from "./TypeFace";
 
@@ -81,9 +81,8 @@ export function SlideGroup(props: {
  * The dots carry no word, so they are drawn and never announced: a line that spoke them would read
  * "Drama dot 2024 dot one hour forty-one minutes".
  */
-export function ageTicketWide(label: string, scale = "1"): number {
-  const n = Number(scale);
-  const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+export function ageTicketWide(label: string, scale = "1", size: number = AGE_TICKET.type): number {
+  const factor = typeFactor(scale) * (size / AGE_TICKET.type);
   return Math.max(
     Math.round(AGE_TICKET.minWide * factor),
     Math.round(textWide(label, AGE_TICKET.type) * factor) + Math.round(AGE_TICKET.beside * factor) * 2,
@@ -100,14 +99,14 @@ export function AgeTicket(props: {
   mark: AgeMark;
   x: number;
   y: number;
+  /** The size of its word: every other measure of the ticket follows from it. */
+  size?: number;
   scale?: string;
 }) {
   const colours = () => ageInkOf(props.mark);
-  const factor = (): number => {
-    const n = Number(props.scale ?? "1");
-    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
-  };
-  const wide = (): number => ageTicketWide(props.label, props.scale);
+  const size = (): number => props.size ?? AGE_TICKET.type;
+  const factor = (): number => typeFactor(props.scale) * (size() / AGE_TICKET.type);
+  const wide = (): number => ageTicketWide(props.label, props.scale, size());
   const high = (): number => Math.round(AGE_TICKET.high * factor());
   const capW = (): number => Math.round(AGE_TICKET.capWide * factor());
   const midW = (): number => Math.max(0, wide() - capW() * 2);
@@ -163,7 +162,7 @@ export function AgeTicket(props: {
         horizAlign="center"
         vertAlign="center"
         maxLines={1}
-        font={scaledFont("small", true, props.scale)}
+        font={scaledFont(size(), true, props.scale)}
         color={colours().ink}
       />
     </group>

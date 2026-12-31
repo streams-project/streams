@@ -267,6 +267,11 @@ export function white(hundredths: number): string {
   return `${COLOUR.text.slice(0, -2)}${share(hundredths)}`;
 }
 
+/** A colour of the brand at this many hundredths of its strength. */
+export function seeThrough(colour: string, hundredths: number): string {
+  return `${colour.slice(0, -2)}${share(hundredths)}`;
+}
+
 /**
  * How tall a badge comes to: its word plus the room above and below it. A plate drawn shorter than
  * its word clips it, so this is a derivation and never a number of its own.
