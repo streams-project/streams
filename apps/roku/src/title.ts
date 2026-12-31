@@ -18,7 +18,7 @@ import { KEY, fill, number as formatNumber, say } from "./words";
 export type Part = "reactions" | "menu";
 
 /** The lines the menu can have, in the order they are drawn. (`TitlePage.kt:54`) */
-export type Line = "play" | "episodes" | "more" | "list";
+export type Line = "play" | "episodes" | "more" | "list" | "remind";
 
 /**
  * The three ways to rate a title, in the order the row draws them. The words are keys: three faces
@@ -39,6 +39,7 @@ export type Deed =
   | { kind: "episodes" }
   | { kind: "more" }
   | { kind: "list" }
+  | { kind: "remind" }
   | { kind: "rate"; rating: Rating | null }
   | { kind: "back" }
   | { kind: "nothing" };
@@ -46,6 +47,11 @@ export type Deed =
 /** A series, by its key. (`TitlePage.kt:56`) */
 export function isSeries(data: TitleDetail): boolean {
   return data.title.startsWith("tv:");
+}
+
+/** True for a title that has not arrived: the only kind there is something to be reminded of. */
+export function coming(data: TitleDetail): boolean {
+  return data.available_from !== undefined && data.name !== "";
 }
 
 /**
@@ -63,6 +69,8 @@ export function linesOf(
   if (data.seasons !== undefined && data.seasons.length > 0) lines.push("episodes");
   if (data.more_like_this !== undefined && data.more_like_this.length > 0) lines.push("more");
   lines.push("list");
+  // Only a title still to come has a day, and it is the last line so none of the others moves.
+  if (coming(data)) lines.push("remind");
   return lines;
 }
 
@@ -83,7 +91,13 @@ export function playWord(data: TitleDetail, words: Record<string, string>): stri
 }
 
 /** What each line of the menu is called, and whether the list line shows as saved. (`TitlePage.kt:173-186`) */
-export function lineWord(line: Line, data: TitleDetail, saved: boolean, words: Record<string, string>): string {
+export function lineWord(
+  line: Line,
+  data: TitleDetail,
+  saved: boolean,
+  words: Record<string, string>,
+  reminded = false,
+): string {
   switch (line) {
     case "play":
       return playWord(data, words);
@@ -93,6 +107,8 @@ export function lineWord(line: Line, data: TitleDetail, saved: boolean, words: R
       return say(words, KEY.titleMoreLike);
     case "list":
       return say(words, saved ? KEY.listAdded : KEY.listAdd);
+    case "remind":
+      return say(words, reminded ? KEY.remindSet : KEY.remindMe);
     default:
       return "";
   }
@@ -108,6 +124,8 @@ export class TitleFocus {
   /** True once the viewer has saved the title. (`TitlePage.kt:111`) */
   saved: boolean;
   rating: Rating | null;
+  /** True once the viewer has asked to be told when the title arrives. */
+  reminded: boolean;
 
   /** True when the title's certificate and name are allowed under the active tier. */
   readonly allowed: boolean;
@@ -125,6 +143,7 @@ export class TitleFocus {
     this.line = this.lines.length === 0 ? 0 : Math.min(line, this.lines.length - 1);
     this.saved = data.in_list === true;
     this.rating = data.rating ?? null;
+    this.reminded = data.reminder_set === true;
   }
 
   get here(): Line | null {
@@ -161,6 +180,7 @@ export class TitleFocus {
         if (this.part === "reactions") return { kind: "rate", rating: this.rate() };
         if (this.here === "play") return { kind: "play" };
         if (this.here === "episodes") return { kind: "episodes" };
+        if (this.here === "remind") return { kind: "remind" };
         if (this.here === "list") {
           this.saved = !this.saved;
           return { kind: "list" };
@@ -182,6 +202,7 @@ export class TitleFocus {
   putBack(lost: Unsaved, title: TitleKey): boolean {
     if (lost.command.command === "list" && lost.command.title === title) this.saved = lost.was === true;
     else if (lost.command.command === "rate" && lost.command.title === title) this.rating = lost.was as Rating | null;
+    else if (lost.command.command === "remind" && lost.command.title === title) this.reminded = lost.was === true;
     else return false;
     return true;
   }
@@ -194,6 +215,22 @@ export class TitleFocus {
   }
 }
 
+/** The reminder's question: turn it (0) or leave (1). It opens on the line that leaves. (`reminder/Ask.java`) */
+export class ReminderAsk {
+  at: 0 | 1 = 1;
+
+  press(word: Word): "turn" | "leave" | null {
+    if (word === "up") this.at = 0;
+    else if (word === "down") this.at = 1;
+    else if (word === "left" || word === "back") return "leave";
+    else if (word === "ok") return this.at === 0 ? "turn" : "leave";
+    return null;
+  }
+}
+
+/** Where the reminder's page puts its poster and its two lines. (`reminder/ReminderView.java`) */
+export const REMINDER = { top: 203, posterWide: 311, posterHigh: 504, gap: 25, lineWide: 395 } as const;
+
 // --------------------------------------------------------------------------- Episodes & More Like
 
 /** Measured 1920x1080 Episodes screen geometry (`05-episodes-screen-1920x1080.jpg`, `android-tv.md`). */
@@ -202,7 +239,6 @@ export const EPISODES_LAYOUT = {
   logoWide: 480,
   logoHigh: 130,
   headY: 70,
-  factsY: 224,
   seasonY: 346,
   seasonWide: 546,
   seasonHigh: 62,

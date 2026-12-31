@@ -6,14 +6,18 @@ import { join } from "node:path";
 import type { Episode, TitleDetail } from "../contract";
 import { MENU_LINE, REACTION_TIP, tipPlaces } from "../numbers";
 import { factsUnder } from "../type";
+import { comingOn } from "../words";
 import {
   EpisodesFocus,
   MoreLikeFocus,
   REACTION_COUNT,
+  REMINDER,
+  ReminderAsk,
   TitleFocus,
   cardIn,
   cardsOf,
   creditsOf,
+  lineWord,
   linesOf,
   playWord,
 } from "../title";
@@ -27,6 +31,9 @@ const WORDS: Record<string, string> = {
   "title.more_like": "ML",
   "list.add": "A",
   "list.added": "D",
+  "remind.me": "RM",
+  "remind.set": "RS",
+  "gate.coming": "On {date}",
 };
 
 function film(extra: Partial<TitleDetail> = {}): TitleDetail {
@@ -70,6 +77,57 @@ describe("the numbers of the menu and of the word over a reaction", () => {
     // The point stays off the round end.
     expect(tipPlaces(80, 100, false)).toEqual({ x: 72, point: 88 });
     expect(tipPlaces(1920 - 122, 200, true)).toEqual({ x: 1920 - 72 - 200, point: 1920 - 114 - 16 });
+  });
+});
+
+describe("a title that has not arrived", () => {
+  const soon = (extra: Partial<TitleDetail> = {}): TitleDetail => film({ available_from: "2027-01-14", ...extra });
+
+  it("has a last line to be reminded of it, and no other title has", () => {
+    expect(linesOf(soon())).toEqual(["play", "list", "remind"]);
+    expect(linesOf(film())).toEqual(["play", "list"]);
+    expect(lineWord("remind", soon(), false, WORDS)).toBe("RM");
+    expect(lineWord("remind", soon(), false, WORDS, true)).toBe("RS");
+  });
+
+  it("opens the question from that line, and holds what was answered", () => {
+    const focus = new TitleFocus(soon({ reminder_set: true }), 2);
+    expect(focus.reminded).toBe(true);
+    expect(focus.press("ok")).toEqual({ kind: "remind" });
+    const title = soon().title;
+    expect(focus.putBack({ command: { command: "remind", on: true, title }, was: false, why: "" }, title)).toBe(true);
+    expect(focus.reminded).toBe(false);
+    expect(focus.saved).toBe(false);
+  });
+
+  it("asks with the line that leaves in focus, and turns only on the other", () => {
+    const ask = new ReminderAsk();
+    expect(ask.press("ok")).toBe("leave");
+    expect(ask.press("up")).toBe(null);
+    expect(ask.press("ok")).toBe("turn");
+    expect(ask.at).toBe(0);
+    expect(ask.press("left")).toBe("leave");
+    expect(ask.press("back")).toBe("leave");
+    ask.press("down");
+    expect(ask.at).toBe(1);
+  });
+
+  it("says its day with the year only when it is far off", () => {
+    const today = { year: 2026, month: 12, day: 31 };
+    expect(comingOn(WORDS, "2027-01-14", "en", today)).toBe("On \u206814 January\u2069");
+    expect(comingOn(WORDS, "2028-01-14", "en", today)).toBe("On \u206814 January 2028\u2069");
+    expect(comingOn(WORDS, "soon", "en", today)).toBe("");
+  });
+
+  it("has its poster and lines where Android TV has them", () => {
+    const view = readFileSync(
+      join(__dirname, "..", "..", "..", "..", "apps/android/surfaces/tv/src/main/java/streams/tv/reminder/ReminderView.java"),
+      "utf8",
+    );
+    expect(view).toContain(`POSTER_WIDE = ${REMINDER.posterWide};`);
+    expect(view).toContain(`POSTER_HIGH = ${REMINDER.posterHigh};`);
+    expect(view).toContain(`GAP = ${REMINDER.gap};`);
+    expect(view).toContain(`HEAD = ${REMINDER.top - REMINDER.gap};`);
   });
 });
 

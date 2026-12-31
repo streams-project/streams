@@ -41,6 +41,7 @@ import { KEY, say, sayBoth } from "../words";
 import { Episodes } from "./Episodes";
 import { MoreLike } from "./MoreLike";
 import { FactsLine } from "./Parts";
+import { ReminderPage } from "./ReminderPage";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
 
@@ -52,9 +53,9 @@ const CLEAR = "0x00000000";
 const REACTION_STEP = 90;
 const REACTION_SIZE = 64;
 
-type SubPage = "summary" | "episodes" | "more";
+type SubPage = "summary" | "episodes" | "more" | "remind";
 
-function lineIcon(line: Line, saved: boolean): string {
+function lineIcon(line: Line, saved: boolean, reminded: boolean): string {
   switch (line) {
     case "play":
       return icon(ICON.play);
@@ -64,6 +65,8 @@ function lineIcon(line: Line, saved: boolean): string {
       return icon(ICON.grid);
     case "list":
       return icon(saved ? ICON.check : ICON.plus);
+    case "remind":
+      return icon(reminded ? ICON.check : ICON.bell);
   }
 }
 
@@ -130,6 +133,9 @@ function TitleSummary(props: {
       case "more":
         props.open("more");
         return true;
+      case "remind":
+        props.open("remind");
+        return true;
       case "list":
         props.shell.act({
           action: "command",
@@ -164,7 +170,7 @@ function TitleSummary(props: {
       }
       const here = props.focus.here;
       if (here === null) return props.held.name;
-      return sayBoth(why(), sayBoth(lineWord(here, props.held, props.focus.saved, words), props.held.name));
+      return sayBoth(why(), sayBoth(lineWord(here, props.held, props.focus.saved, words, props.focus.reminded), props.held.name));
     },
   });
 
@@ -369,6 +375,7 @@ function TitleSummary(props: {
               const focused = (): boolean =>
                 (moved(), props.focus.part === "menu" && props.focus.line === index());
               const saved = (): boolean => (moved(), props.focus.saved);
+              const reminded = (): boolean => (moved(), props.focus.reminded);
               const ink = (): string => (focused() ? COLOUR.background : COLOUR.text);
               return (
                 <group
@@ -391,10 +398,10 @@ function TitleSummary(props: {
                       Math.round((MENU_LINE.high - MENU_LINE.icon) / 2),
                     ]}
                     blendColor={ink()}
-                    uri={lineIcon(line, saved())}
+                    uri={lineIcon(line, saved(), reminded())}
                   />
                   <label
-                    text={lineWord(line, props.held, saved(), seen().words)}
+                    text={lineWord(line, props.held, saved(), seen().words, reminded())}
                     translation={[
                       across(MENU_LINE.wordsX, labelWide, rtl(), TITLE_MENU.wide),
                       0,
@@ -470,6 +477,9 @@ export function TitlePage(props: { shell: Shell }) {
             </Match>
             <Match when={sub() === "more"}>
               <MoreLike shell={props.shell} data={held} leave={() => setSub("summary")} />
+            </Match>
+            <Match when={sub() === "remind"}>
+              <ReminderPage shell={props.shell} data={held} focus={state(held)} leave={() => setSub("summary")} />
             </Match>
             <Match when={sub() === "summary"}>
               <TitleSummary shell={props.shell} held={held} focus={state(held)} open={setSub} />

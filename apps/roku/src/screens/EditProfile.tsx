@@ -14,63 +14,10 @@ import { textWide } from "../type";
 import { KEY, number, say, sayBoth } from "../words";
 import { Keyboard, lettersSay } from "./Keyboard";
 import { LanguageGrid } from "./LanguageGrid";
-import { AgeTicket, PageHead, Pill, ProfileFace, ageTicketWide, pillWide } from "./Parts";
+import { AgeTicket, Menu, PageHead, Pill, ProfileFace, ageTicketWide, pillWide, type MenuLine } from "./Parts";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
 import { ageSaid, type PinCheck, type ProfileEditor, type ProfileLine } from "./saved";
-
-interface MenuLine {
-  word: string;
-  icon?: string;
-}
-
-/** Rows of words. The one in focus is a white pill. (`Menu.kt`) */
-function Menu(props: { lines: MenuLine[]; at: number; x: number; wide: number; rtl: boolean; scale: string }) {
-  const wordsX = () => (props.lines.some((one) => one.icon !== undefined) ? 90 : 36);
-  const wordsWide = () => props.wide - wordsX() - 24;
-  return (
-    <For each={props.lines}>
-      {(line: MenuLine, idx: () => number) => {
-        const on = () => idx() === props.at;
-        const ink = () => (on() ? COLOUR.background : COLOUR.text);
-        return (
-          <group translation={[across(props.x, props.wide, props.rtl), PROFILE_PAGE.menuY + idx() * PROFILE_PAGE.lineStep]}>
-            <Show when={on()}>
-              <rectangle
-                width={props.wide}
-                height={PROFILE_PAGE.lineHigh}
-                color={COLOUR.focus}
-                effect={<effect borderRadius={ROUND.button(PROFILE_PAGE.lineHigh)} />}
-              />
-            </Show>
-            <Show when={line.icon} keyed>
-              {(name: string) => (
-                <poster
-                  width={34}
-                  height={34}
-                  translation={[across(33, 34, props.rtl, props.wide), Math.round((PROFILE_PAGE.lineHigh - 34) / 2)]}
-                  blendColor={ink()}
-                  uri={icon(name)}
-                />
-              )}
-            </Show>
-            <label
-              text={line.word}
-              translation={[across(wordsX(), wordsWide(), props.rtl, props.wide), 0]}
-              width={wordsWide()}
-              height={PROFILE_PAGE.lineHigh}
-              horizAlign={lineStart(props.rtl)}
-              vertAlign="center"
-              maxLines={1}
-              font={scaledFont("medium", on(), props.scale)}
-              color={ink()}
-            />
-          </group>
-        );
-      }}
-    </For>
-  );
-}
 
 /** The profile large on the right, with what is being typed under it, and a line under that. (`ProfileCard.kt`) */
 function ProfileCard(props: {
@@ -389,6 +336,7 @@ export function EditProfile(props: PageProps & { editor: ProfileEditor }) {
           lines={menuLines()}
           at={menuAt()}
           x={page() === "menu" ? SUB_EDGE : SUB_EDGE - 36}
+          y={PROFILE_PAGE.menuY}
           wide={page() === "add_kids" ? 460 : 395}
           rtl={rtl()}
           scale={scale()}

@@ -35,7 +35,7 @@ import type { Tier } from "./tier";
 /** A change the viewer made and the server did not take, with the words that say why. */
 export interface Unsaved {
   command: Command;
-  /** What stood before: whether a title was in the list, or its rating. Nothing for the others. */
+  /** What stood before: whether a title was in the list or had a reminder, or its rating. Nothing for the others. */
   was: boolean | Rating | null;
   why: string;
 }

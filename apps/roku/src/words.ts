@@ -328,6 +328,8 @@ export const KEY = {
   titleLengthMinutes: "title.length.minutes",
   titleMoreLike: "title.more_like",
   listAdd: "list.add",
+  remindMe: "remind.me",
+  remindSet: "remind.set",
   listAdded: "list.added",
   badgeNew: "badge.new",
   badgeNewEpisode: "badge.new_episode",
@@ -530,6 +532,18 @@ export function comingDayWords(
   const limit = addMonths(today ?? todayLocal(), 11);
   const withYear = compareDay(parsed, limit) > 0;
   return written(parsed, language, digits, withYear);
+}
+
+/** "Coming on 14 January", or nothing for a day that cannot be read. */
+export function comingOn(
+  words: Record<string, string>,
+  day: string | undefined | null,
+  language?: string,
+  today?: CalendarParts,
+): string {
+  const formatted = comingDayWords(day, language, say(words, KEY.digits), today);
+  const pattern = say(words, KEY.gateComing);
+  return formatted === "" || pattern === "" ? "" : fill(pattern, "date", formatted);
 }
 
 /** An epoch millisecond timestamp as day, full month, and year ("29 December 2026"), or nothing if <= 0. */

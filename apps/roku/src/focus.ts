@@ -11,7 +11,7 @@
 // (`notes/187-tv-navigation-per-page-2026-11-08.md:16-19`, and its row "Browse" at line 44).
 
 import type { GateLine, NavItem, Profile, Screen, Section, Tile, TitleKey } from "./contract";
-import { KEY, comingDayWords, fill, number as formatNumber, say, type CalendarParts } from "./words";
+import { KEY, comingDayWords, comingOn, fill, number as formatNumber, say, type CalendarParts } from "./words";
 import type { Word } from "./keys";
 import { REACH, SCREEN_HIGH } from "./numbers";
 
@@ -1043,12 +1043,8 @@ export function gateLineText(
             formatNumber(line.rank, digits),
           )
         : "";
-    case "coming": {
-      const formatted = comingDayWords(line.date, language, digits, today);
-      if (formatted === "") return "";
-      const pattern = say(words, KEY.gateComing);
-      return pattern === "" ? "" : fill(pattern, "date", formatted);
-    }
+    case "coming":
+      return comingOn(words, line.date, language, today);
     case "seasons_coming": {
       const pattern = say(words, KEY.gateSeasonsComing);
       if (pattern === "") return "";

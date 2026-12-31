@@ -23,7 +23,8 @@ import { For, Show, createMemo, untrack, type JSX } from "@roku-sdk/solid";
 import type { AgeMark, Badge, Profile, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { ageOf, facts as factsOf, factsWithoutAge } from "../facts";
-import { COLOUR, ROUND, SUB_EDGE, across, alongLine, lineStart } from "../numbers";
+import { COLOUR, MENU_LINE, ROUND, SUB_EDGE, across, alongLine, lineStart } from "../numbers";
+import { icon } from "../icons";
 import {
   AGE_TICKET,
   BADGE,
@@ -394,7 +395,7 @@ export function ProfileFace(props: {
 }
 
 /** The heading of a page, and the line under it. (`PageHead.kt`) */
-export function PageHead(props: { title: string; help: string; rtl: boolean; scale: string; wide?: number }) {
+export function PageHead(props: { title: string; help: string; rtl: boolean; scale: string; wide?: number; quiet?: boolean }) {
   const wide = (): number => props.wide ?? PAGE_HEAD.wide;
   return (
     <group>
@@ -415,9 +416,70 @@ export function PageHead(props: { title: string; help: string; rtl: boolean; sca
         maxLines={2}
         wrap={true}
         font={scaledFont(PAGE_HEAD.help, false, props.scale)}
-        color={COLOUR.text}
+        color={props.quiet === true ? COLOUR.muted : COLOUR.text}
       />
     </group>
+  );
+}
+
+export interface MenuLine {
+  word: string;
+  icon?: string;
+}
+
+/** Rows of words. The one in focus is a white pill. (`Menu.kt`) */
+export function Menu(props: {
+  lines: MenuLine[];
+  at: number;
+  x: number;
+  y: number;
+  wide: number;
+  rtl: boolean;
+  scale: string;
+}) {
+  const wordsX = () => (props.lines.some((one) => one.icon !== undefined) ? MENU_LINE.wordsX : 36);
+  const wordsWide = () => props.wide - wordsX() - MENU_LINE.wordsEnd;
+  return (
+    <For each={props.lines}>
+      {(line: MenuLine, idx: () => number) => {
+        const on = () => idx() === props.at;
+        const ink = () => (on() ? COLOUR.background : COLOUR.text);
+        return (
+          <group translation={[across(props.x, props.wide, props.rtl), props.y + idx() * (MENU_LINE.high + MENU_LINE.gap)]}>
+            <Show when={on()}>
+              <rectangle
+                width={props.wide}
+                height={MENU_LINE.high}
+                color={COLOUR.focus}
+                effect={<effect borderRadius={ROUND.button(MENU_LINE.high)} />}
+              />
+            </Show>
+            <Show when={line.icon} keyed>
+              {(name: string) => (
+                <poster
+                  width={MENU_LINE.icon}
+                  height={MENU_LINE.icon}
+                  translation={[across(MENU_LINE.iconX, MENU_LINE.icon, props.rtl, props.wide), Math.round((MENU_LINE.high - MENU_LINE.icon) / 2)]}
+                  blendColor={ink()}
+                  uri={icon(name)}
+                />
+              )}
+            </Show>
+            <label
+              text={line.word}
+              translation={[across(wordsX(), wordsWide(), props.rtl, props.wide), 0]}
+              width={wordsWide()}
+              height={MENU_LINE.high}
+              horizAlign={lineStart(props.rtl)}
+              vertAlign="center"
+              maxLines={1}
+              font={scaledFont("medium", on(), props.scale)}
+              color={ink()}
+            />
+          </group>
+        );
+      }}
+    </For>
   );
 }
 

@@ -457,6 +457,7 @@ export class Host implements Shell {
   private arrived(detail: TitleDetail): void {
     this.agreed.delete(`list ${detail.title}`);
     this.agreed.delete(`rate ${detail.title}`);
+    this.agreed.delete(`remind ${detail.title}`);
     this.change({ detail });
   }
 
@@ -1600,15 +1601,17 @@ export class Host implements Shell {
 
   /** What the screens go back to when a change is refused. */
   private before(command: Command): boolean | Rating | null {
-    if (command.command !== "list" && command.command !== "rate") return null;
+    if (command.command !== "list" && command.command !== "rate" && command.command !== "remind") return null;
     const known = this.agreed.get(sameThing(command));
     if (known !== undefined) return known;
     const detail = this.state.detail?.title === command.title ? this.state.detail : null;
+    if (command.command === "remind") return detail?.reminder_set === true;
     return command.command === "list" ? detail?.in_list === true : (detail?.rating ?? null);
   }
 
   private agree(command: Command): void {
     if (command.command === "list") this.agreed.set(sameThing(command), command.in_list);
+    if (command.command === "remind") this.agreed.set(sameThing(command), command.on);
     if (command.command === "rate") this.agreed.set(sameThing(command), command.rating ?? null);
   }
 

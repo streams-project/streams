@@ -825,6 +825,18 @@ describe("a change the viewer made", () => {
     expect(all.seen().unsaved?.was).toBe("up");
   });
 
+  it("puts a reminder back to what the title said", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "remind", on: true, title: "movie:1001" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe(false);
+    all.host.act({ action: "command", command: { command: "remind", on: true, title: "movie:1001" } });
+    all.network.answer("/v1/commands", 200, "");
+    all.host.act({ action: "command", command: { command: "remind", on: false, title: "movie:1001" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe(true);
+  });
+
   it("is not called refused when the viewer has changed it again since", () => {
     const all = running();
     all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
