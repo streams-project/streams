@@ -4,6 +4,8 @@
 // Android TV reference surfaces in 1920x1080 reference space.
 #include "d2d_painter.h"
 
+#include "brand_shape.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -266,6 +268,29 @@ HRESULT D2DPainter::initialize(IUnknown *core_window, std::uint32_t width, std::
                              reinterpret_cast<IUnknown **>(dwrite_.GetAddressOf()));
     if (FAILED(hr)) return hr;
 
+    // Load the bundled Inter variable font from Assets\inter.ttf via DirectWrite 3 so Windows/Xbox
+    // uses the same typeface as Android TV and the macOS proof host, falling back to Segoe UI if
+    // the packaged asset is absent.
+    ComPtr<IDWriteFactory5> dwrite5;
+    if (SUCCEEDED(dwrite_.As(&dwrite5))) {
+        ComPtr<IDWriteFontSetBuilder1> builder;
+        ComPtr<IDWriteFontFile> font_file;
+        if (SUCCEEDED(dwrite5->CreateFontSetBuilder(&builder)) &&
+            SUCCEEDED(dwrite5->CreateFontFileReference(L"Assets\\inter.ttf", nullptr, &font_file)) &&
+            SUCCEEDED(builder->AddFontFile(font_file.Get()))) {
+            ComPtr<IDWriteFontSet> font_set;
+            ComPtr<IDWriteFontCollection1> collection;
+            if (SUCCEEDED(builder->CreateFontSet(&font_set)) &&
+                SUCCEEDED(dwrite5->CreateFontCollectionFromFontSet(font_set.Get(), &collection))) {
+                custom_fonts_ = std::move(collection);
+                const std::wstring wanted = utf8ToWide(streams::paint::brand::font_body);
+                if (!wanted.empty()) {
+                    font_family_ = wanted;
+                }
+            }
+        }
+    }
+
     hr = CoCreateInstance(CLSID_WICImagingFactory2, nullptr, CLSCTX_INPROC_SERVER,
                           IID_PPV_ARGS(&wic_));
     if (FAILED(hr)) return hr;
@@ -442,9 +467,14 @@ IDWriteTextFormat *D2DPainter::textFormat(float font_size, Weight weight) {
         return it->second.Get();
     }
     ComPtr<IDWriteTextFormat> fmt;
-    HRESULT hr = dwrite_->CreateTextFormat(L"Segoe UI", nullptr, toWeight(weight),
-                                           DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                           font_size, L"en-US", &fmt);
+    HRESULT hr = dwrite_->CreateTextFormat(font_family_.c_str(), custom_fonts_.Get(),
+                                           toWeight(weight), DWRITE_FONT_STYLE_NORMAL,
+                                           DWRITE_FONT_STRETCH_NORMAL, font_size, L"en-US", &fmt);
+    if (FAILED(hr) && custom_fonts_) {
+        hr = dwrite_->CreateTextFormat(L"Segoe UI", nullptr, toWeight(weight),
+                                       DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                       font_size, L"en-US", &fmt);
+    }
     if (FAILED(hr)) return nullptr;
     IDWriteTextFormat *raw = fmt.Get();
     format_cache_.emplace(key, std::move(fmt));
@@ -622,6 +652,10 @@ void D2DPainter::drawPicture(const Frame &frame, const Command &c) {
     }
 
     if (!bmp) {
+        if (c.role == Role::BrandMark) {
+            drawBrandMark(c.rect);
+            return;
+        }
         if (c.secondary_color != 0) {
             solid_brush_->SetColor(toColor(c.secondary_color));
             if (c.radius > 0.5f) {
@@ -678,6 +712,62 @@ void D2DPainter::drawPicture(const Frame &frame, const Command &c) {
     d2d_ctx_->DrawBitmap(bmp, dst, c.opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, src);
     if (pushed) {
         d2d_ctx_->PopLayer();
+    }
+}
+
+void D2DPainter::drawBrandMark(Rect rect) {
+    namespace bm = streams::paint::brand_mark;
+    if constexpr (bm::kLayerCount == 0) {
+        (void)rect;
+        return;
+    } else {
+    if (brand_mark_cache_.empty()) {
+        brand_mark_cache_.resize(bm::kLayerCount);
+        for (std::size_t i = 0; i < bm::kLayerCount; ++i) {
+            ComPtr<ID2D1PathGeometry> geo;
+            if (SUCCEEDED(buildSvgPathGeometry(d2d_factory_.Get(), bm::kLayers[i].path, &geo))) {
+                brand_mark_cache_[i] = std::move(geo);
+            }
+        }
+    }
+
+    const float sx = rect.w / std::max(1.0f, bm::viewbox_w);
+    const float sy = rect.h / std::max(1.0f, bm::viewbox_h);
+    const float scale = std::min(sx, sy);
+    const float dx = rect.x + (rect.w - bm::viewbox_w * scale) * 0.5f;
+    const float dy = rect.y + (rect.h - bm::viewbox_h * scale) * 0.5f;
+
+    D2D1_MATRIX_3X2_F saved;
+    d2d_ctx_->GetTransform(&saved);
+    const D2D1::Matrix3x2F local =
+        D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(dx, dy);
+    d2d_ctx_->SetTransform(local * saved);
+
+    for (std::size_t i = 0; i < bm::kLayerCount; ++i) {
+        ID2D1PathGeometry *geo = brand_mark_cache_[i].Get();
+        const auto &layer = bm::kLayers[i];
+        if (!geo || layer.stop_count < 2) continue;
+
+        std::vector<D2D1_GRADIENT_STOP> stops;
+        stops.reserve(layer.stop_count);
+        for (std::size_t s = 0; s < layer.stop_count; ++s) {
+            stops.push_back({layer.stops[s].offset, toColor(layer.stops[s].color)});
+        }
+        ComPtr<ID2D1GradientStopCollection> coll;
+        if (FAILED(d2d_ctx_->CreateGradientStopCollection(
+                stops.data(), static_cast<UINT32>(stops.size()), &coll))) {
+            continue;
+        }
+        ComPtr<ID2D1LinearGradientBrush> brush;
+        if (SUCCEEDED(d2d_ctx_->CreateLinearGradientBrush(
+                D2D1::LinearGradientBrushProperties(D2D1::Point2F(layer.x1, layer.y1),
+                                                    D2D1::Point2F(layer.x2, layer.y2)),
+                coll.Get(), &brush))) {
+            d2d_ctx_->FillGeometry(geo, brush.Get());
+        }
+    }
+
+    d2d_ctx_->SetTransform(saved);
     }
 }
 

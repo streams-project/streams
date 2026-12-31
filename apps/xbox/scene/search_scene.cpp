@@ -159,9 +159,7 @@ void buildSearchScene(Frame &frame, const SearchSceneView &view, const Context &
     // 5. Query / Recommended heading at (566, 150) (`Search.kt:409-436`).
     constexpr float right_x = static_cast<float>(paint::Grid::LEFT);
     if (!s.text().empty()) {
-        Rect ic_r = mirrorX({right_x, 156.0f, 34.0f, 34.0f}, ctx.rtl);
-        frame.icon(ic_r, IconId::Search, paint::Ink::white(85), false, Role::Icon);
-        frame.text(mirrorX({right_x + 50.0f, 150.0f, 1230.0f, 52.0f}, ctx.rtl), s.text(), 40.0f,
+        frame.text(mirrorX({right_x, 150.0f, 1280.0f, 52.0f}, ctx.rtl), s.text(), 40.0f,
                    Weight::Normal, kWhite, 1, Align::Start, VAlign::Top, true, ctx.rtl,
                    Role::Heading);
     } else {

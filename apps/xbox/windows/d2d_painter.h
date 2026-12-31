@@ -17,7 +17,7 @@
 
 #include <d2d1_1.h>
 #include <d3d11_1.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <dxgi1_2.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -66,6 +66,7 @@ private:
     void drawStrokeRect(const streams::scene::Command &c);
     void drawLinearGradient(const streams::scene::Frame &frame, const streams::scene::Command &c);
     void drawPicture(const streams::scene::Frame &frame, const streams::scene::Command &c);
+    void drawBrandMark(streams::scene::Rect rect);
     void drawText(const streams::scene::Frame &frame, const streams::scene::Command &c);
     void drawIcon(const streams::scene::Command &c);
     void drawTicket(const streams::scene::Frame &frame, const streams::scene::Command &c);
@@ -80,6 +81,8 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Device> d2d_device_;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2d_ctx_;
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
+    Microsoft::WRL::ComPtr<IDWriteFontCollection1> custom_fonts_;
+    std::wstring font_family_ = L"Segoe UI";
     Microsoft::WRL::ComPtr<IWICImagingFactory2> wic_;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> swap_chain_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> target_bitmap_;
@@ -93,6 +96,7 @@ private:
     std::vector<bool> clip_is_layer_;
 
     std::unordered_map<std::uint8_t, Microsoft::WRL::ComPtr<ID2D1PathGeometry>> icon_cache_;
+    std::vector<Microsoft::WRL::ComPtr<ID2D1PathGeometry>> brand_mark_cache_;
     std::unordered_map<std::uint64_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> format_cache_;
     std::unordered_map<std::string, Microsoft::WRL::ComPtr<ID2D1Bitmap>> bitmap_cache_;
 };

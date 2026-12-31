@@ -84,6 +84,12 @@ add_executable(streams_xbox WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/ports.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest"
+    "${XBOX_ROOT}/assets/inter.ttf"
+)
+
+set_source_files_properties("${XBOX_ROOT}/assets/inter.ttf" PROPERTIES
+    VS_DEPLOYMENT_CONTENT 1
+    VS_DEPLOYMENT_LOCATION "Assets"
 )
 
 target_include_directories(streams_xbox PRIVATE

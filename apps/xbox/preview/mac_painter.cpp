@@ -1,5 +1,7 @@
 #include "mac_painter.h"
 
+#include "brand_shape.h"
+
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
@@ -332,7 +334,76 @@ CGPathRef parseSvgPath(const char *d) {
     return path;
 }
 
+CTFontDescriptorRef bundledInterDescriptor() {
+    static CTFontDescriptorRef cached = []() -> CTFontDescriptorRef {
+        const char *candidates[] = {
+            "apps/xbox/assets/inter.ttf",
+            "assets/inter.ttf",
+            "../assets/inter.ttf",
+        };
+        for (const char *rel : candidates) {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(rel, ec)) continue;
+            std::string abs = std::filesystem::absolute(rel, ec).string();
+            if (ec || abs.empty()) continue;
+            CFStringRef cf_path = CFStringCreateWithCString(kCFAllocatorDefault, abs.c_str(),
+                                                            kCFStringEncodingUTF8);
+            if (!cf_path) continue;
+            CFURLRef url = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, cf_path,
+                                                         kCFURLPOSIXPathStyle, false);
+            CFRelease(cf_path);
+            if (!url) continue;
+            CFArrayRef descs = CTFontManagerCreateFontDescriptorsFromURL(url);
+            CFRelease(url);
+            if (!descs) continue;
+            CTFontDescriptorRef found = nullptr;
+            if (CFArrayGetCount(descs) > 0) {
+                found = static_cast<CTFontDescriptorRef>(
+                    CFRetain(CFArrayGetValueAtIndex(descs, 0)));
+            }
+            CFRelease(descs);
+            if (found) return found;
+        }
+        return nullptr;
+    }();
+    return cached;
+}
+
 CTFontRef makeFont(float size, Weight weight) {
+    if (CTFontDescriptorRef base = bundledInterDescriptor()) {
+        // Variable TrueType 'wght' axis tag: ('w'<<24)|('g'<<16)|('h'<<8)|'t' = 0x77676874.
+        const std::int32_t wght_tag = 0x77676874;
+        double wght_val = 400.0;
+        switch (weight) {
+        case Weight::Normal: wght_val = 400.0; break;
+        case Weight::Medium: wght_val = 500.0; break;
+        case Weight::Bold: wght_val = 700.0; break;
+        case Weight::ExtraBold: wght_val = 800.0; break;
+        }
+        CFNumberRef axis_key =
+            CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &wght_tag);
+        CFNumberRef axis_val =
+            CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &wght_val);
+        const void *var_k[1] = {axis_key};
+        const void *var_v[1] = {axis_val};
+        CFDictionaryRef variation = CFDictionaryCreate(
+            kCFAllocatorDefault, var_k, var_v, 1, &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks);
+        const void *attr_k[1] = {kCTFontVariationAttribute};
+        const void *attr_v[1] = {variation};
+        CFDictionaryRef attrs = CFDictionaryCreate(
+            kCFAllocatorDefault, attr_k, attr_v, 1, &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks);
+        CTFontDescriptorRef varied = CTFontDescriptorCreateCopyWithAttributes(base, attrs);
+        CTFontRef font = CTFontCreateWithFontDescriptor(varied, static_cast<CGFloat>(size), nullptr);
+        CFRelease(varied);
+        CFRelease(attrs);
+        CFRelease(variation);
+        CFRelease(axis_val);
+        CFRelease(axis_key);
+        if (font) return font;
+    }
+
     CFStringRef name = CFSTR("HelveticaNeue");
     switch (weight) {
     case Weight::Normal: name = CFSTR("HelveticaNeue"); break;
@@ -496,37 +567,70 @@ CGImageRef loadLocalImage(const std::string &path) {
     return img;
 }
 
-void drawBrandMarkFallback(CGContextRef ctx, CGColorSpaceRef cs, CGRect r) {
-    // Clean stylized play-chevron mark when `/mark.svg` isn't fetched over the network.
-    CGContextSaveGState(ctx);
-    CGMutablePathRef tri = CGPathCreateMutable();
-    CGFloat x0 = r.origin.x + r.size.width * 0.18;
-    CGFloat y0 = r.origin.y + r.size.height * 0.14;
-    CGFloat x1 = r.origin.x + r.size.width * 0.88;
-    CGFloat ym = r.origin.y + r.size.height * 0.50;
-    CGFloat y2 = r.origin.y + r.size.height * 0.86;
-    CGPathMoveToPoint(tri, nullptr, x0, y0);
-    CGPathAddLineToPoint(tri, nullptr, x1, ym);
-    CGPathAddLineToPoint(tri, nullptr, x0, y2);
-    CGPathCloseSubpath(tri);
-    CGContextAddPath(ctx, tri);
-    CGContextClip(ctx);
+void drawBrandMark(CGContextRef ctx, CGColorSpaceRef cs, CGRect r) {
+    namespace bm = streams::paint::brand_mark;
+    if constexpr (bm::kLayerCount == 0) {
+        (void)ctx;
+        (void)cs;
+        (void)r;
+        return;
+    } else {
+    static const std::vector<CGPathRef> paths = []() {
+        std::vector<CGPathRef> out;
+        out.reserve(bm::kLayerCount);
+        for (std::size_t i = 0; i < bm::kLayerCount; ++i) {
+            out.push_back(parseSvgPath(bm::kLayers[i].path));
+        }
+        return out;
+    }();
 
-    CGColorRef c0 = makeColor(cs, streams::paint::Ink::ACCENT);
-    CGColorRef c1 = makeColor(cs, 0xFF7B4BFFu);
-    const void *arr[2] = {c0, c1};
-    CFArrayRef colors = CFArrayCreate(kCFAllocatorDefault, arr, 2, &kCFTypeArrayCallBacks);
-    CGFloat locs[2] = {0.0, 1.0};
-    CGGradientRef grad = CGGradientCreateWithColors(cs, colors, locs);
-    CGContextDrawLinearGradient(ctx, grad, CGPointMake(x0, y0), CGPointMake(x1, y2),
-                                kCGGradientDrawsBeforeStartLocation |
-                                    kCGGradientDrawsAfterEndLocation);
-    CGGradientRelease(grad);
-    CFRelease(colors);
-    CGColorRelease(c0);
-    CGColorRelease(c1);
-    CGPathRelease(tri);
+    const double sx = r.size.width / std::max<double>(1.0, bm::viewbox_w);
+    const double sy = r.size.height / std::max<double>(1.0, bm::viewbox_h);
+    const double scale = std::min(sx, sy);
+    const double dx = r.origin.x + (r.size.width - bm::viewbox_w * scale) * 0.5;
+    const double dy = r.origin.y + (r.size.height - bm::viewbox_h * scale) * 0.5;
+
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, dx, dy);
+    CGContextScaleCTM(ctx, scale, scale);
+
+    for (std::size_t i = 0; i < bm::kLayerCount; ++i) {
+        const auto &layer = bm::kLayers[i];
+        CGPathRef p = paths[i];
+        if (!p || layer.stop_count < 2) continue;
+
+        CGContextSaveGState(ctx);
+        CGContextAddPath(ctx, p);
+        CGContextClip(ctx);
+
+        std::vector<CGColorRef> c_refs;
+        std::vector<const void *> ptrs;
+        std::vector<CGFloat> locs;
+        c_refs.reserve(layer.stop_count);
+        ptrs.reserve(layer.stop_count);
+        locs.reserve(layer.stop_count);
+        for (std::size_t s = 0; s < layer.stop_count; ++s) {
+            CGColorRef cr = makeColor(cs, layer.stops[s].color);
+            c_refs.push_back(cr);
+            ptrs.push_back(cr);
+            locs.push_back(static_cast<CGFloat>(layer.stops[s].offset));
+        }
+        CFArrayRef colors = CFArrayCreate(kCFAllocatorDefault, ptrs.data(),
+                                          static_cast<CFIndex>(ptrs.size()),
+                                          &kCFTypeArrayCallBacks);
+        CGGradientRef grad = CGGradientCreateWithColors(cs, colors, locs.data());
+        CGContextDrawLinearGradient(ctx, grad, CGPointMake(layer.x1, layer.y1),
+                                    CGPointMake(layer.x2, layer.y2),
+                                    kCGGradientDrawsBeforeStartLocation |
+                                        kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(grad);
+        CFRelease(colors);
+        for (CGColorRef cr : c_refs) CGColorRelease(cr);
+        CGContextRestoreGState(ctx);
+    }
+
     CGContextRestoreGState(ctx);
+    }
 }
 
 void drawTicket(CGContextRef ctx, CGColorSpaceRef cs, const Command &cmd, std::string_view label) {
@@ -752,7 +856,7 @@ bool renderPngImpl(const Frame &frame, const std::string &out_png_path, const Im
                 CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, dw, dh), img);
                 CGImageRelease(img);
             } else if (cmd.role == Role::BrandMark) {
-                drawBrandMarkFallback(ctx, cs, r);
+                drawBrandMark(ctx, cs, r);
             } else if ((cmd.secondary_color >> 24) != 0) {
                 CGColorRef fb = makeColor(cs, cmd.secondary_color);
                 CGContextSetFillColorWithColor(ctx, fb);

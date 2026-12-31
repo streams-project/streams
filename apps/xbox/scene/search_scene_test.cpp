@@ -43,11 +43,18 @@ int main() {
     assert(countFocused(frame, Role::KeyCap) == 1);
 
     // 20 results -> only visible rows emitted (rows 0 and 1 -> 8 tiles, off-screen culled!).
+    // Typed query shows plain text at Grid::LEFT with no duplicate magnifier icon.
     int tiles = 0;
+    bool query_magnifier = false;
     for (const auto &c : frame.commands()) {
         if (c.role == Role::Tile) ++tiles;
+        if (c.kind == Kind::Icon && c.icon == IconId::Search &&
+            c.rect.x >= static_cast<float>(paint::Grid::LEFT) && c.rect.y >= 120.0f) {
+            query_magnifier = true;
+        }
     }
     assert(tiles == 8);
+    assert(!query_magnifier);
 
     // RTL puts LetterGrid on the right half and results on the left half!
     ctx.rtl = true;
