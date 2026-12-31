@@ -21,7 +21,7 @@ import {
 import { white } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, fill, number as localizedDigits, say } from "../words";
-import { PairingQr } from "./PairingQr";
+import { PAIRING_QR_SIZE, PairingQr } from "./PairingQr";
 import { Pill, pillWide } from "./Parts";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
@@ -366,7 +366,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
             const here = () => way() === pill.id;
             const focused = () => here() && onPills();
             return (
-              <group translation={[pill.x, 4]}>
+              <group translation={[across(pill.x, 240, rtl(), 488), 4]}>
                 <rectangle
                   width={240}
                   height={54}
@@ -453,7 +453,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
           />
 
           <Show when={seen().device?.verification_uri_complete} keyed>
-            {(uri: string) => <PairingQr uri={uri} />}
+            {(uri: string) => <PairingQr uri={uri} x={across(240, PAIRING_QR_SIZE, rtl(), SCREEN_WIDE)} />}
           </Show>
 
           <group translation={[across(1030, 52, rtl(), SCREEN_WIDE), 240]}>
@@ -493,11 +493,14 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
             />
             <label
               text={codeDisplay()}
-              width={660}
+              translation={[30, 0]}
+              width={600}
               height={164}
               horizAlign="center"
               vertAlign="center"
-              font={scaledFont(seen().device?.user_code && !deviceNeedsRetry() ? "xlarge" : "large", true, scale())}
+              maxLines={3}
+              wrap={true}
+              font={scaledFont(seen().device?.user_code && !deviceNeedsRetry() ? "xlarge" : "medium", true, scale())}
               color={deviceNeedsRetry() ? COLOUR.join : COLOUR.text}
             />
           </group>
@@ -548,7 +551,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
                   const shownChar = () =>
                     shifted() && ch >= "a" && ch <= "z" ? ch.toUpperCase() : ch;
                   return (
-                    <group translation={[120 + cIdx() * 76, 250 + rIdx() * 76]}>
+                    <group translation={[across(120 + cIdx() * 76, 68, rtl(), SCREEN_WIDE), 250 + rIdx() * 76]}>
                       <rectangle
                         width={68}
                         height={68}
@@ -582,7 +585,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
             {(tool) => {
               const focused = () => !onPills() && zone() === "tools" && toolCol() === tool.col;
               return (
-                <group translation={[tool.x, 720]}>
+                <group translation={[across(tool.x, tool.w, rtl(), SCREEN_WIDE), 720]}>
                   <rectangle
                     width={tool.w}
                     height={68}
@@ -639,7 +642,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
                     ? "•".repeat(val().length)
                     : val();
               return (
-                <group translation={[960, field.y]}>
+                <group translation={[across(960, 820, rtl(), SCREEN_WIDE), field.y]}>
                   <rectangle
                     translation={[-3, -3]}
                     width={826}
@@ -658,6 +661,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
                     translation={[26, 0]}
                     width={768}
                     height={76}
+                    horizAlign={lineStart(rtl())}
                     vertAlign="center"
                     font={scaledFont("medium", val() !== "", scale())}
                     color={val() === "" ? COLOUR.muted : COLOUR.text}
@@ -684,7 +688,7 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
             {(btn) => {
               const focused = () => !onPills() && zone() === "actions" && actionCol() === btn.col;
               return (
-                <group translation={[btn.x, 712]}>
+                <group translation={[across(btn.x, btn.w, rtl(), SCREEN_WIDE), 712]}>
                   <rectangle
                     width={btn.w}
                     height={76}
@@ -699,10 +703,13 @@ export function SignIn(props: { shell: Shell; challenge?: PasswordChallenge }) {
                   />
                   <label
                     text={say(seen().words, btn.key())}
-                    width={btn.w}
+                    translation={[14, 0]}
+                    width={btn.w - 28}
                     height={76}
                     horizAlign="center"
                     vertAlign="center"
+                    maxLines={2}
+                    wrap={true}
                     font={scaledFont("small", true, scale())}
                     color={focused() && !btn.joinFill ? COLOUR.background : COLOUR.text}
                   />

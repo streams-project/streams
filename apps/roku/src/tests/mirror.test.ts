@@ -5,6 +5,9 @@
 // was drawn on top of the open card (evidence/dec26/other-platforms/after/after-browse-row-fhd-ar.png),
 // while the turned remote moved the focus the other way. These cases fail against that drawing.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Section, Tile } from "../contract";
 import { PageFocus } from "../focus";
 import { pressWord } from "../keys";
@@ -56,6 +59,25 @@ describe("turning a place", () => {
     // Three words 50, 30 and 20 wide with a gap of 10: the line is 120 wide.
     expect(alongLine([0, 60, 100], [50, 30, 20], 120, false)).toEqual([0, 60, 100]);
     expect(alongLine([0, 60, 100], [50, 30, 20], 120, true)).toEqual([70, 30, 0]);
+  });
+});
+
+describe("the sign-in page", () => {
+  // The pairing code was drawn over the code box in Arabic, and the letters kept the left edge while
+  // the remote's Left and Right were turned.
+  it("places every column through across, so that a right to left page turns all of them", () => {
+    for (const file of ["SignIn.tsx", "PairingQr.tsx"]) {
+      const source = readFileSync(join(__dirname, "../screens", file), "utf8");
+      const starts = [...source.matchAll(/translation=\{\[([^,(\]]+)[,(]/g)].map((one) => one[1]!.trim());
+      const bare = starts.filter((one) => {
+        if (one === "across" || one === "props.x" || one.startsWith("run.")) return false;
+        const at = Number(one);
+        // A nudge inside its own box, or something in the middle of the page: the heading, the
+        // switch between the phone and the remote, and the line of help.
+        return !(Math.abs(at) <= 40 || [1000, 488, 1400].some((wide) => at === (SCREEN_WIDE - wide) / 2));
+      });
+      expect({ file, bare }).toEqual({ file, bare: [] });
+    }
   });
 });
 
