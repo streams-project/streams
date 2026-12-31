@@ -100,7 +100,7 @@ pub fn restore(el: web_sys::HtmlElement) {
                 .and_then(|w| w.document())
                 .and_then(|d| d.active_element())
                 .and_then(|active| active.closest("[aria-modal=\"true\"]").ok().flatten())
-                .filter(|modal| is_active_root(modal))
+                .filter(is_active_root)
                 .is_some_and(|modal| {
                     el_modal
                         .as_ref()
