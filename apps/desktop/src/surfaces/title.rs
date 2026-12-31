@@ -244,11 +244,9 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
 fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, all: Rect, inside: Rect) {
     let art = all.high;
     scene.add(Part::plate(all, Ink::Raised, Corner::PanelHead));
-    if let Some((url, role)) = super::browse::image_for_width(
-        &detail.images,
-        &ART,
-        scene.window.drawn_px(all.wide),
-    ) {
+    if let Some((url, role)) =
+        super::browse::image_for_width(&detail.images, &ART, scene.window.drawn_px(all.wide))
+    {
         // Held by its top: faces are up there. Poster-only art fits whole (`contain`).
         scene.add(
             Part::picture(all, Corner::PanelHead, url)
@@ -814,11 +812,9 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
                 .touched(Touch::Does(Ask::Go(address(tile.title))))
                 .saying(tile.name.clone()),
         );
-        if let Some((url, role)) = super::browse::image_for_width(
-            &tile.images,
-            &ART,
-            scene.window.drawn_px(rect.wide),
-        ) {
+        if let Some((url, role)) =
+            super::browse::image_for_width(&tile.images, &ART, scene.window.drawn_px(rect.wide))
+        {
             scene.add(
                 Part::picture(rect, Corner::Card, url)
                     .fitted(role == ImageRole::Poster)
@@ -1129,8 +1125,7 @@ mod tests {
         assert_eq!(card.x, 255.0);
         assert_eq!(card.y, 32.0);
         // Right-sized backdrop for 930 wide chooses w1280 (not w500).
-        let pic_urls: Vec<&str> = modal_scene
-            .parts[modal_scene.overs[1].first..]
+        let pic_urls: Vec<&str> = modal_scene.parts[modal_scene.overs[1].first..]
             .iter()
             .filter_map(|p| match &p.mark {
                 super::super::scene::Mark::Picture { url } => Some(url.as_str()),
@@ -1141,7 +1136,9 @@ mod tests {
         // Tab stays strictly inside the modal (no browse parts before scrim are reachable).
         let scrim_idx = modal_scene.overs[0].first;
         assert!(
-            modal_scene.parts[..scrim_idx].iter().all(|p| !p.reachable()),
+            modal_scene.parts[..scrim_idx]
+                .iter()
+                .all(|p| !p.reachable()),
             "nothing behind the modal may be Tab-reachable"
         );
         // Scroll the modal; page behind scroll stays untouched and rows are not rebuilt.
@@ -1244,7 +1241,8 @@ mod tests {
         });
         let asks = surface.apply(&turn);
         assert!(
-            asks.iter().any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/screens/home")),
+            asks.iter()
+                .any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/screens/home")),
             "direct /title/... must fetch Home behind it; got {asks:?}"
         );
 

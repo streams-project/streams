@@ -15,7 +15,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use super::browse::Card;
-use super::{icons, txt, on_window};
+use super::{icons, on_window, txt};
 use crate::host;
 use crate::ports::timers::Timeout;
 use crate::state::{Search, Shared};

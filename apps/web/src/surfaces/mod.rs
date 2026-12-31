@@ -118,10 +118,7 @@ pub fn image_for_width(
                 }
             }
         }
-        let chosen = narrowest_enough
-            .or(widest)
-            .map(|(_, url)| url)
-            .or(first)?;
+        let chosen = narrowest_enough.or(widest).map(|(_, url)| url).or(first)?;
         Some((chosen.to_owned(), *role))
     })
 }
@@ -180,19 +177,15 @@ impl DisplayMetrics {
             let (_, dpr) = signal.get();
             listener.update_value(|slot| {
                 if let Some((mql, cb)) = slot.take() {
-                    let _ = mql.remove_event_listener_with_callback(
-                        "change",
-                        cb.as_ref().unchecked_ref(),
-                    );
+                    let _ = mql
+                        .remove_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
                 }
                 if let Some(window) = web_sys::window()
                     && let Ok(Some(mql)) = window.match_media(&format!("(resolution: {dpr}dppx)"))
                 {
                     let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| refresh());
-                    let _ = mql.add_event_listener_with_callback(
-                        "change",
-                        cb.as_ref().unchecked_ref(),
-                    );
+                    let _ =
+                        mql.add_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
                     *slot = Some((mql, cb));
                 }
             });
@@ -200,10 +193,8 @@ impl DisplayMetrics {
         on_cleanup(move || {
             let _ = listener.try_update_value(|slot| {
                 if let Some((mql, cb)) = slot.take() {
-                    let _ = mql.remove_event_listener_with_callback(
-                        "change",
-                        cb.as_ref().unchecked_ref(),
-                    );
+                    let _ = mql
+                        .remove_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
                 }
             });
         });
@@ -1071,14 +1062,8 @@ mod tests {
             Some((String::from("/w780/safe.jpg"), ImageRole::Backdrop))
         );
         // 1440px row tile at 1x -> 263px (picks 500); at 2x -> 525px (picks 780)
-        assert_eq!(
-            super::drawn_px(super::row_tile_css_wide(1440.0), 1.0),
-            263
-        );
-        assert_eq!(
-            super::drawn_px(super::row_tile_css_wide(1440.0), 2.0),
-            525
-        );
+        assert_eq!(super::drawn_px(super::row_tile_css_wide(1440.0), 1.0), 263);
+        assert_eq!(super::drawn_px(super::row_tile_css_wide(1440.0), 2.0), 525);
     }
 
     #[test]

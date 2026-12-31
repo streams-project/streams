@@ -14,7 +14,7 @@ use wasm_bindgen::JsCast;
 use super::age::AgeTicket;
 use super::report::{self, Trouble};
 use super::words::{fill, in_digits, readable_language};
-use super::{focus, icons, label_text, txt, maybe_text, on_window, watch_address};
+use super::{focus, icons, label_text, maybe_text, on_window, txt, watch_address};
 use crate::host;
 use crate::ports::{address, player};
 use crate::state::Shared;

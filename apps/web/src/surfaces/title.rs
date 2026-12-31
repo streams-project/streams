@@ -1013,7 +1013,10 @@ mod tests {
             "modal-in-fade 117ms linear backwards",
             "modal-out-fade 250ms linear forwards",
         ] {
-            assert!(css.contains(needle), "style.css missing modal rule: {needle}");
+            assert!(
+                css.contains(needle),
+                "style.css missing modal rule: {needle}"
+            );
         }
     }
 }

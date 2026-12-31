@@ -139,7 +139,12 @@ impl Surface {
         self.point_impl(scene.window, Some(scene), at)
     }
 
-    fn point_impl(&mut self, window: Window, cached: Option<&Scene>, at: Option<(f64, f64)>) -> bool {
+    fn point_impl(
+        &mut self,
+        window: Window,
+        cached: Option<&Scene>,
+        at: Option<(f64, f64)>,
+    ) -> bool {
         if at == self.peek.at {
             return false;
         }
@@ -520,8 +525,8 @@ fn face(surface: &Surface, scene: &mut Scene, shown: &Shown, art: Rect) {
     let picture = super::browse::image_for_width(&tile.images, &TILE_ART, wide_px).map_or_else(
         || Part::plate(art, Ink::Raised, Corner::PanelHead),
         |(url, role)| {
-            let mut part =
-                Part::picture(art, Corner::PanelHead, url.clone()).fitted(role == ImageRole::Poster);
+            let mut part = Part::picture(art, Corner::PanelHead, url.clone())
+                .fitted(role == ImageRole::Poster);
             if let Some(fb) = card_url
                 && fb != url
             {

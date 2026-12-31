@@ -1563,7 +1563,12 @@ fn games_screen_open(route: Option<&contract::core_msg::RouteTarget>) -> bool {
     route.is_some_and(|route| route.screen == Some(ScreenName::Games))
 }
 
-fn draw(section: Section, depth: Depth, row_index: usize, reveal: Option<RwSignal<usize>>) -> AnyView {
+fn draw(
+    section: Section,
+    depth: Depth,
+    row_index: usize,
+    reveal: Option<RwSignal<usize>>,
+) -> AnyView {
     match section.kind.drawn_as() {
         SectionKind::Hero => view! { <Hero section=section/> }.into_any(),
         SectionKind::Grid => view! { <Grid section=section depth=depth/> }.into_any(),
@@ -1946,7 +1951,10 @@ pub fn Browse() -> impl IntoView {
             .route
             .with(|route| route.as_ref().is_some_and(|r| r.target == Target::Title));
         let has_screen = shared.screen.with(Option::is_some);
-        if on_title && let Some(prev) = prev && (!has_screen || prev.contains('|') && prev.split('|').count() > 2) {
+        if on_title
+            && let Some(prev) = prev
+            && (!has_screen || prev.contains('|') && prev.split('|').count() > 2)
+        {
             return prev.clone();
         }
         page_stamp(shared)
@@ -2072,32 +2080,31 @@ pub fn Browse() -> impl IntoView {
     });
     let section_gen = StoredValue::new(0_u64);
     let keyed_sections = Memo::new(move |prev: Option<&Vec<SectionEntry>>| {
-            let Some(screen) = shared.screen.get() else {
-                return Vec::new();
-            };
-            let page_key = stamp.get();
-            let mut row_idx = 0_usize;
-            let next = page
-                .sections(&screen)
-                .into_iter()
-                .filter(drawable)
-                .map(|section| {
-                    let idx = if section.kind.drawn_as() == SectionKind::Hero {
-                        0
-                    } else {
-                        let cur = row_idx;
-                        row_idx += 1;
-                        cur
-                    };
-                    ((page_key.clone(), section.id.clone()), (idx, section))
-                })
-                .collect();
-            let mut rev = section_gen.get_value();
-            let out = reconcile_generations(prev.map_or(&[], Vec::as_slice), &mut rev, next);
-            section_gen.set_value(rev);
-            out
-        },
-    );
+        let Some(screen) = shared.screen.get() else {
+            return Vec::new();
+        };
+        let page_key = stamp.get();
+        let mut row_idx = 0_usize;
+        let next = page
+            .sections(&screen)
+            .into_iter()
+            .filter(drawable)
+            .map(|section| {
+                let idx = if section.kind.drawn_as() == SectionKind::Hero {
+                    0
+                } else {
+                    let cur = row_idx;
+                    row_idx += 1;
+                    cur
+                };
+                ((page_key.clone(), section.id.clone()), (idx, section))
+            })
+            .collect();
+        let mut rev = section_gen.get_value();
+        let out = reconcile_generations(prev.map_or(&[], Vec::as_slice), &mut rev, next);
+        section_gen.set_value(rev);
+        out
+    });
     view! {
         <a class="skip-link" href="#main-content">{txt(shared, "nav.home")}</a>
         <Top/>
@@ -3323,7 +3330,10 @@ mod tests {
                 ),
                 (
                     ("stamp".to_owned(), "mylist".to_owned()),
-                    (1_usize, make_section("mylist", vec![t2.clone(), t3.clone()])),
+                    (
+                        1_usize,
+                        make_section("mylist", vec![t2.clone(), t3.clone()]),
+                    ),
                 ),
                 (
                     ("stamp".to_owned(), "popular".to_owned()),
@@ -3417,8 +3427,6 @@ mod tests {
         // 1440x900 at 50% browser zoom (2880x1800 CSS viewport) without hero.
         assert!(rows_needed(0.0, 2880.0, 1800.0, false) >= 7);
         // Scrolling down increases revealed rows monotonically.
-        assert!(
-            rows_needed(1200.0, 1440.0, 900.0, true) > rows_needed(0.0, 1440.0, 900.0, true)
-        );
+        assert!(rows_needed(1200.0, 1440.0, 900.0, true) > rows_needed(0.0, 1440.0, 900.0, true));
     }
 }

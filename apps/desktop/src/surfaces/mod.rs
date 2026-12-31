@@ -1854,9 +1854,8 @@ impl Surface {
             self.downloads_open = false;
             let was_title = self.on_a_title();
             let back_to = self.returning.take();
-            let returning_to_behind = was_title
-                && route.target != Target::Title
-                && self.under.as_ref() == Some(route);
+            let returning_to_behind =
+                was_title && route.target != Target::Title && self.under.as_ref() == Some(route);
             if route.target == Target::Title {
                 // The page it was opened from stays behind it, where it was.
                 if !was_title {

@@ -4,8 +4,8 @@ use contract::address as contract_address;
 use contract::hello::ServiceState;
 use leptos::prelude::*;
 
-use super::{label_text, txt};
 use super::words::in_digits;
+use super::{label_text, txt};
 use crate::host;
 use crate::ports::ops;
 use crate::state::Shared;
