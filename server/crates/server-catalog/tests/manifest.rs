@@ -153,11 +153,11 @@ fn s151_a_refused_reload_keeps_the_last_good_set() {
     let dir = folder("reload");
     let manifest = write_sample(&dir);
     let slot = DataSlot::open(&manifest, sample_trust()).unwrap();
-    assert!(!slot.reload().unwrap());
+    assert!(!slot.reload(|_| {}).unwrap());
     let hash = slot.load().data_hash.clone();
     rewrite(&manifest, |m| m.dataset_version = String::from("sample-2"));
     std::fs::write(dir.join("vectors.keys"), [0u8; 4]).unwrap();
-    assert!(slot.reload().is_err());
+    assert!(slot.reload(|_| {}).is_err());
     assert_eq!(slot.load().data_hash, hash);
     assert_eq!(slot.load().manifest.dataset_version, "sample-1");
 }
@@ -174,7 +174,7 @@ fn s151_h62_a_set_built_before_the_one_in_service_is_refused() {
         m.dataset_version = String::from("sample-0");
         m.built_at_ms = built - 1;
     });
-    assert!(matches!(slot.reload(), Err(SwapError::Older { .. })));
+    assert!(matches!(slot.reload(|_| {}), Err(SwapError::Older { .. })));
     assert_eq!(slot.load().data_hash, hash);
     assert_eq!(slot.load().manifest.dataset_version, "sample-1");
     // The same build time is a new manifest around the same export, so that set still goes in.
@@ -182,7 +182,7 @@ fn s151_h62_a_set_built_before_the_one_in_service_is_refused() {
         m.dataset_version = String::from("sample-2");
         m.built_at_ms = built;
     });
-    assert!(slot.reload().unwrap());
+    assert!(slot.reload(|_| {}).unwrap());
     assert_eq!(slot.load().manifest.dataset_version, "sample-2");
 }
 
@@ -320,7 +320,7 @@ fn h63_h64_with_no_key_every_set_is_refused_and_the_last_good_one_keeps_serving(
     rewrite(&manifest, |m| m.dataset_version = String::from("sample-2"));
     std::fs::remove_file(dir.join("manifest.sig")).unwrap();
     assert!(matches!(
-        slot.reload(),
+        slot.reload(|_| {}),
         Err(SwapError::Manifest(ManifestError::Signature))
     ));
     assert_eq!(slot.load().data_hash, hash);

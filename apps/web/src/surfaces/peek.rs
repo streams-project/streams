@@ -18,8 +18,8 @@ use super::age::AgeTicket;
 use super::sizes::page_edge;
 use super::title::{length_of, play_first, play_from};
 use super::{
-    display_metrics, drawn_px, icons, image_for_width, image_with_role, label_text, on_window,
-    title_address, txt, watch_address,
+    CARD_ROLES, display_metrics, drawn_px, icons, image_for_width, image_with_role, label_text,
+    on_window, title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::timers::Timeout;
@@ -303,11 +303,15 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
     let more = details.clone();
     let words = details.clone();
     let (_, dpr) = display_metrics();
-    let roles = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
     // The URL already decoded on the card underneath, and the wider URL for the grown hover card.
     // Keeping the card image visible until the wider image loads prevents any blank flash.
-    let card_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide / GROWN, dpr));
-    let wide_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide, dpr));
+    let card_picture =
+        image_for_width(&tile.images, &CARD_ROLES, drawn_px(place.wide / GROWN, dpr));
+    let wide_picture = image_for_width(&tile.images, &CARD_ROLES, drawn_px(place.wide, dpr));
+    // The card underneath already wears the name in its picture, and so does this one.
+    let named = card_picture
+        .as_ref()
+        .is_some_and(|(_, role)| *role == ImageRole::Card);
     let base_failed = RwSignal::new(false);
     let hi_ready = RwSignal::new(false);
     let hi_failed = RwSignal::new(false);
@@ -435,14 +439,20 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
                         (None, None) => ().into_any(),
                     }
                 }}
-                <span class="peek-name" aria-hidden="true">
-                    {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
-                        Some(url) => view! {
-                            <img src=url alt="" decoding="async" on:error=move |_| lettering_failed.set(true)/>
-                        }.into_any(),
-                        None => view! { <span>{name.clone()}</span> }.into_any(),
-                    }}
-                </span>
+                {move || (!named || base_failed.get() && hi_failed.get()).then(|| {
+                    let lettering = lettering.clone();
+                    let name = name.clone();
+                    view! {
+                        <span class="peek-name" aria-hidden="true">
+                            {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
+                                Some(url) => view! {
+                                    <img src=url alt="" decoding="async" on:error=move |_| lettering_failed.set(true)/>
+                                }.into_any(),
+                                None => view! { <span>{name.clone()}</span> }.into_any(),
+                            }}
+                        </span>
+                    }
+                })}
                 {ranked.then(|| view! {
                     <span class="peek-ten" aria-hidden="true">{txt(shared, "badge.top_10")}</span>
                 })}

@@ -50,7 +50,7 @@ export struct Billboard {
     Stack({ alignContent: Alignment.Top }) {
       Stack({ alignContent: Alignment.Bottom }) {
         Art({
-          url: tall(this.tile.images),
+          url: tall(this.tile.images, this.getUIContext().vp2px(this.wide())),
           wide: this.wide(),
           high: this.high(),
           // The page behind the card takes this picture's main colour, so the pixels are read back.

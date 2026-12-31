@@ -231,7 +231,6 @@ public class BrowseView extends RemoteHost implements Words.Bound {
      */
     @Override
     public void changed() {
-        requestLayout();
         invalidate();
     }
 
@@ -258,13 +257,19 @@ public class BrowseView extends RemoteHost implements Words.Bound {
         bar.show(feed, where == Place.Where.TOP ? place.tab() : -1);
 
         boolean showHero = !inRow && feed.hero != null;
-        hero.setVisibility(showHero ? VISIBLE : GONE);
+        int heroVis = showHero ? VISIBLE : GONE;
+        if (hero.getVisibility() != heroVis) {
+            hero.setVisibility(heroVis);
+        }
         if (showHero) {
             hero.show(feed.hero, story, where == Place.Where.HERO ? place.button() : -1);
         }
 
         // `Browse.kt:289-295`: the words in the middle only when there is no hero and no row.
-        empty.setVisibility(!inRow && feed.hero == null && feed.rows.isEmpty() ? VISIBLE : GONE);
+        int emptyVis = !inRow && feed.hero == null && feed.rows.isEmpty() ? VISIBLE : GONE;
+        if (empty.getVisibility() != emptyVis) {
+            empty.setVisibility(emptyVis);
+        }
 
         boolean showFirstRowWithoutHero = !inRow && feed.hero == null && !feed.rows.isEmpty();
         if (inRow) {
@@ -272,18 +277,28 @@ public class BrowseView extends RemoteHost implements Words.Bound {
             if (rose) {
                 rise(row);
             } else {
-                held().setVisibility(VISIBLE);
+                if (held().getVisibility() != VISIBLE) {
+                    held().setVisibility(VISIBLE);
+                }
                 held().show(row, place.columnOf(place.row()), true, true);
                 held().tell(story);
             }
         } else if (showFirstRowWithoutHero) {
-            spare().setVisibility(GONE);
-            held().setVisibility(VISIBLE);
+            if (spare().getVisibility() != GONE) {
+                spare().setVisibility(GONE);
+            }
+            if (held().getVisibility() != VISIBLE) {
+                held().setVisibility(VISIBLE);
+            }
             held().show(feed.row(0), place.columnOf(0), false, false);
             held().tell(story);
         } else {
-            open.setVisibility(GONE);
-            rising.setVisibility(GONE);
+            if (open.getVisibility() != GONE) {
+                open.setVisibility(GONE);
+            }
+            if (rising.getVisibility() != GONE) {
+                rising.setVisibility(GONE);
+            }
         }
 
         // `Browse.kt:297-298`: the dim row below is the next one when the viewer is in a row, and

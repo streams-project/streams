@@ -11,10 +11,11 @@ use serde::Deserialize;
 use server_pages::{Personal, ScreenAsk, personal_of};
 
 use crate::answer::{
-    Keep, encode_cleared_precompressed, send, send_cached_slice, send_cleared, varying,
+    Keep, encode_page_precompressed, send, send_cached_slice, send_cleared, send_page, varying,
 };
 use crate::caller::{Reader, client_class};
 use crate::error::{ApiError, ApiResult};
+use crate::reuse::{self, Asked};
 use crate::routes::titles::data;
 use crate::state::{BrowseSliceKey, Shared};
 
@@ -61,17 +62,15 @@ async fn work<T: Send + 'static>(
 }
 
 /// The language the caller's profile reads, or empty (English) for a visitor or no library.
-pub(crate) async fn language_of(state: &Shared, reader: &Reader) -> String {
+///
+/// # Errors
+/// The store's failure. Words in the wrong language are not an answer to keep.
+pub(crate) async fn language_of(state: &Shared, reader: &Reader) -> ApiResult<String> {
     let (Some(watching), Some(library)) = (&reader.watching, &state.library) else {
-        return String::new();
+        return Ok(String::new());
     };
-    library
-        .store()
-        .settings(watching.scope.profile())
-        .await
-        .ok()
-        .and_then(|settings| settings.ui_language)
-        .unwrap_or_default()
+    let settings = library.store().settings(watching.scope.profile()).await?;
+    Ok(settings.ui_language.unwrap_or_default())
 }
 
 /// What this caller's request asks of the page builder.
@@ -91,7 +90,7 @@ async fn ask_of(
         .iter()
         .map(|title| title.to_lowercase())
         .collect();
-    let language = language_of(state, reader).await;
+    let language = language_of(state, reader).await?;
     let Some(watching) = &reader.watching else {
         return Ok(ScreenAsk {
             screen,
@@ -137,10 +136,15 @@ pub async fn nav(
 ) -> ApiResult<Response> {
     let set = data(&state)?;
     let tier = reader.viewer.tier();
-    let language = language_of(&state, &reader).await;
-    let job = state.clone();
-    let menu = work(&state, move || job.pages.nav(&set, tier, &language)).await?;
-    send(&headers, &menu, Keep::Private)
+    // The menu still opens when the language cannot be read, in English.
+    let language = language_of(&state, &reader).await.unwrap_or_default();
+    let asked = Asked::Nav(tier, language.clone());
+    reuse::answer(&state, &headers, None, &set, asked, async |headers| {
+        let (job, set) = (state.clone(), set.clone());
+        let menu = work(&state, move || job.pages.nav(&set, tier, &language)).await?;
+        send(headers, &menu, Keep::Private)
+    })
+    .await
 }
 
 fn hash_blocked_rows(rows: &[String]) -> u64 {
@@ -173,36 +177,37 @@ async fn screen_page(
 ) -> ApiResult<Response> {
     let name = name_of(&name)?;
     let set = data(&state)?;
-    let is_anonymous = reader.watching.is_none();
+    if let Some(watching) = &reader.watching {
+        let asked = Asked::Screen(name, query.genre.clone(), client_class(&headers));
+        return reuse::answer(
+            &state,
+            &headers,
+            Some(watching),
+            &set,
+            asked,
+            async |headers| {
+                let ask = ask_of(&state, &reader, name, query.genre, headers).await?;
+                let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
+                let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
+                send_page(headers, &page, Keep::Private)
+            },
+        )
+        .await;
+    }
+
+    // What a visitor sees is the same for every visitor at one tier, and holds nobody's facts.
     let ask = ask_of(&state, &reader, name, query.genre.clone(), &headers).await?;
     let viewer = reader.viewer;
-
-    // Cache ONLY anonymous/public visitor browse slices keyed by `(screen, genre, tier, class,
-    // language, dataset_version, blocked_rows)`; signed-in profiles strictly bypass the cache.
-    if is_anonymous {
-        let key = BrowseSliceKey {
-            screen: name,
-            genre: query.genre,
-            tier: viewer.tier(),
-            class: ask.class,
-            language: ask.language.clone(),
-            data_hash: set.data_hash.clone(),
-            blocked_hash: hash_blocked_rows(&ask.blocked_rows),
-        };
-        if let Some(slice) = state.browse_cache.get(&key) {
-            return Ok(send_cached_slice(
-                &headers,
-                &slice,
-                Keep::PublicSwr {
-                    max_age: 30,
-                    swr: 60,
-                },
-            ));
-        }
-        let job = state.clone();
-        let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
-        let slice = encode_cleared_precompressed(&page).await?;
-        state.browse_cache.insert(key, slice.clone());
+    let key = BrowseSliceKey {
+        screen: name,
+        genre: query.genre,
+        tier: viewer.tier(),
+        class: ask.class,
+        language: ask.language.clone(),
+        data_hash: set.data_hash.clone(),
+        blocked_hash: hash_blocked_rows(&ask.blocked_rows),
+    };
+    if let Some(slice) = state.browse_cache.get(&key) {
         return Ok(send_cached_slice(
             &headers,
             &slice,
@@ -212,10 +217,18 @@ async fn screen_page(
             },
         ));
     }
-
     let job = state.clone();
     let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
-    send_cleared(&headers, &page, Keep::Private)
+    let slice = encode_page_precompressed(&page)?;
+    state.browse_cache.insert(key, slice.clone());
+    Ok(send_cached_slice(
+        &headers,
+        &slice,
+        Keep::PublicSwr {
+            max_age: 30,
+            swr: 60,
+        },
+    ))
 }
 
 /// `GET /v1/more/{cursor}`: the screen comes from the cursor, and the rows are filtered again.
@@ -226,12 +239,22 @@ pub async fn more(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let set = data(&state)?;
-    let ask = ask_of(&state, &reader, ScreenName::Home, None, &headers).await?;
-    let job = state.clone();
-    let viewer = reader.viewer;
-    let part = work(&state, move || job.pages.more(&set, &viewer, &cursor, &ask)).await??;
-    send_cleared(&headers, &part, Keep::Never)
+    let make = async |headers: &HeaderMap| {
+        let ask = ask_of(&state, &reader, ScreenName::Home, None, headers).await?;
+        let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
+        let at = cursor.clone();
+        let part = work(&state, move || job.pages.more(&set, &viewer, &at, &ask)).await??;
+        send_page(headers, &part, Keep::Never)
+    };
+    let Some(watching) = &reader.watching else {
+        return make(&headers).await;
+    };
+    let asked = Asked::More(cursor.clone(), client_class(&headers));
+    reuse::answer(&state, &headers, Some(watching), &set, asked, make).await
 }
+
+/// The most typed bytes an answer is kept for. More than that is one person's own words.
+const KEPT_WORDS: usize = 48;
 
 /// `GET /v1/search`.
 pub async fn search(
@@ -244,14 +267,22 @@ pub async fn search(
         return Err(ApiError::bad("q"));
     }
     let set = data(&state)?;
-    let ask = ask_of(&state, &reader, ScreenName::Search, None, &headers).await?;
-    let job = state.clone();
-    let viewer = reader.viewer;
-    let page = work(&state, move || {
-        job.pages.search(&set, &viewer, &query.q, &ask)
-    })
-    .await?;
-    send_cleared(&headers, &page, Keep::Never)
+    let language = language_of(&state, &reader).await?;
+    let make = async |headers: &HeaderMap| {
+        let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
+        let (words, language) = (query.q.clone(), language.clone());
+        let now_ms = state.clock.now_ms();
+        let page = work(&state, move || {
+            job.pages.search(&set, &viewer, &words, &language, now_ms)
+        })
+        .await?;
+        send_page(headers, &page, Keep::Never)
+    };
+    if query.q.len() > KEPT_WORDS {
+        return make(&headers).await;
+    }
+    let asked = Asked::Search(reader.viewer.tier(), query.q.clone(), language.clone());
+    reuse::answer(&state, &headers, reader.apart(), &set, asked, make).await
 }
 
 /// `GET /v1/search/suggest`.
@@ -262,12 +293,30 @@ pub async fn suggest(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let set = data(&state)?;
-    let ask = ask_of(&state, &reader, ScreenName::Search, None, &headers).await?;
-    let job = state.clone();
-    let viewer = reader.viewer;
-    let names = work(&state, move || {
-        job.pages.suggest(&set, &viewer, &query.q, &ask)
-    })
-    .await?;
-    send_cleared(&headers, &names, Keep::Never)
+    let words = query.q.trim();
+    let make = async |headers: &HeaderMap| {
+        // What was typed decides alone. Before that the offer is this person's.
+        let ask = match words {
+            "" => Some(ask_of(&state, &reader, ScreenName::Search, None, headers).await?),
+            _ => None,
+        };
+        let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
+        let words = words.to_owned();
+        let names = work(&state, move || match ask {
+            Some(ask) => job.pages.offer(&set, &viewer, &ask),
+            None => job.pages.suggest(&set, &viewer, &words),
+        })
+        .await?;
+        send_cleared(headers, &names, Keep::Never)
+    };
+    let (who, asked) = match (words, &reader.watching) {
+        ("", Some(watching)) => (Some(watching), Asked::Offered),
+        ("", None) => return make(&headers).await,
+        (typed, _) if typed.len() > KEPT_WORDS => return make(&headers).await,
+        (typed, _) => {
+            let asked = Asked::Suggest(reader.viewer.tier(), typed.to_owned());
+            (reader.apart(), asked)
+        }
+    };
+    reuse::answer(&state, &headers, who, &set, asked, make).await
 }

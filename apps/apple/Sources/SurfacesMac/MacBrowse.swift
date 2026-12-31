@@ -1,4 +1,5 @@
 import Contract
+import Observation
 import Ports
 import SurfacesShared
 import SwiftUI
@@ -648,7 +649,7 @@ struct MacRow: SwiftUI.View {
 
     /// The tile at the leading margin, which a drag moves as well as an arrow.
     @State private var first: String?
-    @State private var hovered: String?
+    @State private var hover = MacRowHover()
     /// What was taken out of this row here, before the server has heard it.
     @State private var gone: Set<String> = []
     /// Additional tiles loaded through `GET /v1/more/{cursor}` as the viewer pages along the row.
@@ -725,7 +726,9 @@ struct MacRow: SwiftUI.View {
                 // By their tops: a tile with a bar under it is taller than one without.
                 LazyHStack(alignment: .top, spacing: layout.gap) {
                     ForEach(Array(tiles.enumerated()), id: \.element.title.rawValue) { index, tile in
-                        card(tile, rankFallback: index + 1).zIndex(hovered == tile.title.rawValue ? 1 : 0)
+                        MacRowHoverTile(id: tile.title.rawValue, hover: hover) { lit, moved in
+                            card(tile, rankFallback: index + 1, lit: lit, moved: moved)
+                        }
                     }
                 }
                 .scrollTargetLayout()
@@ -745,7 +748,7 @@ struct MacRow: SwiftUI.View {
             .zIndex(1)
         }
         .padding(.bottom, MacBrowseLayout.rowGap)
-        .zIndex(hovered == nil ? 0 : 1)
+        .modifier(MacRowAbove(hover: hover))
     }
 
     private func step(_ arrow: String, _ word: String, to place: Int, _ tiles: [Tile]) -> some SwiftUI.View {
@@ -770,11 +773,12 @@ struct MacRow: SwiftUI.View {
         .accessibilityIdentifier(word == "common.back" ? "row.back" : "row.next")
     }
 
-    private func card(_ tile: Tile, rankFallback: Int) -> some SwiftUI.View {
+    private func card(
+        _ tile: Tile, rankFallback: Int, lit: Bool, moved: @escaping (Bool) -> Void
+    ) -> some SwiftUI.View {
         let half = layout.tile.width / 2
         let ranked = section.kind == .ranked
         let box = ranked ? CGSize(width: half, height: half * MacBrowseLayout.posterHigh) : layout.tile
-        let lit = hovered == tile.title.rawValue
         let rank = ranked ? tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? rankFallback : nil
         let isNew = tile.badges.contains(where: { $0.kind == .new })
 
@@ -821,10 +825,7 @@ struct MacRow: SwiftUI.View {
                 }
             }
         }
-        .onHover { on in
-            let id = tile.title.rawValue
-            hovered = on ? id : (hovered == id ? nil : hovered)
-        }
+        .onHover(perform: moved)
         .modifier(MacPeeks(tile: tile, ranked: ranked, high: box.height, remove: section.kind == .continue ? { remove(tile) } : nil))
         .says(tile.name)
         // The numeral goes on under the poster.
@@ -841,6 +842,52 @@ struct MacRow: SwiftUI.View {
             .padding(.horizontal, 9)
             .frame(height: 22)
             .background(Join, in: MacRounded(Corner.chip))
+    }
+}
+
+/// A row comes above its neighbours while a tile grows under the pointer.
+@MainActor @Observable
+private final class MacRowHover {
+    private(set) var raised = false
+    @ObservationIgnored private var hovered: String?
+
+    func moved(_ id: String, _ inside: Bool) {
+        if inside { hovered = id }
+        else if hovered == id { hovered = nil }
+        let next = hovered != nil
+        if raised != next { raised = next }
+    }
+}
+
+/// Only the row's drawing order depends on whether any tile is hovered.
+private struct MacRowAbove: ViewModifier {
+    let hover: MacRowHover
+
+    func body(content: Content) -> some SwiftUI.View {
+        content.zIndex(hover.raised ? 1 : 0)
+    }
+}
+
+/// A change under the pointer rebuilds this tile's label, not every card in the row.
+private struct MacRowHoverTile<Content: SwiftUI.View>: SwiftUI.View {
+    let id: String
+    let hover: MacRowHover
+    let content: (Bool, @escaping (Bool) -> Void) -> Content
+    @State private var lit = false
+
+    var body: some SwiftUI.View {
+        content(lit) { inside in
+            guard lit != inside else { return }
+            lit = inside
+            hover.moved(id, inside)
+        }
+        .zIndex(lit ? 1 : 0)
+        .onDisappear {
+            if lit {
+                lit = false
+                hover.moved(id, false)
+            }
+        }
     }
 }
 

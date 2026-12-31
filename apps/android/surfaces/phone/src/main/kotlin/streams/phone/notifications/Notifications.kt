@@ -195,8 +195,9 @@ private fun NoticeLine(item: NoticeItem, seen: Seen, go: () -> Unit) {
         Box(Modifier.size(19.dp, 62.dp).decoration(), contentAlignment = Alignment.Center) {
             if (item.unread) Box(Modifier.size(7.dp).background(Accent, CircleShape))
         }
+        val thumbPx = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.roundToPx() }
         Art(
-            wide(item.tile.imagesList) ?: tall(item.tile.imagesList),
+            wide(item.tile.imagesList, thumbPx) ?: tall(item.tile.imagesList, thumbPx),
             Modifier.size(110.dp, 62.dp).clip(RoundedCornerShape(Corner.CARD.dp)).background(Plate),
             wide = 110.dp,
             high = 62.dp,

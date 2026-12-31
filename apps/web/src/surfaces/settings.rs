@@ -20,7 +20,7 @@ use leptos::prelude::*;
 use super::browse::Top;
 use super::door::{Arrival, Field, put_on};
 use super::watch::{CaptionBg, CaptionColor, CaptionSize, CaptionStyle};
-use super::{brand_name, focus, icons, label_text, txt, maybe_text, on_window, privacy, profile};
+use super::{brand_name, focus, icons, label_text, maybe_text, on_window, privacy, profile, txt};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;

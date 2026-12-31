@@ -4,9 +4,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use server_catalog::DataSet;
 use tracing::{info, warn};
 
-use crate::state::Shared;
+use crate::state::{AppState, Shared};
 
 /// How often the manifest is read again.
 const RELOAD_EVERY: Duration = Duration::from_secs(300);
@@ -18,26 +19,29 @@ const FEED_DAYS: u64 = 180;
 /// Device reports are kept this long.
 const REPORT_DAYS: u64 = 30;
 
-/// Read the manifest again. A refused set leaves the last good one in place, and the index of a
-/// new set opens or builds in the background.
+/// Open the index of what lies near what, or build it. Until then a scan of everything serves.
+/// Takes seconds, so call on a blocking thread.
+pub fn ready_index(state: &AppState, set: &DataSet) {
+    if let Some(path) = &state.config.index_path
+        && !set.open_index(path)
+        && let Err(error) = set.build_index(path)
+    {
+        warn!("Index not built: {error}");
+    }
+}
+
+/// Read the manifest again. A refused set leaves the last good one in place, and a new one is made
+/// ready before it takes over.
 pub async fn reload_data(state: &Shared) {
     let Some(slot) = state.data.clone() else {
         return;
     };
-    let index = state.config.index_path.clone();
+    let state = state.clone();
     let done = tokio::task::spawn_blocking(move || {
-        let changed = slot.reload();
-        if matches!(changed, Ok(true))
-            && let Some(path) = index
-        {
-            let set = slot.load();
-            if !set.open_index(&path)
-                && let Err(error) = set.build_index(&path)
-            {
-                warn!("Index not built: {error}");
-            }
-        }
-        changed
+        slot.reload(|set| {
+            state.pages.ready(set);
+            ready_index(&state, set);
+        })
     })
     .await;
     match done {

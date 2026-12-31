@@ -17,7 +17,7 @@ use leptos::prelude::*;
 
 use super::door::{CodeBoxes, Field, pin_digits, put_on, wears};
 use super::settings::PressRow;
-use super::{icons, label_text, txt, maybe_text, on_window, safe_image_url, words};
+use super::{icons, label_text, maybe_text, on_window, safe_image_url, txt, words};
 use crate::host;
 use crate::state::Shared;
 

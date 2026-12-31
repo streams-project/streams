@@ -16,7 +16,7 @@ use leptos::prelude::*;
 use super::browse::Top;
 use super::door::put_on;
 use super::words::{fill, in_digits};
-use super::{icons, label_text, txt, on_window};
+use super::{icons, label_text, on_window, txt};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;

@@ -30,6 +30,8 @@ use crate::answer::CachedSlice;
 use crate::config::Config;
 use crate::live::LiveFile;
 use crate::metrics::RouteMetrics;
+use crate::pressed::Pressed;
+use crate::reuse::Reuse;
 
 /// Calls per minute from one address, before any token lookup.
 const CALLS_PER_MINUTE: u32 = 600;
@@ -99,6 +101,10 @@ pub struct AppState {
     host_penalties_last_inval_refresh: Arc<std::sync::Mutex<Option<Instant>>>,
     /// Bounded `DataSlot`-versioned cache for immutable anonymous browse page slices.
     pub(crate) browse_cache: Cache<BrowseSliceKey, CachedSlice>,
+    /// Whole answers of signed in viewers, used again while nothing they were made from moved.
+    pub reuse: Reuse,
+    /// Compressed bodies by what they hold.
+    pub(crate) pressed: Pressed,
     /// Bounded, epoch-keyed `ProfileScope` cache for zero-DB `ht1` authenticated requests.
     pub(crate) scope_cache: Cache<(AccountId, ProfileId, SessionId, u64), CachedScope>,
     /// Bounded mapping from `SessionId` -> `(AccountId, ProfileId, permission_epoch)` for `ht1`
@@ -171,10 +177,17 @@ impl AppState {
         if let Some(s) = &config.image_size_avatar {
             sizes.avatar = s.clone();
         }
+        if let Some(s) = &config.image_sizes_tile {
+            let sizes_said = s.split(',').map(str::trim);
+            sizes.tile = sizes_said
+                .filter(|size| !size.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
         let images = Images::with_options(
             config.image_base.as_deref(),
             config.image_base_art.as_deref(),
-            sizes,
+            &sizes,
         );
         let brand = config.brand_name.clone();
         let help = config
@@ -213,6 +226,8 @@ impl AppState {
                 .max_capacity(BROWSE_CACHE_MAX)
                 .time_to_live(BROWSE_CACHE_TTL)
                 .build(),
+            reuse: Reuse::default(),
+            pressed: Pressed::default(),
             scope_cache: Cache::builder()
                 .max_capacity(SCOPE_CACHE_MAX)
                 .time_to_live(SCOPE_CACHE_TTL)

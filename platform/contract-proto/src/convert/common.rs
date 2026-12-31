@@ -114,7 +114,8 @@ open_enum!(
     Logo,
     Still,
     Avatar,
-    Art
+    Art,
+    Card
 );
 open_enum!(
     gate_line_kind_in,

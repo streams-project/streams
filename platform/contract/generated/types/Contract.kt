@@ -1858,6 +1858,7 @@ value class HttpMethod(val value: String) {
 data class Image(
     @SerialName("role") val role: ImageRole,
     @SerialName("url") val url: String,
+    /** The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell. */
     @SerialName("width") val width: Long? = null,
 )
 
@@ -1872,6 +1873,7 @@ value class ImageRole(val value: String) {
         val STILL = ImageRole("still")
         val AVATAR = ImageRole("avatar")
         val ART = ImageRole("art")
+        val CARD = ImageRole("card")
     }
 }
 

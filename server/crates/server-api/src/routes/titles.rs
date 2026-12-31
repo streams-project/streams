@@ -9,15 +9,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use contract::error::ErrorCode;
 use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
-use contract::{EpisodeRef, MAX_KEYS_PER_LIST, TitleKey, TitleKind};
+use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
-use server_catalog::manifest::role;
-use server_catalog::seasons::{episodes_of, next_episode, seasons_of};
 use server_catalog::{DataSet, item_key};
 use server_library::Reached;
 use server_rules::age::{RatingSystem, system_of_country};
 use server_rules::answer::{SafePublicTitles, SafeSeason, SafeTitleDetail, title_key};
-use server_rules::{Tier, Viewer};
+use server_rules::{Tier, Viewer, Visible};
 
 use crate::answer::{
     Keep, PreEncodedResponse, encode_cleared_precompressed, send_cached_slice, send_cleared,
@@ -26,6 +24,7 @@ use crate::answer::{
 use crate::caller::Reader;
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
+use crate::reuse::{self, Asked, ResumeAt, TitleAsked};
 use crate::state::{AppState, Shared};
 
 /// Seconds a visitor's title page may be kept by anyone.
@@ -97,6 +96,7 @@ fn site_signature(state: &AppState) -> u64 {
     state.config.image_base_art.hash(&mut h);
     state.config.image_size_poster.hash(&mut h);
     state.config.image_size_backdrop.hash(&mut h);
+    state.config.image_sizes_tile.hash(&mut h);
     state.config.image_size_still.hash(&mut h);
     state.config.image_size_logo.hash(&mut h);
     state.config.image_size_avatar.hash(&mut h);
@@ -154,39 +154,34 @@ fn detail(
     key: TitleKey,
     system: RatingSystem,
 ) -> ApiResult<SafeTitleDetail> {
-    let packed = packed(key);
-    if !set.catalog.contains_key(&packed) {
-        return Err(no_longer_available());
-    }
-    let visible = viewer
-        .see(set, packed)
-        .ok_or_else(|| ApiError::refused("title_refused"))?;
+    let visible = seen(set, viewer, key)?;
     state
         .pages
         .title_page(set, viewer, visible, system)
         .ok_or_else(no_longer_available)
 }
 
-/// The catalogue file of a data set.
-fn catalogue(set: &DataSet) -> Option<&std::path::Path> {
-    set.files.get(role::CATALOG)
+/// A title the rules let this viewer see.
+fn seen<'set>(set: &'set DataSet, viewer: &Viewer, key: TitleKey) -> ApiResult<Visible<'set>> {
+    let packed = packed(key);
+    if !set.catalog.contains_key(&packed) {
+        return Err(no_longer_available());
+    }
+    viewer
+        .see(set, packed)
+        .ok_or_else(|| ApiError::refused("title_refused"))
 }
 
 /// Where a title picks up: the same place, or the next episode of one that finished. A finished
 /// film, or the last episode, starts over from the top.
-fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<Resume> {
+fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<ResumeAt> {
     if !place.finished {
-        return Some(Resume {
-            episode: place.episode,
-            position_s: place.position_s,
-        });
+        let episode = place.episode.map(|at| (at.season, at.episode));
+        return Some((episode, place.position_s));
     }
     let now = place.episode?;
-    let (season, episode) = next_episode(catalogue(set)?, key.id(), now.season, now.episode)?;
-    Some(Resume {
-        episode: Some(EpisodeRef { season, episode }),
-        position_s: 0,
-    })
+    let next = set.next_episode(key.id(), now.season, now.episode)?;
+    Some((Some(next), 0))
 }
 
 /// The seasons a series has. A film has none.
@@ -194,10 +189,8 @@ fn season_list(set: &DataSet, key: TitleKey) -> Vec<SeasonSummary> {
     if key.kind() != TitleKind::Tv {
         return Vec::new();
     }
-    catalogue(set)
-        .map(|db| seasons_of(db, key.id()))
-        .unwrap_or_default()
-        .into_iter()
+    set.seasons_of(key.id())
+        .iter()
         .map(|season| SeasonSummary {
             number: season.number,
             episode_count: season.episodes,
@@ -214,30 +207,29 @@ pub async fn season(
 ) -> ApiResult<Response> {
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
-    if !set.catalog.contains_key(&packed(key)) {
-        return Err(no_longer_available());
+    let visible = seen(&set, &reader.viewer, key)?;
+    if key.kind() != TitleKind::Tv {
+        return Err(ApiError::not_found());
     }
-    let visible = reader
-        .viewer
-        .see(set.as_ref(), packed(key))
-        .ok_or_else(|| ApiError::refused("title_refused"))?;
-    let (name, facts) = catalogue(&set)
-        .filter(|_| key.kind() == TitleKind::Tv)
-        .and_then(|db| episodes_of(db, key.id(), number))
-        .ok_or_else(ApiError::not_found)?;
-    let episodes = facts
-        .into_iter()
-        .map(|fact| Episode {
-            number: fact.number,
-            name: fact.name,
-            overview: fact.overview,
-            runtime_min: fact.runtime,
-            images: state.pages.still(fact.still.as_deref()),
-            percent: None,
-        })
-        .collect();
-    let page = SafeSeason::new(visible, number, name, episodes);
-    send_cleared(&headers, &page, Keep::Private)
+    let asked = Asked::Season(key, number);
+    reuse::answer(&state, &headers, None, &set, asked, async |headers| {
+        let season = set.episodes_of(key.id(), number);
+        let (name, facts) = season.as_ref().as_ref().ok_or_else(ApiError::not_found)?;
+        let episodes = facts
+            .iter()
+            .map(|fact| Episode {
+                number: fact.number,
+                name: fact.name.clone(),
+                overview: fact.overview.clone(),
+                runtime_min: fact.runtime,
+                images: state.pages.still(fact.still.as_deref()),
+                percent: None,
+            })
+            .collect();
+        let page = SafeSeason::new(visible, number, name.clone(), episodes);
+        send_cleared(headers, &page, Keep::Private)
+    })
+    .await
 }
 
 /// `GET /v1/titles/{kind}/{id}`.
@@ -259,103 +251,101 @@ async fn title_page(
 ) -> ApiResult<Response> {
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
-    let is_anonymous = reader.watching.is_none();
     let system = rating_system(&headers);
-    let language = crate::routes::pages::language_of(&state, &reader).await;
-
-    let today = server_catalog::fresh::ymd((state.clock.now_ms() / 86_400_000) as i64);
-    let has_coming = set
-        .fresh
-        .items
-        .iter()
-        .find(|f| f.media_type == key.kind().word() && f.id == key.id())
-        .is_some_and(|f| f.release_date > today);
-
-    // Cache ONLY anonymous/public visitor title slices keyed by `(title, tier, rating_system,
-    // language, dataset_version, site_sig)` when no dynamic clock-sensitive `coming` override applies;
-    // signed-in profiles strictly bypass the cache.
-    if is_anonymous && !has_coming {
-        let cache_key = TitleSliceKey {
-            kind: key.kind(),
-            id: key.id(),
-            tier: reader.viewer.tier(),
-            system: rating_system_code(system),
-            language: language.clone(),
-            data_hash: set.data_hash.clone(),
-            public_route: false,
-            site_sig: site_signature(&state),
-        };
-        let cache = title_slice_cache();
-        if let Some(slice) = cache.get(&cache_key) {
-            return Ok(send_cached_slice(
-                &headers,
-                &slice,
-                Keep::PublicSwr {
-                    max_age: PUBLIC_SWR_MAX_AGE_S,
-                    swr: PUBLIC_SWR_WINDOW_S,
-                },
-            ));
-        }
+    let Some(watching) = &reader.watching else {
+        return visitor_title_page(&state, &set, &reader.viewer, key, system, &headers).await;
+    };
+    // What is refused is never answered from what others were sent.
+    seen(&set, &reader.viewer, key)?;
+    let language = crate::routes::pages::language_of(&state, &reader).await?;
+    let mut own = TitleAsked {
+        title: key,
+        system,
+        tier: reader.viewer.tier(),
+        language,
+        saved: false,
+        rating: None,
+        resume: None,
+        reminded: false,
+    };
+    if let Some(library) = &state.library {
+        let (profile, store) = (watching.scope.profile(), library.store());
+        (own.saved, own.rating) = deadline::store(store.standing(profile, key)).await?;
+        let reached = deadline::store(library.last_watched(profile, key)).await?;
+        own.resume = reached.and_then(|place| resume_from(&set, key, place));
+        own.reminded = deadline::store(store.is_reminded(profile, key)).await?;
+    }
+    let make = async |headers: &HeaderMap| {
         let page =
             detail(&state, &set, &reader.viewer, key, system)?.with_seasons(season_list(&set, key));
-        let page = state.pages.speak_title(&set, page, packed(key), &language);
-        let slice = encode_cleared_precompressed(&page).await?;
-        cache.insert(cache_key, slice.clone());
-        return Ok(send_cached_slice(
-            &headers,
-            &slice,
-            Keep::PublicSwr {
-                max_age: PUBLIC_SWR_MAX_AGE_S,
-                swr: PUBLIC_SWR_WINDOW_S,
-            },
-        ));
-    }
+        let page = state
+            .pages
+            .speak_title(&set, page, packed(key), &own.language)
+            .coming(coming_day(&state, &set, key))
+            .saved(own.saved)
+            .rated(own.rating)
+            .resuming(own.resume.map(|(episode, position_s)| Resume {
+                episode: episode.map(|(season, episode)| EpisodeRef { season, episode }),
+                position_s,
+            }))
+            .reminded(own.reminded);
+        send_cleared(headers, &page, Keep::Private)
+    };
+    let asked = Asked::Title(Box::new(own.clone()));
+    reuse::answer(&state, &headers, reader.apart(), &set, asked, make).await
+}
 
-    let page =
-        detail(&state, &set, &reader.viewer, key, system)?.with_seasons(season_list(&set, key));
-    let mut page = state.pages.speak_title(&set, page, packed(key), &language);
-    if let Some(day) = set
-        .fresh
+/// The day a title that is not out yet comes out.
+fn coming_day(state: &AppState, set: &DataSet, key: TitleKey) -> Option<CalendarDay> {
+    let today = server_catalog::fresh::ymd((state.clock.now_ms() / 86_400_000) as i64);
+    set.fresh
         .items
         .iter()
         .find(|f| f.media_type == key.kind().word() && f.id == key.id())
         .filter(|f| f.release_date > today)
         .and_then(|f| CalendarDay::parse(&f.release_date).ok())
-    {
-        page = page.coming(Some(day));
-    }
-    if let (Some(watching), Some(library)) = (&reader.watching, &state.library) {
-        let saved = deadline::store(
-            library
-                .store()
-                .list(watching.scope.profile(), MAX_KEYS_PER_LIST),
-        )
-        .await?;
-        let rated = deadline::store(
-            library
-                .store()
-                .rated(watching.scope.profile(), MAX_KEYS_PER_LIST),
-        )
-        .await?;
-        let said = rated.iter().find(|(title, _)| *title == key);
-        let reached = deadline::store(library.last_watched(watching.scope.profile(), key)).await?;
-        let reminded =
-            deadline::store(library.store().is_reminded(watching.scope.profile(), key)).await?;
-        page = page
-            .saved(saved.contains(&key))
-            .rated(said.map(|(_, rating)| *rating))
-            .resuming(reached.and_then(|place| resume_from(&set, key, place)))
-            .reminded(reminded);
-    }
-    let keep = if is_anonymous {
-        Keep::PublicSwr {
-            max_age: PUBLIC_SWR_MAX_AGE_S,
-            swr: PUBLIC_SWR_WINDOW_S,
-        }
-    } else {
-        Keep::Private
+}
+
+/// The title page of a visitor, the same for every visitor at one tier.
+async fn visitor_title_page(
+    state: &AppState,
+    set: &DataSet,
+    viewer: &Viewer,
+    key: TitleKey,
+    system: RatingSystem,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
+    let keep = Keep::PublicSwr {
+        max_age: PUBLIC_SWR_MAX_AGE_S,
+        swr: PUBLIC_SWR_WINDOW_S,
     };
-    send_cleared(&headers, &page, keep)
+    // A visitor reads English.
+    let language = String::new();
+    let page = || -> ApiResult<SafeTitleDetail> {
+        let page = detail(state, set, viewer, key, system)?.with_seasons(season_list(set, key));
+        Ok(state.pages.speak_title(set, page, packed(key), &language))
+    };
+    // A page that counts down to a day is not kept past it.
+    if let Some(day) = coming_day(state, set, key) {
+        return send_cleared(headers, &page()?.coming(Some(day)), keep);
+    }
+    let cache_key = TitleSliceKey {
+        kind: key.kind(),
+        id: key.id(),
+        tier: viewer.tier(),
+        system: rating_system_code(system),
+        language: language.clone(),
+        data_hash: set.data_hash.clone(),
+        public_route: false,
+        site_sig: site_signature(state),
+    };
+    let cache = title_slice_cache();
+    if let Some(slice) = cache.get(&cache_key) {
+        return Ok(send_cached_slice(headers, &slice, keep));
+    }
+    let slice = encode_cleared_precompressed(&page()?)?;
+    cache.insert(cache_key, slice.clone());
+    Ok(send_cached_slice(headers, &slice, keep))
 }
 
 /// A visitor's title page depends on there being no token, and on the region of the language,
@@ -409,8 +399,10 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
             if key.kind() != TitleKind::Tv {
                 return Some(page);
             }
-            let stills = catalogue(&set)
-                .and_then(|db| episodes_of(db, key.id(), 1))
+            let stills = set
+                .episodes_of(key.id(), 1)
+                .as_ref()
+                .as_ref()
                 .map(|(_, episodes)| {
                     episodes
                         .iter()
@@ -422,7 +414,7 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
             Some(page.with_stills(stills))
         })
         .collect();
-    let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles)).await?;
+    let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles))?;
     cache.insert(key, slice.clone());
     Ok(send_cached_slice(
         &headers,
@@ -476,7 +468,7 @@ async fn public_title_page(
         ));
     }
     let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?;
-    let slice = encode_cleared_precompressed(&page).await?;
+    let slice = encode_cleared_precompressed(&page)?;
     cache.insert(cache_key, slice.clone());
     Ok(send_cached_slice(
         &headers,

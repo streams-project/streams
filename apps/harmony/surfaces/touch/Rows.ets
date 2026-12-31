@@ -267,7 +267,7 @@ export struct SectionRow {
     this.depth.reach(this.section, shown.length, end);
     for (let place = end + 1; place <= end + WARM_AHEAD; place++) {
       if (place < shown.length) {
-        warm(this.pictures, tall(shown[place].images), TILE_WIDE, TILE_HIGH);
+        warm(this.pictures, tall(shown[place].images, this.getUIContext().vp2px(TILE_WIDE)), TILE_WIDE, TILE_HIGH);
       }
     }
   }
@@ -333,7 +333,7 @@ export struct RowGrid {
             GridItem() {
               Stack() {
                 Art({
-                  url: tall(held.item.images),
+                  url: tall(held.item.images, this.getUIContext().vp2px(TILE_WIDE)),
                   wide: TILE_WIDE,
                   high: TILE_HIGH,
                   pictures: this.pictures,

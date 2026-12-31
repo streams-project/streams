@@ -1251,11 +1251,12 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | (string &
 export interface Image {
   role: ImageRole;
   url: string;
+  /** The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell. */
   width?: number;
 }
 
 /** What an image is for. */
-export type ImageRole = "poster" | "backdrop" | "logo" | "still" | "avatar" | "art" | (string & {});
+export type ImageRole = "poster" | "backdrop" | "logo" | "still" | "avatar" | "art" | "card" | (string & {});
 
 /** Input a device has. */
 export type InputKind = "touch" | "pointer" | "keyboard" | "remote" | "gamepad" | "rotary" | (string & {});

@@ -7,14 +7,14 @@ fn item(rating: f32, popularity: f32, votes: u32) -> CatalogItem {
         media_type: "movie".into(),
         title: "t".into(),
         release_year: Some(2000),
-        genres: vec![],
-        overview: String::new(),
-        tagline: None,
+        genres: Default::default(),
+        overview_chars: 0,
         director: None,
         poster_path: Some("/p.jpg".into()),
         backdrop_path: Some("/b.jpg".into()),
         logo_path: None,
         art_path: None,
+        card_path: None,
         vote_average: rating,
         popularity,
         is_anime: false,
@@ -22,15 +22,15 @@ fn item(rating: f32, popularity: f32, votes: u32) -> CatalogItem {
         adult: false,
         original_language: "en".into(),
         tv_type: None,
-        countries: vec![],
-        keywords: vec![],
+        countries: Default::default(),
+        keywords: Default::default(),
         runtime: 0,
-        networks: vec![],
+        networks: Default::default(),
         flags: 0,
         cert: 0,
         cert_gb: 0,
         cert_us: 0,
-        other_names: vec![],
+        other_names: Default::default(),
     }
 }
 
@@ -68,20 +68,14 @@ fn event_ids_become_labels_and_targets() {
 
 #[test]
 fn collection_meta_carries_label_target_and_art() {
-    let row = Row {
-        title: "x".into(),
-        archetype: "collection".into(),
-        kind: "collection".into(),
-        items: vec![crate::page::RowItem::from_catalog(&item(8.0, 5.0, 400))],
-        meta: None,
-    };
+    let title = item(8.0, 5.0, 400);
     let m = collection_meta(
         "halloween",
         "event.halloween",
         "Halloween",
         "Spooky, Gothic",
         event_target("halloween"),
-        &row,
+        std::iter::once(&title),
     );
     assert_eq!(m["title_key"], "collection.title");
     assert_eq!(m["collection"]["target"]["genre"], "Halloween");

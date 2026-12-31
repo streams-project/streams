@@ -16,7 +16,7 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { hexOfRgb, pickHeroRgb } from './Ambient';
 import { Art } from './Pictures';
 import { Face } from './Face';
-import { logo } from './Pick';
+import { bare, logo, tall, wide } from './Pick';
 import { dayWords, fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import { brandFont, argb, BACK, BLACK, INK, JOIN } from './Theme';
@@ -575,24 +575,8 @@ export struct Gate {
     }
     // `profiles/GateArt.kt:44-49`: the art role first, then a poster, then anything wide.
     const images = title.tile.images;
-    if (images !== undefined) {
-      for (const held of images) {
-        if (held.role === 'art') {
-          return held.url;
-        }
-      }
-      for (const held of images) {
-        if (held.role === 'poster') {
-          return held.url;
-        }
-      }
-      for (const held of images) {
-        if (held.role === 'backdrop' || held.role === 'still') {
-          return held.url;
-        }
-      }
-    }
-    return null;
+    const widthPx = this.getUIContext().vp2px(this.screenWide);
+    return bare(images, widthPx) ?? tall(images, widthPx) ?? wide(images, widthPx);
   }
 
   /**

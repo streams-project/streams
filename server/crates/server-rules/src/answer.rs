@@ -2,6 +2,9 @@
 //! so any crate could fill one in. These wrappers can only be made here, from `Visible`, and the
 //! server sends only [`Cleared`] values, so an unchecked title has no way out.
 
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
+
 use contract::command::Changes;
 use contract::error::Notice;
 use contract::play::{AgeCard, Attempt, DownloadGrant, PlayAnswer};
@@ -23,10 +26,10 @@ mod sealed {
 /// A value that passed the rules and may leave the server.
 pub trait Cleared: Serialize + sealed::Sealed {
     /// Underlying contract wire type that may be encoded as JSON or protobuf.
-    type Wire;
+    type Wire: Clone;
 
-    /// Read-only access to the cleared wire value.
-    fn cleared_wire(&self) -> &Self::Wire;
+    /// The cleared wire value, read only. A page puts it together for the asking.
+    fn cleared_wire(&self) -> Cow<'_, Self::Wire>;
 }
 
 macro_rules! cleared {
@@ -41,8 +44,8 @@ macro_rules! cleared {
             impl Cleared for $name {
                 type Wire = $inner;
 
-                fn cleared_wire(&self) -> &Self::Wire {
-                    &self.0
+                fn cleared_wire(&self) -> Cow<'_, Self::Wire> {
+                    Cow::Borrowed(&self.0)
                 }
             }
 
@@ -64,14 +67,6 @@ macro_rules! cleared {
 }
 
 cleared! {
-    /// A `Tile` built from a visible title.
-    SafeTile(Tile);
-    /// A `Section` of safe tiles.
-    SafeSection(Section);
-    /// A `Screen` of safe sections.
-    SafeScreen(Screen);
-    /// A `More` of safe sections or tiles.
-    SafeMore(More);
     /// A `TitleDetail` of a visible title.
     SafeTitleDetail(TitleDetail);
     /// A `Season` of a visible series.
@@ -90,6 +85,204 @@ cleared! {
     SafeChanges(Changes);
 }
 
+/// A `Tile` built from a visible title. The same tile stands on the pages of many people, so it is
+/// held once however many hold it, together with what was written of it.
+#[derive(Clone, Debug)]
+pub struct SafeTile(Arc<HeldTile>);
+
+#[derive(Debug)]
+struct HeldTile {
+    tile: Tile,
+    written: OnceLock<Box<[u8]>>,
+}
+
+impl From<Tile> for HeldTile {
+    fn from(tile: Tile) -> Self {
+        Self {
+            tile,
+            written: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for SafeTile {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.tile == other.0.tile
+    }
+}
+
+impl Eq for SafeTile {}
+
+impl SafeTile {
+    fn of(tile: Tile) -> Self {
+        Self(Arc::new(tile.into()))
+    }
+
+    /// The wire value, read only.
+    #[must_use]
+    pub fn wire(&self) -> &Tile {
+        &self.0.tile
+    }
+
+    /// Take the wire value.
+    #[must_use]
+    pub fn into_inner(self) -> Tile {
+        match Arc::try_unwrap(self.0) {
+            Ok(held) => held.tile,
+            Err(shared) => shared.tile.clone(),
+        }
+    }
+
+    /// What `write` makes of the tile, kept for whoever sends it next. One server writes tiles in
+    /// one way only.
+    ///
+    /// # Errors
+    /// `write` could not write it.
+    pub fn written<E>(&self, write: impl FnOnce(&Tile) -> Result<Vec<u8>, E>) -> Result<&[u8], E> {
+        if let Some(written) = self.0.written.get() {
+            return Ok(written);
+        }
+        let written = write(&self.0.tile)?.into_boxed_slice();
+        Ok(self.0.written.get_or_init(|| written))
+    }
+}
+
+impl Serialize for SafeTile {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.wire().serialize(to)
+    }
+}
+
+impl sealed::Sealed for SafeTile {}
+impl Cleared for SafeTile {
+    type Wire = Tile;
+
+    fn cleared_wire(&self) -> Cow<'_, Self::Wire> {
+        Cow::Borrowed(self.wire())
+    }
+}
+
+/// A `Section` of safe tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafeSection {
+    /// All of it but its tiles.
+    head: Section,
+    tiles: Vec<SafeTile>,
+}
+
+impl SafeSection {
+    /// All of it but its tiles.
+    #[must_use]
+    pub const fn head(&self) -> &Section {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn tiles(&self) -> &[SafeTile] {
+        &self.tiles
+    }
+
+    fn whole(&self) -> Section {
+        Section {
+            tiles: self.tiles.iter().map(|tile| tile.wire().clone()).collect(),
+            ..self.head.clone()
+        }
+    }
+}
+
+/// A `Screen` of safe sections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafeScreen {
+    /// All of it but its sections.
+    head: Screen,
+    sections: Vec<SafeSection>,
+}
+
+/// A `More` of safe sections or tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SafeMore {
+    /// All of it but its sections and tiles.
+    head: More,
+    sections: Vec<SafeSection>,
+    tiles: Vec<SafeTile>,
+}
+
+impl SafeScreen {
+    /// All of it but its sections.
+    #[must_use]
+    pub const fn head(&self) -> &Screen {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn sections(&self) -> &[SafeSection] {
+        &self.sections
+    }
+
+    /// The wire value.
+    #[must_use]
+    pub fn whole(&self) -> Screen {
+        Screen {
+            sections: self.sections.iter().map(SafeSection::whole).collect(),
+            ..self.head.clone()
+        }
+    }
+}
+
+impl SafeMore {
+    /// All of it but its sections and tiles.
+    #[must_use]
+    pub const fn head(&self) -> &More {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn sections(&self) -> &[SafeSection] {
+        &self.sections
+    }
+
+    #[must_use]
+    pub fn tiles(&self) -> &[SafeTile] {
+        &self.tiles
+    }
+
+    /// The wire value.
+    #[must_use]
+    pub fn whole(&self) -> More {
+        More {
+            sections: self.sections.iter().map(SafeSection::whole).collect(),
+            tiles: self.tiles.iter().map(|tile| tile.wire().clone()).collect(),
+            ..self.head.clone()
+        }
+    }
+}
+
+macro_rules! cleared_in_parts {
+    ($($name:ident($inner:ty);)*) => {
+        $(
+            impl Serialize for $name {
+                fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                    self.whole().serialize(to)
+                }
+            }
+
+            impl sealed::Sealed for $name {}
+            impl Cleared for $name {
+                type Wire = $inner;
+
+                fn cleared_wire(&self) -> Cow<'_, Self::Wire> {
+                    Cow::Owned(self.whole())
+                }
+            }
+        )*
+    };
+}
+
+cleared_in_parts! {
+    SafeScreen(Screen);
+    SafeMore(More);
+}
+
 /// Sized image configuration per role (N198 R3.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageSizes {
@@ -99,6 +292,8 @@ pub struct ImageSizes {
     pub still: String,
     pub logo: String,
     pub avatar: String,
+    /// The sizes a tile's backdrop is offered in beside its own, and its card picture in.
+    pub tile: Vec<String>,
 }
 
 impl Default for ImageSizes {
@@ -110,6 +305,44 @@ impl Default for ImageSizes {
             still: "w300".to_owned(),
             logo: "w500".to_owned(),
             avatar: "w185".to_owned(),
+            tile: vec!["w780".to_owned(), "w500".to_owned()],
+        }
+    }
+}
+
+/// The place pictures of one size are under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Place {
+    /// The address up to the picture's own name.
+    at: String,
+    /// How wide they are, when the size says so.
+    width: Option<u32>,
+}
+
+/// The width a size such as `w500` names.
+fn width_of(size: &str) -> Option<u32> {
+    size.strip_prefix('w')?.parse().ok()
+}
+
+impl Place {
+    /// A size under a base address. A base that ends in a size of its own gives that one up.
+    fn new(base: &str, size: &str) -> Self {
+        let base = base.trim_end_matches('/');
+        let base = match base.rsplit_once('/') {
+            Some((above, last)) if width_of(last).is_some() => above,
+            _ => base,
+        };
+        Self {
+            at: format!("{base}/{size}/"),
+            width: width_of(size),
+        }
+    }
+
+    fn image(&self, role: ImageRole, path: &str) -> Image {
+        Image {
+            role,
+            url: [&self.at, path.trim_start_matches('/')].concat(),
+            width: None,
         }
     }
 }
@@ -117,9 +350,17 @@ impl Default for ImageSizes {
 /// Where images come from. Each deployment sets its own host; with none, images are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Images {
-    base: Option<String>,
-    art_base: Option<String>,
-    sizes: ImageSizes,
+    poster: Option<Place>,
+    art: Option<Place>,
+    backdrop: Option<Place>,
+    still: Option<Place>,
+    logo: Option<Place>,
+    avatar: Option<Place>,
+    other: Option<Place>,
+    /// Where a tile's backdrop is narrower than the full one.
+    narrower: Vec<Place>,
+    /// Where a tile's card picture is, the widest first.
+    card: Vec<Place>,
 }
 
 impl Images {
@@ -127,87 +368,65 @@ impl Images {
     /// tile poster w342, art w1280, backdrop w1280, still w300, logo w500, avatar w185 (R3.4).
     #[must_use]
     pub fn new(base: Option<&str>) -> Self {
-        Self::with_options(base, None, ImageSizes::default())
+        Self::with_options(base, None, &ImageSizes::default())
     }
 
     /// Images under a base address, with an optional separate address for art (`ImageRole::Art`).
     #[must_use]
     pub fn with_art_base(base: Option<&str>, art_base: Option<&str>) -> Self {
-        Self::with_options(base, art_base, ImageSizes::default())
+        Self::with_options(base, art_base, &ImageSizes::default())
     }
 
     /// Images under a base address, with optional separate art address and custom role sizes.
     #[must_use]
-    pub fn with_options(base: Option<&str>, art_base: Option<&str>, sizes: ImageSizes) -> Self {
-        let base = base.map(|text| text.trim_end_matches('/').to_owned());
-        let art_base = art_base
-            .map(|text| text.trim_end_matches('/').to_owned())
-            .or_else(|| {
-                base.as_ref().map(|b| {
-                    if let Some(idx) = b.rfind("/w") {
-                        let after_w = &b[idx + 2..];
-                        if after_w.chars().all(|c| c.is_ascii_digit()) && !after_w.is_empty() {
-                            format!("{}{}", &b[..idx + 1], sizes.art)
-                        } else {
-                            format!("{b}/{}", sizes.art)
-                        }
-                    } else {
-                        format!("{b}/{}", sizes.art)
-                    }
-                })
-            });
+    pub fn with_options(base: Option<&str>, art_base: Option<&str>, sizes: &ImageSizes) -> Self {
+        let under = |size: &str| base.map(|base| Place::new(base, size));
+        let backdrop = under(&sizes.backdrop);
+        let full = backdrop.as_ref().and_then(|place| place.width);
         Self {
-            base,
-            art_base,
-            sizes,
-        }
-    }
-
-    /// Look up the configured size for an image role.
-    #[must_use]
-    pub fn size_for(&self, role: ImageRole) -> &str {
-        match role {
-            ImageRole::Poster => &self.sizes.poster,
-            ImageRole::Art => &self.sizes.art,
-            ImageRole::Backdrop => &self.sizes.backdrop,
-            ImageRole::Still => &self.sizes.still,
-            ImageRole::Logo => &self.sizes.logo,
-            ImageRole::Avatar => &self.sizes.avatar,
-            _ => "w780",
+            poster: under(&sizes.poster),
+            // An address given for art alone is used as it stands.
+            art: art_base.map_or_else(
+                || under(&sizes.art),
+                |base| {
+                    Some(Place {
+                        at: format!("{}/", base.trim_end_matches('/')),
+                        width: None,
+                    })
+                },
+            ),
+            still: under(&sizes.still),
+            logo: under(&sizes.logo),
+            avatar: under(&sizes.avatar),
+            other: under("w780"),
+            card: sizes
+                .tile
+                .iter()
+                .filter_map(|size| under(size))
+                .filter(|place| place.width.is_some())
+                .collect(),
+            narrower: sizes
+                .tile
+                .iter()
+                .filter_map(|size| under(size))
+                .filter(|place| place.width.is_some() && place.width < full)
+                .collect(),
+            backdrop,
         }
     }
 
     fn image(&self, role: ImageRole, path: Option<&str>) -> Option<Image> {
-        let path = path.filter(|p| !p.is_empty())?;
-        let slash = if path.starts_with('/') { "" } else { "/" };
-
-        if role == ImageRole::Art && self.art_base.is_some() {
-            let base = self.art_base.as_deref().unwrap();
-            return Some(Image {
-                role,
-                url: format!("{base}{slash}{path}"),
-                width: None,
-            });
-        }
-
-        let base = self.base.as_deref()?;
-        let size = self.size_for(role);
-        let url = if let Some(idx) = base.rfind("/w") {
-            let after_w = &base[idx + 2..];
-            if after_w.chars().all(|c| c.is_ascii_digit()) && !after_w.is_empty() {
-                format!("{}{size}{slash}{path}", &base[..idx + 1])
-            } else {
-                format!("{base}/{size}{slash}{path}")
-            }
-        } else {
-            format!("{base}/{size}{slash}{path}")
+        let path = path.filter(|path| !path.is_empty())?;
+        let place = match role {
+            ImageRole::Poster => &self.poster,
+            ImageRole::Art => &self.art,
+            ImageRole::Backdrop => &self.backdrop,
+            ImageRole::Still => &self.still,
+            ImageRole::Logo => &self.logo,
+            ImageRole::Avatar => &self.avatar,
+            _ => &self.other,
         };
-
-        Some(Image {
-            role,
-            url,
-            width: None,
-        })
+        Some(place.as_ref()?.image(role, path))
     }
 
     /// The picture of one episode, if it has one.
@@ -237,6 +456,33 @@ impl Images {
         .flatten()
         .collect()
     }
+
+    /// The pictures of a tile. A tile is drawn at many sizes, so its backdrop is offered in
+    /// several widths. The full one stays first, for a client that takes the first of a role. Its
+    /// card picture is never the full size: only a tile shows it.
+    fn of_tile(&self, item: &CatalogItem) -> Vec<Image> {
+        let mut images = self.of_title(item);
+        if let Some(path) = item.card_path.as_deref() {
+            images.extend(self.card.iter().map(|place| Image {
+                width: place.width,
+                ..place.image(ImageRole::Card, path)
+            }));
+        }
+        let role = ImageRole::Backdrop;
+        if self.narrower.is_empty() {
+            return images;
+        }
+        if let Some(full) = images.iter_mut().find(|image| image.role == role)
+            && let Some(path) = item.backdrop_path.as_deref()
+        {
+            full.width = self.backdrop.as_ref().and_then(|place| place.width);
+            images.extend(self.narrower.iter().map(|place| Image {
+                width: place.width,
+                ..place.image(role, path)
+            }));
+        }
+        images
+    }
 }
 
 /// The wire key of a title.
@@ -264,10 +510,10 @@ impl SafeTile {
     #[must_use]
     pub fn new(title: Visible<'_>, images: &Images, extras: TileExtras) -> Option<Self> {
         let item = title.item();
-        Some(Self(Tile {
+        Some(Self::of(Tile {
             title: title_key(item)?,
-            name: item.title.clone(),
-            images: images.of_title(item),
+            name: item.title.to_string(),
+            images: images.of_tile(item),
             badges: extras.badges,
             tags: extras.tags,
             episode: extras.episode,
@@ -278,23 +524,26 @@ impl SafeTile {
     /// The tile with the title's poster with no words on it, for a screen that fills a tall
     /// display. A title with none keeps the pictures it has.
     #[must_use]
-    pub fn with_art(mut self, title: Visible<'_>, images: &Images) -> Self {
-        self.0.images.extend(images.art(title.item()));
-        self
+    pub fn with_art(self, title: Visible<'_>, images: &Images) -> Self {
+        let mut tile = self.into_inner();
+        tile.images.extend(images.art(title.item()));
+        Self::of(tile)
     }
 
     /// The tile named as the viewer's language names the title. An empty name keeps the catalog's.
     #[must_use]
-    pub fn named(mut self, name: &str) -> Self {
-        if !name.trim().is_empty() {
-            self.0.name = name.trim().to_owned();
+    pub fn named(self, name: &str) -> Self {
+        if name.trim().is_empty() {
+            return self;
         }
-        self
+        let mut tile = self.into_inner();
+        tile.name = name.trim().to_owned();
+        Self::of(tile)
     }
 }
 
 fn wires(tiles: Vec<SafeTile>) -> Vec<Tile> {
-    tiles.into_iter().map(|tile| tile.0).collect()
+    tiles.into_iter().map(SafeTile::into_inner).collect()
 }
 
 impl SafeSection {
@@ -307,27 +556,32 @@ impl SafeSection {
         tiles: Vec<SafeTile>,
         cursor: Option<Cursor>,
     ) -> Self {
-        Self(Section {
+        let head = Section {
             id,
             kind,
             title,
-            tiles: wires(tiles),
+            tiles: Vec::new(),
             cursor,
             notice: None,
-        })
+        };
+        Self { head, tiles }
     }
 
     /// A notice section, which holds no title.
     #[must_use]
     pub fn notice(id: String, notice: Notice) -> Self {
-        Self(Section {
+        let head = Section {
             id,
             kind: SectionKind::Notice,
             title: None,
             tiles: Vec::new(),
             cursor: None,
             notice: Some(notice),
-        })
+        };
+        Self {
+            head,
+            tiles: Vec::new(),
+        }
     }
 }
 
@@ -341,13 +595,14 @@ impl SafeScreen {
         refresh_on: Vec<RefreshTrigger>,
         cursor: Option<Cursor>,
     ) -> Self {
-        Self(Screen {
+        let head = Screen {
             name,
-            sections: sections.into_iter().map(|section| section.0).collect(),
+            sections: Vec::new(),
             ttl_s,
             refresh_on,
             cursor,
-        })
+        };
+        Self { head, sections }
     }
 }
 
@@ -355,11 +610,16 @@ impl SafeMore {
     /// The next part of a screen or section.
     #[must_use]
     pub fn new(sections: Vec<SafeSection>, tiles: Vec<SafeTile>, cursor: Option<Cursor>) -> Self {
-        Self(More {
-            sections: sections.into_iter().map(|section| section.0).collect(),
-            tiles: wires(tiles),
+        let head = More {
+            sections: Vec::new(),
+            tiles: Vec::new(),
             cursor,
-        })
+        };
+        Self {
+            head,
+            sections,
+            tiles,
+        }
     }
 }
 
@@ -367,6 +627,8 @@ impl SafeMore {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DetailExtras {
     pub age: Option<AgeMark>,
+    /// Its story in the catalogue's own language, empty when it has none.
+    pub story: String,
     pub cast: Vec<String>,
     pub made_by: Vec<String>,
     pub seasons: Vec<SeasonSummary>,
@@ -382,11 +644,11 @@ impl SafeTitleDetail {
         let item = title.item();
         Some(Self(TitleDetail {
             title: title_key(item)?,
-            name: item.title.clone(),
-            overview: (!item.overview.is_empty()).then(|| item.overview.clone()),
+            name: item.title.to_string(),
+            overview: (!extras.story.is_empty()).then_some(extras.story),
             year: item.release_year.and_then(|year| u32::try_from(year).ok()),
             runtime_min: (item.runtime > 0).then_some(item.runtime),
-            genres: item.genres.clone(),
+            genres: item.genres.to_strings(),
             cast: extras.cast,
             made_by: extras.made_by,
             age: extras.age,
@@ -498,7 +760,10 @@ impl SafeProfileGate {
         Self(ProfileGate {
             titles: titles
                 .into_iter()
-                .map(|(tile, line)| GateTitle { tile: tile.0, line })
+                .map(|(tile, line)| GateTitle {
+                    tile: tile.into_inner(),
+                    line,
+                })
                 .collect(),
             ttl_s,
         })
@@ -570,7 +835,7 @@ impl SafeSuggestions {
         Self(Suggestions {
             items: titles
                 .iter()
-                .map(|title| title.item().title.clone())
+                .map(|title| title.item().title.to_string())
                 .collect(),
         })
     }
@@ -621,6 +886,68 @@ mod tests {
         let images = Images::new(Some("https://images.example/t"));
         let art = images.image(ImageRole::Art, Some("/art.jpg")).unwrap();
         assert_eq!(art.url, "https://images.example/t/w1280/art.jpg");
+    }
+
+    #[test]
+    fn a_tile_offers_its_backdrop_in_several_widths_and_the_full_one_first() {
+        let item = CatalogItem {
+            backdrop_path: Some("/b.jpg".into()),
+            poster_path: Some("/p.jpg".into()),
+            ..crate::eligibility::tests::item(&[], &[], false, 0)
+        };
+        let of = |sizes: &ImageSizes| {
+            let images = Images::with_options(Some("https://images.example/t"), None, sizes);
+            let tile = images.of_tile(&item).into_iter();
+            tile.filter(|image| image.role == ImageRole::Backdrop)
+                .map(|image| (image.width, image.url))
+                .collect::<Vec<_>>()
+        };
+        let at = |size: &str| format!("https://images.example/t/{size}/b.jpg");
+        assert_eq!(
+            of(&ImageSizes::default()),
+            [
+                (Some(1280), at("w1280")),
+                (Some(780), at("w780")),
+                (Some(500), at("w500")),
+            ]
+        );
+        let narrow = ImageSizes {
+            backdrop: String::from("w780"),
+            ..ImageSizes::default()
+        };
+        assert_eq!(
+            of(&narrow),
+            [(Some(780), at("w780")), (Some(500), at("w500"))]
+        );
+        let one = ImageSizes {
+            tile: Vec::new(),
+            ..ImageSizes::default()
+        };
+        assert_eq!(of(&one), [(None, at("w1280"))]);
+        assert!(Images::new(None).of_tile(&item).is_empty());
+    }
+
+    #[test]
+    fn only_a_tile_carries_the_picture_with_the_name_on_it() {
+        let item = CatalogItem {
+            backdrop_path: Some("/b.jpg".into()),
+            card_path: Some("/c.jpg".into()),
+            ..crate::eligibility::tests::item(&[], &[], false, 0)
+        };
+        let images = Images::new(Some("https://images.example/t"));
+        let cards = |pictures: Vec<Image>| {
+            pictures
+                .into_iter()
+                .filter(|image| image.role == ImageRole::Card)
+                .map(|image| (image.width, image.url))
+                .collect::<Vec<_>>()
+        };
+        let at = |size: &str| format!("https://images.example/t/{size}/c.jpg");
+        assert_eq!(
+            cards(images.of_tile(&item)),
+            [(Some(780), at("w780")), (Some(500), at("w500"))]
+        );
+        assert_eq!(cards(images.of_title(&item)), []);
     }
 
     #[test]

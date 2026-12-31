@@ -3,6 +3,8 @@
 
 use std::collections::HashSet;
 
+use crate::words::{Word, Words};
+
 /// A single item in the streaming catalog.
 #[derive(Debug, Clone)]
 pub struct CatalogItem {
@@ -10,32 +12,35 @@ pub struct CatalogItem {
     pub id: u32,
     /// Source id. Movies and TV series share the same id space, so it is only unique together with `media_type`.
     pub title_id: u32,
-    pub media_type: String,
-    pub title: String,
+    pub media_type: Word,
+    pub title: Word,
     pub release_year: Option<i32>,
     /// Source genre names, e.g. ["Action", "Science Fiction"]
-    pub genres: Vec<String>,
-    pub overview: String,
-    pub tagline: Option<String>,
-    pub director: Option<String>,
-    pub poster_path: Option<String>,
-    pub backdrop_path: Option<String>,
-    pub logo_path: Option<String>,
+    pub genres: Words,
+    /// How many characters its story has. The story itself stays in the catalogue file, because
+    /// only its own page shows it.
+    pub overview_chars: u16,
+    pub director: Option<Word>,
+    pub poster_path: Option<Box<str>>,
+    pub backdrop_path: Option<Box<str>>,
+    pub logo_path: Option<Box<str>>,
     /// A poster with no words on it, for a tall screen. Absent when every poster carries text.
-    pub art_path: Option<String>,
+    pub art_path: Option<Box<str>>,
+    /// A wide picture with the title's name on it, for a wide tile.
+    pub card_path: Option<Box<str>>,
     pub vote_average: f32,
     pub popularity: f32,
     pub is_anime: bool,
     /// Votes behind the rating; 0 when unknown.
     pub vote_count: u32,
     pub adult: bool,
-    pub original_language: String,
+    pub original_language: Word,
     /// Source tv type: Scripted, Reality, Talk Show, News, Documentary, Miniseries, Video
-    pub tv_type: Option<String>,
+    pub tv_type: Option<Word>,
     /// ISO 3166 origin or production countries
-    pub countries: Vec<String>,
+    pub countries: Words,
     /// Source keywords, lower case
-    pub keywords: Vec<String>,
+    pub keywords: Words,
     /// British age rating of the title as a rank: 0 unknown, 1 U, 2 PG, 3 12, 4 15, 5 18. Taken from the GB certificate, else the US one.
     pub cert: u8,
     /// The real certificates, kept so a client can show the system its user reads: GB rank 1 to 5 (U, PG, 12, 15, 18), and the US code (see `us_label`). 0 when absent.
@@ -44,9 +49,9 @@ pub struct CatalogItem {
     /// Minutes: movie runtime or median episode runtime, 0 when unknown
     pub runtime: u32,
     /// The networks a series ran on (source), empty for films and unknown series
-    pub networks: Vec<String>,
+    pub networks: Words,
     /// The title in other languages, and the original title, for blocked name matching
-    pub other_names: Vec<String>,
+    pub other_names: Box<[Box<str>]>,
     /// Bit flags computed once at load (see FLAG_*), so page builders never scan titles or keywords per request
     pub flags: u8,
 }
@@ -221,9 +226,9 @@ pub struct TitleProfile {
     /// Bit set of the audiences the model named (KIDS, FAMILY, TEEN, ADULT)
     pub audience: u8,
     pub lgbtq: Lgbtq,
-    pub themes: Vec<String>,
-    pub tone: Vec<String>,
-    pub content: Vec<String>,
+    pub themes: Words,
+    pub tone: Words,
+    pub content: Words,
 }
 
 impl TitleProfile {
@@ -323,9 +328,9 @@ mod tests {
         TitleProfile {
             audience,
             lgbtq: Lgbtq::None,
-            themes: Vec::new(),
-            tone: Vec::new(),
-            content: content.iter().map(|s| (*s).to_owned()).collect(),
+            themes: Words::default(),
+            tone: Words::default(),
+            content: content.iter().copied().collect(),
         }
     }
 

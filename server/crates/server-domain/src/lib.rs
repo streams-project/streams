@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod clock;
+pub mod epochs;
 pub mod error;
 pub mod holdings;
 pub mod limits;
@@ -13,6 +14,7 @@ pub mod profile;
 pub mod session;
 pub mod store;
 pub mod token;
+pub mod words;
 
 pub use catalog::{
     ADULT, CatalogItem, FAMILY, FLAG_BACKDROP, FLAG_CHRISTMAS, FLAG_HALLOWEEN, FLAG_NONSCRIPTED,
@@ -33,3 +35,4 @@ pub use profile::{
 pub use session::{Consent, DeviceSession, IssuedTokens, RefreshOutcome};
 pub use store::{AccountNames, AccountStore, DeviceCard, DeviceCodeRow, StoreResult};
 pub use token::{TokenHash, derive_next, hash_token};
+pub use words::{Said, Word, Words};

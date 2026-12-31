@@ -13,7 +13,7 @@ use contract::screen::ImageRole;
 use leptos::prelude::*;
 
 use super::words::{calendar_day, filled, in_digits};
-use super::{icons, image_with_role, label_text, txt, maybe_text, on_window, title_address};
+use super::{icons, image_with_role, label_text, maybe_text, on_window, title_address, txt};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;

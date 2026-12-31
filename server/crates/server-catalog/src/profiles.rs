@@ -3,6 +3,7 @@ use crate::catalog::item_key;
 use crate::det::HashMap;
 use serde_json::Value;
 use server_domain::catalog::{ADULT, FAMILY, KIDS, Lgbtq, TEEN, TitleProfile, TitleProfiles};
+use server_domain::words::{Said, Words};
 use std::path::Path;
 
 /// "kids", "family, teen", ["teen", "adult"] ... to the audience bit set. Unknown words are ignored.
@@ -42,7 +43,7 @@ fn parse_lgbtq(v: Option<&Value>) -> Lgbtq {
     }
 }
 
-fn list(v: Option<&Value>) -> Vec<String> {
+fn list(v: Option<&Value>) -> Words {
     match v {
         Some(Value::Array(a)) => a
             .iter()
@@ -55,7 +56,7 @@ fn list(v: Option<&Value>) -> Vec<String> {
             .map(|x| x.trim().to_ascii_lowercase())
             .filter(|x| !x.is_empty())
             .collect(),
-        _ => Vec::new(),
+        _ => Words::default(),
     }
 }
 
@@ -228,6 +229,7 @@ impl ProfileStore {
             return Self::empty();
         };
         let mut store = Self::empty();
+        let mut said = Said::default();
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
             let Ok(row) = serde_json::from_str::<Value>(line) else {
                 continue;
@@ -235,9 +237,13 @@ impl ProfileStore {
             let (Some(k), Some(p)) = (row.get("k").and_then(Value::as_str), row.get("p")) else {
                 continue;
             };
-            let (Some(profile), Some((media, id))) = (parse_profile(p), k.split_once(':')) else {
+            let (Some(mut profile), Some((media, id))) = (parse_profile(p), k.split_once(':'))
+            else {
                 continue;
             };
+            for list in [&mut profile.themes, &mut profile.tone, &mut profile.content] {
+                *list = said.list(&**list);
+            }
             let Ok(id) = id.parse::<u32>() else { continue };
             store
                 .index
@@ -263,7 +269,7 @@ impl ProfileStore {
             for th in &p.themes {
                 if !seen.contains(&th.as_str()) {
                     seen.push(th);
-                    *theme_count.entry(th.clone()).or_insert(0) += 1;
+                    *theme_count.entry(th.to_string()).or_insert(0) += 1;
                 }
             }
         }
@@ -327,7 +333,7 @@ mod tests {
         assert!(parse_profile(&json!({})).is_none());
         assert!(parse_profile(&json!({"audience": "grown ups"})).is_none());
         let p = parse_profile(&json!({"audience": "family", "lgbtq": "present", "themes": ["Friendship ", "magic"], "content": ["humor"]})).unwrap();
-        assert_eq!(p.themes, vec!["friendship", "magic"]);
+        assert_eq!(p.themes.to_strings(), ["friendship", "magic"]);
         assert_eq!(p.lgbtq, Lgbtq::Present);
     }
 

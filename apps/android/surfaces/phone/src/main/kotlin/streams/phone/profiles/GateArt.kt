@@ -41,11 +41,11 @@ import streams.shared.number
 import streams.shared.tall
 import streams.shared.wide
 
-fun gateArtUrl(tile: Tile?): String? {
+fun gateArtUrl(tile: Tile?, widthPx: Int = 0): String? {
     if (tile == null) return null
-    return tile.imagesList?.firstOrNull { it.role == ImageRole.IMAGE_ROLE_ART }?.url
-        ?: tall(tile.imagesList)
-        ?: wide(tile.imagesList)
+    return streams.shared.findArt(tile.imagesList, ImageRole.IMAGE_ROLE_ART, widthPx)
+        ?: tall(tile.imagesList, widthPx)
+        ?: wide(tile.imagesList, widthPx)
 }
 
 fun gateLogoUrl(tile: Tile?): String? {

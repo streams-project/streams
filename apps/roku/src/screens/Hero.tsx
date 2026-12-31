@@ -15,7 +15,7 @@
 // over the part the words sit on, exactly as `src/screens/Rows.tsx` does for the open card's foot,
 // and draws no side shade at all rather than a flat band that would darken the artwork evenly.
 
-import { Show } from "@roku-sdk/solid";
+import { Show, createMemo } from "@roku-sdk/solid";
 
 import { wide } from "../art";
 import type { Tile, TitleDetail } from "../contract";
@@ -49,14 +49,18 @@ export function Hero(props: {
    * title with no genre, no year, no length and no age gives an empty line, and the stack closes
    * the gap rather than leaving a hole. (`HeroView.java:159-164`)
    */
-  const hasFacts = (): boolean => {
+  const hasFacts = createMemo((): boolean => {
     const held = props.detail;
     return held !== null && factsOf(held, props.words, props.language).length > 0;
-  };
-  const stack = (): { head: number; facts: number; story: number; buttons: number } =>
-    heroStack(mark() !== null, hasFacts());
+  });
+  const stack = createMemo((): { head: number; facts: number; story: number; buttons: number } =>
+    heroStack(mark() !== null, hasFacts()),
+  );
   const playWord = (): string => say(props.words, KEY.play);
+  const moreWord = (): string => say(props.words, KEY.moreInfo);
   const scale = (): string => props.words[KEY.textScale] ?? "1";
+  const playWidth = createMemo(() => pillWide(playWord(), icon(ICON.play), scale()));
+  const moreWidth = createMemo(() => pillWide(moreWord(), null, scale()));
   const sideWide = Math.round(HERO.wide * 0.58);
   return (
     <group translation={[HERO.x, HERO.y]}>
@@ -66,11 +70,13 @@ export function Hero(props: {
         color={COLOUR.surface}
         effect={<effect borderRadius={ROUND.panel} />}
       />
-      <Show when={wide(props.lead.images)} keyed>
+      <Show when={wide(props.lead.images, HERO.wide)} keyed>
         {(url: string) => (
           <poster
             width={HERO.wide}
             height={HERO.high}
+            loadWidth={HERO.wide}
+            loadHeight={HERO.high}
             loadDisplayMode="scaleToZoom"
             shaderCompatible={true}
             effect={<effect borderRadius={ROUND.panel} />}
@@ -146,6 +152,8 @@ export function Hero(props: {
           <poster
             width={TITLE_LOGO.maxWide}
             height={TITLE_LOGO.maxHigh}
+            loadWidth={TITLE_LOGO.maxWide}
+            loadHeight={TITLE_LOGO.maxHigh}
             translation={[inCard(HERO.inset, TITLE_LOGO.maxWide), stack().head]}
             loadDisplayMode="scaleToFit"
             audioGuideText={props.lead.name}
@@ -195,17 +203,17 @@ export function Hero(props: {
             word={playWord()}
             on={props.button === 0}
             icon={icon(ICON.play)}
-            x={inCard(HERO.inset, pillWide(playWord(), icon(ICON.play), scale()))}
+            x={inCard(HERO.inset, playWidth())}
             y={stack().buttons}
             scale={scale()}
             rtl={rtl()}
           />
           <Pill
-            word={say(props.words, KEY.moreInfo)}
+            word={moreWord()}
             on={props.button === 1}
             x={inCard(
-              HERO.inset + pillWide(playWord(), icon(ICON.play), scale()) + BUTTON_GAP,
-              pillWide(say(props.words, KEY.moreInfo), null, scale()),
+              HERO.inset + playWidth() + BUTTON_GAP,
+              moreWidth(),
             )}
             y={stack().buttons}
             scale={scale()}

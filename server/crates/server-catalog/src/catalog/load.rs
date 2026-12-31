@@ -15,38 +15,27 @@ pub fn json_list(raw: Option<String>, lower: bool) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// One row of the catalog query as an item.
-pub fn row_to_item(row: &rusqlite::Row) -> rusqlite::Result<CatalogItem> {
-    // genres stored as comma-separated string: "Action, Drama, Sci-Fi"
-    let genres_str: String = row.get(4).unwrap_or_default();
-    let genres: Vec<String> = genres_str
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
+/// One row of the catalog query as an item, of words that were `said` before where they were.
+pub fn row_to_item(row: &rusqlite::Row, said: &mut Said) -> rusqlite::Result<CatalogItem> {
+    let text = |at: usize| row.get::<_, Option<String>>(at).unwrap_or(None);
+    let path = |at: usize| row.get::<_, Option<Box<str>>>(at);
 
-    // release_year stored as TEXT — parse to i32
-    let release_year: Option<i32> = row
-        .get::<_, Option<String>>(3)
-        .unwrap_or(None)
-        .and_then(|s| s.parse().ok());
+    // genres stored as comma-separated string: "Action, Drama, Sci-Fi"
+    let genres = text(4).unwrap_or_default();
+    let genres = genres.split(',').map(str::trim).filter(|s| !s.is_empty());
 
     // is_anime is INTEGER 0/1
     let is_anime: bool = row.get::<_, i64>(10).unwrap_or(0) != 0;
 
-    let media_type: String = row.get(1).unwrap_or_default();
+    let media_type = said.word(&text(1).unwrap_or_default());
     let title_id = row.get::<_, i64>(0)? as u32;
 
-    let title: String = row.get(2).unwrap_or_default();
-    let mut keywords = json_list(row.get::<_, Option<String>>(18).unwrap_or(None), true);
-    let tv_type = row
-        .get::<_, Option<String>>(16)
-        .unwrap_or(None)
-        .filter(|s| !s.is_empty());
-    let overview: String = row.get(5).unwrap_or_default();
-    let poster_path: Option<String> = row.get(6)?;
-    let backdrop_path: Option<String> = row.get(7)?;
-    let certs: Option<String> = row.get::<_, Option<String>>(20).unwrap_or(None);
+    let title = text(2).unwrap_or_default();
+    let mut keywords = json_list(text(18), true);
+    let tv_type = text(16).filter(|s| !s.is_empty());
+    let overview = text(5).unwrap_or_default();
+    let (poster_path, backdrop_path) = (path(6)?, path(7)?);
+    let certs = text(20);
     let (gb, us) = cert_codes(certs.as_deref());
     let flags = compute_flags(
         &title,
@@ -59,42 +48,41 @@ pub fn row_to_item(row: &rusqlite::Row) -> rusqlite::Result<CatalogItem> {
     if age_is_unsure(certs.as_deref()) {
         keywords.push(UNSURE_AGE.to_owned());
     }
+    let director: Option<String> = row.get(12)?;
     Ok(CatalogItem {
         id: item_key(&media_type, title_id),
         title_id,
         media_type,
-        title,
-        release_year,
-        genres,
-        overview,
+        title: title.into(),
+        // release_year stored as TEXT, parsed to i32
+        release_year: text(3).and_then(|s| s.parse().ok()),
+        genres: said.list(genres),
+        overview_chars: u16::try_from(overview.chars().count()).unwrap_or(u16::MAX),
         poster_path,
         backdrop_path,
-        logo_path: row.get::<_, Option<String>>(23).unwrap_or(None),
-        art_path: row
-            .get::<_, Option<String>>(24)
-            .unwrap_or(None)
-            .filter(|path| !path.is_empty()),
+        logo_path: path(23).unwrap_or(None),
+        art_path: path(24).unwrap_or(None).filter(|path| !path.is_empty()),
+        card_path: path(25).unwrap_or(None).filter(|path| !path.is_empty()),
         vote_average: row.get::<_, f64>(8).unwrap_or(0.0) as f32,
         popularity: row.get::<_, f64>(9).unwrap_or(0.0) as f32,
         is_anime,
-        tagline: row.get(11)?,
-        director: row.get(12)?,
+        director: director.map(|name| said.word(&name)),
         vote_count: row.get::<_, i64>(13).unwrap_or(0).max(0) as u32,
         adult: row.get::<_, i64>(14).unwrap_or(0) != 0,
-        original_language: row
-            .get::<_, Option<String>>(15)
-            .unwrap_or(None)
-            .unwrap_or_default(),
-        tv_type,
-        countries: json_list(row.get::<_, Option<String>>(17).unwrap_or(None), false),
-        keywords,
+        original_language: said.word(&text(15).unwrap_or_default()),
+        tv_type: tv_type.map(|kind| said.word(&kind)),
+        countries: said.list(json_list(text(17), false)),
+        keywords: said.list(keywords),
         runtime: row
             .get::<_, Option<i64>>(19)
             .unwrap_or(None)
             .unwrap_or(0)
             .max(0) as u32,
-        networks: json_list(row.get::<_, Option<String>>(21).unwrap_or(None), false),
-        other_names: json_list(row.get::<_, Option<String>>(22).unwrap_or(None), false),
+        networks: said.list(json_list(text(21), false)),
+        other_names: json_list(text(22), false)
+            .into_iter()
+            .map(String::into_boxed_str)
+            .collect(),
         cert: limit_rank(certs.as_deref()),
         cert_gb: gb,
         cert_us: us,
@@ -125,8 +113,8 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
     let sql = format!(
         "SELECT {id_col}, media_type, title, release_year, genres,
                 overview, poster_path, backdrop_path,
-                vote_average, popularity, is_anime, tagline, director,
-                {vc}, {ad}, {ol}, {tt}, {oc}, {kw}, {rt}, {ce}, {nw}, {on}, {lg}, {ar}
+                vote_average, popularity, is_anime, NULL, director,
+                {vc}, {ad}, {ol}, {tt}, {oc}, {kw}, {rt}, {ce}, {nw}, {on}, {lg}, {ar}, {ca}
          FROM catalog",
         vc = opt("vote_count", "0"),
         ad = opt("adult", "0"),
@@ -140,6 +128,7 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
         on = opt("other_names", "NULL"),
         lg = opt("logo_path", "NULL"),
         ar = opt("art_path", "NULL"),
+        ca = opt("card_path", "NULL"),
     );
     Ok((sql, id_col))
 }
@@ -202,18 +191,18 @@ pub(super) fn read_catalog(
     range: Option<(i64, i64)>,
 ) -> Result<Vec<CatalogItem>> {
     let mut stmt = conn.prepare(sql)?;
-    let items = match range {
-        Some((lo, hi)) => stmt
-            .query_map([lo, hi], row_to_item)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-        None => stmt
-            .query_map([], row_to_item)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
+    let mut rows = match range {
+        Some((lo, hi)) => stmt.query([lo, hi])?,
+        None => stmt.query([])?,
     };
+    let (mut items, mut said) = (Vec::new(), Said::default());
+    while let Some(row) = rows.next()? {
+        items.push(row_to_item(row, &mut said)?);
+    }
     Ok(items)
 }
 
-/// Load the entire catalog from SQLite into a HashMap keyed by `item_key` (type aware).
+/// Load the entire catalog from SQLite keyed by `item_key` (type aware).
 /// Every partition reads the filtered catalogue view, including its visibility rules.
 pub fn load_catalog(files: &crate::manifest::DataFiles) -> Result<CatalogMap> {
     let db_path = files
@@ -235,10 +224,10 @@ pub fn load_catalog(files: &crate::manifest::DataFiles) -> Result<CatalogMap> {
             })
             .collect()
     };
-    let mut map = crate::det::map_with_capacity(results.iter().flatten().map(Vec::len).sum());
+    let mut map = Items::with_capacity(results.iter().flatten().map(Vec::len).sum());
     for part in results {
         for item in part? {
-            map.insert(item.id, item);
+            map.insert(item);
         }
     }
 
@@ -290,7 +279,7 @@ fn load_shelves(conn: &Connection, id_col: &str) -> Result<Shelves> {
         for item in read_catalog(conn, &sql, None)? {
             // nothing adult is found by name either, whatever a set says
             if !item.adult {
-                shelves.aside.insert(item.id, item);
+                shelves.aside.insert(item);
             }
         }
     }

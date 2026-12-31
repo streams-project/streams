@@ -653,18 +653,23 @@ public final class Host: Shell, @unchecked Sendable {
     }
 
     private func keepScreen(_ path: String, _ body: Data) {
-        Task { @MainActor in
+        queue.async {
+            // Decode wire messages on the host queue. The UI only applies the typed result.
+            let apply: @MainActor (Seen) -> Void
             if path.hasPrefix("/v1/nav"), let nav = try? Nav(serializedBytes: body) {
-                self.seen.nav = nav.items
+                apply = { $0.nav = nav.items }
             } else if path.hasPrefix("/v1/screens/"), let screen = try? Screen(serializedBytes: body) {
-                self.seen.screen = screen
+                apply = { $0.screen = screen }
             } else if path.hasPrefix("/v1/notifications/count"),
                       let count = try? NotificationCount(serializedBytes: body) {
-                self.seen.unreadNotifications = Int(count.unread)
+                apply = { $0.unreadNotifications = Int(count.unread) }
             } else if path.contains("/titles/") && !path.contains("/seasons/"),
                       let detail = try? TitleDetail(serializedBytes: body) {
-                self.seen.detail = detail
+                apply = { $0.detail = detail }
+            } else {
+                return
             }
+            Task { @MainActor in apply(self.seen) }
         }
     }
 }

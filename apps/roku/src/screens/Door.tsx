@@ -343,7 +343,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
             }
           />
           {/* Optional preview backdrop from first trending title inside the showreel stage */}
-          <Show when={pictureOf(wide(titles()[0]?.images))} keyed>
+          <Show when={pictureOf(wide(titles()[0]?.images, CARD_WIDE))} keyed>
             {(url: string) => (
               <poster
                 width={CARD_WIDE}
@@ -462,7 +462,7 @@ export function Door(props: { shell: Shell; pictures?: Pictures | undefined }) {
                 color={COLOUR.raised}
                 effect={<effect borderRadius={ROUND.panel} />}
               />
-              <Show when={pictureOf(wide(item.title.images))} keyed>
+              <Show when={pictureOf(wide(item.title.images, CARD_WIDE))} keyed>
                 {(url: string) => (
                   <poster
                     width={CARD_WIDE}

@@ -37,6 +37,7 @@ import contract.v1.TransferOp
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +48,7 @@ import streams.ports.Call
 import streams.ports.Events
 import streams.ports.Network
 import streams.ports.NoReply
+import streams.ports.OfflineWordsCache
 import streams.ports.Pictures
 import streams.ports.Downloads
 import streams.ports.Player
@@ -81,7 +83,10 @@ class Host(
     private val version: String,
     private val server: String,
     override val downloads: Downloads? = null,
-    private val offlineWordsByLanguage: Map<String, Map<String, String>> = emptyMap(),
+    readOfflineWords: (String) -> Map<String, String> = { emptyMap() },
+    private val initialLanguage: String = java.util.Locale.getDefault().toLanguageTag()
+        .ifBlank { java.util.Locale.getDefault().language }
+        .ifBlank { DEFAULT_LANGUAGE },
 ) : Shell {
     private companion object {
         const val DEFAULT_LANGUAGE = "en"
@@ -97,10 +102,8 @@ class Host(
     private val loop = Handler(thread.looper)
     private val localIo = Executors.newSingleThreadExecutor { task -> Thread(task, "offline-playback-check") }
     private val localPlaybackGeneration = AtomicLong()
-    private val initialLanguage = java.util.Locale.getDefault().language.ifEmpty { DEFAULT_LANGUAGE }
-    private val state = MutableStateFlow(Seen(offlineWords = offlineWordsByLanguage[initialLanguage]?.takeIf { it.isNotEmpty() }
-        ?: offlineWordsByLanguage[initialLanguage.substringBefore('-')]?.takeIf { it.isNotEmpty() }
-        ?: offlineWordsByLanguage[DEFAULT_LANGUAGE].orEmpty()))
+    private val offlineWords = OfflineWordsCache(readOfflineWords, DEFAULT_LANGUAGE)
+    private val state = MutableStateFlow(Seen(offlineWords = offlineWords.load(initialLanguage)))
     private var handle = 0L
     private var base = ""
     private var matched: String? = null
@@ -434,16 +437,32 @@ class Host(
             }
             if (status in 200..299) {
                 val read = readOrNull { Strings.parseFrom(body) } ?: return@ask
-                state.update { now ->
-                    now.copy(
-                        words = read.texts.valuesMap.mapValues { (_, word) -> word.replace("{brand}", brand) },
-                        language = read.lang,
-                        offlineWords = offlineWordsByLanguage[read.lang]?.takeIf { it.isNotEmpty() }
-                            ?: offlineWordsByLanguage[read.lang.substringBefore('-')]?.takeIf { it.isNotEmpty() }
-                            ?: offlineWordsByLanguage[DEFAULT_LANGUAGE].orEmpty(),
-                        rtl = read.dir == TextDirection.TEXT_DIRECTION_RTL,
-                    )
+                applyStrings(read, brand)
+            }
+        }
+    }
+
+    /** Applies server strings and loads that language's offline words off the main thread when uncached. */
+    fun applyStrings(read: Strings, brand: String) {
+        val lang = read.lang
+        val cachedOffline = offlineWords.cached(lang)
+        state.update { now ->
+            now.copy(
+                words = read.texts.valuesMap.mapValues { (_, word) -> word.replace("{brand}", brand) },
+                language = lang,
+                offlineWords = cachedOffline ?: now.offlineWords,
+                rtl = read.dir == TextDirection.TEXT_DIRECTION_RTL,
+            )
+        }
+        if (cachedOffline == null && !closed.get()) {
+            try {
+                localIo.execute {
+                    val loaded = offlineWords.load(lang)
+                    state.update { now ->
+                        if (now.language == lang) now.copy(offlineWords = loaded) else now
+                    }
                 }
+            } catch (_: RejectedExecutionException) {
             }
         }
     }

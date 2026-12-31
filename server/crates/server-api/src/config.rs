@@ -60,6 +60,10 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "Size of backdrops. Without it backdrops use w1280.",
     ),
     (
+        "IMAGE_SIZES_TILE",
+        "Narrower sizes a tile's backdrop is offered in, or the word none. Without it w780,w500.",
+    ),
+    (
         "IMAGE_SIZE_STILL",
         "Size of stills. Without it stills use w300.",
     ),
@@ -217,6 +221,7 @@ pub struct Config {
     pub image_base_art: Option<String>,
     pub image_size_poster: Option<String>,
     pub image_size_backdrop: Option<String>,
+    pub image_sizes_tile: Option<String>,
     pub image_size_still: Option<String>,
     pub image_size_logo: Option<String>,
     pub image_size_avatar: Option<String>,
@@ -332,6 +337,7 @@ impl Config {
         let image_base_art = value("IMAGE_BASE_ART");
         let image_size_poster = value("IMAGE_SIZE_POSTER");
         let image_size_backdrop = value("IMAGE_SIZE_BACKDROP");
+        let image_sizes_tile = value("IMAGE_SIZES_TILE");
         let image_size_still = value("IMAGE_SIZE_STILL");
         let image_size_logo = value("IMAGE_SIZE_LOGO");
         let image_size_avatar = value("IMAGE_SIZE_AVATAR");
@@ -448,6 +454,7 @@ impl Config {
             image_base_art,
             image_size_poster,
             image_size_backdrop,
+            image_sizes_tile,
             image_size_still,
             image_size_logo,
             image_size_avatar,

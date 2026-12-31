@@ -69,10 +69,7 @@ pub(super) fn image_for_width(
                 }
             }
         }
-        let chosen = narrowest_enough
-            .or(widest)
-            .map(|(_, url)| url)
-            .or(first)?;
+        let chosen = narrowest_enough.or(widest).map(|(_, url)| url).or(first)?;
         Some((chosen.to_owned(), *role))
     })
 }
@@ -1251,9 +1248,11 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
                 .touched(Touch::Does(ask.clone()))
                 .saying(tile.name.clone()),
         );
-        if let Some((url, _)) =
-            image_for_width(&tile.images, &POSTER_ART, scene.window.drawn_px(poster.wide))
-        {
+        if let Some((url, _)) = image_for_width(
+            &tile.images,
+            &POSTER_ART,
+            scene.window.drawn_px(poster.wide),
+        ) {
             scene.add(Part::picture(poster, Corner::CardEnd, url).saying(tile.name.clone()));
         } else {
             let pad = sizes::GUTTER;
@@ -3365,8 +3364,14 @@ mod tests {
         );
         // Scale factor changes drawn_px on 1440px tile (262.4pt): 1x -> 263 (500), 2x -> 525 (780)
         let tile_w = sizes::tile(1440.0);
-        assert_eq!(Window::new(1440.0, 900.0).with_scale(1.0).drawn_px(tile_w), 263);
-        assert_eq!(Window::new(1440.0, 900.0).with_scale(2.0).drawn_px(tile_w), 525);
+        assert_eq!(
+            Window::new(1440.0, 900.0).with_scale(1.0).drawn_px(tile_w),
+            263
+        );
+        assert_eq!(
+            Window::new(1440.0, 900.0).with_scale(2.0).drawn_px(tile_w),
+            525
+        );
     }
 
     #[test]

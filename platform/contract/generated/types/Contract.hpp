@@ -7384,6 +7384,7 @@ struct ImageRole {
     static constexpr std::string_view still = "still";
     static constexpr std::string_view avatar = "avatar";
     static constexpr std::string_view art = "art";
+    static constexpr std::string_view card = "card";
 
     static ImageRole read(const Json::Value& document) {
         return ImageRole{Json::as_text(document)};
@@ -7398,6 +7399,7 @@ struct ImageRole {
 struct Image {
     ImageRole role;
     std::string url;
+    /// The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell.
     std::optional<std::int64_t> width;
 
     static Image read(const Json::Value& document) {

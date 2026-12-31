@@ -1,30 +1,54 @@
 //! Search by person: an index from the names of directors and top billed cast to the titles they are in, built once from the catalog
 //! database at start. The catalog's full text index covers title, overview, genres and director only, so a search for an actor would
 //! otherwise find nothing.
-use crate::det::HashMap;
+use crate::det::HashSet;
+use crate::names::{Lists, Names};
 
 const CAST_PER_TITLE: usize = 6;
 
 /// The most names of a cast a title page is sent.
 const CAST_SHOWN: usize = 10;
 
-/// The best known of a title's cast in billing order, read when its page is opened. A set built
-/// without them, or a title nobody is named for, answers none.
+/// What only a title's own page shows, read when it is opened.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    /// Its story, or nothing.
+    pub story: Box<str>,
+    /// The best known of its cast in billing order.
+    pub cast: Box<[String]>,
+}
+
+/// The views a title may stand in: the one rows are made of, then the one a search finds more in.
+/// A set may be without the second.
+const VIEWS: [&str; 2] = ["catalog", "catalog_search"];
+
+/// The story and the cast of a title. None when the file could not be read; a set built without
+/// one of them, or a title it does not hold, tells nothing.
 #[must_use]
-pub fn cast_of(db_path: &std::path::Path, key: u32) -> Vec<String> {
-    let read = || -> rusqlite::Result<Option<String>> {
-        let Ok(conn) = crate::sqlite::open_read_only(db_path) else {
-            return Ok(None);
+pub fn told_of(conn: &rusqlite::Connection, key: u32) -> Option<Told> {
+    use rusqlite::OptionalExtension as _;
+    let mut told = Told::default();
+    for (at, view) in VIEWS.into_iter().enumerate() {
+        let sql = format!("SELECT overview FROM {view} WHERE id = ?1");
+        let mut find = match conn.prepare_cached(&sql) {
+            Ok(find) => find,
+            Err(_) if at > 0 => break,
+            Err(_) => return None,
         };
-        conn.query_row(
-            "SELECT cast_members FROM catalog WHERE id = ?1",
-            [key],
-            |row| row.get(0),
-        )
-    };
-    let mut cast = names_in(&read().ok().flatten().unwrap_or_default());
-    cast.truncate(CAST_SHOWN);
-    cast
+        let story: Option<Option<String>> =
+            find.query_row([key], |row| row.get(0)).optional().ok()?;
+        let Some(story) = story else { continue };
+        told.story = story.unwrap_or_default().into();
+        let sql = format!("SELECT cast_members FROM {view} WHERE id = ?1");
+        if let Ok(mut find) = conn.prepare_cached(&sql) {
+            let line: Option<String> = find.query_row([key], |row| row.get(0)).ok()?;
+            let mut cast = names_in(&line.unwrap_or_default());
+            cast.truncate(CAST_SHOWN);
+            told.cast = cast.into();
+        }
+        break;
+    }
+    Some(told)
 }
 
 /// The names in a line the data build joined with commas. "Sammy Davis, Jr." is one person.
@@ -52,8 +76,21 @@ pub fn names_in(line: &str) -> Vec<String> {
 
 #[derive(Default)]
 pub struct PeopleIndex {
-    /// normalised name -> (internal item key, popularity), unsorted
-    names: HashMap<String, Vec<(u32, f32)>>,
+    /// Each name with the titles it is on and how popular they are, the most popular first.
+    names: Lists<(u32, f32)>,
+    /// The people with titles enough to be found by one word: the place of each in `names`, and
+    /// how popular their five best titles are together.
+    known: Names,
+    /// The rows of `known` each word stands in.
+    words: Lists<u32>,
+}
+
+/// A person is found by one word of the name from this many titles on.
+const KNOWN_FOR: usize = 3;
+
+/// The most popular first.
+fn popular_first(a: &(u32, f32), b: &(u32, f32)) -> std::cmp::Ordering {
+    b.1.total_cmp(&a.1).then(a.0.cmp(&b.0))
 }
 
 /// Lower case, letters and digits only, single spaces: "Joseph Gordon-Levitt" becomes "joseph gordon levitt".
@@ -140,7 +177,6 @@ impl PeopleIndex {
         let Ok(mut stmt) = conn.prepare("SELECT id, popularity, director, cast_members FROM catalog WHERE cast_members IS NOT NULL OR director IS NOT NULL") else {
             return Self::default();
         };
-        let mut names: HashMap<String, Vec<(u32, f32)>> = HashMap::default();
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
@@ -149,26 +185,43 @@ impl PeopleIndex {
                 r.get::<_, Option<String>>(3)?,
             ))
         });
-        if let Ok(rows) = rows {
-            for (id, pop, director, cast) in rows.filter_map(|r| r.ok()) {
-                let people = director
-                    .iter()
-                    .flat_map(|d| d.split(','))
-                    .chain(cast.iter().flat_map(|c| c.split(',').take(CAST_PER_TITLE)));
-                let mut seen: Vec<String> = Vec::new();
-                for p in people {
-                    let n = normalise(p);
-                    if n.chars().count() >= 5 && !seen.contains(&n) {
-                        names
-                            .entry(n.clone())
-                            .or_default()
-                            .push((id as u32, pop as f32));
-                        seen.push(n);
-                    }
-                }
+        let Ok(rows) = rows else {
+            return Self::default();
+        };
+        Self::of(
+            rows.filter_map(Result::ok)
+                .flat_map(|(id, pop, director, cast)| {
+                    let title = (id as u32, pop as f32);
+                    let director = director.unwrap_or_default();
+                    let cast = cast.unwrap_or_default();
+                    director
+                        .split(',')
+                        .chain(cast.split(',').take(CAST_PER_TITLE))
+                        .map(normalise)
+                        .filter(|name| name.chars().count() >= 5)
+                        .map(|name| (name, title))
+                        .collect::<Vec<_>>()
+                }),
+        )
+    }
+
+    fn of(said: impl IntoIterator<Item = (String, (u32, f32))>) -> Self {
+        let mut names = Lists::of(said);
+        names.sort_each(popular_first);
+        let mut known = Names::default();
+        for at in 0..names.len() {
+            let titles = names.list(at);
+            if titles.len() >= KNOWN_FOR {
+                let weight = titles.iter().take(5).map(|title| title.1).sum();
+                known.push(at as u32, weight, names.word(at));
             }
         }
-        Self { names }
+        known.settle();
+        Self {
+            words: known.words(),
+            names,
+            known,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -187,29 +240,20 @@ impl PeopleIndex {
         if q.chars().count() < 4 || q.contains(' ') {
             return None;
         }
-        let mut best: Option<(&String, f32)> = None;
-        for (name, titles) in &self.names {
-            if titles.len() < 3 || !name.split(' ').any(|w| w == q) {
-                continue;
-            }
-            let mut pops: Vec<f32> = titles.iter().map(|t| t.1).collect();
-            pops.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
-            let weight: f32 = pops.iter().take(5).sum();
+        let mut best: Option<(usize, f32)> = None;
+        for &row in self.words.list(self.words.find(&q)?) {
+            let weight = self.known.weight(row as usize);
             if best.is_none_or(|(_, w)| weight > w) {
-                best = Some((name, weight));
+                best = Some((row as usize, weight));
             }
         }
-        let (name, weight) = best?;
-        let mut v: Vec<(u32, f32)> = self.names[name].clone();
-        v.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.0.cmp(&b.0))
-        });
+        let (row, weight) = best?;
+        let person = self.known.key(row) as usize;
+        let titles = self.names.list(person);
         Some((
-            name.clone(),
+            self.known.plain(row).to_owned(),
             weight,
-            v.into_iter().take(limit).map(|(k, _)| k).collect(),
+            titles.iter().take(limit).map(|t| t.0).collect(),
         ))
     }
 
@@ -220,23 +264,21 @@ impl PeopleIndex {
         if q.chars().count() < 5 {
             return (false, Vec::new());
         }
-        let exact = self.names.contains_key(&q);
-        let mut best: HashMap<u32, f32> = HashMap::default();
-        for (name, titles) in &self.names {
-            if name == &q || (q.contains(' ') && name.starts_with(&q)) {
-                for &(k, p) in titles {
-                    let e = best.entry(k).or_insert(0.0);
-                    *e = e.max(p);
-                }
-            }
-        }
-        let mut v: Vec<(u32, f32)> = best.into_iter().collect();
-        v.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.0.cmp(&b.0))
-        });
-        (exact, v.into_iter().take(limit).map(|(k, _)| k).collect())
+        let exact = self.names.find(&q);
+        let people = if q.contains(' ') {
+            self.names.beginning(&q)
+        } else {
+            exact.map_or(0..0, |at| at..at + 1)
+        };
+        let mut titles = self.names.lists(people).to_vec();
+        titles.sort_unstable_by(popular_first);
+        let mut seen = HashSet::default();
+        titles.retain(|title| seen.insert(title.0));
+        titles.truncate(limit);
+        (
+            exact.is_some(),
+            titles.into_iter().map(|title| title.0).collect(),
+        )
     }
 }
 
@@ -306,8 +348,27 @@ mod tests {
     }
 
     #[test]
-    fn a_set_built_without_a_cast_names_nobody() {
-        assert!(cast_of(std::path::Path::new("/nowhere/catalog.db"), 1).is_empty());
+    fn a_title_tells_what_its_set_holds_of_it() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        assert!(told_of(&conn, 1).is_none(), "no catalogue");
+        conn.execute_batch(
+            "CREATE TABLE catalog (id INTEGER, overview TEXT);
+             INSERT INTO catalog VALUES (1, 'A story.'), (2, NULL);",
+        )
+        .unwrap();
+        let without_cast = told_of(&conn, 1).unwrap();
+        assert_eq!(&*without_cast.story, "A story.");
+        assert!(without_cast.cast.is_empty());
+        assert_eq!(told_of(&conn, 2), Some(Told::default()));
+        assert_eq!(told_of(&conn, 3), Some(Told::default()));
+        conn.execute_batch(
+            "CREATE TABLE catalog_search (id INTEGER, overview TEXT, cast_members TEXT);
+             INSERT INTO catalog_search VALUES (3, 'Another.', 'Ada Stone, Lee Moss');",
+        )
+        .unwrap();
+        let aside = told_of(&conn, 3).unwrap();
+        assert_eq!(&*aside.story, "Another.");
+        assert_eq!(aside.cast[..], ["Ada Stone", "Lee Moss"]);
     }
 
     #[test]

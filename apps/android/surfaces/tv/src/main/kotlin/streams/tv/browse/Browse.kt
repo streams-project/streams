@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.Address
 import contract.v1.More
@@ -19,6 +20,7 @@ import contract.v1.Tile
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
+import streams.shared.ref
 import streams.shared.rememberDetails
 import streams.shared.tabAddress
 import streams.shared.titleAddress
@@ -96,7 +98,9 @@ fun Browse(shell: Shell, seen: Seen) {
     // read `SectionKind`, which is one of the 184 getters Java cannot call.
     val asked = seen.route?.takeIf { it.hasScreen() }?.screen?.text
     val mine = answerIsThisPage(current, asked, data.name.text)
-    val baseRows = rowsOn(current, asked, data.name.text, data.sectionsList, growth.extra)
+    val baseRows = remember(current, asked, data, growth.extra) {
+        rowsOn(current, asked, data.name.text, data.sectionsList, growth.extra)
+    }
     val rows = remember(baseRows, growth.rowExtra) {
         if (growth.rowExtra.isEmpty()) baseRows
         else baseRows.map { section ->
@@ -105,37 +109,37 @@ fun Browse(shell: Shell, seen: Seen) {
             else section.toBuilder().addAllTiles(added).build()
         }
     }
-    val lead = heroOn(current, data.sectionsList)
-    val tabs = tabsOf(seen.nav)
-    val active = tabs.indexOfFirst { it.screen.text == current }.coerceAtLeast(0)
-    val person = seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
+    val lead = remember(current, data) { heroOn(current, data.sectionsList) }
+    val tabs = remember(seen.nav) { tabsOf(seen.nav) }
+    val active = remember(tabs, current) { tabs.indexOfFirst { it.screen.text == current }.coerceAtLeast(0) }
+    val person = remember(seen.profiles, seen.active) {
+        seen.profiles.firstOrNull { it.id == seen.active } ?: seen.profiles.firstOrNull()
+    }
     val store = rememberDetails()
     var menu by remember { mutableStateOf(false) }
     // Bumped by the Java screen when the remote has moved, so the two reads below follow it.
     var moved by remember { mutableIntStateOf(0) }
     val pictures = remember(shell) { ShellArt(shell) }
-    // `parts/Badge.kt:21`'s `keptWords` was assigned from inside `OpenRow` (`Rows.kt:117`), and
-    // `TileBadges` takes it as the default for its words, so `title/PosterGrid.kt:64` drew the
-    // title page's badges with whatever words the last browse page had left behind. Converting
-    // `OpenRow` out of the drawing path removed the only writer a viewer reaches before a title
-    // page, which would have left those badges wordless until the viewer happened to open a help
-    // screen (`help/Problem.kt:118` is the other writer). Kept here, one line, until T3 and T4
-    // convert those two packages and the global goes with them.
     keptWords = seen.words
 
-    // A page with no hero and no rows of its own says so, in the viewer's language. Which of the two
-    // words it is, is this page's business and not the screen's (`Browse.kt:291` as it stood).
     val emptyKey = if (rows.isEmpty() && lead == null) {
         if (current == "games") "games.soon" else "mine.empty"
     } else {
         ""
     }
-    val feed = feedOf(
-        tabs, active, person, seen.server, rows, lead, seen.words, emptyKey,
-        // The bell's count, as the server gave it, and never counted from the feed the
-        // notifications screen holds: that screen holds one page of it.
-        seen.unreadNotifications,
-    )
+    val density = LocalDensity.current
+    val tallPx = with(density) { 311.ref.roundToPx() }
+    val widePx = with(density) { 904.ref.roundToPx() }
+    val heroPx = with(density) { 1776.ref.roundToPx() }
+    val feed = remember(tabs, active, person, seen.server, rows, lead, seen.words, emptyKey, seen.unreadNotifications, tallPx, widePx, heroPx) {
+        feedOf(
+            tabs, active, person, seen.server, rows, lead, seen.words, emptyKey,
+            seen.unreadNotifications,
+            tallWidthPx = tallPx,
+            wideWidthPx = widePx,
+            heroWidthPx = heroPx,
+        )
+    }
     val place = remember(current, seen.route?.genre) {
         memory.getOrPut(page) { Place(feed, active) } as Place
     }
@@ -217,6 +221,10 @@ fun Browse(shell: Shell, seen: Seen) {
         }
     }
 
+    val lastShown = remember { arrayOfNulls<Any>(4) }
+    val askedHandler = remember(shell, current, rows, lead) {
+        asking(shell, current, rows, lead, { menu = it }, { moved += 1 })
+    }
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = { context -> BrowseView(context, pictures).also { screen.value = it } },
@@ -224,21 +232,42 @@ fun Browse(shell: Shell, seen: Seen) {
         ) { view ->
             view.mirror(seen.rtl)
             view.speak(seen.words)
-            view.asks(asking(shell, current, rows, lead, { menu = it }, { moved += 1 }))
-            view.show(place, feed, emptyKey)
+            view.asks(askedHandler)
+            // Only re-push feed/place into BrowseView when the data actually changed, never on a
+            // D-pad `moved` tick that BrowseView already painted itself.
+            if (lastShown[0] !== place || lastShown[1] !== feed || lastShown[2] != emptyKey || lastShown[3] != seen.rtl) {
+                lastShown[0] = place
+                lastShown[1] = feed
+                lastShown[2] = emptyKey
+                lastShown[3] = seen.rtl
+                view.show(place, feed, emptyKey)
+            }
             // The remote goes to the overlay and comes back, and the page keeps its place meanwhile.
             view.setLive(!menu)
         }
     }
+    BrowseDetailReader(shell, store, onTile, lead, seen.words, screen.value)
+    if (menu) ProfileMenu(shell, seen, person) { menu = false }
+}
+
+/** Keeps detail arrivals in a child scope so Browse itself never recomposes when a synopsis lands. */
+@Composable
+private fun BrowseDetailReader(
+    shell: Shell,
+    store: streams.shared.DetailStore,
+    onTile: Tile?,
+    lead: Tile?,
+    words: Map<String, String>,
+    view: BrowseView?,
+) {
     if (onTile != null) {
         val detail by streams.shared.detailOf(shell, store, onTile.title)
-        LaunchedEffect(detail, screen.value) {
-            screen.value?.told(storyOf(detail, lead, seen.words))
+        LaunchedEffect(detail, lead, words, view) {
+            view?.told(storyOf(detail, lead, words))
         }
     } else {
-        LaunchedEffect(screen.value) { screen.value?.told(null) }
+        LaunchedEffect(view) { view?.told(null) }
     }
-    if (menu) ProfileMenu(shell, seen, person) { menu = false }
 }
 
 /**

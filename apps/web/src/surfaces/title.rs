@@ -19,9 +19,9 @@ use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
-    display_metrics, drawn_px, episode_thumb_css_wide, focus, icons, image_for_width,
-    image_with_role, label_text, like_tile_css_wide, maybe_text, on_window, panel_css_wide,
-    title_address, txt, watch_address,
+    CARD_ROLES, Told, display_metrics, drawn_px, episode_thumb_css_wide, focus, icons,
+    image_for_width, image_with_role, label_text, like_tile_css_wide, maybe_text, on_window,
+    panel_css_wide, says_its_name, title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::address;
@@ -361,13 +361,7 @@ fn like_this(tile: Tile) -> impl IntoView {
     let picture = Memo::new(move |_| {
         let (vw, dpr) = display_metrics();
         let target = drawn_px(like_tile_css_wide(vw), dpr);
-        tile_images.with_value(|images| {
-            image_for_width(
-                images,
-                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-                target,
-            )
-        })
+        tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, target))
     });
     let img_failed = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
@@ -378,6 +372,7 @@ fn like_this(tile: Tile) -> impl IntoView {
             {move || match picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())) {
                 Some((url, role)) => {
                     let fail_for = url.clone();
+                    let told = name.clone();
                     view! {
                         <img
                             class="card-img"
@@ -388,6 +383,9 @@ fn like_this(tile: Tile) -> impl IntoView {
                             decoding="async"
                             on:error=move |_| img_failed.set(Some(fail_for.clone()))
                         />
+                        {(!says_its_name(role)).then(|| view! {
+                            <Told images=tile_images.get_value() name=told/>
+                        })}
                     }.into_any()
                 }
                 None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),

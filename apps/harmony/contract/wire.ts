@@ -48,14 +48,52 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
 const MAX_TITLE_ID = 2147483647;
 const MAX_SAFE = 9007199254740991;
 
+const FLOAT64_BUF = new ArrayBuffer(8);
+const FLOAT64_VIEW = new DataView(FLOAT64_BUF);
+const FLOAT64_BYTES = new Uint8Array(FLOAT64_BUF);
+
+const MESSAGE_BY_NUM: Record<string, Record<number, FieldSpec>> = {};
+const ENUM_WORD_TO_NUM: Record<string, Record<string, number>> = {};
+
+function getByNum(msgName: string, specs: readonly FieldSpec[]): Record<number, FieldSpec> {
+  let byNum = MESSAGE_BY_NUM[msgName];
+  if (byNum !== undefined) return byNum;
+  byNum = {};
+  for (let i = 0; i < specs.length; i++) byNum[specs[i][0]] = specs[i];
+  MESSAGE_BY_NUM[msgName] = byNum;
+  return byNum;
+}
+
+function getEnumWordMap(enumName: string): Record<string, number> {
+  let rev = ENUM_WORD_TO_NUM[enumName];
+  if (rev !== undefined) return rev;
+  const table = ENUMS[enumName];
+  if (table === undefined) throw new WireRefused(`unknown enum ${enumName}`);
+  rev = {};
+  const keys = Object.keys(table);
+  for (let i = 0; i < keys.length; i++) {
+    const w = table[keys[i]];
+    if (w !== null) rev[w] = Number(keys[i]);
+  }
+  ENUM_WORD_TO_NUM[enumName] = rev;
+  return rev;
+}
+
 // --- Pure-JS UTF-8 (WHATWG replacement on malformed sequences) -----------------------------------
 
 export function utf8Encode(text: string): Uint8Array {
-  const out: number[] = [];
-  for (let i = 0; i < text.length; i++) {
+  const len = text.length;
+  // Fast path: check pure ASCII and write directly into a fixed Uint8Array.
+  const out = new Uint8Array(len * 3);
+  let p = 0;
+  for (let i = 0; i < len; i++) {
     let cp = text.charCodeAt(i);
+    if (cp < 0x80) {
+      out[p++] = cp;
+      continue;
+    }
     if (cp >= 0xd800 && cp <= 0xdbff) {
-      if (i + 1 < text.length) {
+      if (i + 1 < len) {
         const next = text.charCodeAt(i + 1);
         if (next >= 0xdc00 && next <= 0xdfff) {
           cp = 0x10000 + ((cp - 0xd800) << 10) + (next - 0xdc00);
@@ -69,39 +107,42 @@ export function utf8Encode(text: string): Uint8Array {
     } else if (cp >= 0xdc00 && cp <= 0xdfff) {
       cp = 0xfffd;
     }
-    if (cp < 0x80) {
-      out.push(cp);
-    } else if (cp < 0x800) {
-      out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    if (cp < 0x800) {
+      out[p++] = 0xc0 | (cp >> 6);
+      out[p++] = 0x80 | (cp & 0x3f);
     } else if (cp < 0x10000) {
-      out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      out[p++] = 0xe0 | (cp >> 12);
+      out[p++] = 0x80 | ((cp >> 6) & 0x3f);
+      out[p++] = 0x80 | (cp & 0x3f);
     } else {
-      out.push(
-        0xf0 | (cp >> 18),
-        0x80 | ((cp >> 12) & 0x3f),
-        0x80 | ((cp >> 6) & 0x3f),
-        0x80 | (cp & 0x3f),
-      );
+      out[p++] = 0xf0 | (cp >> 18);
+      out[p++] = 0x80 | ((cp >> 12) & 0x3f);
+      out[p++] = 0x80 | ((cp >> 6) & 0x3f);
+      out[p++] = 0x80 | (cp & 0x3f);
     }
   }
-  return new Uint8Array(out);
+  return out.subarray(0, p);
 }
 
+const UTF8_CHUNK: number[] = [];
+
 export function utf8Decode(bytes: Uint8Array): string {
-  let out = '';
-  let i = 0;
   const n = bytes.length;
+  if (n === 0) return '';
+  let out = '';
+  let cLen = 0;
+  let i = 0;
   while (i < n) {
     const b0 = bytes[i];
     if (b0 < 0x80) {
-      out += String.fromCharCode(b0);
+      UTF8_CHUNK[cLen++] = b0;
       i++;
     } else if (b0 >= 0xc2 && b0 <= 0xdf) {
       if (i + 1 < n && (bytes[i + 1] & 0xc0) === 0x80) {
-        out += String.fromCharCode(((b0 & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+        UTF8_CHUNK[cLen++] = ((b0 & 0x1f) << 6) | (bytes[i + 1] & 0x3f);
         i += 2;
       } else {
-        out += '\ufffd';
+        UTF8_CHUNK[cLen++] = 0xfffd;
         i++;
       }
     } else if (b0 >= 0xe0 && b0 <= 0xef) {
@@ -112,13 +153,16 @@ export function utf8Decode(bytes: Uint8Array): string {
           (b0 === 0xe0 ? b1 >= 0xa0 : true) &&
           (b0 === 0xed ? b1 <= 0x9f : true);
         if (valid) {
-          out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+          UTF8_CHUNK[cLen++] = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
           i += 3;
-          continue;
+        } else {
+          UTF8_CHUNK[cLen++] = 0xfffd;
+          i++;
         }
+      } else {
+        UTF8_CHUNK[cLen++] = 0xfffd;
+        i++;
       }
-      out += '\ufffd';
-      i++;
     } else if (b0 >= 0xf0 && b0 <= 0xf4) {
       if (
         i + 3 < n &&
@@ -136,17 +180,30 @@ export function utf8Decode(bytes: Uint8Array): string {
           const cp =
             (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) -
             0x10000;
-          out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+          UTF8_CHUNK[cLen++] = 0xd800 + (cp >> 10);
+          UTF8_CHUNK[cLen++] = 0xdc00 + (cp & 0x3ff);
           i += 4;
-          continue;
+        } else {
+          UTF8_CHUNK[cLen++] = 0xfffd;
+          i++;
         }
+      } else {
+        UTF8_CHUNK[cLen++] = 0xfffd;
+        i++;
       }
-      out += '\ufffd';
-      i++;
     } else {
-      out += '\ufffd';
+      UTF8_CHUNK[cLen++] = 0xfffd;
       i++;
     }
+    if (cLen >= 1024) {
+      UTF8_CHUNK.length = cLen;
+      out += String.fromCharCode.apply(null, UTF8_CHUNK);
+      cLen = 0;
+    }
+  }
+  if (cLen > 0) {
+    UTF8_CHUNK.length = cLen;
+    out += String.fromCharCode.apply(null, UTF8_CHUNK);
   }
   return out;
 }
@@ -161,13 +218,19 @@ class Reader {
     this.len = buf.length;
   }
 
-  /** Unsigned varint up to 64 bits returned as [lo32, hi32] unsigned pair. */
-  varint64(): [number, number] {
+  private lo = 0;
+  private hi = 0;
+
+  /** Reads an unsigned 64-bit varint into `this.lo`/`this.hi` without allocating a tuple. */
+  private readVarint64(): void {
     let lo = 0;
     let hi = 0;
+    const buf = this.buf;
+    const len = this.len;
+    let pos = this.pos;
     for (let i = 0; i < 10; i++) {
-      if (this.pos >= this.len) throw new WireRefused('truncated varint');
-      const b = this.buf[this.pos++];
+      if (pos >= len) throw new WireRefused('truncated varint');
+      const b = buf[pos++];
       const low7 = b & 0x7f;
       if (i < 4) {
         lo |= low7 << (i * 7);
@@ -178,20 +241,46 @@ class Reader {
         hi |= low7 << ((i - 5) * 7 + 3);
       }
       if ((b & 0x80) === 0) {
-        return [lo >>> 0, hi >>> 0];
+        this.pos = pos;
+        this.lo = lo >>> 0;
+        this.hi = hi >>> 0;
+        return;
       }
     }
     throw new WireRefused('varint exceeds 10 bytes');
   }
 
   uint(): number {
-    const [lo, hi] = this.varint64();
-    if (hi > 0x1fffff) throw new WireRefused('uint64 exceeds 2^53 - 1');
-    return hi * 4294967296 + lo;
+    const pos = this.pos;
+    if (pos >= this.len) throw new WireRefused('truncated varint');
+    const b0 = this.buf[pos];
+    if (b0 < 0x80) {
+      this.pos = pos + 1;
+      return b0;
+    }
+    if (pos + 1 < this.len) {
+      const b1 = this.buf[pos + 1];
+      if (b1 < 0x80) {
+        this.pos = pos + 2;
+        return (b0 & 0x7f) | (b1 << 7);
+      }
+    }
+    this.readVarint64();
+    if (this.hi > 0x1fffff) throw new WireRefused('uint64 exceeds 2^53 - 1');
+    return this.hi * 4294967296 + this.lo;
   }
 
   sint(): number {
-    const [lo, hi] = this.varint64();
+    const pos = this.pos;
+    if (pos >= this.len) throw new WireRefused('truncated varint');
+    const b0 = this.buf[pos];
+    if (b0 < 0x80) {
+      this.pos = pos + 1;
+      return b0;
+    }
+    this.readVarint64();
+    const lo = this.lo;
+    const hi = this.hi;
     if ((hi & 0x80000000) !== 0) {
       // Negative two's complement 64-bit integer.
       const invLo = (~lo) >>> 0;
@@ -221,7 +310,7 @@ class Reader {
 
   skip(wireType: number): void {
     if (wireType === 0) {
-      this.varint64();
+      this.readVarint64();
     } else if (wireType === 1) {
       if (this.pos + 8 > this.len) throw new WireRefused('truncated fixed64');
       this.pos += 8;
@@ -237,7 +326,18 @@ class Reader {
 }
 
 class Writer {
-  private readonly parts: number[] = [];
+  private buf: Uint8Array = new Uint8Array(64);
+  private pos = 0;
+
+  private ensure(extra: number): void {
+    const need = this.pos + extra;
+    if (need <= this.buf.length) return;
+    let nextLen = this.buf.length * 2;
+    while (nextLen < need) nextLen *= 2;
+    const grown = new Uint8Array(nextLen);
+    grown.set(this.buf.subarray(0, this.pos));
+    this.buf = grown;
+  }
 
   tag(fieldNumber: number, wireType: number): void {
     this.uint(fieldNumber * 8 + wireType);
@@ -247,12 +347,21 @@ class Writer {
     if (!isFinite(value) || value < 0 || value > MAX_SAFE) {
       throw new WireRefused(`invalid unsigned varint ${value}`);
     }
+    this.ensure(10);
     let v = Math.floor(value);
+    const buf = this.buf;
+    let p = this.pos;
+    if (v < 0x80) {
+      buf[p++] = v;
+      this.pos = p;
+      return;
+    }
     while (v >= 0x80) {
-      this.parts.push((v % 0x80) | 0x80);
+      buf[p++] = (v % 0x80) | 0x80;
       v = Math.floor(v / 0x80);
     }
-    this.parts.push(v);
+    buf[p++] = v;
+    this.pos = p;
   }
 
   sint(value: number): void {
@@ -265,34 +374,40 @@ class Writer {
       return;
     }
     // Two's complement 64-bit negative integer (always 10 bytes).
+    this.ensure(10);
     const mag = -v;
     const magLo = mag % 4294967296;
     const magHi = Math.floor(mag / 4294967296);
     let lo = (~magLo + 1) >>> 0;
     let hi = (~magHi + (lo === 0 ? 1 : 0)) >>> 0;
+    const buf = this.buf;
+    let p = this.pos;
     for (let i = 0; i < 9; i++) {
-      this.parts.push((lo & 0x7f) | 0x80);
+      buf[p++] = (lo & 0x7f) | 0x80;
       const carry = hi & 0x7f;
       lo = ((lo >>> 7) | (carry << 25)) >>> 0;
       hi = hi >>> 7;
     }
-    this.parts.push(lo & 0x01);
+    buf[p++] = lo & 0x01;
+    this.pos = p;
   }
 
   double(value: number): void {
-    const ab = new ArrayBuffer(8);
-    new DataView(ab).setFloat64(0, value, true);
-    const bytes = new Uint8Array(ab);
-    for (let i = 0; i < 8; i++) this.parts.push(bytes[i]);
+    this.ensure(8);
+    FLOAT64_VIEW.setFloat64(0, value, true);
+    this.buf.set(FLOAT64_BYTES, this.pos);
+    this.pos += 8;
   }
 
   raw(bytes: Uint8Array): void {
     this.uint(bytes.length);
-    for (let i = 0; i < bytes.length; i++) this.parts.push(bytes[i]);
+    this.ensure(bytes.length);
+    this.buf.set(bytes, this.pos);
+    this.pos += bytes.length;
   }
 
   finish(): Uint8Array {
-    return new Uint8Array(this.parts);
+    return this.buf.subarray(0, this.pos);
   }
 }
 
@@ -441,12 +556,9 @@ function decodeEnumWord(enumName: string, num: number, closed: boolean): string 
 }
 
 function encodeEnumWord(enumName: string, word: string): number {
-  const table = ENUMS[enumName];
-  if (table === undefined) throw new WireRefused(`unknown enum ${enumName}`);
-  const keys = Object.keys(table);
-  for (let i = 0; i < keys.length; i++) {
-    if (table[keys[i]] === word) return Number(keys[i]);
-  }
+  const rev = getEnumWordMap(enumName);
+  const found = rev[word];
+  if (found !== undefined) return found;
   if (word === 'unknown') return 0;
   throw new WireRefused(`unknown enum word ${JSON.stringify(word)} for ${enumName}`);
 }
@@ -515,8 +627,7 @@ function decodeMessageBytes(msgName: string, bytes: Uint8Array, opts: CodecOptio
 
   const specs = MESSAGES[msgName];
   if (specs === undefined) throw new WireRefused(`unknown message ${msgName}`);
-  const byNum: Record<number, FieldSpec> = {};
-  for (let i = 0; i < specs.length; i++) byNum[specs[i][0]] = specs[i];
+  const byNum = getByNum(msgName, specs);
 
   const seen: Record<string, boolean> = {};
   const out: Record<string, unknown> = {};

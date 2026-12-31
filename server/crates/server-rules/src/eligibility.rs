@@ -170,7 +170,7 @@ pub fn is_childrens_title(channels: &KidsChannels, item: &CatalogItem) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use server_domain::catalog::{Lgbtq, TitleProfile};
@@ -186,7 +186,7 @@ mod tests {
         }
     }
 
-    fn item(genres: &[&str], keywords: &[&str], adult: bool, flags: u8) -> CatalogItem {
+    pub(crate) fn item(genres: &[&str], keywords: &[&str], adult: bool, flags: u8) -> CatalogItem {
         CatalogItem {
             id: 1,
             title_id: 1,
@@ -194,13 +194,13 @@ mod tests {
             title: "t".into(),
             release_year: None,
             genres: genres.iter().map(ToString::to_string).collect(),
-            overview: String::new(),
-            tagline: None,
+            overview_chars: 0,
             director: None,
             poster_path: None,
             backdrop_path: None,
             logo_path: None,
             art_path: None,
+            card_path: None,
             vote_average: 7.0,
             popularity: 10.0,
             is_anime: false,
@@ -208,11 +208,11 @@ mod tests {
             adult,
             original_language: "en".into(),
             tv_type: None,
-            countries: vec![],
+            countries: Default::default(),
             keywords: keywords.iter().map(ToString::to_string).collect(),
             runtime: 0,
-            networks: vec![],
-            other_names: vec![],
+            networks: Default::default(),
+            other_names: Default::default(),
             flags,
             cert: 0,
             cert_gb: 0,
@@ -240,8 +240,8 @@ mod tests {
             TitleProfile {
                 audience,
                 lgbtq: Lgbtq::None,
-                themes: Vec::new(),
-                tone: Vec::new(),
+                themes: Default::default(),
+                tone: Default::default(),
                 content: content.iter().map(|s| (*s).to_owned()).collect(),
             },
         );
@@ -426,7 +426,7 @@ mod tests {
         let listed = channels();
         let mut series = item(&["Comedy"], &[], false, 0);
         assert!(!is_childrens_title(&listed, &series));
-        series.networks = vec!["A Kids Channel".into()];
+        series.networks = ["A Kids Channel"].into();
         assert!(is_childrens_title(&listed, &series));
         let mut young = item(&["Drama"], &[], false, 0);
         young.cert_us = 6;
@@ -447,7 +447,7 @@ mod tests {
         let listed = channels();
         let empty = KidsChannels::default();
         let mut series = with_cert(item(&["Family"], &[], false, 0), 1);
-        series.networks = vec!["A Kids Channel".into()];
+        series.networks = ["A Kids Channel"].into();
         assert!(is_childrens_title(&listed, &series));
         assert!(!is_childrens_title(&empty, &series), "the clause is off");
         // the question every reader of the rule asks: may this surface show the title?

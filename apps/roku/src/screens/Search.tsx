@@ -64,6 +64,22 @@ const GRID_WIDE = SEARCH_ACROSS * SEARCH_STEP - 4;
 /** Keeps Search state across Back navigation from an opened title page (`Search.kt:59`). */
 const keptSearch = new Map<string, SearchState>();
 
+const letterCellsCache = new WeakMap<LetterKeys, { line: number; col: number; letter: string }[]>();
+
+function letterCellsOf(keys: LetterKeys): { line: number; col: number; letter: string }[] {
+  const hit = letterCellsCache.get(keys);
+  if (hit !== undefined) return hit;
+  const out: { line: number; col: number; letter: string }[] = [];
+  for (let line = 1; line < keys.lines; line++) {
+    for (let col = 0; col < SEARCH_ACROSS; col++) {
+      const ch = keys.at(line, col);
+      if (ch !== null) out.push({ line, col, letter: ch });
+    }
+  }
+  letterCellsCache.set(keys, out);
+  return out;
+}
+
 function LetterGridView(props: {
   focus: LetterPlace | null;
   keys: LetterKeys;
@@ -75,16 +91,7 @@ function LetterGridView(props: {
   const cellX = (col: number, wide: number): number =>
     across(col * SEARCH_STEP, wide, props.rtl, GRID_WIDE);
 
-  const letterCells = (): { line: number; col: number; letter: string }[] => {
-    const out: { line: number; col: number; letter: string }[] = [];
-    for (let line = 1; line < props.keys.lines; line++) {
-      for (let col = 0; col < SEARCH_ACROSS; col++) {
-        const ch = props.keys.at(line, col);
-        if (ch !== null) out.push({ line, col, letter: ch });
-      }
-    }
-    return out;
-  };
+  const letterCells = createMemo(() => letterCellsOf(props.keys));
 
   return (
     <group translation={[topOriginX(), SEARCH_GRID_Y]}>
@@ -384,7 +391,7 @@ export function Search(props: { shell: Shell }) {
   const digitsScript = (): string => seen().words[KEY.digits] ?? "latn";
   const rtl = (): boolean => seen().rtl;
 
-  const suggestionPlaces = createMemo(() => {
+  const suggestionWindow = createMemo(() => {
     void tick();
     const list = search.suggestions;
     const scaleN = Number(scale());
@@ -400,20 +407,21 @@ export function Search(props: { shell: Shell }) {
         start += 1;
       }
     }
-    const out: { item: string; index: number; x: number; wide: number }[] = [];
+    const items: string[] = [];
+    const places: { index: number; x: number; wide: number }[] = [];
     let cursor = 0;
     for (let i = start; i < list.length; i++) {
       const w = wides[i]!;
-      if (cursor + w > SEARCH_RIGHT_WIDE && out.length > 0) break;
-      out.push({
-        item: list[i]!,
+      if (cursor + w > SEARCH_RIGHT_WIDE && items.length > 0) break;
+      items.push(list[i]!);
+      places.push({
         index: i,
         x: across(SEARCH_RIGHT_X + cursor, w, rtl(), SCREEN_WIDE),
         wide: w,
       });
       cursor += w + SEARCH_SUGGEST_GAP;
     }
-    return out;
+    return { items, places };
   });
 
   const isEmpty = createMemo(() => {
@@ -492,20 +500,21 @@ export function Search(props: { shell: Shell }) {
       {/* Type-ahead suggestion pills. */}
       <Show when={showSug()}>
         <group>
-          <For each={suggestionPlaces()}>
-            {(chip: { item: string; index: number; x: number; wide: number }) => {
-              const on = (): boolean => zone() === "suggestions" && search.suggestion === chip.index;
+          <For each={suggestionWindow().items}>
+            {(item: string, localIdx: () => number) => {
+              const place = () => suggestionWindow().places[localIdx()] ?? { index: 0, x: SEARCH_RIGHT_X, wide: 80 };
+              const on = (): boolean => zone() === "suggestions" && search.suggestion === place().index;
               return (
-                <group translation={[chip.x, SEARCH_SUGGEST_Y]}>
+                <group translation={[place().x, SEARCH_SUGGEST_Y]}>
                   <rectangle
-                    width={chip.wide}
+                    width={place().wide}
                     height={SEARCH_SUGGEST_HIGH}
                     color={on() ? COLOUR.focus : COLOUR.tabHere}
                     effect={<effect borderRadius={ROUND.button(SEARCH_SUGGEST_HIGH)} />}
                   />
                   <label
-                    text={chip.item}
-                    width={chip.wide}
+                    text={item}
+                    width={place().wide}
                     height={SEARCH_SUGGEST_HIGH}
                     horizAlign="center"
                     vertAlign="center"

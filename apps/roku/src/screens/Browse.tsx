@@ -14,7 +14,7 @@
 // The one case that fixture carries - a cursor with no sections behind it - is why it matters: a
 // page that followed a cursor because it was there would read that file forever.
 
-import { Show, createEffect, createMemo, createSignal } from "@roku-sdk/solid";
+import { Show, createEffect, createMemo, createSignal, onCleanup } from "@roku-sdk/solid";
 
 import { ROUTE, tabAddress, titleAddress, watchAddress } from "../api";
 import { ADDRESS } from "../contract";
@@ -24,7 +24,7 @@ import { BELL_TAB, PageFocus, SEARCH_TAB, WHO_TAB } from "../focus";
 import { PageGrowth } from "../growth";
 import { COLOUR, PAGE_EDGE, ROW_NAME_SIZE, SCREEN_HIGH, SCREEN_WIDE } from "../numbers";
 import { answerIsThisPage, heroOn, rowsOn, screenOf } from "../page";
-import type { Shell } from "../ports";
+import type { Shell, Stop } from "../ports";
 import { eligible } from "../tier";
 import { KEY, say, sayBoth } from "../words";
 import type { Word } from "../keys";
@@ -34,9 +34,13 @@ import { NextRow, OpenRow } from "./Rows";
 import { TopBar, tabsOf } from "./TopBar";
 import { scaledFont, screenRemote } from "./remote";
 
+const DETAIL_SETTLE_MS = 120;
+const DETAIL_CACHE_LIMIT = 64;
+
 export function Browse(props: { shell: Shell }) {
   const seen = () => props.shell.seen();
   const growth = new PageGrowth();
+  const detailCache = new Map<string, TitleDetail>();
   const [extra, setExtra] = createSignal<Section[]>([]);
   const [detail, setDetail] = createSignal<TitleDetail | null>(null);
   const [menuOpen, setMenuOpen] = createSignal(false);
@@ -120,30 +124,83 @@ export function Browse(props: { shell: Shell }) {
     return lead();
   }
 
-  /** Reads what is known about that title. (`Rows.kt:123`) */
-  function look(): void {
+  let lookTimer: Stop | null = null;
+  let lookEpoch = 0;
+  let lastLookKey: string | null = null;
+
+  const stopLookTimer = (): void => {
+    if (lookTimer !== null) {
+      lookTimer.stop();
+      lookTimer = null;
+    }
+  };
+  onCleanup(stopLookTimer);
+
+  /** Reads what is known about that title, using a bounded cache and short settle delay on D-pad scrub. (`Rows.kt:123`) */
+  function look(debounce = false): void {
     const tile = onTile();
     if (tile === null) {
+      stopLookTimer();
+      lastLookKey = null;
       setDetail(null);
       return;
     }
-    const existing = seen().detail;
+    const state = seen();
+    const cacheKey = `${state.server}|${state.active ?? ""}|${state.language}|${tile.title}`;
+    const existing = state.detail;
     if (existing !== null && existing.title === tile.title) {
+      detailCache.set(cacheKey, existing);
+      stopLookTimer();
+      lastLookKey = cacheKey;
       setDetail(existing);
-    } else if (detail()?.title !== tile.title) {
+      return;
+    }
+    const cached = detailCache.get(cacheKey);
+    if (cached !== undefined) {
+      // Refresh LRU order.
+      detailCache.delete(cacheKey);
+      detailCache.set(cacheKey, cached);
+      stopLookTimer();
+      lastLookKey = cacheKey;
+      setDetail(cached);
+      return;
+    }
+    if (lastLookKey === cacheKey) return;
+    lastLookKey = cacheKey;
+    if (detail()?.title !== tile.title) {
       setDetail(null);
     }
-    const [kind, id] = tile.title.split(":");
-    props.shell.ask(ROUTE.title(kind!, id!), (status, body) => {
-      if (status < 200 || status > 299) return;
-      let got: TitleDetail;
-      try {
-        got = decodeTitle(body);
-      } catch {
-        return;
-      }
-      if (got.title === tile.title) setDetail(got);
-    });
+    stopLookTimer();
+    const epoch = ++lookEpoch;
+    const fetchNow = (): void => {
+      lookTimer = null;
+      const [kind, id] = tile.title.split(":");
+      props.shell.ask(ROUTE.title(kind!, id!), (status, body) => {
+        if (epoch !== lookEpoch) return;
+        if (status < 200 || status > 299) {
+          if (lastLookKey === cacheKey) lastLookKey = null;
+          return;
+        }
+        let got: TitleDetail;
+        try {
+          got = decodeTitle(body);
+        } catch {
+          if (lastLookKey === cacheKey) lastLookKey = null;
+          return;
+        }
+        if (detailCache.size >= DETAIL_CACHE_LIMIT) {
+          const oldest = detailCache.keys().next().value;
+          if (oldest !== undefined) detailCache.delete(oldest);
+        }
+        detailCache.set(cacheKey, got);
+        if (onTile()?.title === got.title) setDetail(got);
+      });
+    };
+    if (debounce && props.shell.after !== undefined) {
+      lookTimer = props.shell.after(DETAIL_SETTLE_MS, fetchNow);
+    } else {
+      fetchNow();
+    }
   }
 
   /** What OK means where the remote is. (`Browse.kt:218-230`) */
@@ -194,7 +251,7 @@ export function Browse(props: { shell: Shell }) {
     if (focus.press(word)) {
       userMoved = true;
       again();
-      if (`${focus.where} ${focus.row} ${focus.column}` !== was) look();
+      if (`${focus.where} ${focus.row} ${focus.column}` !== was) look(true);
       grow();
       return true;
     }
@@ -283,7 +340,7 @@ export function Browse(props: { shell: Shell }) {
       }
     }
     grow();
-    look();
+    if (!userMoved) look(false);
   });
 
   /**

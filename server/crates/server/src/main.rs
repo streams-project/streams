@@ -1,25 +1,28 @@
 //! The one binary: `serve`, `migrate`, and `index build` for the index this server owns.
 
+mod heard;
+
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use server_accounts::mail::{HttpMail, MailSender};
 use server_accounts::{
-    BuiltInAuth, DEFAULT_MAX_STALENESS_MS, Door, KeyRing, MailPost, PgRevocationSyncSource,
-    PgStore, PgWebAuthnStore, RevocationCache, SystemClock,
+    BuiltInAuth, DEFAULT_MAX_STALENESS_MS, Door, KeptAccounts, KeyRing, MailPost,
+    PgRevocationSyncSource, PgStore, PgWebAuthnStore, RevocationCache, SystemClock,
 };
 use server_api::{AppState, Config};
 use server_catalog::{DataSlot, DataTrust};
-use server_domain::AccountStore;
 use server_domain::limits::DEFAULT_LIMITS;
-use server_library::{Library, LibraryStore, PgLibrary};
+use server_library::{KeptLibrary, Library, PgLibrary};
 use server_pages::Pages;
 use server_play::{BatchedPlayLog, HttpFinder, OpenFilms, PgPlayLog, Play};
 use server_rules::Tier;
 use server_rules::answer::Images;
+use sqlx::{Connection as _, Executor as _};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -29,6 +32,9 @@ fn data_trust(config: &Config) -> Result<DataTrust> {
     DataTrust::from_key_files(&config.data_keys)
         .context("DATA_PUBLIC_KEYS names the PEM keys a data set is signed with")
 }
+
+/// Memory for what was read of the viewers' libraries: room for a few thousand people at once.
+const LIBRARY_KEPT_BYTES: u64 = 48 * 1024 * 1024;
 
 fn open_data(config: &Config) -> Option<Arc<DataSlot>> {
     let manifest = config.data_manifest.as_deref()?;
@@ -48,27 +54,34 @@ fn open_data(config: &Config) -> Option<Arc<DataSlot>> {
     }
 }
 
-/// Open the index in the background. Until then the exact scan serves.
-fn start_index(config: &Config, data: &Arc<DataSlot>) {
-    let Some(path) = config.index_path.clone() else {
-        return;
-    };
-    let set = data.load();
-    tokio::task::spawn_blocking(move || {
-        if !set.open_index(&path)
-            && let Err(error) = set.build_index(&path)
-        {
-            warn!("Index not built: {error}");
-        }
-    });
-}
+/// A connection unused this long may have been closed by whatever sits on the way.
+const ASK_AFTER: Duration = Duration::from_secs(30);
 
-async fn connect_pool(url: &str, config: &Config) -> Result<sqlx::PgPool> {
+/// `me` is the name this server's writes go by.
+async fn connect_pool(url: &str, me: &str, config: &Config) -> Result<sqlx::PgPool> {
+    let options: sqlx::postgres::PgConnectOptions =
+        url.parse().context("DATABASE_URL is not an address")?;
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(config.db_max_connections())
         .acquire_timeout(config.db_acquire_timeout())
         .idle_timeout(config.db_idle_timeout())
-        .connect(url)
+        // A connection that was just in use is taken as it is. One that sat still is asked first.
+        .test_before_acquire(false)
+        .before_acquire(|connection, about| {
+            Box::pin(
+                async move { Ok(about.idle_for < ASK_AFTER || connection.ping().await.is_ok()) },
+            )
+        })
+        // Every statement here is written once and finds its rows by key, so one plan serves all
+        // its uses. Left to itself the database plans the larger ones anew each time, which costs
+        // several times what running them does.
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                let one_plan = "set plan_cache_mode = force_generic_plan";
+                connection.execute(one_plan).await.map(|_| ())
+            })
+        })
+        .connect_with(options.application_name(me))
         .await
         .context("the database did not answer")
 }
@@ -77,9 +90,19 @@ async fn open_accounts(config: &Config) -> Result<Option<(Door, Library, sqlx::P
     let Some(url) = &config.database_url else {
         return Ok(None);
     };
-    let pool = connect_pool(url, config).await?;
-    let store: Arc<dyn AccountStore> = Arc::new(PgStore::new(pool.clone()));
-    let books: Arc<dyn LibraryStore> = Arc::new(PgLibrary::new(pool.clone()));
+    let me = format!("server-{}", server_accounts::new_session_id().0.simple());
+    let pool = connect_pool(url, &me, config).await?;
+    let store = Arc::new(KeptAccounts::new(Arc::new(PgStore::new(pool.clone()))));
+    let books = Arc::new(KeptLibrary::new(
+        Arc::new(PgLibrary::new(pool.clone())),
+        LIBRARY_KEPT_BYTES,
+    ));
+    let heard = heard::Heard {
+        me,
+        accounts: store.clone(),
+        library: books.clone(),
+    };
+    heard.follow(pool.clone());
     let clock = Arc::new(SystemClock);
     let site = config.site_address.clone().unwrap_or_default();
     let post = MailPost {
@@ -148,9 +171,6 @@ async fn serve(config: Config) -> Result<()> {
         bail!("SERVER_LISTEN is not set, so there is nothing to listen on");
     };
     let data = open_data(&config);
-    if let Some(data) = &data {
-        start_index(&config, data);
-    }
     let (door, library, pool) = match open_accounts(&config).await? {
         Some((door, library, pool)) => (Some(door), Some(library), Some(pool)),
         None => (None, None, None),
@@ -232,6 +252,13 @@ async fn serve(config: Config) -> Result<()> {
             }
         });
     }
+    if let Some(set) = state.data.as_ref().map(|slot| slot.load()) {
+        // Nobody is let in before the pages can be made. The index may take minutes the first time,
+        // so that one does not hold the door.
+        state.pages.ready(&set);
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || server_api::jobs::ready_index(&state, &set));
+    }
     server_api::jobs::start(&state);
     let app = server_api::router(state);
     let app = match web_root {
@@ -257,7 +284,7 @@ async fn migrate(config: &Config) -> Result<()> {
         .database_url
         .as_deref()
         .context("DATABASE_URL is not set")?;
-    let pool = connect_pool(url, config).await?;
+    let pool = connect_pool(url, "migrate", config).await?;
     sqlx::migrate!("../../migrations").run(&pool).await?;
     info!("Migrated");
     Ok(())
@@ -272,15 +299,8 @@ fn check_pages(config: &Config) -> Result<()> {
     let slot = DataSlot::open(manifest, data_trust(config)?)?;
     let set = slot.load();
     let pages = Pages::new(Images::new(None));
-    let tiers = [
-        Tier::Adult,
-        Tier::Fifteen,
-        Tier::Twelve,
-        Tier::OlderKids,
-        Tier::LittleKids,
-    ];
     let mut out = std::io::stdout().lock();
-    for tier in tiers {
+    for tier in Tier::ALL.into_iter().rev() {
         for line in pages.check_pages(&set, tier) {
             writeln!(
                 out,

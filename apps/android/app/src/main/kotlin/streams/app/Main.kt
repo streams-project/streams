@@ -2,6 +2,7 @@ package streams.app
 
 import android.app.UiModeManager
 import android.content.Intent
+import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
@@ -60,7 +61,7 @@ class Main : ComponentActivity() {
             version = "0.1.0",
             server = BuildConfig.SERVER,
             downloads = if (tv) null else DownloadLine.of(this),
-            offlineWordsByLanguage = readOfflineWords(),
+            readOfflineWords = offlineWordsReader(assets, isTelevision = tv),
         )
         if (savedInstanceState == null) {
             handleDeepLink(intent)
@@ -105,24 +106,6 @@ class Main : ComponentActivity() {
         host.openTitleKey(titleKey)
     }
 
-    /** Bundled offline labels per supported locale so the saved library survives a restart offline. */
-    private fun readOfflineWords(): Map<String, Map<String, String>> =
-        runCatching {
-            assets.list("offline-words").orEmpty().associate { filename ->
-                val raw = assets.open("offline-words/$filename").bufferedReader().use { it.readText() }
-                val json = JSONObject(raw)
-                val map = buildMap {
-                    val keys = json.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val value = json.optString(key, "")
-                        if (value.isNotEmpty()) put(key, value)
-                    }
-                }
-                filename.removeSuffix(".json") to map
-            }
-        }.getOrDefault(emptyMap())
-
     override fun onStart() {
         super.onStart()
         host.shown(true)
@@ -147,6 +130,34 @@ class Main : ComponentActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) host.touched()
         return super.dispatchTouchEvent(event)
+    }
+}
+
+/** Returns the single-language offline-words reader used by [Host] on both phone and TV. */
+internal fun offlineWordsReader(assets: AssetManager, isTelevision: Boolean = false): (String) -> Map<String, String> =
+    { code -> readOfflineWordsFile(assets, code) }
+
+/** Reads one bundled `assets/offline-words/<code>.json` file on demand, for both phone and TV. */
+internal fun readOfflineWordsFile(assets: AssetManager, code: String): Map<String, String> {
+    val clean = code.trim().lowercase(java.util.Locale.ROOT)
+    if (clean.isEmpty() || clean.contains('/') || clean.contains('\\') || clean.contains("..")) {
+        return emptyMap()
+    }
+    return runCatching {
+        val raw = assets.open("offline-words/$clean.json").bufferedReader().use { it.readText() }
+        parseOfflineWordsJson(raw)
+    }.getOrDefault(emptyMap())
+}
+
+internal fun parseOfflineWordsJson(raw: String): Map<String, String> {
+    val json = JSONObject(raw)
+    return buildMap {
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = json.optString(key, "")
+            if (value.isNotEmpty()) put(key, value)
+        }
     }
 }
 

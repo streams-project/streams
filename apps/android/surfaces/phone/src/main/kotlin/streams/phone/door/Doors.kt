@@ -143,8 +143,9 @@ fun Door(shell: Shell, seen: Seen, joins: (Boolean) -> Unit = {}) {
             BoxWithConstraints(Modifier.fillMaxSize().decoration()) {
                 Crossfade(at, animationSpec = tween(TURNS_MS)) { one ->
                     val images = titles[one].imagesList
-                    val bare = images.firstOrNull { it.role == ImageRole.IMAGE_ROLE_ART }?.url
-                    val url = if (maxWidth > maxHeight) wide(images) else bare ?: tall(images) ?: wide(images)
+                    val widePx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() }
+                    val bare = streams.shared.findArt(images, ImageRole.IMAGE_ROLE_ART, widePx)
+                    val url = if (maxWidth > maxHeight) wide(images, widePx) else bare ?: tall(images, widePx) ?: wide(images, widePx)
                     Art(
                         url,
                         Modifier.fillMaxSize().clipToBounds().graphicsLayer {

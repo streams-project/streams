@@ -11855,6 +11855,7 @@ public final class Contract {
             return url;
         }
 
+        /** The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell. */
         public boolean hasWidth() {
             return width != null;
         }
@@ -11898,6 +11899,7 @@ public final class Contract {
         public static final ImageRole STILL = new ImageRole("still");
         public static final ImageRole AVATAR = new ImageRole("avatar");
         public static final ImageRole ART = new ImageRole("art");
+        public static final ImageRole CARD = new ImageRole("card");
 
         private final String value;
 

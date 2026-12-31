@@ -93,7 +93,10 @@ struct DoorPicture {
 
   private url(): string | null {
     const images = this.title.images;
-    return this.wide > this.high ? wide(images) : bare(images) ?? tall(images) ?? wide(images);
+    const widthPx = this.getUIContext().vp2px(this.wide);
+    return this.wide > this.high
+      ? wide(images, widthPx)
+      : bare(images, widthPx) ?? tall(images, widthPx) ?? wide(images, widthPx);
   }
 
   build() {

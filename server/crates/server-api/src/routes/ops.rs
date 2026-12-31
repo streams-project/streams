@@ -163,7 +163,7 @@ pub async fn health(State(state): State<Shared>, headers: HeaderMap) -> ApiResul
 
     let ready = ready_value(&state);
     let set = state.data.as_ref().map(|slot| slot.load());
-    let live = state.live.values();
+    let live = state.live.look();
     let wire = wire_range();
 
     let day = server_play::health::day_of(state.clock.now_ms());

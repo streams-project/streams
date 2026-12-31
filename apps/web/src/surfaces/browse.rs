@@ -20,9 +20,9 @@ use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons, image_for_width,
-    image_with_role, label_text, maybe_text, notifications, on_window, row_tile_css_wide, title,
-    title_address, txt, watch_address,
+    CARD_ROLES, Told, display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons,
+    image_for_width, image_with_role, label_text, maybe_text, notifications, on_window,
+    row_tile_css_wide, says_its_name, title, title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::timers::Timeout;
@@ -850,14 +850,23 @@ pub(super) fn Card(
             row_tile_css_wide(vw)
         };
         let target = drawn_px(css_wide, dpr);
-        tile_images.with_value(|images| {
-            image_for_width(
-                images,
-                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-                target,
-            )
-        })
+        // Where the name stands under every picture, the picture itself says none.
+        let roles = if named {
+            &CARD_ROLES[1..]
+        } else {
+            &CARD_ROLES[..]
+        };
+        tile_images.with_value(|images| image_for_width(images, roles, target))
     });
+    let bare = Memo::new(move |_| {
+        !named
+            && picture.with(|picture| {
+                picture
+                    .as_ref()
+                    .is_some_and(|(_, role)| !says_its_name(*role))
+            })
+    });
+    let told = tile.name.clone();
     let failed_url = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
     let percent = tile.percent.filter(|&percent| percent > 0);
@@ -909,6 +918,14 @@ pub(super) fn Card(
                         }.into_any()
                     }
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
+                }}
+                {move || {
+                    let failed = picture.with(|p| {
+                        p.as_ref().is_some_and(|(url, _)| failed_url.get().as_ref() == Some(url))
+                    });
+                    (bare.get() && !failed).then(|| view! {
+                        <Told images=tile_images.get_value() name=told.clone()/>
+                    })
                 }}
                 {caption.map(|name| view! {
                     <span class="card-foot" aria-hidden="true"><span>{name}</span></span>
@@ -1563,7 +1580,12 @@ fn games_screen_open(route: Option<&contract::core_msg::RouteTarget>) -> bool {
     route.is_some_and(|route| route.screen == Some(ScreenName::Games))
 }
 
-fn draw(section: Section, depth: Depth, row_index: usize, reveal: Option<RwSignal<usize>>) -> AnyView {
+fn draw(
+    section: Section,
+    depth: Depth,
+    row_index: usize,
+    reveal: Option<RwSignal<usize>>,
+) -> AnyView {
     match section.kind.drawn_as() {
         SectionKind::Hero => view! { <Hero section=section/> }.into_any(),
         SectionKind::Grid => view! { <Grid section=section depth=depth/> }.into_any(),
@@ -2072,32 +2094,31 @@ pub fn Browse() -> impl IntoView {
     });
     let section_gen = StoredValue::new(0_u64);
     let keyed_sections = Memo::new(move |prev: Option<&Vec<SectionEntry>>| {
-            let Some(screen) = shared.screen.get() else {
-                return Vec::new();
-            };
-            let page_key = stamp.get();
-            let mut row_idx = 0_usize;
-            let next = page
-                .sections(&screen)
-                .into_iter()
-                .filter(drawable)
-                .map(|section| {
-                    let idx = if section.kind.drawn_as() == SectionKind::Hero {
-                        0
-                    } else {
-                        let cur = row_idx;
-                        row_idx += 1;
-                        cur
-                    };
-                    ((page_key.clone(), section.id.clone()), (idx, section))
-                })
-                .collect();
-            let mut rev = section_gen.get_value();
-            let out = reconcile_generations(prev.map_or(&[], Vec::as_slice), &mut rev, next);
-            section_gen.set_value(rev);
-            out
-        },
-    );
+        let Some(screen) = shared.screen.get() else {
+            return Vec::new();
+        };
+        let page_key = stamp.get();
+        let mut row_idx = 0_usize;
+        let next = page
+            .sections(&screen)
+            .into_iter()
+            .filter(drawable)
+            .map(|section| {
+                let idx = if section.kind.drawn_as() == SectionKind::Hero {
+                    0
+                } else {
+                    let cur = row_idx;
+                    row_idx += 1;
+                    cur
+                };
+                ((page_key.clone(), section.id.clone()), (idx, section))
+            })
+            .collect();
+        let mut rev = section_gen.get_value();
+        let out = reconcile_generations(prev.map_or(&[], Vec::as_slice), &mut rev, next);
+        section_gen.set_value(rev);
+        out
+    });
     view! {
         <a class="skip-link" href="#main-content">{txt(shared, "nav.home")}</a>
         <Top/>
@@ -3323,7 +3344,10 @@ mod tests {
                 ),
                 (
                     ("stamp".to_owned(), "mylist".to_owned()),
-                    (1_usize, make_section("mylist", vec![t2.clone(), t3.clone()])),
+                    (
+                        1_usize,
+                        make_section("mylist", vec![t2.clone(), t3.clone()]),
+                    ),
                 ),
                 (
                     ("stamp".to_owned(), "popular".to_owned()),
@@ -3417,8 +3441,6 @@ mod tests {
         // 1440x900 at 50% browser zoom (2880x1800 CSS viewport) without hero.
         assert!(rows_needed(0.0, 2880.0, 1800.0, false) >= 7);
         // Scrolling down increases revealed rows monotonically.
-        assert!(
-            rows_needed(1200.0, 1440.0, 900.0, true) > rows_needed(0.0, 1440.0, 900.0, true)
-        );
+        assert!(rows_needed(1200.0, 1440.0, 900.0, true) > rows_needed(0.0, 1440.0, 900.0, true));
     }
 }

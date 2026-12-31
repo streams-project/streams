@@ -3405,7 +3405,11 @@ fn scene_to_painter_json_into(
             focus_color
         };
         let p_r = match &part.mark {
-            Mark::Glass | Mark::Plate | Mark::Scrim { .. } | Mark::Picture { .. } | Mark::Words { .. } => r,
+            Mark::Glass
+            | Mark::Plate
+            | Mark::Scrim { .. }
+            | Mark::Picture { .. }
+            | Mark::Words { .. } => r,
             _ => 0.0,
         };
         let _ = write!(
@@ -3625,11 +3629,7 @@ fn scene_to_painter_json_into(
                 let _ = write!(out, ",\"size\":{size},\"text\":");
                 push_json_str(out, after);
             }
-            Mark::Lettering {
-                url,
-                name,
-                else_as,
-            } => {
+            Mark::Lettering { url, name, else_as } => {
                 let resolved = palette.resolve_picture_url(url);
                 let _ = write!(
                     out,
@@ -5235,11 +5235,17 @@ mod tests {
         let palette = Palette::load("");
         let mut buf = String::new();
         scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
-        assert!(!buf.contains(":null"), "optional null fields should be omitted: {buf}");
+        assert!(
+            !buf.contains(":null"),
+            "optional null fields should be omitted: {buf}"
+        );
         let parsed: serde_json::Value = serde_json::from_str(&buf).expect("valid json");
         assert_eq!(parsed["parts"][1]["text"], "Line \"1\"\nLine \\2");
         assert_eq!(parsed["parts"][2]["url"], "https://img.example/w1280/a.jpg");
-        assert_eq!(parsed["parts"][2]["fallback"], "https://img.example/w500/a.jpg");
+        assert_eq!(
+            parsed["parts"][2]["fallback"],
+            "https://img.example/w500/a.jpg"
+        );
         assert_eq!(parsed["wide"], 1440.0);
         // Reusing the buffer produces identical output without appending stale bytes.
         let first = buf.clone();

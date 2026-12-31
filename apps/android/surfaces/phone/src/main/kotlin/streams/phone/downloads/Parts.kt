@@ -63,9 +63,9 @@ internal fun canSave(shell: Shell, seen: Seen, title: TitleKey): Boolean {
 }
 
 /** What the list draws for it with no connection. */
-internal fun cardOf(detail: TitleDetail, episode: Episode?): DownloadCard = DownloadCard.newBuilder().apply {
+internal fun cardOf(detail: TitleDetail, episode: Episode?, thumbWidthPx: Int = 0): DownloadCard = DownloadCard.newBuilder().apply {
     name = detail.name
-    (episode?.let { wide(it.imagesList) } ?: wide(detail.imagesList))?.let(::setImage)
+    (episode?.let { wide(it.imagesList, thumbWidthPx) } ?: wide(detail.imagesList, thumbWidthPx))?.let(::setImage)
     if (episode != null) {
         if (episode.name.isNotBlank()) episodeName = episode.name
         if (episode.runtimeMin > 0) runtimeMin = episode.runtimeMin
