@@ -7,16 +7,21 @@ Every measured figure below comes from the Netflix reference folder in the proje
 sits outside this repository; paths like `netflix-reference/tv/...` are inside that folder.
 
 Status: `host/` (the C++ side of the core boundary, with a test that drives it), `wire/` (the
-protobuf reader), `surfaces/remote/` (the input grammar, the drawing numbers, the reading of the
+schema-table protobuf reader and encoder generated from `platform/tools/xbox_wire.py`, with zero
+hand-numbered fields), `app/` (the plain C++20 app controller owning the native Rust core bridge,
+every screen state machine, per-page focus memory, back stack, timers, and interface words, with no
+Windows headers), `surfaces/remote/` (the input grammar, the drawing numbers, the reading of the
 contract into pages, notifications, search, help, settings, gate, and the player, and all ten key
 maps -- each with a test), `scene/` (the platform-free C++20 draw-command layer, shared TV parts,
-and every screen from door to player and offline/problem states -- each with a test), `preview/` (a
-macOS-only CoreGraphics/CoreText PNG renderer and side-by-side comparison sheet composer for visual
-inspection against Android TV captures), and `windows/` (the thin UWP Direct2D 1.1 + DirectWrite +
-WIC painter, DXGI swap chain, gamepad/remote input bridge, WinRT network/storage/secrets/timer/video
-ports, `Package.appxmanifest`, and `CMakeLists.txt`). **Important:** `apps/xbox/windows/` has **not
-been compiled or run on Windows or an Xbox here** because no Windows SDK or MSVC toolchain exists on
-this Mac; every test that does not need Windows runs locally with `./apps/xbox/check.sh`.
+and every screen from door to player and offline/problem states -- each with a test), `assets/`
+(bundled variable `Inter` font), `preview/` (a macOS-only CoreGraphics/CoreText PNG renderer,
+side-by-side comparison sheet composer, and the live proof host `mac_host` running the real `App` +
+`CoreWireBridge` + `libbridge_c.a` against a real HTTP server), and `windows/` (the thin UWP host
+`app.cpp`, Direct2D 1.1 + DirectWrite + WIC painter with bundled `Inter` and brand mark vectors,
+DXGI swap chain, gamepad/remote input bridge, async C++/WinRT ports, `Package.appxmanifest.in`, and
+`CMakeLists.txt`). **Important:** `apps/xbox/windows/` has **not been compiled or run on Windows or
+an Xbox here** because no Windows SDK or MSVC toolchain exists on this Mac; every test that does not
+need Windows runs locally with `./apps/xbox/check.sh`.
 
 The C++ contract that earlier versions of this file called the blocker is not one any more.
 `platform/contract/generated/types/Contract.hpp` is generated and this surface reads it directly, so
@@ -369,12 +374,37 @@ done as of 2026-11-13 and the largest piece left is the drawing, which cannot st
 
 | Folder | State |
 |---|---|
-| `host/` | written. The core boundary and its test |
-| `wire/` | written. Protobuf wire reader held against Rust `.pb` fixtures |
+| `host/` | written and tested. The core C ABI boundary (`core_host.{h,cpp}`, `smoke_test.cpp`) |
+| `wire/` | written and tested. Table-driven protobuf reader and encoder (`proto_tables.hpp`, `proto_reader.{h,cpp}`, `proto_codec.{h,cpp}`, `proto_codec_test.cpp`) with zero hand-numbered fields |
+| `app/` | written and tested. Plain C++20 app controller (`protocol.h`, `app.{h,cpp}`, `core_wire_bridge.{h,cpp}`, `app_test.cpp`) owning the native Rust core, screens, back stack, timers, and words (no Windows headers) |
 | `surfaces/remote/` | written and tested. The input grammar, the drawing numbers, the reading of the contract, and the key maps of all ten screens and shared parts |
 | `scene/` | written and tested. Platform-free C++20 draw-command layer and every screen (door, profile gate with editor/adder, browse + billboard + open row + profile menu, title page + more like this + reminder, episodes, search, notifications, settings, help, player, waiting/empty/problem/lost), verified visually against Android TV captures |
-| `preview/` | written and tested (macOS only). CoreGraphics/CoreText/ImageIO painter and side-by-side Android TV comparison sheet generator |
-| `windows/` | written against Microsoft's UWP/Direct2D/DirectWrite/WIC/C++/WinRT documentation (**not compiled or tested on Windows/Xbox here**): `d2d_painter.{h,cpp}`, `input.{h,cpp}`, `ports.{h,cpp}`, `app.cpp`, `Package.appxmanifest`, `CMakeLists.txt` |
+| `assets/` | bundled variable `Inter` TrueType font (`inter.ttf`, 120 KB), loaded by both `mac_painter` and `d2d_painter` |
+| `preview/` | written and tested (macOS only). CoreGraphics/CoreText/ImageIO painter (`mac_painter`), comparison sheet generator (`render_sheets`), and live proof host (`mac_host` + `run_demo_journey.sh`) driving the real `App` + `CoreWireBridge` + `libbridge_c.a` against a live HTTP demo server |
+| `windows/` | written against Microsoft's UWP/Direct2D/DirectWrite/WIC/C++/WinRT documentation (**not compiled or tested on Windows/Xbox here**): thin `app.cpp` host, `d2d_painter.{h,cpp}` (Direct2D 1.1, DirectWrite 3 bundled `Inter`, `brand_mark` vectors), `input.{h,cpp}`, async `ports.{h,cpp}`, `Package.appxmanifest.in`, `CMakeLists.txt` |
+
+### Live proof and speed figures on macOS
+
+Measured on this x86_64 Mac with `apps/xbox/preview/mac_host` (`-O2`, linked to `libbridge_c.a` and
+`libcurl`) across three consecutive runs of `./apps/xbox/preview/run_demo_journey.sh ... --bench`
+against a live isolated demo server, fresh PostgreSQL database, and local artwork server (15 stops:
+first start, sign in via remote keyboard, profile chooser, Home, down two rows, title, episodes,
+back to exact same focused tile, search, settings, play, pause, back from player, server offline,
+server returns):
+
+| Metric | Median (3 runs) | Range | Notes |
+|---|---|---|---|
+| Cold start to first Home frame | 1,916 ms | 1,827 – 1,916 ms | Includes startup, remote-keyboard sign-in, profile gate, and PNG writes for stops 01–03 |
+| Profile OK to first Home frame | 68 ms | 67 – 73 ms | Live core + HTTP `/v1/profiles/{id}/enter`, `/v1/nav`, `/v1/screens/home`, `/v1/titles/...`, `/v1/notifications/count` |
+| Focus move (`App::press` + `App::render`, 200 cycles on live Home) | 4.7 us/move | 4.4 – 5.5 us/move | **0 heap allocations** across all 200 cycles in every run |
+| Resident memory (RSS) after full 15-stop journey | 77.75 MiB | 77.30 – 81.38 MiB | After 43 live HTTP calls and 44/45 decoded images cached in RAM (~7.6% of Xbox's 1 GB foreground ceiling) |
+
+These figures prove the plain C++20 app controller, protobuf wire bridge, native Rust core, scene
+builder, and HTTP/image pipeline on macOS. Only a Windows 10/11 machine with Visual Studio 2022 and
+an Xbox console in Developer Mode can prove MSVC/UWP compilation and linking against `bridge_c.lib`,
+UWP app-container import certification, Direct2D/DirectWrite/WIC/DXGI presentation, `MediaPlayer`
+frame-server video playback, hardware gamepad/remote polling, `PasswordVault` storage, and console
+GPU memory behaviour under the 1 GB foreground cap.
 
 The empty two are listed and absent on purpose: a folder here would claim work nothing has released.
 `platform/tools/check_rings.py` has no `xbox` family, so nothing yet holds this folder to its ports;
