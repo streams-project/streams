@@ -260,6 +260,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     -o "$out/help_scene"
 "$out/help_scene"
 
+echo
+echo "== watch scene: player controls, skip marks, ratings, track panel, RTL"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/watch.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/watch_scene.cpp apps/xbox/scene/watch_scene_test.cpp \
+    -o "$out/watch_scene"
+"$out/watch_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"

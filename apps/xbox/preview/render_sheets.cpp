@@ -18,6 +18,7 @@
 #include "../scene/search_scene.h"
 #include "../scene/settings_scene.h"
 #include "../scene/title_scene.h"
+#include "../scene/watch_scene.h"
 #include "mac_painter.h"
 
 namespace {
@@ -409,6 +410,31 @@ int main(int argc, char **argv) {
         frame.reset();
         buildHelpScene(frame, {&gh}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "10-help", "gtv-11-help.png", "10 · Get Help");
+    }
+
+    // 12. Player / Watch (Paused with Ratings & Track Strip + Full Track Panel)
+    {
+        streams::watch::Play play;
+        play.title = "mv:breakwater";
+        play.name = "Signal at Breakwater";
+        play.state = streams::watch::State::Paused;
+        streams::watch::Watch w(play);
+        w.tick(1240000, 5400000); // 20:40 / 1:30:00
+        std::vector<streams::watch::Track> audio = {{"a1", "English", "en", true, false}};
+        std::vector<streams::watch::Track> text = {{"t1", "English", "en", true, false}};
+        w.tracks(audio, text, {}, "en");
+
+        frame.reset();
+        buildWatchScene(frame, {&w, &audio, &text, {}, {}, {34, kWhite, 0u}}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "11-watch-paused", "tv-watch-1920x1080.png",
+                       "11 · Player — Paused Controls & Track Strip");
+
+        // Full TrackPanel sub-state
+        w.panel().show(audio, text, {});
+        frame.reset();
+        buildWatchScene(frame, {&w, &audio, &text, {}, {}, {34, kWhite, 0u}}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "11b-watch-tracks", "",
+                       "11b · Player — Audio, Subtitles & Speed Panel");
     }
 
     return 0;
