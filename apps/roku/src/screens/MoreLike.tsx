@@ -8,7 +8,8 @@ import { logo, wide } from "../art";
 import type { TitleDetail } from "../contract";
 import { SEARCH_HEADING_Y, SEARCH_RESULTS_Y, SEARCH_RIGHT_WIDE, SEARCH_RIGHT_X } from "../focus";
 import type { Word } from "../keys";
-import { COLOUR, PAGE_EDGE, SCREEN_HIGH, SCREEN_WIDE, across, lineStart } from "../numbers";
+import { COLOUR, PAGE_EDGE, SCREEN_HIGH, SCREEN_WIDE, SUB_NAME, across, lineStart } from "../numbers";
+import { lineGap } from "../type";
 import type { Shell } from "../ports";
 import { MoreLikeFocus } from "../title";
 import { KEY, say } from "../words";
@@ -86,8 +87,9 @@ export function MoreLike(props: {
             horizAlign={lineStart(rtl())}
             maxLines={3}
             wrap={true}
-            font={scaledFont("large", true, scale())}
+            font={scaledFont(SUB_NAME.size, true, scale())}
             color={COLOUR.text}
+            lineSpacing={lineGap(SUB_NAME.size, SUB_NAME.line, scale())}
           />
         }
       >

@@ -19,10 +19,23 @@
 export const TYPE = { small: 24, medium: 30, large: 42, xlarge: 60 } as const;
 export type Tier = keyof typeof TYPE;
 
-/** The size of one of them, grown by `language.text_scale`. Arabic and Persian ask for more than 1. */
-export function typeSize(tier: Tier, scale = "1"): number {
+/** How much a language's `language.text_scale` grows its words. Arabic and Persian ask for more than 1. */
+export function typeFactor(scale = "1"): number {
   const n = Number(scale);
-  return Math.round(TYPE[tier] * (Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1));
+  return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+}
+
+/** One of those sizes, or a size a page states for itself, grown by the language. */
+export function typeSize(size: Tier | number, scale = "1"): number {
+  return Math.round((typeof size === "number" ? size : TYPE[size]) * typeFactor(scale));
+}
+
+/** How high the system font sets one line, as a share of its size. An assumption until a Roku measures it. */
+const LINE_SHARE = 1.2;
+
+/** What `lineSpacing` has to add for the lines of `size` to stand `line` apart, as the page is laid out for. */
+export function lineGap(size: number, line: number, scale = "1"): number {
+  return Math.max(0, Math.round((line - size * LINE_SHARE) * typeFactor(scale)));
 }
 
 /** The share of its type size a character takes, across a word, for the faces this surface draws. */

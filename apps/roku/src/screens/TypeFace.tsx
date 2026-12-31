@@ -12,7 +12,7 @@ import { typeSize, type Tier } from "../type";
 export const REGULAR = "font:SystemFontFile";
 export const BOLD = "font:BoldSystemFontFile";
 
-/** The system font at one of this surface's four sizes, grown by the language's own scale. */
-export function scaledFont(tier: Tier, bold = false, scale = "1"): JSX.Element {
-  return <font uri={bold ? BOLD : REGULAR} size={typeSize(tier, scale)} />;
+/** The system font at one of this surface's four sizes or one a page states, grown by the language's own scale. */
+export function scaledFont(size: Tier | number, bold = false, scale = "1"): JSX.Element {
+  return <font uri={bold ? BOLD : REGULAR} size={typeSize(size, scale)} />;
 }

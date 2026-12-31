@@ -25,9 +25,11 @@ import {
   TAB_INSET,
   TAB_LIMIT,
   TAB_SIZE,
+  TITLE_NAME_SIZE,
+  TITLE_STORY,
 } from "../numbers";
 import { FACTS } from "../parts";
-import { laidOut, textWide, typeSize, wrappedLines } from "../type";
+import { laidOut, lineGap, textWide, typeSize, wrappedLines } from "../type";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const REFERENCE = readFileSync(join(ROOT, "reference", "netflix-on-the-tv.md"), "utf8");
@@ -163,6 +165,13 @@ describe("the size words are drawn at", () => {
     expect(typeSize("small", "1.12")).toBe(27);
     expect(typeSize("small", "nonsense")).toBe(24);
     expect(typeSize("medium", "9")).toBe(41);
+  });
+
+  it("may be a size a page states, and its lines stand as far apart as the page says", () => {
+    expect(typeSize(TITLE_NAME_SIZE)).toBe(76);
+    // A line of 28 is set about 34 high, so four more put the next one 38 below.
+    expect(lineGap(TITLE_STORY.size, TITLE_STORY.line)).toBe(4);
+    expect(lineGap(40, 40)).toBe(0);
   });
 
   it("is never left to a named font, which has a size of its own and ignores ours", () => {

@@ -57,7 +57,7 @@ export function tabsOf(nav: NavItem[]): NavItem[] {
 function tabWide(label: string, scale = "1"): number {
   const n = Number(scale);
   const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
-  return Math.round(textWide(label, Math.max(TAB_SIZE, 30)) * 1.06 * factor) + TAB_INSET * 2;
+  return Math.round(textWide(label, TAB_SIZE) * 1.12 * factor) + TAB_INSET * 2;
 }
 
 function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number; wide: number; scale?: string }) {
@@ -80,7 +80,7 @@ function Tab(props: { item: NavItem; active: boolean; on: boolean; x: number; wi
         height={BAR_HIGH}
         horizAlign="center"
         vertAlign="center"
-        font={scaledFont("medium", props.on || props.active, props.scale)}
+        font={scaledFont(TAB_SIZE, props.on || props.active, props.scale)}
         color={props.on ? COLOUR.background : COLOUR.text}
       />
     </group>

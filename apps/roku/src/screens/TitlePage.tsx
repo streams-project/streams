@@ -29,10 +29,11 @@ import {
   across,
   lineStart,
 } from "../numbers";
+import { white } from "../parts";
 import type { Shell } from "../ports";
 import { eligible } from "../tier";
 import { FACES, REACTION_COUNT, TitleFocus, creditsOf, isSeries, lineWord, linesOf, type Line } from "../title";
-import { textWide, wrappedLines } from "../type";
+import { lineGap, textWide, typeFactor, typeSize, wrappedLines } from "../type";
 import { KEY, say, sayBoth } from "../words";
 import { Episodes } from "./Episodes";
 import { MoreLike } from "./MoreLike";
@@ -220,11 +221,14 @@ function TitleSummary(props: {
               TITLE_LOGO.y + TITLE_LOGO.high - TITLE_NAME_LINE * 2,
             ]}
             width={TITLE_LOGO.wide}
+            height={TITLE_NAME_LINE * 2}
             horizAlign={lineStart(rtl())}
+            vertAlign="bottom"
             maxLines={2}
             wrap={true}
-            font={scaledFont("xlarge", true, scale())}
+            font={scaledFont(TITLE_NAME_SIZE, true, scale())}
             color={COLOUR.text}
+            lineSpacing={lineGap(TITLE_NAME_SIZE, TITLE_NAME_LINE, scale())}
           />
         }
       >
@@ -257,9 +261,9 @@ function TitleSummary(props: {
         horizAlign={lineStart(rtl())}
         maxLines={TITLE_STORY.lines}
         wrap={true}
-        font={scaledFont("medium", false, scale())}
-        color={COLOUR.text}
-        lineSpacing={TITLE_STORY.line - TITLE_STORY.size}
+        font={scaledFont(TITLE_STORY.size, false, scale())}
+        color={white(85)}
+        lineSpacing={lineGap(TITLE_STORY.size, TITLE_STORY.line, scale())}
       />
       {/* Who is in it and who made it, under the story, as the reference's title page (`Credits.kt`). */}
       <For each={creditsOf(props.held, seen().words, rtl())}>
@@ -269,14 +273,18 @@ function TitleSummary(props: {
             translation={[
               across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
               TITLE_STORY.y +
-                wrappedLines(props.held.overview ?? "", TITLE_STORY.size, TITLE_STORY.wide, TITLE_STORY.lines) * TITLE_STORY.line +
+                Math.round(
+                  wrappedLines(props.held.overview ?? "", typeSize(TITLE_STORY.size, scale()), TITLE_STORY.wide, TITLE_STORY.lines) *
+                    TITLE_STORY.line *
+                    typeFactor(scale()),
+                ) +
                 TITLE_CREDITS.gap +
                 index() * TITLE_CREDITS.line,
             ]}
             width={TITLE_STORY.wide}
             horizAlign={lineStart(rtl())}
             maxLines={1}
-            font={scaledFont("small", false, scale())}
+            font={scaledFont(TITLE_CREDITS.size, false, scale())}
             color={COLOUR.muted}
           />
         )}

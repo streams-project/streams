@@ -196,6 +196,8 @@ export const OPEN_MARK_WIDE = Math.round((TITLE_LOGO.maxWide * CARD_WIDE) / (SCR
 export const OPEN_MARK_HIGH = Math.round((TITLE_LOGO.maxHigh * CARD_WIDE) / (SCREEN_WIDE - PAGE_EDGE * 2));
 export const TITLE_NAME_SIZE = 76;
 export const TITLE_NAME_LINE = 84;
+/** The name at the start of the two pages under a title. (`Episodes.kt`, `MoreLike.kt`) */
+export const SUB_NAME = { size: 56, line: 62 };
 export const TITLE_FACTS_Y = 244;
 export const TITLE_STORY = { y: 300, wide: 820, size: 28, line: 38, lines: 3 };
 /** The cast and makers lines under the story: the gap above them and their line height. (`TitlePage.kt` CREDITS_*) */

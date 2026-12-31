@@ -22,9 +22,11 @@ import {
   SCREEN_WIDE,
   SLIDE_MS,
   across,
+  SUB_NAME,
   lineStart,
 } from "../numbers";
 import { black, white } from "../parts";
+import { lineGap } from "../type";
 import type { Shell } from "../ports";
 import { EPISODES_LAYOUT, EpisodesFocus } from "../title";
 import { KEY, counted, fill, number as formatNumber, say } from "../words";
@@ -193,8 +195,9 @@ export function Episodes(props: {
             horizAlign={lineStart(rtl())}
             maxLines={2}
             wrap={true}
-            font={scaledFont("large", true, scale())}
+            font={scaledFont(SUB_NAME.size, true, scale())}
             color={COLOUR.text}
+            lineSpacing={lineGap(SUB_NAME.size, SUB_NAME.line, scale())}
           />
         }
       >

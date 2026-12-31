@@ -34,6 +34,7 @@ import {
   RANK_ROOM,
   RANK_TOP,
   ROUND,
+  ROW_NAME_SIZE,
   ROW_NAME_Y,
   SCREEN_WIDE,
   SLIDE_MS,
@@ -52,6 +53,7 @@ import {
   type Placed,
 } from "../numbers";
 import { badgeHigh, black, white } from "../parts";
+import { lineGap } from "../type";
 import { KEY } from "../words";
 import { FactsLine, SlideGroup, TileBadges } from "./Parts";
 import { scaledFont } from "./TypeFace";
@@ -248,7 +250,7 @@ function OpenCard(props: {
             width={CARD_NAME_WIDE}
             horizAlign={lineStart(props.rtl)}
             maxLines={1}
-            font={scaledFont("large", true, props.words[KEY.textScale])}
+            font={scaledFont(CARD_NAME_SIZE, true, props.words[KEY.textScale])}
             color={COLOUR.text}
           />
         }
@@ -334,7 +336,7 @@ export function OpenRow(props: {
         translation={[places().words.x, ROW_NAME_Y]}
         width={places().words.wide}
         horizAlign={places().words.side}
-        font={scaledFont("medium", true, props.words[KEY.textScale])}
+        font={scaledFont(ROW_NAME_SIZE, true, props.words[KEY.textScale])}
         color={COLOUR.text}
       />
       <Show when={behind()}>
@@ -427,9 +429,9 @@ export function OpenRow(props: {
               horizAlign={lineStart(props.rtl)}
               maxLines={STORY_LINES}
               wrap={true}
-              font={scaledFont("medium", false, props.words[KEY.textScale])}
+              font={scaledFont(STORY_SIZE, false, props.words[KEY.textScale])}
               color={COLOUR.text}
-              lineSpacing={STORY_LINE - STORY_SIZE}
+              lineSpacing={lineGap(STORY_SIZE, STORY_LINE, props.words[KEY.textScale])}
             />
           </group>
         )}
@@ -475,7 +477,7 @@ export function NextRow(props: {
         translation={[PAGE_EDGE, name()]}
         width={SCREEN_WIDE - PAGE_EDGE * 2}
         horizAlign={lineStart(props.rtl)}
-        font={scaledFont("medium", true, props.words[KEY.textScale])}
+        font={scaledFont(ROW_NAME_SIZE, true, props.words[KEY.textScale])}
         color={COLOUR.muted}
       />
       <Show when={behind()}>

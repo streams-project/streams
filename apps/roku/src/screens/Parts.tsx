@@ -338,7 +338,7 @@ export function Pill(props: {
           height={PILL.high}
           horizAlign={props.icon === undefined ? "center" : props.rtl === true ? "right" : "left"}
           vertAlign="center"
-          font={scaledFont("medium", true, props.scale)}
+          font={scaledFont(PILL.size, true, props.scale)}
           color={ink()}
         />
       </group>
@@ -471,7 +471,7 @@ export function TileBadges(props: {
                   horizAlign="center"
                   vertAlign="center"
                   maxLines={1}
-                  font={scaledFont("small", true, props.words[KEY.textScale])}
+                  font={scaledFont(BADGE.size, true, props.words[KEY.textScale])}
                   color={COLOUR.text}
                 />
               </group>
