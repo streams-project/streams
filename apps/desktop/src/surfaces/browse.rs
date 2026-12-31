@@ -1081,7 +1081,7 @@ pub(super) const TILE_ART: [ImageRole; 3] =
 const POSTER_ART: [ImageRole; 2] = [ImageRole::Poster, ImageRole::Art];
 
 /// The numeral of a place in a Top 10 row, beside this poster: drawn shapes, 1 to 10 in every language.
-fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
+fn rank_place(scene: &mut Scene, poster: Rect, tile: &Tile) {
     let Some(rank) = tile.badges.iter().find_map(|badge| badge.rank) else {
         return;
     };
@@ -1144,7 +1144,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         let half = rect.wide / 2.0;
         let poster = Rect::new(rect.x + half, rect.y, half, half * sizes::RANKED_HIGH);
         // Its end goes under the poster, so it is drawn first.
-        rank_place(surface, scene, poster, tile);
+        rank_place(scene, poster, tile);
         spot(scene);
         scene.add(
             Part::plate(poster, Ink::Raised, Corner::CardEnd)
@@ -1380,7 +1380,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
             let half = rect.wide / 2.0;
             let poster = Rect::new(rect.x + half, rect.y, half, rect.high);
             if let Some(tile) = place.and_then(|place| section.tiles.get(place)) {
-                rank_place(surface, scene, poster, tile);
+                rank_place(scene, poster, tile);
             }
             (&POSTER_ART[..], poster)
         } else {
