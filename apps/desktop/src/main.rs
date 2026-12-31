@@ -80,6 +80,7 @@ struct PartDTO: Equatable, Hashable {
     let fade: [Double]?
     let round: String?
     let still: Bool?
+    let ltr: Bool?
     let interactive: Bool
     let focused: Bool
     let focusColor: String
@@ -234,6 +235,7 @@ func parseFrame(_ data: Data) -> FrameDTO? {
             fade: asDoubleArray(d["fade"]),
             round: d["round"] as? String,
             still: d["still"] as? Bool,
+            ltr: d["ltr"] as? Bool,
             interactive: (d["interactive"] as? Bool) ?? false,
             focused: (d["focused"] as? Bool) ?? false,
             focusColor: focusColor
@@ -2179,6 +2181,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         let radius = capRadius(part.r, in: rect)
         let alpha = CGFloat(part.alpha ?? 1.0)
         let color = nsColor(part.color, alpha: alpha)
+        let partRtl = frame.rtl && (part.ltr != true)
         switch part.kind {
         case "glass":
             if glass == nil { glass = behindGlass(frame, first: index, synchronousImages: synchronousImages, canvas: canvas) }
@@ -2194,7 +2197,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             strokeBorder(part, rect: rect, radius: radius)
         case "plate":
             if alpha > 0.001 {
-                let path = outline(rect, part, radius, rtl: frame.rtl)
+                let path = outline(rect, part, radius, rtl: partRtl)
                 ctx.saveGraphicsState()
                 if let over = over, over.shadow, index == over.first {
                     // 8 under it and what a sheet calls 24 of blur, half black, which measures the same as 20 here. A shadow is counted in the screen's own pixels, upward.
@@ -2206,7 +2209,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             }
             strokeBorder(part, rect: rect, radius: radius)
             if index == hovered, !part.focused, part.still != true, !coversWindow(part, frame) {
-                drawHover(part, rect: rect, radius: radius, rtl: frame.rtl)
+                drawHover(part, rect: rect, radius: radius, rtl: partRtl)
             }
         case "scrim":
             let fromA = CGFloat(part.fromAlpha ?? 0.85) * alpha
@@ -2255,16 +2258,16 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         case "glyph":
             if let svg = part.drawing, let img = drawn(svg, part.color) {
                 let s = min(rect.width, rect.height)
-                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave" || part.glyph == "chevron_right")
+                let turned = partRtl && (part.glyph == "back" || part.glyph == "leave" || part.glyph == "chevron_right")
                 drawUpright(img, in: NSRect(x: rect.midX - s * 0.5, y: rect.midY - s * 0.5, width: s, height: s), alpha: alpha, mirrored: turned)
             } else if let g = part.glyph {
-                drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
+                drawGlyph(g, in: rect, color: color, rtl: partRtl)
             }
         case "picture":
             let maxPx = max(rect.width, rect.height) * px
             if let urlStr = part.url, let pic = loadPicture(urlStr, fallbackUrl: part.fallback, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 ctx.saveGraphicsState()
-                let clip = outline(rect, part, radius, rtl: frame.rtl)
+                let clip = outline(rect, part, radius, rtl: partRtl)
                 clip.addClip()
                 if turn != 0, let fit = fitted(pic, urlStr, rect.size) {
                     ctx.cgContext.translateBy(x: rect.minX, y: rect.maxY)
@@ -2285,7 +2288,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 strokeBorder(part, rect: rect, radius: radius)
             } else if let fallback = part.says, !fallback.isEmpty, !isImageLoading(part.url ?? "", maxPx: maxPx) {
                 let inset = rect.insetBy(dx: 10, dy: 8)
-                drawText(fallback, in: inset, size: min(15.0, max(12.0, rect.height * 0.14)), weight: 600, color: nsColor(part.focusColor), align: "middle", rtl: frame.rtl)
+                drawText(fallback, in: inset, size: min(15.0, max(12.0, rect.height * 0.14)), weight: 600, color: nsColor(part.focusColor), align: "middle", rtl: partRtl)
             }
         case "words":
             let size = CGFloat(part.size ?? 16.0)
@@ -2298,12 +2301,12 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let tw = ticketWidth(t)
                 let natural = ceil(NSAttributedString(string: str, attributes: [.font: font]).size().width) + (str.isEmpty ? 0.0 : 1.0)
                 let room = max(0, min(natural, rect.width - tw - gap))
-                box = NSRect(x: frame.rtl ? rect.maxX - room : rect.minX, y: rect.minY, width: room, height: rect.height)
-                let tx = frame.rtl ? box.minX - gap - tw : box.maxX + gap
+                box = NSRect(x: partRtl ? rect.maxX - room : rect.minX, y: rect.minY, width: room, height: rect.height)
+                let tx = partRtl ? box.minX - gap - tw : box.maxX + gap
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = resolveDayText(part.text, day: part.day, lang: frame.lang), !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: partRtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":
             if let across = part.across, across > 0, let dark = part.dark {
@@ -2353,18 +2356,19 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             }
             let sz = min(max(rect.height * 0.78, 17.0), 34.0)
             let wordColor = frame.textColor.map { nsColor($0, alpha: alpha) } ?? color
+            // The brand mark and wordmark never mirror in right-to-left languages.
             if let mUrl = frame.markUrl, let pic = loadPicture(mUrl, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 let iconS = min(rect.height, 26.0)
                 let gap: CGFloat = 7.0
-                let iconX = frame.rtl ? (rect.maxX - iconS) : rect.minX
+                let titleW = ceil(NSAttributedString(string: frame.title, attributes: [.font: brandFont(sz, 800)]).size().width)
+                let totalW = min(rect.width, iconS + gap + titleW)
+                let startX = frame.rtl ? (rect.maxX - totalW) : rect.minX
                 let iconY = rect.minY + (rect.height - iconS) * 0.5
-                drawPictureUpright(pic, in: NSRect(x: iconX, y: iconY, width: iconS, height: iconS), alpha: alpha)
-                let textRect = frame.rtl
-                    ? NSRect(x: rect.minX, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
-                    : NSRect(x: rect.minX + iconS + gap, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
-                drawText(frame.title, in: textRect, size: sz, weight: 800, color: wordColor, align: "start", rtl: frame.rtl)
+                drawPictureUpright(pic, in: NSRect(x: startX, y: iconY, width: iconS, height: iconS), alpha: alpha)
+                let textRect = NSRect(x: startX + iconS + gap, y: rect.minY, width: max(0, totalW - iconS - gap), height: rect.height)
+                drawText(frame.title, in: textRect, size: sz, weight: 800, color: wordColor, align: "start", rtl: false)
             } else {
-                drawText(frame.title, in: rect, size: sz, weight: 800, color: wordColor, align: "start", rtl: frame.rtl)
+                drawText(frame.title, in: rect, size: sz, weight: 800, color: wordColor, align: frame.rtl ? "end" : "start", rtl: false)
             }
         default:
             break
@@ -3053,12 +3057,18 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     "display" => &palette.font_display,
                     _ => &palette.font_body,
                 };
-                let (x, anchor) = match (align, scene.rtl) {
+                let part_rtl = scene.rtl && !part.ltr;
+                let (x, anchor) = match (align, part_rtl) {
                     (Align::Middle, _) => (part.rect.x + part.rect.wide / 2.0, "middle"),
                     (Align::Start, false) => (part.rect.x, "start"),
                     (Align::Start, true) => (part.rect.right(), "start"),
                     (Align::End, false) => (part.rect.right(), "end"),
                     (Align::End, true) => (part.rect.x, "end"),
+                };
+                let dir_attr = if scene.rtl && part.ltr {
+                    r#" direction="ltr""#
+                } else {
+                    ""
                 };
                 let y = part.rect.y + part.rect.high * 0.68;
                 let escaped = match loud.as_ref().and_then(|stretch| text.rsplit_once(stretch)) {
@@ -3074,7 +3084,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
-                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" fill-opacity="{alpha}" font-family="{family}, system-ui, sans-serif" font-size="{size:.1}" font-weight="{weight}" text-anchor="{anchor}">{escaped}</text>"#
+                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" fill-opacity="{alpha}" font-family="{family}, system-ui, sans-serif" font-size="{size:.1}" font-weight="{weight}" text-anchor="{anchor}"{dir_attr}>{escaped}</text>"#
                     ),
                 );
                 if let Some(ticket) = ticket {
@@ -3082,7 +3092,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     let gap = if text.is_empty() { 0.0 } else { 9.0 };
                     let room = (part.rect.wide - ticket.about_wide() - gap).max(0.0);
                     let at = words.min(room) + gap;
-                    let x = if scene.rtl {
+                    let x = if part_rtl {
                         part.rect.right() - at - ticket.about_wide()
                     } else {
                         part.rect.x + at
@@ -3146,6 +3156,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 );
             }
             Mark::Lockup => {
+                // The brand mark and wordmark never mirror in right-to-left languages.
                 let word_fill = palette.color(Ink::Text);
                 let size = (part.rect.high * 0.78).clamp(16.0, 34.0);
                 let brand = escape_xml(&palette.name);
@@ -3153,17 +3164,16 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 if let Some(mark_href) = &palette.mark_url {
                     let icon_s = part.rect.high.min(26.0);
                     let gap = 7.0;
-                    let icon_x = if scene.rtl {
-                        part.rect.right() - icon_s
+                    let brand_w = palette.name.chars().count() as f64 * size * 0.58;
+                    let total_w = (icon_s + gap + brand_w).min(part.rect.wide);
+                    let start_x = if scene.rtl {
+                        part.rect.right() - total_w
                     } else {
                         part.rect.x
                     };
+                    let icon_x = start_x;
                     let icon_y = part.rect.y + (part.rect.high - icon_s) * 0.5;
-                    let text_x = if scene.rtl {
-                        part.rect.right() - icon_s - gap
-                    } else {
-                        part.rect.x + icon_s + gap
-                    };
+                    let text_x = start_x + icon_s + gap;
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
@@ -3174,20 +3184,20 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
-                            r#"<text x="{text_x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start">{brand}</text>"#,
+                            r#"<text x="{text_x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start" direction="ltr">{brand}</text>"#,
                             palette.font_display
                         ),
                     );
                 } else {
-                    let x = if scene.rtl {
-                        part.rect.right()
+                    let (x, anchor) = if scene.rtl {
+                        (part.rect.right(), "end")
                     } else {
-                        part.rect.x
+                        (part.rect.x, "start")
                     };
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
-                            r#"<text x="{x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start">{brand}</text>"#,
+                            r#"<text x="{x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="{anchor}" direction="ltr">{brand}</text>"#,
                             palette.font_display
                         ),
                     );
@@ -3401,6 +3411,9 @@ fn scene_to_painter_json_into(
         push_json_str(out, color);
         out.push_str(",\"focusColor\":");
         push_json_str(out, p_focus);
+        if part.ltr {
+            out.push_str(",\"ltr\":true");
+        }
 
         let write_border = |out: &mut String| {
             if let Some((b_ink, ba, bw)) = part.border {
@@ -5348,5 +5361,35 @@ mod tests {
         // Verify the Swift painter carries the exact same function name and backing-scale handler.
         assert!(MACOS_PAINTER_SWIFT.contains("func chooseCachedPicture("));
         assert!(MACOS_PAINTER_SWIFT.contains("func windowDidChangeBackingProperties("));
+    }
+
+    #[test]
+    fn arabic_lockup_fallback_never_mirrors_mark_and_name() {
+        let mut scene = Scene::new(desktop::Face::Browse, Window::new(1440.0, 900.0));
+        scene.rtl = true;
+        scene.lang = "ar".to_owned();
+        let mut lockup = Part::plate(Rect::new(1220.0, 20.0, 172.0, 36.0), Ink::Text, Corner::Square);
+        lockup.mark = Mark::Lockup;
+        scene.add(lockup);
+
+        let mut palette = Palette::load("");
+        palette.name = "Example".to_owned();
+        palette.lockup_url = None;
+        palette.mark_url = Some("file:///brand/mark.svg".to_owned());
+
+        let svg = scene_to_svg(&scene, &palette);
+        let extract_x = |needle: &str| -> f64 {
+            let start = svg.find(needle).unwrap_or_else(|| panic!("missing {needle} in {svg}"));
+            let tail = &svg[start..];
+            let x_pos = tail.find(" x=\"").expect("x attribute") + 4;
+            let end = tail[x_pos..].find('"').expect("closing quote");
+            tail[x_pos..x_pos + end].parse().expect("numeric x")
+        };
+        let icon_x = extract_x("<image href=\"file:///brand/mark.svg\"");
+        let text_x = extract_x("<text ");
+        assert!(
+            icon_x < text_x,
+            "brand mark must stay to the left of the wordmark in Arabic: icon_x={icon_x} text_x={text_x}\n{svg}"
+        );
     }
 }

@@ -1580,6 +1580,81 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testArabicWatchKeepsFilmTimeLeftToRightAndTextPanelsRightToLeft() throws {
+        // 1. Brand lockup never mirrors in RTL.
+        let ltrLockup = try XCTUnwrap(
+            ImageRenderer(content: Lockup(36).environment(\.layoutDirection, .leftToRight)).nsImage?.tiffRepresentation
+        )
+        let rtlLockup = try XCTUnwrap(
+            ImageRenderer(content: Lockup(36).environment(\.layoutDirection, .rightToLeft)).nsImage?.tiffRepresentation
+        )
+        XCTAssertEqual(ltrLockup, rtlLockup, "brand lockup must never mirror in RTL")
+
+        // 2. Arabic Watch scrubber stays left-to-right (accent blue fill in left quarter at 20%).
+        let shell = MacFakeShell()
+        let arWords = try Self.loadStrings("ar")
+        shell.seen.words = arWords
+        shell.seen.language = "ar"
+        shell.seen.rtl = true
+        shell.seen.positionMs = 20_000
+        shell.seen.lengthMs = 100_000
+        shell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .tv, id: 201)
+            $0.episode = EpisodeRef.with { $0.season = 1; $0.episode = 2 }
+            $0.state = .playing
+        }
+        shell.seen.route = RouteTarget(target: .watch, title: TitleKey(kind: .tv, id: 201))
+
+        let watchView = MacWatchView(shell: shell, seen: shell.seen)
+            .frame(width: 1000, height: 600)
+            .environment(\.layoutDirection, .rightToLeft)
+        let watchRenderer = ImageRenderer(content: watchView)
+        watchRenderer.scale = 1
+        let watchCG = try XCTUnwrap(watchRenderer.cgImage)
+        let watchBmp = NSBitmapImageRep(cgImage: watchCG)
+        var minBlueX = Int.max
+        var maxBlueX = -1
+        for y in 500..<560 {
+            for x in 0..<1000 {
+                guard let c = watchBmp.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if c.blueComponent > 0.7 && c.redComponent < 0.35 {
+                    minBlueX = min(minBlueX, x)
+                    maxBlueX = max(maxBlueX, x)
+                }
+            }
+        }
+        XCTAssertLessThan(minBlueX, 80, "Arabic scrubber fill must start near physical left (minBlueX=\(minBlueX))")
+        XCTAssertLessThan(maxBlueX, 320, "Arabic scrubber 20% fill must end in left third (maxBlueX=\(maxBlueX))")
+
+        // 3. Text panels over Watch (e.g. failedOverlay inside MacWatchView) stay right-to-left:
+        //    the solid white "Try Again" button is trailing, so in RTL it must sit left of centre.
+        shell.seen.play?.state = .failed
+        let failedWatch = MacWatchView(shell: shell, seen: shell.seen)
+            .frame(width: 900, height: 500)
+            .environment(\.layoutDirection, .rightToLeft)
+        let failedRenderer = ImageRenderer(content: failedWatch)
+        failedRenderer.scale = 1
+        let failedCG = try XCTUnwrap(failedRenderer.cgImage)
+        let failedBmp = NSBitmapImageRep(cgImage: failedCG)
+        var whiteXs: [Int] = []
+        for y in 230..<310 {
+            for x in 200..<700 {
+                guard let c = failedBmp.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if c.redComponent > 0.9 && c.greenComponent > 0.9 && c.blueComponent > 0.9 {
+                    whiteXs.append(x)
+                }
+            }
+        }
+        XCTAssertFalse(whiteXs.isEmpty, "failed overlay must draw the white primary button")
+        let whiteCenter = Double(whiteXs.reduce(0, +)) / Double(whiteXs.count)
+        XCTAssertLessThan(
+            whiteCenter,
+            450.0,
+            "in Arabic, the trailing primary button inside MacWatchView's failed text panel must sit left of centre (whiteCenter=\(whiteCenter))"
+        )
+    }
+
+    @MainActor
     func testRowAndPageLoadMoreThresholdsAndDeduplication() async throws {
         // Two-window prefetch rule for vertical page scroll.
         XCTAssertFalse(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 0, viewportHeight: 900))

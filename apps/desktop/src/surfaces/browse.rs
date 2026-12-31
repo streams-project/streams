@@ -409,6 +409,8 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         past: false,
         tip: false,
         fallback: None,
+        keep_x: false,
+        ltr: false,
     });
 
     let signed_in = surface.signed_in();

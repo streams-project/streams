@@ -914,6 +914,7 @@ impl Surface {
                         }
                     }
                     Touch::Does(ask) => self.does(ask),
+                    Touch::Scrub => Vec::new(),
                 };
             }
         }
@@ -1032,7 +1033,7 @@ impl Surface {
         }
         self.caret = match touch {
             Touch::Field(field) => Some(*field),
-            Touch::Does(_) => None,
+            Touch::Does(_) | Touch::Scrub => None,
         };
         // A line being typed in is drawn with more parts than one that is not, so the part is
         // found again where it now stands.
@@ -1883,11 +1884,14 @@ impl Surface {
             }
             for part in &mut scene.parts {
                 // The wall leans one way on a page of either direction, as a picture does.
-                if part.rect.wide < window.wide && part.turn == 0.0 {
+                // Film-time controls stay in place across every language.
+                if !part.keep_x && part.rect.wide < window.wide && part.turn == 0.0 {
                     let across = window.wide - part.rect.x - part.rect.wide;
                     part.rect.x = if part.past { across } else { across.max(0.0) };
                 }
-                if let Mark::Scrim { dir, .. } = &mut part.mark {
+                if !part.ltr
+                    && let Mark::Scrim { dir, .. } = &mut part.mark
+                {
                     *dir = match *dir {
                         ScrimDir::LeftToRight => ScrimDir::RightToLeft,
                         ScrimDir::RightToLeft => ScrimDir::LeftToRight,
@@ -1990,7 +1994,12 @@ impl Surface {
         if self.stir() {
             return Vec::new();
         }
-        let Some(touch) = self.draw(window).touch(x, y).cloned() else {
+        let scene = self.draw(window);
+        let Some(idx) = scene.at(x, y) else {
+            return Vec::new();
+        };
+        let part = &scene.parts[idx];
+        let Some(touch) = part.touch.clone() else {
             return Vec::new();
         };
         match touch {
@@ -2000,6 +2009,15 @@ impl Surface {
                 Vec::new()
             }
             Touch::Does(ask) => self.does(ask),
+            Touch::Scrub => {
+                if self.duration_ms == 0 || part.rect.wide <= 0.0 {
+                    return Vec::new();
+                }
+                // Film time runs left to right in every language.
+                let frac = ((x - part.rect.x) / part.rect.wide).clamp(0.0, 1.0);
+                let to_ms = (self.duration_ms as f64 * frac).round() as u64;
+                vec![Ask::Act(Action::Seek { to_ms })]
+            }
         }
     }
 

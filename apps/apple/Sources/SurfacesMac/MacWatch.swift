@@ -159,6 +159,7 @@ struct MacWatchView: SwiftUI.View {
                     actionFlashOverlay(kind: flashKind, width: geo.size.width)
                         .id(flashToken)
                         .allowsHitTesting(false)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
 
                 if buffering && !failed {
@@ -223,12 +224,17 @@ struct MacWatchView: SwiftUI.View {
                             Spacer()
                             HStack {
                                 Spacer()
-                                if showSpeed {
-                                    speedPanel(ratePercent: ratePercent)
-                                } else if showTracks {
-                                    tracksPanel
+                                // Keep popovers above the bottom-right buttons while their text follows the language.
+                                Group {
+                                    if showSpeed {
+                                        speedPanel(ratePercent: ratePercent)
+                                    } else if showTracks {
+                                        tracksPanel
+                                    }
                                 }
+                                .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
                             }
+                            .environment(\.layoutDirection, .leftToRight)
                             .padding(.trailing, 28)
                             .padding(.bottom, 98)
                         }
@@ -285,7 +291,6 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .ignoresSafeArea()
-        .environment(\.layoutDirection, .leftToRight)
         #if canImport(AppKit) && !canImport(UIKit)
         .onAppear {
             installKeyMonitor()
@@ -783,8 +788,8 @@ struct MacWatchView: SwiftUI.View {
                 }
             }
             // On the line of the window's own buttons, which stay at the physical left in either direction.
-            .padding(.leading, windowButtons)
-            .padding(.trailing, 28)
+            .padding(.leading, seen.rtl ? 28 : windowButtons)
+            .padding(.trailing, seen.rtl ? windowButtons : 28)
             .frame(height: macChromeHeight)
             .padding(.bottom, 32)
             .background(
@@ -879,6 +884,7 @@ struct MacWatchView: SwiftUI.View {
                                     .fixedSize()
                             }
                         }
+                        .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
                         .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
                     }
                     Spacer(minLength: 8)
@@ -981,6 +987,8 @@ struct MacWatchView: SwiftUI.View {
             .padding(.horizontal, 28)
             .padding(.top, 26)
             .padding(.bottom, 18)
+            // Film time, seek controls and volume run left to right in every language.
+            .environment(\.layoutDirection, .leftToRight)
             .background(
                 LinearGradient(
                     stops: [
@@ -1151,6 +1159,7 @@ struct MacWatchView: SwiftUI.View {
                     }
                 }
             }
+            .environment(\.layoutDirection, .leftToRight)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 18)

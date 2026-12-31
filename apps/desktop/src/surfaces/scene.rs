@@ -522,6 +522,8 @@ pub enum Touch {
     Field(Field),
     /// Do this.
     Does(Ask),
+    /// Seek the player along this left-to-right timeline bar.
+    Scrub,
 }
 
 /// A field a viewer types into. The surface holds what is typed; the scene draws it.
@@ -588,6 +590,10 @@ pub struct Part {
     /// Optional already-decoded fallback picture URL (e.g. a card's smaller image) to display
     /// without blinking while a wider picture URL loads for a grown hover card.
     pub fallback: Option<String>,
+    /// True to keep this part's horizontal position unflipped in right-to-left languages.
+    pub keep_x: bool,
+    /// True to draw this part's glyphs, corners and text left to right in every language.
+    pub ltr: bool,
 }
 
 impl Part {
@@ -610,6 +616,8 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
         }
     }
 
@@ -659,6 +667,8 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
         }
     }
 
@@ -689,6 +699,8 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
         }
     }
 
@@ -723,6 +735,8 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
         }
     }
 
@@ -862,6 +876,8 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
         }
     }
 
@@ -949,6 +965,21 @@ impl Part {
         if let Mark::Words { letters, .. } = &mut self.mark {
             *letters = Letters::Display;
         }
+        self
+    }
+
+    /// Keep this part's horizontal position in place in right-to-left languages.
+    #[must_use]
+    pub fn keep_x(mut self) -> Self {
+        self.keep_x = true;
+        self
+    }
+
+    /// Keep both position and internal layout left to right in every language (film time).
+    #[must_use]
+    pub fn left_to_right(mut self) -> Self {
+        self.keep_x = true;
+        self.ltr = true;
         self
     }
 
