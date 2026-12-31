@@ -550,6 +550,18 @@ async fn c32_a_position_with_no_duration_or_a_film_episode_is_rejected() {
     );
 }
 
+/// An app that was not told which episode it plays must not hide the place the viewer has.
+#[tokio::test]
+async fn a_position_in_a_series_that_names_no_episode_is_rejected() {
+    let w = world(false).await;
+    w.one(None, pos(series(7), ep(3, 4), 300, 1000)).await;
+    w.clock.advance_ms(10);
+    let unnamed = w.one(None, pos(series(7), None, 500, 1000)).await;
+    assert_eq!(unnamed, Outcome::Rejected);
+    let last = w.library.last_watched(w.scope.profile(), series(7)).await;
+    assert_eq!(last.unwrap().unwrap().episode, ep(3, 4));
+}
+
 #[tokio::test]
 async fn c65_completed_is_95_percent_and_position_is_clamped() {
     let w = world(false).await;

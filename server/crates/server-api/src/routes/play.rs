@@ -24,7 +24,7 @@ use server_play::{
 use crate::answer::{Body, Keep, send, send_cleared};
 use crate::caller::{Caller, Reader, Watching, client_class, viewer_of};
 use crate::error::{ApiError, ApiResult};
-use crate::routes::titles::data;
+use crate::routes::titles::{data, episode_to_play};
 use crate::state::Shared;
 
 fn gate(state: &Shared) -> ApiResult<&Play> {
@@ -36,13 +36,18 @@ pub async fn play(
     State(state): State<Shared>,
     reader: Reader,
     headers: HeaderMap,
-    Body(request): Body<PlayRequest>,
+    Body(mut request): Body<PlayRequest>,
 ) -> ApiResult<Response> {
     let live = state.live.values();
     if !live.playback {
         return Err(ApiError::off("playback"));
     }
     let set = data(&state)?;
+    let gate = gate(&state)?;
+    let chosen = request.title.kind() == TitleKind::Tv && request.episode.is_none();
+    if chosen {
+        request.episode = Some(episode_to_play(&state, &set, &reader, request.title).await?);
+    }
     let class = client_class(&headers);
     let budget_ms = live
         .start_deadline_ms
@@ -65,6 +70,7 @@ pub async fn play(
                 .and_then(|value| serde_json::from_value(value).ok());
             let ask = PlayAsk {
                 request,
+                chosen,
                 card,
                 budget_ms,
                 embeds: live.embeds,
@@ -72,13 +78,13 @@ pub async fn play(
                 drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
                 host_penalties: state.host_penalties().await,
             };
-            gate(&state)?
-                .play(&set, &reader.viewer, &watching.scope, library, ask)
+            gate.play(&set, &reader.viewer, &watching.scope, library, ask)
                 .await?
         }
         None => {
             let ask = PlayAsk {
                 request,
+                chosen,
                 card: None,
                 budget_ms,
                 embeds: live.embeds,
@@ -86,9 +92,7 @@ pub async fn play(
                 drm_cert: state.drm.as_ref().is_some_and(Drm::has_certificate),
                 host_penalties: state.host_penalties().await,
             };
-            gate(&state)?
-                .play_visitor(&set, &reader.viewer, ask)
-                .await?
+            gate.play_visitor(&set, &reader.viewer, ask).await?
         }
     };
     send_cleared(&headers, &answer, Keep::Never)

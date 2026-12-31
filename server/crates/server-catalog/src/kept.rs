@@ -143,6 +143,16 @@ impl DataSet {
             .unwrap_or_else(|| self.failed(None))
     }
 
+    /// The first episode of the first numbered season, or none for a series without any. It is not
+    /// always number 1, and a special is not where a series starts.
+    #[must_use]
+    pub fn first_episode(&self, series: u32) -> Option<(u32, u32)> {
+        let season = self.seasons_of(series).first()?.number;
+        let kept = self.episodes_of(series, season);
+        let (_, episodes) = kept.as_ref().as_ref()?;
+        episodes.first().map(|first| (season, first.number))
+    }
+
     /// Titles whose overview, genres or director hold a phrase, the closest first. Only letters and
     /// digits may stand in it, so nothing in it reads as the syntax of the search. None when the
     /// file could not be read. The table is checked when a set is loaded.

@@ -210,11 +210,7 @@ impl Library {
     /// The store's failure.
     pub async fn last_watched(&self, profile: ProfileId, title: TitleKey) -> Row<Option<Reached>> {
         let newest = self.store.newest_of(profile, title).await?;
-        Ok(newest.map(|row| Reached {
-            finished: row.completed || near_end(row.position_s, row.duration_s),
-            position_s: row.position_s,
-            episode: row.episode,
-        }))
+        Ok(newest.map(reached))
     }
 
     /// Where to start: 0 when a video longer than a minute is within its last 30 s; a series
@@ -236,6 +232,31 @@ impl Library {
         } else {
             u64::from(row.position_s) * 1000
         })
+    }
+
+    /// Where an episode nobody asked for by name starts: at its place, and from the top once it
+    /// was seen to its end, credits left or not.
+    ///
+    /// # Errors
+    /// The store's failure.
+    pub async fn start_over_at_ms(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+        episode: Option<EpisodeRef>,
+    ) -> Row<u64> {
+        let row = self.store.position(profile, title, episode).await?;
+        let place = row.map(reached).filter(|place| !place.finished);
+        Ok(place.map_or(0, |place| u64::from(place.position_s) * 1000))
+    }
+}
+
+/// A saved row as the place it stands for.
+fn reached(row: EpisodeProgress) -> Reached {
+    Reached {
+        finished: row.completed || near_end(row.position_s, row.duration_s),
+        position_s: row.position_s,
+        episode: row.episode,
     }
 }
 
