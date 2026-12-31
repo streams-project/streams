@@ -13,7 +13,7 @@ use wasm_bindgen::JsCast;
 
 use super::age::AgeTicket;
 use super::report::{self, Trouble};
-use super::words::{fill, filled, in_digits, number, readable_language};
+use super::words::{fill, in_digits, readable_language};
 use super::{focus, icons, label_text, maybe_text, on_window, txt, watch_address};
 use crate::host;
 use crate::ports::{address, player};
@@ -31,18 +31,12 @@ enum FlashKind {
     Forward10,
 }
 
-/// Format season and episode from `strings/` (`title.season.number` and `title.episode`) so every
-/// locale reads in its own words and digits rather than hardcoded English initials.
-fn episode_label(shared: Shared, season: u32, episode: u32) -> Option<String> {
-    let parts: Vec<String> = [
-        ("title.season.number", season),
-        ("title.episode", episode),
-    ]
-    .into_iter()
-    .filter_map(|(key, n)| filled(shared, key, "n", &number(shared, n)))
-    .filter(|text| !text.is_empty())
-    .collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
+fn episode_code(season: u32, episode: u32, digits: &str) -> String {
+    format!(
+        "S{} E{}",
+        in_digits(&season.to_string(), digits),
+        in_digits(&episode.to_string(), digits)
+    )
 }
 
 fn title_api_path(title: contract::TitleKey) -> String {
@@ -1751,7 +1745,7 @@ pub fn Watch() -> impl IntoView {
                             <div class="watch-title-center">
                                 {move || active_detail().map(|detail| {
                                     let ep = shared.play.with(|p| p.as_ref().and_then(|p| p.episode.clone()));
-                                    let ep_text = ep.and_then(|e| episode_label(shared, e.season, e.episode));
+                                    let ep_text = ep.map(|e| episode_code(e.season, e.episode, &shared.digits.get()));
                                     view! {
                                         <span class="watch-title-name" dir="auto">{detail.name}</span>
                                         {ep_text.map(|code| view! { <span class="watch-title-ep" dir="auto">{code}</span> })}
@@ -2148,8 +2142,6 @@ mod tests {
             "settings.subtitle_preview",
             "settings.subtitle_size",
             "settings.subtitles",
-            "title.episode",
-            "title.season.number",
         ] {
             assert!(book.contains_key(label), "strings/en.json has no {label}");
         }
@@ -2445,38 +2437,6 @@ mod tests {
             ),
             "watch age ticket position must align with Desktop and Mac (top 96px, leading 28px)"
         );
-    }
-
-    #[test]
-    fn episode_label_uses_strings_keys_and_locale_digits() {
-        use std::collections::BTreeMap;
-
-        use super::episode_label;
-
-        Owner::new().with(|| {
-            let shared = Shared::new();
-            // Before strings arrive, nothing hardcoded leaks.
-            assert_eq!(episode_label(shared, 1, 2), None);
-
-            shared.strings.set(english());
-            shared.digits.set(String::from("latn"));
-            let en = episode_label(shared, 1, 2).expect("english episode label");
-            assert_eq!(
-                en.replace(['\u{2068}', '\u{2069}'], ""),
-                "Season 1 · Episode 2"
-            );
-
-            let arabic: BTreeMap<String, String> =
-                serde_json::from_str(&source("strings/ar.json")).expect("strings/ar.json reads");
-            shared.strings.set(arabic);
-            shared.digits.set(String::from("arab"));
-            let ar = episode_label(shared, 1, 2).expect("arabic episode label");
-            assert_eq!(
-                ar.replace(['\u{2068}', '\u{2069}'], ""),
-                "الموسم ١ · الحلقة ٢"
-            );
-            assert!(!ar.contains('S') && !ar.contains('E'));
-        });
     }
 
     #[test]
