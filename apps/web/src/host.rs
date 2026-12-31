@@ -35,8 +35,8 @@ const TOUCH_EVERY_MS: u64 = 10_000;
 pub struct Host {
     machine: Core,
     shared: Shared,
-    pub timers: HashMap<String, i32>,
-    wake: Option<i32>,
+    pub timers: HashMap<String, timers::Timeout>,
+    wake: Option<timers::Timeout>,
     replies: HashMap<String, Reply>,
     next_ask: u64,
     last_touch_ms: Option<u64>,
@@ -157,11 +157,12 @@ pub fn start(shared: Shared) {
     window().set_onpopstate(Some(back.as_ref().unchecked_ref()));
     back.forget();
     listen();
-    // Read first: the core can finish starting within this step and rewrite the bar.
+    // Pass the opening address in the first step so a synchronously restored session settles on it
+    // once instead of fetching `/v1/screens/home` twice (once on default `/` and once on `go`).
     let opened_at = address::current();
     sync_path(shared);
-    step(Vec::new());
-    go(&opened_at);
+    address::leave_ops(&opened_at);
+    step(vec![event(EventBody::Address { address: opened_at })]);
     read_words(shared, &language::preferred());
 }
 
@@ -573,16 +574,14 @@ fn show(view: View, shared: Shared) {
 }
 
 fn schedule_wake(next_wake_ms: Option<u64>) {
-    let old = HOST.with_borrow_mut(|host| host.as_mut().and_then(|host| host.wake.take()));
-    if let Some(old) = old {
-        window().clear_timeout_with_handle(old);
-    }
+    HOST.with_borrow_mut(|host| {
+        if let Some(host) = host.as_mut() {
+            host.wake = None;
+        }
+    });
     let Some(at) = next_wake_ms else { return };
     let after = at.saturating_sub(mono_ms()).min(60_000) as i32;
-    let tick = Closure::once_into_js(|| step(Vec::new()));
-    let handle = window()
-        .set_timeout_with_callback_and_timeout_and_arguments_0(tick.unchecked_ref(), after)
-        .ok();
+    let handle = timers::Timeout::set(after, || step(Vec::new()));
     HOST.with_borrow_mut(|host| {
         if let Some(host) = host.as_mut() {
             host.wake = handle;

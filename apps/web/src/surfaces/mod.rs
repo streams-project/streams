@@ -86,16 +86,228 @@ pub fn safe_image_url(url: &str) -> Option<&str> {
     None
 }
 
-/// The first safe image URL and its matched role, in caller preference order.
+/// Pick the best safe image URL and matched role for a drawn width in physical pixels
+/// (`target_px` = layout CSS width * device pixel ratio).
+///
+/// Selects the first preferred role that has at least one safe URL. Within that role, returns the
+/// narrowest image whose `width >= target_px`; if none is wide enough, returns the widest; if none
+/// carries a `width`, returns the first.
+#[must_use]
+pub fn image_for_width(
+    images: &[Image],
+    roles: &[ImageRole],
+    target_px: u32,
+) -> Option<(String, ImageRole)> {
+    roles.iter().find_map(|role| {
+        let mut first: Option<&str> = None;
+        let mut narrowest_enough: Option<(u32, &str)> = None;
+        let mut widest: Option<(u32, &str)> = None;
+        for image in images.iter().filter(|image| image.role == *role) {
+            let Some(url) = safe_image_url(&image.url) else {
+                continue;
+            };
+            if first.is_none() {
+                first = Some(url);
+            }
+            if let Some(w) = image.width.filter(|&w| w > 0) {
+                if w >= target_px && narrowest_enough.is_none_or(|(best, _)| w < best) {
+                    narrowest_enough = Some((w, url));
+                }
+                if widest.is_none_or(|(best, _)| w > best) {
+                    widest = Some((w, url));
+                }
+            }
+        }
+        let chosen = narrowest_enough
+            .or(widest)
+            .map(|(_, url)| url)
+            .or(first)?;
+        Some((chosen.to_owned(), *role))
+    })
+}
+
+/// The widest safe image URL (or first when widths are absent) and its matched role, in caller
+/// preference order. Used for large surfaces (hero, title header, player) that always keep full
+/// resolution.
 #[must_use]
 pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String, ImageRole)> {
-    roles.iter().find_map(|role| {
-        images
-            .iter()
-            .find(|image| image.role == *role)
-            .and_then(|image| safe_image_url(&image.url))
-            .map(|url| (url.to_owned(), *role))
-    })
+    image_for_width(images, roles, u32::MAX)
+}
+
+/// Reactive viewport CSS width and device pixel ratio, updated when the window resizes or moves
+/// to another screen density so right-sized images track the display without reloads.
+#[derive(Clone, Copy)]
+pub struct DisplayMetrics(RwSignal<(f64, f64)>);
+
+fn read_display_metrics() -> (f64, f64) {
+    let Some(window) = web_sys::window() else {
+        return (1440.0, 2.0);
+    };
+    let vw = window
+        .inner_width()
+        .ok()
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(1440.0);
+    let dpr = window.device_pixel_ratio();
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
+    (vw, dpr)
+}
+
+impl DisplayMetrics {
+    pub fn new() -> Self {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen::prelude::Closure;
+
+        let signal = RwSignal::new(read_display_metrics());
+        let refresh = move || {
+            let next = read_display_metrics();
+            if signal.try_get_untracked() != Some(next) {
+                let _ = signal.try_set(next);
+            }
+        };
+        on_window(leptos::ev::resize, move |_| refresh());
+        // Moving a window between 1x and 2x monitors can change `devicePixelRatio` without
+        // firing `resize`; re-arm a `matchMedia` resolution query whenever DPR changes.
+        let listener = StoredValue::new_local(
+            None::<(web_sys::MediaQueryList, Closure<dyn FnMut(web_sys::Event)>)>,
+        );
+        Effect::new(move |_| {
+            let (_, dpr) = signal.get();
+            listener.update_value(|slot| {
+                if let Some((mql, cb)) = slot.take() {
+                    let _ = mql.remove_event_listener_with_callback(
+                        "change",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                }
+                if let Some(window) = web_sys::window()
+                    && let Ok(Some(mql)) = window.match_media(&format!("(resolution: {dpr}dppx)"))
+                {
+                    let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| refresh());
+                    let _ = mql.add_event_listener_with_callback(
+                        "change",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                    *slot = Some((mql, cb));
+                }
+            });
+        });
+        on_cleanup(move || {
+            let _ = listener.try_update_value(|slot| {
+                if let Some((mql, cb)) = slot.take() {
+                    let _ = mql.remove_event_listener_with_callback(
+                        "change",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                }
+            });
+        });
+        Self(signal)
+    }
+}
+
+/// Current reactive `(viewport_css_width, device_pixel_ratio)`.
+#[must_use]
+pub fn display_metrics() -> (f64, f64) {
+    use_context::<DisplayMetrics>()
+        .and_then(|m| m.0.try_get())
+        .unwrap_or_else(read_display_metrics)
+}
+
+/// Physical pixel width a box of `css_wide` CSS pixels occupies at `dpr`.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn drawn_px(css_wide: f64, dpr: f64) -> u32 {
+    (css_wide.max(1.0) * dpr.max(1.0)).ceil() as u32
+}
+
+fn page_margin(vw: f64) -> f64 {
+    if vw < 600.0 {
+        24.0
+    } else if vw < 1280.0 {
+        36.0
+    } else if vw < 1600.0 {
+        48.0
+    } else {
+        60.0
+    }
+}
+
+/// CSS width of a standard browse row tile at viewport width `vw`, matching `style.css`.
+#[must_use]
+pub fn row_tile_css_wide(vw: f64) -> f64 {
+    let margin = page_margin(vw);
+    let across = if vw < 600.0 {
+        2.0
+    } else if vw < 960.0 {
+        3.0
+    } else if vw < 1280.0 {
+        4.0
+    } else if vw < 1600.0 {
+        5.0
+    } else if vw < 1920.0 {
+        6.0
+    } else {
+        7.0
+    };
+    ((vw - 2.0 * margin - (across - 1.0) * 8.0) / across).max(80.0)
+}
+
+/// CSS width of a search / grid tile at viewport width `vw`, matching `.grid.found` in `style.css`.
+#[must_use]
+pub fn grid_tile_css_wide(vw: f64) -> f64 {
+    let margin = page_margin(vw);
+    let across = if vw < 600.0 {
+        2.0
+    } else if vw < 960.0 {
+        3.0
+    } else if vw < 1280.0 {
+        4.0
+    } else if vw < 1920.0 {
+        5.0
+    } else {
+        6.0
+    };
+    ((vw - 2.0 * margin - (across - 1.0) * 8.0) / across).max(80.0)
+}
+
+/// CSS width of the title details pop-up at viewport width `vw`, matching `.panel` in `style.css`.
+#[must_use]
+pub fn panel_css_wide(vw: f64) -> f64 {
+    if vw >= 960.0 {
+        (vw - 96.0).min(930.0)
+    } else {
+        (vw - 32.0).clamp(160.0, 860.0)
+    }
+}
+
+/// CSS width of a "More Like This" tile inside the details panel at viewport width `vw`.
+#[must_use]
+pub fn like_tile_css_wide(vw: f64) -> f64 {
+    if vw < 600.0 {
+        ((vw - 48.0 - 16.0) / 2.0).max(80.0)
+    } else if vw < 960.0 {
+        ((panel_css_wide(vw) - 64.0 - 16.0) / 3.0).max(120.0)
+    } else {
+        ((panel_css_wide(vw) - 96.0 - 32.0) / 3.0).max(120.0)
+    }
+}
+
+/// CSS width of an episode thumbnail inside the details panel at viewport width `vw`.
+#[must_use]
+pub fn episode_thumb_css_wide(vw: f64) -> f64 {
+    if vw < 600.0 {
+        112.0
+    } else if vw < 960.0 {
+        144.0
+    } else {
+        136.0
+    }
 }
 
 /// The brand's name, as the server states it.
@@ -132,6 +344,13 @@ pub fn label_text(shared: Shared, label: &str) -> String {
     maybe_text(shared, label).unwrap_or_default()
 }
 
+/// Concrete reactive text closure for a static string key, sharing a single monomorphized type
+/// across every surface instead of generating a distinct `tachys` view/attribute specialization
+/// per call site.
+pub fn txt(shared: Shared, label: &'static str) -> impl Fn() -> String + Copy + Send + Sync {
+    move || label_text(shared, label)
+}
+
 /// A page the core named but this surface has nothing to draw for: its heading, the line under it,
 /// and the way home when recovery is a navigation.
 #[component]
@@ -151,7 +370,7 @@ fn Message(label: &'static str, #[prop(default = true)] home: bool) -> impl Into
                         host::go(address::HOME);
                     }
                 >
-                    {move || label_text(shared, "nav.home")}
+                    {txt(shared, "nav.home")}
                 </a>
             })}
         </div>
@@ -207,10 +426,10 @@ fn NoticeBar() -> impl IntoView {
                 <span>{text}</span>
                 <button
                     class="plain"
-                    aria-label=move || label_text(shared, "say.close")
+                    aria-label=txt(shared, "say.close")
                     on:click=move |_| shared.notice.set(None)
                 >
-                    {move || label_text(shared, "say.close")}
+                    {txt(shared, "say.close")}
                 </button>
             </div>
         })
@@ -224,55 +443,83 @@ fn Waiting() -> impl IntoView {
     view! { <main class="page"><empty::WaitingRows/></main> }
 }
 
+/// Top-level page shell. Keeping every browse destination and title modal under one `Browse` shell
+/// avoids unmounting and recreating the entire browse DOM tree when switching tabs or opening a
+/// title dialog over the page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PageShell {
+    Waiting,
+    Start,
+    SignIn,
+    Profiles,
+    Activate,
+    Watch,
+    Notifications,
+    Settings,
+    Help,
+    NotFound,
+    Upgrade,
+    Browse,
+}
+
 /// The page.
 #[component]
 pub fn App() -> impl IntoView {
     let shared = Shared::new();
     provide_context(shared);
+    provide_context(DisplayMetrics::new());
     provide_context(door::Way::new());
     provide_context(RwSignal::new(None::<door::Arrival>));
     door::read_faces(shared);
     Effect::new(move |_| host::start(shared));
     let is_ops = Memo::new(move |_| shared.path.with(|path| port_address::is_ops_path(path)));
-    let route = Memo::new(move |_| {
-        shared
-            .route
-            .with(|route| route.as_ref().map(|route| (route.target, route.screen)))
+    let shell = Memo::new(move |_| {
+        shared.route.with(|route| match route.as_ref() {
+            None => PageShell::Waiting,
+            Some(r) => match (r.target, r.screen) {
+                (Target::Wait, _) => PageShell::Waiting,
+                (Target::Start, _) => PageShell::Start,
+                (Target::SignIn, _) => PageShell::SignIn,
+                (Target::Profiles, _) => PageShell::Profiles,
+                (Target::Activate, _) => PageShell::Activate,
+                (Target::Watch, _) => PageShell::Watch,
+                // The notices page is a page of its own and not a page of rows: it reads
+                // `/v1/notifications`, which no screen route builds. The phone picks it out of
+                // `Target.SCREEN` the same way (`apps/android/surfaces/phone/.../app/Root.kt:69-70`).
+                (Target::Screen, Some(ScreenName::Notifications)) => PageShell::Notifications,
+                (Target::Screen, Some(ScreenName::Settings)) => PageShell::Settings,
+                (Target::Screen, Some(ScreenName::Help)) => PageShell::Help,
+                (Target::NotFound, _) => PageShell::NotFound,
+                (Target::Upgrade, _) => PageShell::Upgrade,
+                _ => PageShell::Browse,
+            },
+        })
     });
     let screen = move || {
         if is_ops.get() {
             return view! { <ops::Ops/> }.into_any();
         }
-        match route.get() {
-            None | Some((Target::Wait, _)) => view! { <Waiting/> }.into_any(),
-            Some((Target::Start, _)) => view! { <door::Landing/> }.into_any(),
-            Some((Target::SignIn, _)) => view! { <door::SignIn/> }.into_any(),
-            Some((Target::Profiles, _)) => view! { <door::Profiles/> }.into_any(),
-            Some((Target::Activate, _)) => view! { <door::Activate/> }.into_any(),
-            Some((Target::Watch, _)) => view! { <watch::Watch/> }.into_any(),
-            Some((Target::Title, _)) => view! { <browse::Browse/><title::Details/> }.into_any(),
-            // The notices page is a page of its own and not a page of rows: it reads
-            // `/v1/notifications`, which no screen route builds. The phone picks it out of
-            // `Target.SCREEN` the same way (`apps/android/surfaces/phone/.../app/Root.kt:69-70`).
-            Some((Target::Screen, Some(ScreenName::Notifications))) => {
-                view! { <notifications::Notices/> }.into_any()
-            }
-            Some((Target::Screen, Some(ScreenName::Settings))) => {
-                view! { <settings::Settings/> }.into_any()
-            }
-            Some((Target::Screen, Some(ScreenName::Help))) => view! { <help::Help/> }.into_any(),
-            Some((Target::NotFound, _)) => {
-                view! { <Message label="problem.not_found"/> }.into_any()
-            }
-            Some((Target::Upgrade, _)) => {
+        match shell.get() {
+            PageShell::Waiting => view! { <Waiting/> }.into_any(),
+            PageShell::Start => view! { <door::Landing/> }.into_any(),
+            PageShell::SignIn => view! { <door::SignIn/> }.into_any(),
+            PageShell::Profiles => view! { <door::Profiles/> }.into_any(),
+            PageShell::Activate => view! { <door::Activate/> }.into_any(),
+            PageShell::Watch => view! { <watch::Watch/> }.into_any(),
+            PageShell::Notifications => view! { <notifications::Notices/> }.into_any(),
+            PageShell::Settings => view! { <settings::Settings/> }.into_any(),
+            PageShell::Help => view! { <help::Help/> }.into_any(),
+            PageShell::NotFound => view! { <Message label="problem.not_found"/> }.into_any(),
+            PageShell::Upgrade => {
                 view! { <Message label="problem.upgrade" home=false/> }.into_any()
             }
-            Some(_) => view! { <browse::Browse/> }.into_any(),
+            PageShell::Browse => view! { <browse::Browse/> }.into_any(),
         }
     };
     view! {
         <NoticeBar/>
         {screen}
+        {move || (!is_ops.get()).then(|| view! { <title::Details/> })}
         {move || (!is_ops.get() && shared.gate.get()).then(|| view! { <door::Profiles/> })}
     }
 }
@@ -753,6 +1000,84 @@ mod tests {
                 &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster]
             ),
             Some((String::from("/img/backdrop.jpg"), ImageRole::Backdrop))
+        );
+    }
+
+    #[test]
+    fn image_for_width_picks_narrowest_covering_target_else_widest_else_first() {
+        use contract::screen::{Image, ImageRole};
+
+        let img = |role: ImageRole, url: &str, width: Option<u32>| Image {
+            role,
+            url: url.to_owned(),
+            width,
+        };
+        let multi = vec![
+            img(ImageRole::Backdrop, "/w1280/b.jpg", Some(1280)),
+            img(ImageRole::Backdrop, "/w500/b.jpg", Some(500)),
+            img(ImageRole::Backdrop, "/w780/b.jpg", Some(780)),
+            img(ImageRole::Poster, "/w342/p.jpg", Some(342)),
+        ];
+        let roles = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+
+        // Narrowest >= target_px (order-independent)
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 263),
+            Some((String::from("/w500/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 500),
+            Some((String::from("/w500/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 501),
+            Some((String::from("/w780/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 780),
+            Some((String::from("/w780/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 781),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // None wide enough -> widest
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 2560),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // Large surfaces (`image_with_role`) always keep the widest
+        assert_eq!(
+            super::image_with_role(&multi, &roles),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // None has a width -> first safe image
+        let no_width = vec![
+            img(ImageRole::Backdrop, "javascript:alert(1)", None),
+            img(ImageRole::Backdrop, "/first.jpg", None),
+            img(ImageRole::Backdrop, "/second.jpg", None),
+        ];
+        assert_eq!(
+            super::image_for_width(&no_width, &roles, 300),
+            Some((String::from("/first.jpg"), ImageRole::Backdrop))
+        );
+        // Unsafe URL with ideal width is skipped
+        let mixed_safety = vec![
+            img(ImageRole::Backdrop, "javascript:evil", Some(500)),
+            img(ImageRole::Backdrop, "/w780/safe.jpg", Some(780)),
+        ];
+        assert_eq!(
+            super::image_for_width(&mixed_safety, &roles, 400),
+            Some((String::from("/w780/safe.jpg"), ImageRole::Backdrop))
+        );
+        // 1440px row tile at 1x -> 263px (picks 500); at 2x -> 525px (picks 780)
+        assert_eq!(
+            super::drawn_px(super::row_tile_css_wide(1440.0), 1.0),
+            263
+        );
+        assert_eq!(
+            super::drawn_px(super::row_tile_css_wide(1440.0), 2.0),
+            525
         );
     }
 

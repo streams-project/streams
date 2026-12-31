@@ -585,6 +585,9 @@ pub struct Part {
     pub past: bool,
     /// True for a control with only a mark, whose words come up over it under the pointer.
     pub tip: bool,
+    /// Optional already-decoded fallback picture URL (e.g. a card's smaller image) to display
+    /// without blinking while a wider picture URL loads for a grown hover card.
+    pub fallback: Option<String>,
 }
 
 impl Part {
@@ -606,7 +609,14 @@ impl Part {
             straight: false,
             tip: false,
             past: false,
+            fallback: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_fallback(mut self, url: String) -> Self {
+        self.fallback = Some(url);
+        self
     }
 
     /// Frosted glass over whatever is already in the scene.
@@ -648,6 +658,7 @@ impl Part {
             straight: false,
             tip: false,
             past: false,
+            fallback: None,
         }
     }
 
@@ -677,6 +688,7 @@ impl Part {
             straight: false,
             tip: false,
             past: false,
+            fallback: None,
         }
     }
 
@@ -710,6 +722,7 @@ impl Part {
             straight: false,
             tip: false,
             past: false,
+            fallback: None,
         }
     }
 
@@ -848,6 +861,7 @@ impl Part {
             straight: false,
             tip: false,
             past: false,
+            fallback: None,
         }
     }
 

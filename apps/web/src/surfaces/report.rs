@@ -15,7 +15,7 @@ use contract::core_msg::{HttpMethod, PlayView};
 use contract::play::Report;
 use leptos::prelude::*;
 
-use super::{focus, icons, label_text};
+use super::{focus, icons, label_text, txt};
 use crate::host;
 use crate::state::Shared;
 
@@ -163,7 +163,7 @@ pub fn ReportDialog(
                 <button
                     class="plain close"
                     type="button"
-                    aria-label=move || label_text(shared, "say.close")
+                    aria-label=txt(shared, "say.close")
                     on:click=move |_| open.set(false)
                 >
                     <span aria-hidden="true">"×"</span>
@@ -212,10 +212,10 @@ pub fn ReportDialog(
                                 aria-busy=move || if sending.get() { "true" } else { "false" }
                                 disabled=move || sending.get()
                             >
-                                {move || label_text(shared, "common.done")}
+                                {txt(shared, "common.done")}
                             </button>
                             <button class="glass" type="button" on:click=move |_| open.set(false)>
-                                {move || label_text(shared, "common.cancel")}
+                                {txt(shared, "common.cancel")}
                             </button>
                         </div>
                     </form>

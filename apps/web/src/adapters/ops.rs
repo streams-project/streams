@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 use contract::hello::ServiceState;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{AbortController, RequestInit, Response};
 
+use crate::adapters::timers::Timeout;
 use crate::host::window;
 
 const TOKEN_KEY: &str = "ops_token";
@@ -605,24 +605,15 @@ pub fn parse_health_reply(status: u32, body: &str) -> HealthReply {
     }
 }
 
-struct Deadline(Option<i32>);
+struct Deadline {
+    _timer: Option<Timeout>,
+}
 
 impl Deadline {
     fn stops(ms: i32, abort: &AbortController) -> Self {
         let stop = abort.clone();
-        let fire = Closure::once_into_js(move || stop.abort());
-        Self(
-            window()
-                .set_timeout_with_callback_and_timeout_and_arguments_0(fire.unchecked_ref(), ms)
-                .ok(),
-        )
-    }
-}
-
-impl Drop for Deadline {
-    fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            window().clear_timeout_with_handle(handle);
+        Self {
+            _timer: Timeout::set(ms, move || stop.abort()),
         }
     }
 }

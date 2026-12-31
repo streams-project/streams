@@ -70,6 +70,18 @@ pub fn back() {
     }
 }
 
+/// Step back `steps` entries in browser history (clamped to at least 1).
+pub fn back_by(steps: i32) {
+    let steps = steps.max(1);
+    if steps == 1 {
+        back();
+        return;
+    }
+    if let Ok(history) = window().history() {
+        let _ = history.go_with_delta(-steps);
+    }
+}
+
 fn in_address(text: &str) -> String {
     js_sys::encode_uri_component(text).into()
 }

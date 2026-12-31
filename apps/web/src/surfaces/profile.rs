@@ -17,7 +17,7 @@ use leptos::prelude::*;
 
 use super::door::{CodeBoxes, Field, pin_digits, put_on, wears};
 use super::settings::PressRow;
-use super::{icons, label_text, maybe_text, on_window, safe_image_url, words};
+use super::{icons, label_text, txt, maybe_text, on_window, safe_image_url, words};
 use crate::host;
 use crate::state::Shared;
 
@@ -346,7 +346,7 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                     <Wears profile=profile/>
                     <span class="settings-row-text">
                         <span class="settings-name"><bdi>{move || profile.get().map(|p| p.name)}</bdi></span>
-                        <span class="settings-help">{move || label_text(shared, "profile.settings.edit")}</span>
+                        <span class="settings-help">{txt(shared, "profile.settings.edit")}</span>
                     </span>
                     {icons::turning(icons::ONWARD)}
                 </button>
@@ -373,7 +373,7 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                 <button class="settings-row settings-press" type="button" on:click=move |_| turn_to(Step::Language)>
                     {icons::icon(icons::GLOBE)}
                     <span class="settings-row-text">
-                        <span class="settings-name">{move || label_text(shared, "profile.language")}</span>
+                        <span class="settings-name">{txt(shared, "profile.language")}</span>
                         <span class="settings-help">
                             {move || spoken().unwrap_or_else(|| label_text(shared, "profile.language.help"))}
                         </span>
@@ -402,14 +402,14 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                         <div class="settings-card">
                             <div class="settings-confirm" role="group" aria-labelledby="profile-delete-ask">
                                 <p id="profile-delete-ask" class="settings-confirm-text">
-                                    {move || label_text(shared, "profile.delete.ask")}
+                                    {txt(shared, "profile.delete.ask")}
                                 </p>
                                 <div class="row-of-buttons">
                                     <button class="profile-gone" type="button" disabled=move || busy.get() on:click=delete>
-                                        {move || label_text(shared, "profile.delete")}
+                                        {txt(shared, "profile.delete")}
                                     </button>
                                     <button class="quiet" type="button" on:click=move |_| deleting.set(false)>
-                                        {move || label_text(shared, "common.cancel")}
+                                        {txt(shared, "common.cancel")}
                                     </button>
                                 </div>
                             </div>
@@ -418,7 +418,7 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                 } else {
                     view! {
                         <button class="settings-delete" type="button" on:click=move |_| deleting.set(true)>
-                            {move || label_text(shared, "profile.delete")}
+                            {txt(shared, "profile.delete")}
                         </button>
                     }.into_any()
                 }
@@ -438,7 +438,7 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                     class="profile-face"
                     type="button"
                     disabled=move || sets.with(Vec::is_empty)
-                    aria-label=move || label_text(shared, "say.avatar_pick")
+                    aria-label=txt(shared, "say.avatar_pick")
                     on:click=move |_| turn_to(Step::Icon)
                 >
                     <Wears profile=shown/>
@@ -450,10 +450,10 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
                 {said}
                 <div class="row-of-buttons">
                     <button class="go" type="submit" class:working=move || busy.get()>
-                        {move || label_text(shared, "common.save")}
+                        {txt(shared, "common.save")}
                     </button>
                     <button class="quiet" type="button" on:click=move |_| turn_to(Step::All)>
-                        {move || label_text(shared, "common.cancel")}
+                        {txt(shared, "common.cancel")}
                     </button>
                 </div>
             </form>
@@ -538,7 +538,7 @@ pub fn ProfileSettings(id: String, leave: Callback<()>) -> impl IntoView {
             <button
                 class="sheet-back"
                 type="button"
-                aria-label=move || label_text(shared, "common.back")
+                aria-label=txt(shared, "common.back")
                 on:click=move |_| up()
             >
                 {icons::turning(icons::BACK)}
@@ -698,7 +698,7 @@ fn Lock(id: String, locked: bool, done: Callback<()>) -> impl IntoView {
                     })}
                 </button>
                 <button class="quiet" type="button" on:click=move |_| done.run(())>
-                    {move || label_text(shared, "common.cancel")}
+                    {txt(shared, "common.cancel")}
                 </button>
             </div>
         </form>
