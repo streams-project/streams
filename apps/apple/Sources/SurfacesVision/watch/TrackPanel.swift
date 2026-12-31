@@ -42,19 +42,25 @@ struct TrackPanel: SwiftUI.View {
             }
             Pill(word: seen.say("common.done"), first: true, page: page, act: close)
         }
+        // The transport runs left to right, but its lists follow the language.
+        .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
         .padding(24)
         .glass(Round.panel)
+        .padding(.horizontal, 20)
         .forward(Depth.panel)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
     }
 
     private func column(_ head: String, @ViewBuilder _ lines: () -> some SwiftUI.View) -> some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 8) {
+        let speeds = Reach.target * CGFloat(playbackRates.count) + 48
+        let height = min(page.height - 160, max(page.height * 0.56, speeds))
+        return VStack(alignment: .leading, spacing: 8) {
             Text(seen.say(head)).brand(20, 700).foregroundStyle(Ink).padding(.leading, 16).accessibilityAddTraits(.isHeader)
             ScrollView { VStack(spacing: 0) { lines() } }.scrollIndicators(.hidden)
         }
-        .frame(maxWidth: 300, maxHeight: max(page.height * 0.56, 260), alignment: .topLeading)
+        // Leave space for Done, the glass inset and a margin above and below the panel.
+        .frame(maxWidth: 300, maxHeight: height, alignment: .topLeading)
     }
 
     private func line(_ word: String, _ chosen: Bool, _ act: @escaping () -> Void) -> some SwiftUI.View {

@@ -48,9 +48,9 @@ public struct Page: Equatable, Sendable {
 
     /// Full-bleed hero across the top of the window, leaving the first row of cards clearly visible.
     public var hero: CGSize {
-        let rowRoom = (of(32) * 1.3).rounded() + titleGap + tile.height + 56
+        let rowRoom = (of(32) * 1.3).rounded() + titleGap + tile.height + rowGap
         let ceiling = max(of(460), height - rowRoom)
-        return CGSize(width: width, height: min(max(of(480), (width * 0.39).rounded()), ceiling).rounded())
+        return CGSize(width: width, height: min(max(of(480), (width * 0.41).rounded()), ceiling).rounded())
     }
 
     /// The longest line of a title page's story and credits.

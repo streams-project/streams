@@ -55,7 +55,10 @@ final class ReachTests: XCTestCase {
 
     func testEveryControlOnTheHeroIsBigEnoughToLookAt() {
         let shell = aBrowsingShell()
-        check("Hero", heardWhenDrawn(aHero(shell), shell, pictures: 1), least: 2)
+        let found = heardWhenDrawn(aHero(shell), shell, pictures: 1)
+        check("Hero", found, least: 2)
+        XCTAssertGreaterThanOrEqual(saying(found, "Play")?.frame.width ?? 0, 130)
+        XCTAssertGreaterThanOrEqual(saying(found, "More Info")?.frame.width ?? 0, 180)
     }
 
     /// The title page's buttons and its three reactions. The reactions are where the small controls
@@ -151,6 +154,27 @@ final class ReachTests: XCTestCase {
         ), 5)
         guard let thumb = saying(found, visionWords["player.up"]!), let play = saying(found, "Play") else { return XCTFail("the parts are not there") }
         XCTAssertGreaterThanOrEqual(play.frame.minY - thumb.frame.maxY, 8, "the chosen thumb touches Play")
+    }
+
+    func testAllSpeedsFitAboveDoneInTheNarrowPlayer() {
+        let shell = aWatchingShell()
+        shell.seen.words["common.done"] = "Done"
+        shell.seen.words["player.subtitles"] = "Subtitles"
+        shell.seen.rtl = true
+        let panel = TrackPanel(shell: shell, seen: shell.seen, page: Page(760, 620), close: {})
+        let found = heard(panel, size: CGSize(width: 760, height: 620), settle: 0.4)
+        guard let done = saying(found, "Done"), let speeds = saying(found, "Playback speed"),
+              let subtitles = saying(found, "Subtitles") else { return XCTFail("Missing panel words") }
+        XCTAssertLessThan(speeds.frame.midX, subtitles.frame.midX, "The columns should follow the language")
+        XCTAssertGreaterThanOrEqual(done.frame.minY - speeds.frame.maxY, Reach.target * CGFloat(playbackRates.count) + 8)
+        #if targetEnvironment(macCatalyst)
+        // Only the Mac host exposes the rows inside a scroller.
+        for speed in playbackRates {
+            let label = number(playbackRateLabel(speed))
+            guard let line = saying(found, label) else { return XCTFail("Missing speed \(label)") }
+            XCTAssertLessThanOrEqual(line.frame.maxY, done.frame.minY)
+        }
+        #endif
     }
 
     /// Every control on the player bar and top controls clears the minimum, and none stands on

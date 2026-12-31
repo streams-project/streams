@@ -139,7 +139,15 @@ struct SearchPage: SwiftUI.View {
                 .padding(.horizontal, page.edge)
             }
             .scrollIndicators(.hidden)
-            .scrollClipDisabled()
+            // Fade only the margins so a resting chip stays fully legible at either end.
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, Ink], startPoint: .leading, endPoint: .trailing).frame(width: page.edge)
+                    Ink
+                    LinearGradient(colors: [Ink, .clear], startPoint: .leading, endPoint: .trailing).frame(width: page.edge)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+            }
         }
     }
 

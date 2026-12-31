@@ -54,6 +54,16 @@ final class PagesTests: XCTestCase {
 
     // MARK: - Profiles
 
+    func testFiveProfilesFitIncludingTheAddButton() {
+        for page in [Page(760, 620), Page(windowLeast.width, windowLeast.height)] {
+            let size = ProfileTile.size(for: page)
+            let tile = AddProfileTile(word: "Add Profile", page: page, size: size) {}
+            let width = ImageRenderer(content: tile).cgImage?.width ?? 0
+            XCTAssertGreaterThanOrEqual(CGFloat(width), Reach.target)
+            XCTAssertLessThanOrEqual(CGFloat(width * 5) + 4 * page.of(32), page.inner)
+        }
+    }
+
     func testAProfileSaysItsNameItsLockAndItsPencil() {
         let shell = aBrowsingShell()
         var locked = person("Sam", "p2")
@@ -116,6 +126,20 @@ final class PagesTests: XCTestCase {
                 }
                 guard let first = inked.first, let last = inked.last else { return XCTFail("\(name) shows no prompt") }
                 XCTAssertTrue(atRight ? first > image.width / 2 : last < image.width / 2, "\(name) starts at the wrong side, \(way)")
+            }
+        }
+    }
+
+    func testEmptyPinPlacesAreOutlinedAndTheNextOneIsBrighter() {
+        for typed in ["", "12"] {
+            let pad = PinPad(count: 4, words: visionWords, page: aPage, full: { _ in }, typed: .constant(typed))
+            guard let image = ImageRenderer(content: pad.background(Back)).cgImage,
+                  let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return XCTFail("No PIN pad") }
+            for index in typed.count..<4 {
+                let x = image.width / 2 + (index - 2) * 68 + 28
+                let rim = (0..<4).map { bytes[$0 * image.bytesPerRow + x * image.bitsPerPixel / 8 + 1] }.max()!
+                XCTAssertGreaterThan(rim, 100)
+                XCTAssertEqual(rim > 200, index == typed.count)
             }
         }
     }
@@ -229,6 +253,33 @@ final class PagesTests: XCTestCase {
 
     // MARK: - Settings
 
+    func testTheChosenSectionUsesTheBrightPill() {
+        for chosen in [true, false] {
+            let line = PickLine(word: "Playback", chosen: chosen, chosenWord: "Selected", page: aPage) {}
+            let view = line.frame(width: 320).background(Back)
+            guard let image = ImageRenderer(content: view).cgImage, let data = image.dataProvider?.data,
+                  let bytes = CFDataGetBytePtr(data) else { return XCTFail("No section") }
+            let level = bytes[image.height / 2 * image.bytesPerRow + (image.width - 24) * image.bitsPerPixel / 8 + 1]
+            XCTAssertEqual(level > 220, chosen)
+        }
+    }
+
+    func testEverySettingsSectionFitsInTheSmallWindow() {
+        let page = Page(760, 620)
+        let sections = Columns(page: page) {
+            ForEach(SettingsPlace.allCases, id: \.self) { place in
+                PickLine(word: visionWords[place.rawValue]!, chosen: place == .playback, chosenWord: "Selected", page: page) {}
+            }
+        } shown: { Text("Content") }
+        let found = heard(sections, size: CGSize(width: page.width, height: 460), settle: 0.4)
+        hold("sections", found, least: SettingsPlace.allCases.count)
+        for button in found where button.isButton {
+            XCTAssertGreaterThanOrEqual(button.frame.minX, 0, button.label)
+            XCTAssertLessThanOrEqual(button.frame.maxX, page.width, button.label)
+            XCTAssertLessThanOrEqual(button.frame.maxY, 220, button.label)
+        }
+    }
+
     func testTheSettingsAreTheTelevisions() {
         XCTAssertEqual(
             SettingsPlace.allCases.map(\.rawValue),
@@ -244,6 +295,17 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(rows(.playback).map(\.move), [.autoplayNext, .autoplayPreviews])
         for place in SettingsPlace.allCases {
             XCTAssertFalse(rows(place).contains { $0.label.isEmpty }, "\(place) has a row with no words")
+        }
+    }
+
+    func testDevicesShowNamesWithoutProtocolWords() {
+        let kept = SettingsKept(devices: [
+            DeviceSession.with { $0.name = "Phone"; $0.current = true; $0.class = .phone },
+            DeviceSession.with { $0.name = "Living Room TV"; $0.class = .tv },
+        ])
+        for here in ["This device", "هذا الجهاز"] {
+            let rows = settingsRows(.devices, kept, ["settings.device_this": here], language: "en")
+            XCTAssertEqual(rows.prefix(2).map(\.label), [here, "Living Room TV"])
         }
     }
 

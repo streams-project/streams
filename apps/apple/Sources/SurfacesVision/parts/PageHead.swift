@@ -37,16 +37,18 @@ struct PickLine: SwiftUI.View {
     let act: () -> Void
 
     var body: some SwiftUI.View {
+        let ink = chosen ? Back : Ink
         Button(action: act) {
             HStack(spacing: 14) {
-                if let icon { Icon(icon, 22, tint: Ink).decoration() }
-                Text(word).brand(page.of(30), chosen ? 700 : 500).foregroundStyle(Ink).multilineTextAlignment(.leading)
+                if let icon { Icon(icon, 22, tint: ink).decoration() }
+                Text(word).brand(page.of(30), chosen ? 700 : 500).foregroundStyle(ink)
+                    .multilineTextAlignment(page.narrow ? .center : .leading)
                 if !page.narrow { Spacer(minLength: 0) }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, page.narrow ? 10 : 22)
             .padding(.vertical, 6)
-            .frame(minHeight: Reach.target)
-            .background(chosen ? Quiet : .clear, in: Capsule())
+            .frame(maxWidth: .infinity, minHeight: Reach.target)
+            .background(chosen ? Ink : .clear, in: Capsule())
         }
         .buttonStyle(.plain)
         .reachable(says: word, state: chosen ? chosenWord : "", corner: Reach.target / 2)
@@ -91,7 +93,7 @@ struct ListRow: SwiftUI.View {
 }
 
 /// A column of places at the leading side and the chosen one beside it, as the television's
-/// settings and help stand. In a narrow window the places are a strip above.
+/// settings and help stand. In a narrow window the choices wrap above the content.
 struct Columns<Places: SwiftUI.View, Shown: SwiftUI.View>: SwiftUI.View {
     let page: Page
     @ViewBuilder let places: () -> Places
@@ -100,10 +102,10 @@ struct Columns<Places: SwiftUI.View, Shown: SwiftUI.View>: SwiftUI.View {
     var body: some SwiftUI.View {
         if page.narrow {
             VStack(alignment: .leading, spacing: 20) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) { places() }.padding(.horizontal, page.edge)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 8)], spacing: 6) {
+                    places()
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, page.edge)
                 right.padding(.horizontal, page.edge)
             }
         } else {

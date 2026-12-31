@@ -65,6 +65,14 @@ final class LayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(rowBottom, page.height - 24, "the first row's cards do not show clearly under the hero")
     }
 
+    func testHomeKeepsTheWideStoryAndTheNextHeadingClear() {
+        let page = Page(windowWide, windowHigh)
+        XCTAssertGreaterThanOrEqual(page.heroStory, 570, "The synopsis should fit across the shaded side")
+        let heading = page.of(32) * 1.2
+        let next = page.hero.height + 12 + heading + titleGap + page.tile.height + rowGap
+        XCTAssertTrue(next >= page.height || next + heading <= page.height, "Only part of the next heading fits")
+    }
+
     /// The lettering has one box, whatever arrives in it, and it stays inside the card.
     func testTheLetteringBoxStaysInsideTheCard() {
         for page in pages {
