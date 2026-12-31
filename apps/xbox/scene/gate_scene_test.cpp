@@ -42,6 +42,7 @@ static std::map<std::string, std::string> gateWords() {
         {"profile.name", "Name"},
         {"profile.icon", "Picture"},
         {"profile.language", "Language"},
+        {"profile.language.help", "Choose a display language."},
         {"profile.lock", "Profile Lock"},
         {"profile.lock.remove", "Remove Lock"},
         {"profile.delete", "Delete Profile"},
@@ -147,6 +148,20 @@ static void testPinEditorAndAdder() {
     buildGateScene(frame, view, ctx);
     assert(clipsAndOpacityBalanced(frame));
     assert(countFocused(frame, Role::MenuItem) == 1);
+
+    gate.press(streams::remote::Word::Down);
+    gate.press(streams::remote::Word::Ok);
+    assert(gate.editor()->step() == streams::gate::EditProfile::EditStep::Language);
+    frame.reset();
+    buildGateScene(frame, view, ctx);
+    bool language_heading = false;
+    bool saw_edit_heading = false;
+    for (const auto &cmd : frame.commands()) {
+        if (cmd.role == Role::Heading && frame.view(cmd.span) == "Language") language_heading = true;
+        if (cmd.role == Role::Heading && frame.view(cmd.span) == "Edit Profile") saw_edit_heading = true;
+    }
+    assert(language_heading && !saw_edit_heading);
+    gate.press(streams::remote::Word::Back);
 
     // 3. Back out, move down to Add Profile -> Ok -> Add Name keyboard.
     gate.press(streams::remote::Word::Back);

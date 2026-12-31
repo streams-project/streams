@@ -239,7 +239,7 @@ struct CoreConfigMsg {
 };
 
 struct CoreCommandMsg {
-    enum class Kind : std::uint8_t { List, Rate, ClearHistory, Setting, Remind };
+    enum class Kind : std::uint8_t { List, Rate, Hide, ClearHistory, Setting, Remind };
 
     Kind kind = Kind::List;
     std::string title;
@@ -443,6 +443,8 @@ public:
     virtual std::string encodePinSet(const std::optional<std::string> &pin) = 0;
     virtual std::string encodeProfileEnter(const std::string &pin) = 0;
     virtual std::string encodeConfirm(const std::string &password) = 0;
+    virtual std::string encodeReport(const std::string &code, const std::string &build,
+                                     const std::optional<std::string> &detail) = 0;
 
     // REST response decoders (protobuf bytes -> contract structs on the real bridge).
     virtual std::optional<contract::Screen> decodeScreen(const std::string &bytes) = 0;

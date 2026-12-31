@@ -107,6 +107,9 @@ void Summary::rebuild(const Detail &detail) {
         lines_.push_back(Line::More);
     }
     lines_.push_back(Line::List);
+    if (detail_.has_resume) {
+        lines_.push_back(Line::Remove);
+    }
     has_rating_ = detail_.has_rating;
     rating_ = detail_.rating;
     in_list_ = detail_.in_list;
@@ -215,6 +218,16 @@ Did Summary::press(Word word) {
                     // `:138-141`.
                     in_list_ = !in_list_;
                     return Did::Listed;
+                case Line::Remove:
+                    detail_.has_resume = false;
+                    detail_.resume_episode = false;
+                    detail_.resume_season = 0;
+                    detail_.resume_number = 0;
+                    detail_.resume_position_s = 0;
+                    lines_.erase(std::remove(lines_.begin(), lines_.end(), Line::Remove),
+                                 lines_.end());
+                    line_ = line();
+                    return Did::Hidden;
             }
             return Did::Nothing;
         }
@@ -458,6 +471,14 @@ Did Title::press(Word word) {
         return did;
     }
     const Did did = summary_.press(word);
+    if (did == Did::Hidden) {
+        detail_.has_resume = false;
+        detail_.resume_episode = false;
+        detail_.resume_season = 0;
+        detail_.resume_number = 0;
+        detail_.resume_position_s = 0;
+        return did;
+    }
     if (did == Did::Watch) {
         watching_ = summary_.play();
         return did;

@@ -22,6 +22,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Graphics.Display.Core.h>
+#include <winrt/Windows.Media.Core.h>
 #include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.Media.Protection.h>
 #include <winrt/Windows.Media.h>
@@ -114,6 +115,7 @@ public:
     void schedule(std::uint64_t id, std::int64_t delay_ms);
     void cancel(std::uint64_t id);
     void drainDue(std::int64_t now_ms, std::vector<std::uint64_t> &due_ids);
+    std::int64_t delayUntilNext(std::int64_t now_ms, std::int64_t maximum_ms) const;
 
 private:
     std::vector<Pending> timers_;
@@ -143,7 +145,13 @@ public:
     void shutdown();
     void setCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
 
-    void open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms = 0);
+    void open(const streams::app::PlayerOp &op);
+    void serviceOpen();
+    std::optional<streams::app::PlayerEvent> pollTracks();
+    void selectAudio(const std::optional<std::string> &id);
+    void selectText(const std::optional<std::string> &id);
+    void setSubtitleLift(float share);
+    ID3D11Texture2D *subtitleSurface(bool show);
     void play();
     void pause();
     void seekMs(std::int64_t position_ms);
@@ -156,10 +164,33 @@ public:
     std::uint32_t generation() const { return generation_; }
     std::int64_t positionMs() const;
     std::int64_t durationMs() const;
-    ID3D11Texture2D *currentFrameSurface() const { return active_ ? frame_texture_.Get() : nullptr; }
+    bool takeFrameUpdate(bool show_subtitles) {
+        return frame_dirty_.exchange(false) ||
+               (show_subtitles && embedded_text_ && subtitles_dirty_.load());
+    }
+    ID3D11Texture2D *currentFrameSurface() const {
+        return active_ && saw_first_frame_.load() ? frame_texture_.Get() : nullptr;
+    }
 
 private:
+    void setSource(const winrt::Windows::Media::Core::MediaSource &source);
+
+    winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Media::Core::MediaSource>
+        pending_source_{nullptr};
+    bool play_when_ready_ = false;
     winrt::Windows::Media::Playback::MediaPlayer player_{nullptr};
+    winrt::Windows::Media::Playback::MediaPlaybackItem item_{nullptr};
+    winrt::event_token audio_tracks_token_{};
+    winrt::event_token text_tracks_token_{};
+    winrt::event_token subtitle_token_{};
+    std::atomic<bool> tracks_dirty_{false};
+    std::atomic<bool> subtitles_dirty_{false};
+    float subtitle_lift_ = 0.0f;
+    bool embedded_text_ = false;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> subtitle_texture_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> subtitle_target_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> video_context_;
+    winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface subtitle_surface_{nullptr};
     winrt::Windows::Media::SystemMediaTransportControls smtc_{nullptr};
     Microsoft::WRL::ComPtr<ID3D11Texture2D> frame_texture_;
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface frame_surface_{nullptr};
@@ -170,10 +201,11 @@ private:
     winrt::event_token smtc_token_{};
     Callbacks callbacks_;
     streams::app::MediaControlState last_smtc_{};
-    std::uint32_t generation_ = 0;
-    std::uint64_t pending_start_at_ms_ = 0;
+    std::atomic<std::uint32_t> generation_{0};
+    std::atomic<std::uint64_t> pending_start_at_ms_{0};
     bool active_ = false;
-    bool saw_first_frame_ = false;
+    std::atomic<bool> saw_first_frame_{false};
+    std::atomic<bool> frame_dirty_{false};
 };
 
 // Console display & content-protection manners:

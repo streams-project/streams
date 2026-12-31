@@ -26,32 +26,70 @@ std::string_view firstUpperChar(std::string_view name, char (&scratch)[8]) {
     return std::string_view(scratch, len);
 }
 
+enum class BadgeDigits : std::uint8_t { Latn, Arab, ArabExt };
+
+BadgeDigits badgeDigitsFor(const Context &ctx) {
+    std::string_view digits = word(ctx, "language.digits");
+    if (digits == "arab") return BadgeDigits::Arab;
+    if (digits == "arabext") return BadgeDigits::ArabExt;
+    if (digits == "latn") return BadgeDigits::Latn;
+    std::string_view lang = ctx.language;
+    const std::size_t sep = lang.find_first_of("-_");
+    if (sep != std::string_view::npos) lang = lang.substr(0, sep);
+    if (lang.size() == 2) {
+        const char a = (lang[0] >= 'A' && lang[0] <= 'Z') ? static_cast<char>(lang[0] + 32) : lang[0];
+        const char b = (lang[1] >= 'A' && lang[1] <= 'Z') ? static_cast<char>(lang[1] + 32) : lang[1];
+        if (a == 'a' && b == 'r') return BadgeDigits::Arab;
+        if (a == 'f' && b == 'a') return BadgeDigits::ArabExt;
+    }
+    return BadgeDigits::Latn;
+}
+
+std::string_view formatRankDigits(std::int64_t rank, BadgeDigits set, char (&buf)[48]) {
+    std::size_t p = sizeof(buf);
+    bool neg = rank < 0;
+    std::uint64_t u = neg ? (0ULL - static_cast<std::uint64_t>(rank))
+                          : static_cast<std::uint64_t>(rank);
+    auto pushDigit = [&](int d) {
+        if (set == BadgeDigits::Arab) {
+            // Arabic-Indic U+0660..U+0669 -> UTF-8 D9 A0..A9.
+            buf[--p] = static_cast<char>(0xA0 + d);
+            buf[--p] = static_cast<char>(0xD9);
+        } else if (set == BadgeDigits::ArabExt) {
+            // Extended Arabic-Indic U+06F0..U+06F9 -> UTF-8 DB B0..B9.
+            buf[--p] = static_cast<char>(0xB0 + d);
+            buf[--p] = static_cast<char>(0xDB);
+        } else {
+            buf[--p] = static_cast<char>('0' + d);
+        }
+    };
+    if (u == 0) {
+        pushDigit(0);
+    } else {
+        while (u > 0) {
+            pushDigit(static_cast<int>(u % 10));
+            u /= 10;
+        }
+    }
+    if (neg) buf[--p] = '-';
+    return std::string_view(buf + p, sizeof(buf) - p);
+}
+
 // Formats badge text directly into Frame's string arena with zero heap allocation.
 Span formatBadge(Frame &frame, const streams::place::Feed::Card::Mark &b, const Context &ctx) {
     if (b.kind == "new") {
         return frame.intern(word(ctx, "badge.new"));
     }
     if (b.kind == "ranked" && b.has_rank) {
+        char digits[48]{};
+        std::string_view num = formatRankDigits(b.rank, badgeDigitsFor(ctx), digits);
         std::string_view pat = word(ctx, "badge.ranked");
         if (pat.empty()) {
-            return frame.internJoin("#", frame.view(frame.internInt(b.rank)));
+            return frame.internJoin("#", num);
         }
         constexpr std::string_view hole = "{rank}";
         std::size_t pos = pat.find(hole);
         if (pos == std::string_view::npos) return frame.intern(pat);
-        std::array<char, 24> digits{};
-        std::size_t p = digits.size();
-        std::int64_t r = b.rank;
-        bool neg = r < 0;
-        std::uint64_t u = neg ? (0ULL - static_cast<std::uint64_t>(r))
-                              : static_cast<std::uint64_t>(r);
-        if (u == 0) digits[--p] = '0';
-        while (u > 0) {
-            digits[--p] = static_cast<char>('0' + (u % 10));
-            u /= 10;
-        }
-        if (neg) digits[--p] = '-';
-        std::string_view num(digits.data() + p, digits.size() - p);
         return frame.internJoin3(pat.substr(0, pos), num, pat.substr(pos + hole.size()));
     }
     return {};
