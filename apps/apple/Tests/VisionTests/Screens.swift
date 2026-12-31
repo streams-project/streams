@@ -100,6 +100,8 @@ let visionWords: [String: String] = [
     "nav.series": "Series",
     "notification.new_season": "New Season",
     "notifications.title": "Notifications",
+    "player.audio": "Audio",
+    "player.audio_subtitles": "Audio & Subtitles",
     "player.back": "Back",
     "player.back_10": "Seek back 10 seconds",
     "player.down": "Not for me",
@@ -110,13 +112,16 @@ let visionWords: [String: String] = [
     "player.next_subtitle": "Try another subtitle",
     "player.restart": "Start Over",
     "player.speed": "Playback speed",
+    "player.unmute": "Unmute",
     "player.up": "I like this",
     "profile.edit": "Edit profile",
     "row.continue_watching": "Continue Watching",
     "row.my_list": "My List",
     "say.chosen": "Selected",
+    "say.close": "Close",
     "say.delete": "Delete",
     "say.loading": "Loading",
+    "say.more_options": "More options",
     "say.notifications_unread": "Notifications, {n} new",
     "say.pause": "Pause",
     "say.pin": "Enter your PIN",
@@ -374,13 +379,19 @@ func aTitleMenu(saved: Bool) -> TitleMenu {
     )
 }
 
-/// The player's controls over a film half an hour in.
+/// The player's slim glass ornament bar over a film half an hour in.
 @MainActor
-func aWatchPanel(_ shell: NoShell, playing: Bool = true) -> WatchPanel {
-    WatchPanel(
-        shell: shell, seen: shell.seen, page: aPage, name: "Harbour Light", at: shell.seen.positionMs, playing: playing,
-        leave: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, choose: { _ in }, full: {}
+func aWatchBar(_ shell: NoShell, playing: Bool = true, page: Page = aPage) -> WatchBar {
+    WatchBar(
+        seen: shell.seen, page: page, at: shell.seen.positionMs, playing: playing,
+        restart: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, tracks: {}, choose: { _ in }, full: {}
     )
+}
+
+/// The player's top Close and Volume controls.
+@MainActor
+func aWatchTop(_ shell: NoShell, page: Page = aPage, volume: Int = 80, muted: Bool = false) -> WatchTop {
+    WatchTop(words: shell.seen.words, page: page, volume: volume, muted: muted, leave: {}, toggleMute: {}, setVolume: { _ in })
 }
 
 /// A shell with a film playing, for the player's own screen.

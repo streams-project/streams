@@ -142,26 +142,21 @@ final class ReachTests: XCTestCase {
         )
     }
 
-    /// Every control on the player clears the minimum, and none stands on another, at both standard
-    /// and narrow window sizes.
-    ///
-    /// Ten or more of them share one panel, which is the tightest place on this surface.
+    /// Every control on the player bar and top controls clears the minimum, and none stands on
+    /// another, at both standard and narrow window sizes.
     func testEveryControlOnThePlayerIsBigEnoughToLookAt() {
         let shell = aWatchingShell()
-        for (name, size, page) in [
-            ("WatchPanel", aWindow, aPage),
-            ("WatchPanel narrow", CGSize(width: 760, height: 620), Page(760, 620)),
+        for (name, size, page, least) in [
+            ("WatchBar", aWindow, aPage, 8),
+            ("WatchBar narrow", CGSize(width: 760, height: 620), Page(760, 620), 5),
         ] {
-            let panel = WatchPanel(
-                shell: shell, seen: shell.seen, page: page, name: "Harbour Light", at: shell.seen.positionMs, playing: true,
-                leave: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, choose: { _ in }, full: {}
-            )
+            let bar = aWatchBar(shell, page: page)
             var found: [Heard] = []
             for settle in [0.1, 0.4, 1.2, 3.0] {
-                found = heard(panel, size: size, settle: settle)
-                if found.count >= 6 { break }
+                found = heard(bar, size: size, settle: settle)
+                if found.count >= least { break }
             }
-            check(name, found, least: 6)
+            check(name, found, least: least)
             let controls = found.filter(\.isButton)
             for (index, one) in controls.enumerated() {
                 for other in controls[(index + 1)...] {
@@ -170,6 +165,8 @@ final class ReachTests: XCTestCase {
                 }
             }
         }
+        let top = heardAtLeast(aWatchTop(shell), 2)
+        check("WatchTop", top, least: 2)
     }
 }
 #endif
