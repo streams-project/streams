@@ -147,6 +147,8 @@ pub struct KeptLibrary {
     settings: Kept<SettingsView>,
     reads: Kept<NotificationReadState>,
     latest: Kept<u64>,
+    /// The clock the age of a history is read off.
+    ticks: fn() -> u64,
 }
 
 impl std::fmt::Debug for KeptLibrary {
@@ -173,6 +175,7 @@ impl KeptLibrary {
                 state.dismissed.iter().map(|id| id.len() + 24).sum()
             }),
             latest: kept(share(1), |_| 0),
+            ticks: server_accounts::ticks,
         }
     }
 
@@ -192,7 +195,7 @@ impl KeptLibrary {
 
     async fn history(&self, profile: ProfileId) -> Row<Arc<History>> {
         let load = async {
-            let read_ms = server_accounts::ticks();
+            let read_ms = (self.ticks)();
             // The number before the rows: a write between the two makes this look older than it
             // is, and then a report after it reads everything again.
             let seq = self.latest(profile).await?;
@@ -204,7 +207,7 @@ impl KeptLibrary {
             })
         };
         let kept = self.recent.get(&profile);
-        if kept.is_some_and(|(_, history)| history.is_old(server_accounts::ticks())) {
+        if kept.is_some_and(|(_, history)| history.is_old((self.ticks)())) {
             self.recent.invalidate(&profile);
         }
         self.read(&self.recent, (profile, Part::History), load)
@@ -646,6 +649,8 @@ impl LibraryTx for KeptTx {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use contract::TitleKind;
 
     use super::*;
@@ -729,5 +734,54 @@ mod tests {
         let most = u64::try_from(KEPT_AT_MOST.as_millis()).unwrap();
         assert!(!after.is_old(1000 + most - 1));
         assert!(after.is_old(1000 + most));
+    }
+
+    /// Somebody mends a row by hand in the database, which takes no change number and is heard by
+    /// nobody. It is seen after five minutes, however often the player reports.
+    #[tokio::test]
+    async fn a_row_changed_by_hand_is_seen_though_reports_keep_coming() {
+        static NOW: AtomicU64 = AtomicU64::new(1000);
+        const MINUTE: u64 = 60_000;
+        let store = Arc::new(crate::MemoryLibrary::default());
+        let mut kept = KeptLibrary::new(Arc::new(store.clone()), 1 << 20);
+        kept.ticks = || NOW.load(Ordering::Relaxed);
+        let profile = ProfileId(uuid::Uuid::from_u128(1));
+        let report = async |film: u32, minute: u64| {
+            let ask = PositionAsk {
+                profile,
+                op_id: format!("{film}-{minute}"),
+                title: TitleKey::new(TitleKind::Movie, film).unwrap(),
+                episode: None,
+                position_s: 60 + u32::try_from(minute).unwrap(),
+                duration_s: 6000,
+                watch_session_id: None,
+                intent: None,
+                base_version: None,
+                at: minute * MINUTE,
+                age_known: true,
+            };
+            kept.report(&[ask], minute * MINUTE).await.unwrap();
+        };
+        let mended = async || {
+            let rows = kept.recent(profile, 10).await.unwrap();
+            let row = rows.into_iter().find(|row| row.title.id() == 1).unwrap();
+            row.position_s
+        };
+        report(1, 1).await;
+        assert_eq!(mended().await, 61);
+        let mut tx = store.begin(profile).await.unwrap();
+        let mut row = store.recent(profile, 10).await.unwrap().remove(0);
+        row.position_s = 4000;
+        tx.put_progress(&row).await.unwrap();
+        tx.commit().await.unwrap();
+
+        for minute in 2..=5 {
+            NOW.fetch_add(MINUTE, Ordering::Relaxed);
+            report(2, minute).await;
+            assert_eq!(mended().await, 61, "kept, and {minute} is too early");
+        }
+        NOW.fetch_add(MINUTE, Ordering::Relaxed);
+        report(2, 6).await;
+        assert_eq!(mended().await, 4000);
     }
 }
