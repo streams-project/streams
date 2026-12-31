@@ -23,11 +23,12 @@ import { For, Show, createMemo, untrack, type JSX } from "@roku-sdk/solid";
 import type { AgeMark, Badge, Profile, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { ageOf, facts as factsOf, factsWithoutAge } from "../facts";
-import { COLOUR, ROUND, across, alongLine } from "../numbers";
+import { COLOUR, ROUND, SUB_EDGE, across, alongLine, lineStart } from "../numbers";
 import {
   AGE_TICKET,
   BADGE,
   FACTS,
+  PAGE_HEAD,
   PILL,
   ageInkOf,
   badgeHigh,
@@ -388,6 +389,34 @@ export function ProfileFace(props: {
           />
         )}
       </Show>
+    </group>
+  );
+}
+
+/** The heading of a page, and the line under it. (`PageHead.kt`) */
+export function PageHead(props: { title: string; help: string; rtl: boolean; scale: string; wide?: number }) {
+  const wide = (): number => props.wide ?? PAGE_HEAD.wide;
+  return (
+    <group>
+      <label
+        text={props.title}
+        translation={[across(SUB_EDGE, wide(), props.rtl), PAGE_HEAD.y]}
+        width={wide()}
+        horizAlign={lineStart(props.rtl)}
+        maxLines={1}
+        font={scaledFont(PAGE_HEAD.size, true, props.scale)}
+        color={COLOUR.text}
+      />
+      <label
+        text={props.help}
+        translation={[across(SUB_EDGE, wide(), props.rtl), PAGE_HEAD.helpY]}
+        width={wide()}
+        horizAlign={lineStart(props.rtl)}
+        maxLines={2}
+        wrap={true}
+        font={scaledFont(PAGE_HEAD.help, false, props.scale)}
+        color={COLOUR.text}
+      />
     </group>
   );
 }

@@ -93,11 +93,11 @@ export const LETTERS = {
   doneX: 331,
 } as const;
 
-/** The pages of a profile. (`PageHead.kt`, `Menu.kt`, `EditSteps.kt`, `PinPanel.kt`) */
+/** The heading of a page and the line under it. (`PageHead.kt`) */
+export const PAGE_HEAD = { y: 74, size: 44, helpY: 148, help: 30, wide: 1000 } as const;
+
+/** The pages of a profile. (`Menu.kt`, `EditSteps.kt`, `PinPanel.kt`) */
 export const PROFILE_PAGE = {
-  headY: 74,
-  helpY: 148,
-  headWide: 1000,
   menuY: 397,
   lineHigh: 63,
   lineStep: 69,
@@ -295,8 +295,6 @@ export function badgePlateWide(word: string, scale = "1"): number {
 
 /** Settings layout matching `Settings.kt` and `Settings.swift`: boxless rows, white pill focus. */
 export const SETTINGS_LAYOUT = {
-  headingY: 60,
-  introY: 126,
   firstLine: 262,
   railX: 130 - 36, // SUB_EDGE - MENU_WORDS (`Menu.kt:33`)
   railWide: 480,
@@ -359,11 +357,13 @@ export const HELP_LAYOUT = {
   railRowHigh: 63,
   railStep: 69, // 63 + 6 gap (`Menu.kt:43`)
   railIconX: 33,
+  railIcon: 34, // `Menu.kt`
   railWordsX: 90, // `Menu.kt:42`
   paneX: 720,
   paneY: 136,
   paneWide: 1040,
   hintWide: 900,
+  factValue: 28,
   factHeadToValue: 48, // Android Material 3 48 ref-px line height (`GetHelp.kt:61`)
   factStep: 118, // 48 head + 48 value + 22 bottom padding (`GetHelp.kt:60-64`)
 } as const;

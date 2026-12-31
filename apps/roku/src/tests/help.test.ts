@@ -7,6 +7,7 @@ import {
   HELP_LAYOUT,
   LOST_LAYOUT,
   NOTIFICATIONS_LAYOUT,
+  PAGE_HEAD,
   SETTINGS_LAYOUT,
   helpLinesOf,
   helpPaneOf,
@@ -149,6 +150,17 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     const panelSlice = src.slice(panelStart, confirmStart);
     expect(panelSlice).not.toContain("COLOUR.surface");
     expect(panelSlice).not.toContain("return COLOUR.raised;");
+  });
+
+  it("heads Settings as every other page of its kind is headed", () => {
+    const kotlin = readFileSync(
+      join(ROOT, "apps/android/surfaces/tv/src/main/kotlin/streams/tv/parts/PageHead.kt"),
+      "utf8",
+    );
+    expect(kotlin).toContain(`${PAGE_HEAD.y}.ref), fontSize = ${PAGE_HEAD.size}.refType`);
+    expect(kotlin).toContain(`${PAGE_HEAD.helpY}.ref), fontSize = ${PAGE_HEAD.help}.refType`);
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "utf8");
+    expect(src.split("<PageHead").length - 1).toBe(2);
   });
 
   it("turns the arrows of a right to left page round, and no other icon", () => {

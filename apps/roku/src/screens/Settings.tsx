@@ -39,7 +39,7 @@ import {
 } from "./saved";
 import { KEY, momentWords, refusalKey, say, sayBoth } from "../words";
 import { LanguageGrid } from "./LanguageGrid";
-import { Pill, pillWide } from "./Parts";
+import { PageHead, Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
@@ -602,26 +602,14 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
 
-      {/* Page head (`PageHead.kt` / `Settings.kt`: x 130, title y 60, intro y 126) */}
-      <label
-        text={say(words(), KEY.settingsTitle)}
-        translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
-        width={SCREEN_WIDE - SUB_EDGE * 2}
-        horizAlign={lineStart(rtl())}
-        font={scaledFont("large", true, scale())}
-        color={COLOUR.text}
+      {/* What was asked for and did not happen is said under the heading until the next move on. */}
+      <PageHead
+        title={say(words(), KEY.settingsTitle)}
+        help={statusMessage() ?? say(words(), KEY.settingsIntro)}
+        wide={SCREEN_WIDE - SUB_EDGE * 2}
+        rtl={rtl()}
+        scale={scale()}
       />
-      {/* What was asked for and did not happen is said here until the next move on. */}
-      <Show when={(statusMessage() ?? say(words(), KEY.settingsIntro)) !== ""}>
-        <label
-          text={statusMessage() ?? say(words(), KEY.settingsIntro)}
-          translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
-          width={SCREEN_WIDE - SUB_EDGE * 2}
-          horizAlign={lineStart(rtl())}
-          font={scaledFont("small", false, scale())}
-          color={COLOUR.muted}
-        />
-      </Show>
 
       {/* Left 7-section rail (`Menu.kt`: x = SUB_EDGE - 36, y = 262, width = 480, height = 63, step = 69) */}
       <group translation={[across(SETTINGS_LAYOUT.railX, SETTINGS_LAYOUT.railWide, rtl()), SETTINGS_LAYOUT.firstLine]}>
@@ -854,21 +842,12 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
       <Show when={picking() !== null}>
         <group>
           <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-          <label
-    const code = picking() === "subtitle_language" ? (settings().subtitle_language ?? OFF) : audioLanguage();
-            translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
-            width={SCREEN_WIDE - SUB_EDGE * 2}
-            horizAlign={lineStart(rtl())}
-            font={scaledFont("large", true, scale())}
-            color={COLOUR.text}
-          />
-          <label
-            text={say(words(), KEY.profileLanguageHelp)}
-            translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
-            width={SCREEN_WIDE - SUB_EDGE * 2}
-            horizAlign={lineStart(rtl())}
-            font={scaledFont("small", false, scale())}
-            color={COLOUR.muted}
+          <PageHead
+            title={say(words(), picking() === "subtitle_language" ? KEY.settingsSubtitleLanguage : KEY.settingsAudioLanguage)}
+            help={say(words(), KEY.profileLanguageHelp)}
+            wide={SCREEN_WIDE - SUB_EDGE * 2}
+            rtl={rtl()}
+            scale={scale()}
           />
           <LanguageGrid
             list={gridList()}

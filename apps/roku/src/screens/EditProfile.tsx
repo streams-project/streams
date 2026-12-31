@@ -14,7 +14,7 @@ import { textWide } from "../type";
 import { KEY, number, say, sayBoth } from "../words";
 import { Keyboard, lettersSay } from "./Keyboard";
 import { LanguageGrid } from "./LanguageGrid";
-import { AgeTicket, Pill, ProfileFace, ageTicketWide, pillWide } from "./Parts";
+import { AgeTicket, PageHead, Pill, ProfileFace, ageTicketWide, pillWide } from "./Parts";
 import { scaledFont } from "./TypeFace";
 import { screenRemote } from "./remote";
 import { ageSaid, type PinCheck, type ProfileEditor, type ProfileLine } from "./saved";
@@ -69,33 +69,6 @@ function Menu(props: { lines: MenuLine[]; at: number; x: number; wide: number; r
         );
       }}
     </For>
-  );
-}
-
-/** The heading of a page, and the line under it. (`PageHead.kt`) */
-function PageHead(props: { title: string; help: string; rtl: boolean; scale: string }) {
-  return (
-    <group>
-      <label
-        text={props.title}
-        translation={[across(SUB_EDGE, PROFILE_PAGE.headWide, props.rtl), PROFILE_PAGE.headY]}
-        width={PROFILE_PAGE.headWide}
-        horizAlign={lineStart(props.rtl)}
-        maxLines={1}
-        font={scaledFont("large", true, props.scale)}
-        color={COLOUR.text}
-      />
-      <label
-        text={props.help}
-        translation={[across(SUB_EDGE, PROFILE_PAGE.headWide, props.rtl), PROFILE_PAGE.helpY]}
-        width={PROFILE_PAGE.headWide}
-        horizAlign={lineStart(props.rtl)}
-        maxLines={2}
-        wrap={true}
-        font={scaledFont("medium", false, props.scale)}
-        color={COLOUR.text}
-      />
-    </group>
   );
 }
 

@@ -39,6 +39,7 @@ import {
 } from "../numbers";
 import {
   HELP_LAYOUT,
+  PAGE_HEAD,
   black,
   helpLinesOf,
   helpPaneOf,
@@ -440,7 +441,7 @@ export function Help(props: { shell: Shell; machine: Machine }) {
         translation={[SUB_EDGE, HELP_LAYOUT.headingY]}
         width={SCREEN_WIDE - SUB_EDGE * 2}
         horizAlign={lineStart(rtl())}
-        font={scaledFont("large", true, scale())}
+        font={scaledFont(PAGE_HEAD.size, true, scale())}
         color={COLOUR.text}
       />
 
@@ -574,9 +575,12 @@ export function Help(props: { shell: Shell; machine: Machine }) {
                   </Show>
                   <Show when={id === "back"}>
                     <poster
-                      width={32}
-                      height={32}
-                      translation={[across(HELP_LAYOUT.railIconX, 32, rtl(), rowW), Math.round((rowH - 32) / 2)]}
+                      width={HELP_LAYOUT.railIcon}
+                      height={HELP_LAYOUT.railIcon}
+                      translation={[
+                        across(HELP_LAYOUT.railIconX, HELP_LAYOUT.railIcon, rtl(), rowW),
+                        Math.round((rowH - HELP_LAYOUT.railIcon) / 2),
+                      ]}
                       blendColor={focused() ? COLOUR.background : COLOUR.text}
                       uri={icon(ICON.back, rtl())}
                     />
@@ -620,7 +624,7 @@ export function Help(props: { shell: Shell; machine: Machine }) {
                       horizAlign={lineStart(rtl())}
                       maxLines={2}
                       wrap={true}
-                      font={scaledFont("medium", false, scale())}
+                      font={scaledFont(HELP_LAYOUT.factValue, false, scale())}
                       color={COLOUR.muted}
                     />
                   </group>
