@@ -5,6 +5,9 @@ import SwiftUI
 
 /// The shade under a page's words, from the side they stand on and from the foot.
 struct SideShade: SwiftUI.View {
+    /// True in a narrow window, where the words run the whole width and need the shade under all of them.
+    var across = false
+
     var body: some SwiftUI.View {
         ZStack {
             LinearGradient(
@@ -12,7 +15,9 @@ struct SideShade: SwiftUI.View {
                 startPoint: .leading, endPoint: .trailing
             )
             LinearGradient(
-                stops: [.init(color: Back.opacity(0), location: 0.55), .init(color: Back.opacity(0.6), location: 1)],
+                stops: across
+                    ? [.init(color: Back.opacity(0), location: 0), .init(color: Back.opacity(0.8), location: 0.6), .init(color: Back.opacity(0.9), location: 1)]
+                    : [.init(color: Back.opacity(0), location: 0.55), .init(color: Back.opacity(0.6), location: 1)],
                 startPoint: .top, endPoint: .bottom
             )
         }
@@ -38,11 +43,11 @@ struct Hero: SwiftUI.View {
         ZStack(alignment: .bottomLeading) {
             Plate
             Art(shell.pictures, images: tile.images, box: box)
-            SideShade()
+            SideShade(across: page.narrow)
             VStack(alignment: .leading, spacing: page.of(16)) {
                 Lettering(
                     pictures: shell.pictures, images: tile.images + (detail?.images ?? []), name: tile.name,
-                    box: CGSize(width: min(page.of(600), words), height: page.of(200)), size: page.of(76)
+                    box: CGSize(width: min(page.of(600), words), height: page.of(page.narrow ? 150 : 200)), size: page.of(76)
                 )
                 .accessibilityAddTraits(.isHeader)
                 // The room is kept while the facts and the story are read, so nothing moves.

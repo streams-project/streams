@@ -38,7 +38,7 @@ public struct Window: SwiftUI.View {
             Back.ignoresSafeArea()
             if keepsBar {
                 let entries = entriesOf(seen.nav, seen.words)
-                Tabs(entries: entries, here: entryHere(seen, entries), go: shell.go) {
+                Tabs(entries: entries, here: entryHere(seen, entries), chosenWord: seen.say("say.chosen"), go: shell.go) {
                     ZStack {
                         Back.ignoresSafeArea()
                         screen

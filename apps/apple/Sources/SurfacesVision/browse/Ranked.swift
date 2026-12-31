@@ -65,7 +65,8 @@ struct Numeral: Shape {
     var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 
     func path(in rect: CGRect) -> Path {
-        let drawn = BrandFont.outline(text, 100, 400).path
+        // The face draws a 4 as two crossing shapes; joined, only the outer line is stroked.
+        let drawn = BrandFont.outline(text, 100, 400).path.normalized(using: .winding)
         let ink = drawn.boundingBox
         guard !text.isEmpty, ink.width > 0, ink.height > 0, rect.width > 4, rect.height > 4 else { return Path() }
         let line: CGFloat = 3

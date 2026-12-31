@@ -176,6 +176,7 @@ final class SpeechTests: XCTestCase {
             [
                 visionWords["title.play_episode"]!.fill("n", 1),
                 visionWords["title.episodes_more"]!,
+                visionWords["title.more_like"]!,
                 visionWords["list.add"]!,
             ],
             "the title page's buttons are not read as the words the strings give"
@@ -256,6 +257,15 @@ final class SpeechTests: XCTestCase {
             shell.shown.asked.count, 0,
             "the screen did not draw at all, so this proves nothing about scrolling"
         )
+        #if targetEnvironment(macCatalyst)
+        // On a Mac a scroller's contents are read (2026-12-31), so the whole screen is held instead.
+        XCTAssertEqual(silent(found), [], "something on the whole screen says nothing")
+        XCTAssertEqual(assetNames(found), [], "something on the whole screen reads a file name")
+        XCTAssertEqual(Array(words(found).prefix(4)), [visionWords["nav.search"]!, "Home", "Series", "Films"])
+        for inside in ["Sunfall", "Harbour Light", "Picked for You Today"] {
+            XCTAssertTrue(words(found).contains { $0.contains(inside) }, "\(inside) is drawn and not read")
+        }
+        #else
         XCTAssertEqual(
             words(found), [visionWords["nav.search"]!, "Home", "Series", "Films"],
             "the bar is not what is readable on a scrolling screen any more"
@@ -267,6 +277,7 @@ final class SpeechTests: XCTestCase {
                     + "above can become whole-screen reads"
             )
         }
+        #endif
     }
 
     /// The player says what each press does, and says where the film is.

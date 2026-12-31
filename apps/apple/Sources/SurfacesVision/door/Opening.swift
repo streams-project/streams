@@ -51,5 +51,6 @@ struct BrandLine: SwiftUI.View {
         }
         .frame(minHeight: Reach.target)
         .accessibilityElement(children: .combine)
+        .accessibilityHidden(name.isEmpty)
     }
 }

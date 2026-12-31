@@ -104,6 +104,7 @@ let visionWords: [String: String] = [
     "row.continue_watching": "Continue Watching",
     "row.my_list": "My List",
     "say.chosen": "Selected",
+    "say.delete": "Delete",
     "say.loading": "Loading",
     "say.notifications_unread": "Notifications, {n} new",
     "say.pause": "Pause",
@@ -325,7 +326,7 @@ let aNav = [
 /// The bar's entries as this Mac draws them. The device's own bar is the system's and is not here.
 @MainActor
 func aBar() -> TabColumn {
-    TabColumn(entries: entriesOf(aNav, visionWords), chosen: "home", go: { _ in })
+    TabColumn(entries: entriesOf(aNav, visionWords), chosen: "home", here: visionWords["say.chosen"]!, go: { _ in })
 }
 
 @MainActor

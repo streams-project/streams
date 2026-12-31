@@ -65,6 +65,8 @@ func entryHere(_ seen: Seen, _ entries: [Entry]) -> String? {
 struct Tabs<Content: SwiftUI.View>: SwiftUI.View {
     let entries: [Entry]
     let here: String?
+    /// The word the stand-in says for the chosen place. The system's own bar says it by itself.
+    var chosenWord = ""
     let go: (String) -> Void
     @ViewBuilder let content: () -> Content
     @State private var last = "home"
@@ -89,7 +91,7 @@ struct Tabs<Content: SwiftUI.View>: SwiftUI.View {
     #else
     private func host(_ chosen: String) -> some SwiftUI.View {
         content().overlay(alignment: .leading) {
-            TabColumn(entries: entries, chosen: chosen, go: pick)
+            TabColumn(entries: entries, chosen: chosen, here: chosenWord, go: pick)
                 .fixedSize()
                 .offset(x: -(TabColumn.wide + 20))
         }
@@ -106,6 +108,8 @@ struct TabColumn: SwiftUI.View {
     static let wide: CGFloat = 76
     let entries: [Entry]
     let chosen: String
+    /// The word for the place the viewer is in, from `strings/`.
+    let here: String
     let go: (String) -> Void
 
     var body: some SwiftUI.View {
@@ -119,7 +123,7 @@ struct TabColumn: SwiftUI.View {
                         .background(entry.id == chosen ? Quiet : .clear, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .says(entry.word, on: entry.id == chosen)
+                .reachable(says: entry.word, state: entry.id == chosen ? here : "", corner: Reach.target / 2)
             }
         }
         .padding(8)

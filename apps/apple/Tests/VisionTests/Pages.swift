@@ -137,7 +137,7 @@ final class PagesTests: XCTestCase {
     func testThisDeviceCannotBeSignedOutFromTheList() {
         var kept = SettingsKept()
         kept.devices = [("a", true), ("b", false)].map { id, here in
-            DeviceSession.with { $0.id = id; $0.name = id; $0.current = here; $0.class = .tvos; $0.lastSeenMs = 0 }
+            DeviceSession.with { $0.id = id; $0.name = id; $0.current = here; $0.class = .tv; $0.lastSeenMs = 0 }
         }
         XCTAssertEqual(
             settingsRows(.devices, kept, visionWords, language: "en").map(\.move),
