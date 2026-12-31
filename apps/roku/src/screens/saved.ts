@@ -6,7 +6,14 @@
 
 import { ROUTE } from "../api";
 import type { AvatarSet, Language, Profile, ProfileSettings, ProfileUpdate, SettingKey } from "../contract";
-import { decodeAvatarSets, decodeLanguageList, decodeLimits, decodeProfile, decodeProfileList } from "../decode";
+import {
+  decodeAvatarSets,
+  decodeErrorBody,
+  decodeLanguageList,
+  decodeLimits,
+  decodeProfile,
+  decodeProfileList,
+} from "../decode";
 import { encodeConfirm, encodePinSet, encodeProfileCreate, encodeProfileEnter, encodeProfileUpdate } from "../encode";
 import { KeyboardFocus, PictureFocus, PinFocus, type PictureRow } from "../focus";
 import type { Word } from "../keys";
@@ -15,6 +22,24 @@ import { KEY, number, refusalKey, say } from "../words";
 
 /** The sections of Settings, the same seven for every profile and in the order of `SettingsRows.kt`. */
 export const SETTINGS_SECTIONS = ["playback", "languages", "subtitles", "history", "devices", "account", "about"] as const;
+
+function codeOf(body: Uint8Array): string {
+  try {
+    return body.length > 0 ? decodeErrorBody(body).code : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * What the answer to signing a device out asks of Settings. A refusal that only wants the password
+ * first is not the server being away: the page asks for it and removes again.
+ */
+export function removalAnswer(status: number, body: Uint8Array): "done" | "password" | { says: string } {
+  if (status >= 200 && status <= 299) return "done";
+  if (status === 403 && codeOf(body) === "step_up_required") return "password";
+  return { says: refusalKey(status, KEY.errorTryAgain) };
+}
 
 /** The lines of Settings that are kept on the server. */
 const LINES: readonly SettingKey[] = ["autoplay_next", "autoplay_previews", "audio_language", "subtitle_language", "subtitle_style"];

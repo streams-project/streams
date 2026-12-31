@@ -9,9 +9,14 @@ import {
   gridStep,
   nextStyle,
   pushedUp,
+  removalAnswer,
   styleOf,
   styleText,
 } from "../screens/saved";
+
+import { encode } from "../encode";
+import { KEY } from "../words";
+import { ErrorBodySchema } from "../../wire/contract/v1/error_pb";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "utf8");
@@ -183,16 +188,34 @@ describe("a long list of devices", () => {
 
 describe("a request the server did not take", () => {
   it("is said when a device could not be signed out", () => {
-    const from = SCREEN.indexOf('item.kind === "remove_device") {\n      props.shell.send');
+    // One path for both removals; what it says for each answer is checked below.
+    const from = SCREEN.indexOf('item.kind === "remove_device" || item.kind === "sign_out_others"');
     const until = SCREEN.indexOf("ROUTE.account(), new Uint8Array(0)");
     expect(from).toBeGreaterThan(0);
-    const part = SCREEN.slice(from, until);
-    expect(part.split("KEY.errorNoServer").length - 1).toBe(2);
+    expect(SCREEN.slice(from, until)).toContain("setStatusMessage(say(words(), answer.says))");
   });
 
   it("stops being said when the remote goes to another section", () => {
     const moves = SCREEN.split("setSecAt(cur").slice(1);
     expect(moves).toHaveLength(2);
     for (const move of moves) expect(move.slice(0, 120)).toContain("setStatusMessage(null)");
+  });
+});
+
+describe("signing a device out", () => {
+  const needed = encode(ErrorBodySchema, { build: "b1", code: "step_up_required", label: "error.step_up_required" });
+
+  it("asks for the password when that is all the server wants", () => {
+    expect(removalAnswer(403, needed)).toBe("password");
+  });
+  it("is done when the server took it, and otherwise says why not", () => {
+    expect(removalAnswer(204, new Uint8Array(0))).toBe("done");
+    expect(removalAnswer(0, new Uint8Array(0))).toEqual({ says: KEY.errorNoServer });
+    expect(removalAnswer(403, new Uint8Array(0))).toEqual({ says: KEY.errorTryAgain });
+    expect(removalAnswer(429, new Uint8Array(0))).toEqual({ says: KEY.errorRateLimited });
+  });
+  it("asks for it from Settings, and removes again once it has it", () => {
+    expect(SCREEN).toContain("removalAnswer(status, body)");
+    expect(SCREEN).toContain("props.challenge(item)");
   });
 });
