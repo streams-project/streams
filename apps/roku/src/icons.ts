@@ -43,9 +43,12 @@ export const ICON = {
   leave: "leave",
 } as const;
 
+/** The icons that point along the line of reading, so a right to left page has them turned. (`autoMirrored`) */
+const TURNED: readonly string[] = [ICON.back, ICON.leave];
+
 /** Where an icon sits inside the package. */
-export function icon(name: string): string {
-  return `pkg:/images/icons/${name}.png`;
+export function icon(name: string, rtl = false): string {
+  return `pkg:/images/icons/${name}${rtl && TURNED.includes(name) ? "-rtl" : ""}.png`;
 }
 
 /**

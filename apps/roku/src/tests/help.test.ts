@@ -1,8 +1,16 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { machineOf } from "../adapters";
-import { HELP_LAYOUT, LOST_LAYOUT, NOTIFICATIONS_LAYOUT, SETTINGS_LAYOUT, helpLinesOf, helpPaneOf } from "../parts";
+import { ICON, icon } from "../icons";
+import {
+  HELP_LAYOUT,
+  LOST_LAYOUT,
+  NOTIFICATIONS_LAYOUT,
+  SETTINGS_LAYOUT,
+  helpLinesOf,
+  helpPaneOf,
+} from "../parts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
@@ -141,6 +149,17 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     const panelSlice = src.slice(panelStart, confirmStart);
     expect(panelSlice).not.toContain("COLOUR.surface");
     expect(panelSlice).not.toContain("return COLOUR.raised;");
+  });
+
+  it("turns the arrows of a right to left page round, and no other icon", () => {
+    expect(icon(ICON.back, true)).toBe("pkg:/images/icons/back-rtl.png");
+    expect(icon(ICON.back)).toBe("pkg:/images/icons/back.png");
+    expect(icon(ICON.play, true)).toBe("pkg:/images/icons/play.png");
+    const drawn = readdirSync(join(ROOT, "apps/roku/pkg/images/icons"));
+    for (const name of [ICON.back, ICON.leave]) {
+      expect(drawn).toContain(`${name}-rtl.png`);
+    }
+    expect(readFileSync(join(ROOT, "apps/roku/src/screens/Help.tsx"), "utf8")).toContain("icon(ICON.back, rtl())");
   });
 
   it("draws full-width Notifications cards with full-card focus outline matching Android TV and Apple TV", () => {

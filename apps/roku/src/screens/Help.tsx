@@ -578,7 +578,7 @@ export function Help(props: { shell: Shell; machine: Machine }) {
                       height={32}
                       translation={[across(HELP_LAYOUT.railIconX, 32, rtl(), rowW), Math.round((rowH - 32) / 2)]}
                       blendColor={focused() ? COLOUR.background : COLOUR.text}
-                      uri={icon(ICON.back)}
+                      uri={icon(ICON.back, rtl())}
                     />
                   </Show>
                   <label
