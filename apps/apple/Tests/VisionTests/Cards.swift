@@ -73,20 +73,34 @@ final class CardTests: XCTestCase {
         }
     }
 
-    /// The big numeral keeps the same digits in every language; what is read aloud does not.
+    /// The big numeral keeps the same digits in every language; VoiceOver and every other number
+    /// keep the language's own digits.
     func testTheDrawnRankIsTheSameInEveryLanguage() {
-        let before = Speaking.digits
-        defer { Speaking.digits = before }
-        var tile = Tile()
-        tile.badges = [Badge.with { $0.kind = .ranked; $0.rank = 10 }]
+        let beforeDigits = Speaking.digits
+        let beforeCode = Speaking.code
+        defer {
+            Speaking.digits = beforeDigits
+            Speaking.code = beforeCode
+        }
+        var ranked = tile("Harbour Light", "tv:101", badges: [Badge.with { $0.kind = .ranked; $0.rank = 10 }])
+        ranked.percent = 45
         for digits in ["latn", "arab"] {
             Speaking.digits = digits
-            XCTAssertEqual(drawnRank(tile), "10")
+            XCTAssertEqual(drawnRank(ranked), "10")
         }
-        XCTAssertNotEqual(number(10), "10", "the language's own digits are not in use, so this proves nothing")
+        Speaking.digits = "arab"
+        Speaking.code = "ar"
+        let arabicTen = number(10)
+        XCTAssertNotEqual(arabicTen, "10", "the language's own digits are not in use, so this proves nothing")
+        let spoken = tileWords(ranked, visionWords)
+        XCTAssertTrue(spoken.contains(arabicTen), "VoiceOver rank did not keep the language's digits: \(spoken)")
+        XCTAssertTrue(clock(1_830_000).contains(number(30)), "player time did not keep the language's digits")
+        XCTAssertTrue(factsOf(aTitle(series: true), visionWords).joined(separator: " ").contains(number(2019)), "year did not keep the language's digits")
+        XCTAssertTrue(bellSays(visionWords, unread: 3).contains(number(3)), "unread count did not keep the language's digits")
+        XCTAssertTrue(dayWords("2026-12-29").contains(number(29)), "date did not keep the language's digits")
     }
 
-    /// A numeral is drawn against its poster and never turned round.
+    /// A numeral is drawn against its poster and never turned round, in either layout direction.
     func testANumeralStandsAgainstItsPoster() {
         let rect = CGRect(x: 0, y: 0, width: 90, height: 120)
         _ = BrandFont.of(10, 400)
@@ -95,8 +109,13 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(left.maxX, 88.5, accuracy: 0.6)
         XCTAssertEqual(right.minX, 1.5, accuracy: 0.6)
         XCTAssertEqual(left.width, right.width, accuracy: 0.01)
-        let ten = Numeral(text: "10", atEnd: true).path(in: rect).boundingRect
-        XCTAssertGreaterThanOrEqual(ten.minX, 0, "a two digit rank runs out of its room")
+        let tenLtr = Numeral(text: "10", atEnd: true).path(in: rect).boundingRect
+        let tenRtl = Numeral(text: "10", atEnd: false).path(in: rect).boundingRect
+        XCTAssertGreaterThanOrEqual(tenLtr.minX, 0, "a two digit rank runs out of its room in LTR")
+        XCTAssertLessThanOrEqual(tenRtl.maxX, rect.maxX, "a two digit rank runs out of its room in RTL")
+        XCTAssertEqual(tenRtl.minX, 1.5, accuracy: 0.6, "an RTL numeral does not stand against its poster on the left")
+        XCTAssertEqual(tenLtr.width, tenRtl.width, accuracy: 0.01)
+        XCTAssertEqual(Numeral(text: "10", atEnd: false).layoutDirectionBehavior, .fixed)
     }
 }
 #endif

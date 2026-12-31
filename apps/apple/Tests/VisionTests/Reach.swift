@@ -142,17 +142,32 @@ final class ReachTests: XCTestCase {
         )
     }
 
-    /// Every control on the player clears the minimum, and none stands on another.
+    /// Every control on the player clears the minimum, and none stands on another, at both standard
+    /// and narrow window sizes.
     ///
     /// Ten or more of them share one panel, which is the tightest place on this surface.
     func testEveryControlOnThePlayerIsBigEnoughToLookAt() {
-        let found = heardAtLeast(aWatchPanel(aWatchingShell()), 6)
-        check("WatchPanel", found, least: 6)
-        let controls = found.filter(\.isButton)
-        for (index, one) in controls.enumerated() {
-            for other in controls[(index + 1)...] {
-                let apart = hypot(one.frame.midX - other.frame.midX, one.frame.midY - other.frame.midY)
-                XCTAssertGreaterThanOrEqual(apart, Reach.between, "\(one.label) and \(other.label) are \(apart) pt apart")
+        let shell = aWatchingShell()
+        for (name, size, page) in [
+            ("WatchPanel", aWindow, aPage),
+            ("WatchPanel narrow", CGSize(width: 760, height: 620), Page(760, 620)),
+        ] {
+            let panel = WatchPanel(
+                shell: shell, seen: shell.seen, page: page, name: "Harbour Light", at: shell.seen.positionMs, playing: true,
+                leave: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, choose: { _ in }, full: {}
+            )
+            var found: [Heard] = []
+            for settle in [0.1, 0.4, 1.2, 3.0] {
+                found = heard(panel, size: size, settle: settle)
+                if found.count >= 6 { break }
+            }
+            check(name, found, least: 6)
+            let controls = found.filter(\.isButton)
+            for (index, one) in controls.enumerated() {
+                for other in controls[(index + 1)...] {
+                    let apart = hypot(one.frame.midX - other.frame.midX, one.frame.midY - other.frame.midY)
+                    XCTAssertGreaterThanOrEqual(apart, Reach.between, "\(name): \(one.label) and \(other.label) are \(apart) pt apart")
+                }
             }
         }
     }

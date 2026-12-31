@@ -15,6 +15,7 @@ struct ProfileCard: SwiftUI.View {
     let page: Page
 
     var body: some SwiftUI.View {
+        let silent = !named && under.isEmpty
         VStack(spacing: 14) {
             ProfileAvatar(pictures: pictures, profile: person, server: server, size: page.of(300), cornerRadius: Round.face(page.of(300)))
             Text(person.name).brand(page.of(40), 700).foregroundStyle(Ink).lineLimit(1).opacity(named ? 1 : 0).accessibilityHidden(!named)
@@ -22,6 +23,7 @@ struct ProfileCard: SwiftUI.View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+        .accessibilityHidden(silent)
     }
 }
 

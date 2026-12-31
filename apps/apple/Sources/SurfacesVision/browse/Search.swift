@@ -185,6 +185,7 @@ struct SearchField: SwiftUI.View {
             TextField("", text: $text, prompt: Text(word).foregroundStyle(Muted))
                 .font(BrandFont.of(page.of(32), 500))
                 .foregroundStyle(Ink)
+                .multilineTextAlignment(.leading)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -195,14 +196,17 @@ struct SearchField: SwiftUI.View {
             }
         }
         .padding(.leading, 22)
+        .padding(.trailing, text.isEmpty ? 22 : 6)
         .frame(maxWidth: 720, minHeight: Reach.target)
         .background(Quiet, in: Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// The genres of the menu, each once: the menu may list one under series and again under films.
+/// The genres of the menu, one for each name. The server sends a genre for films and again for series
+/// under the same word, and two buttons with one word cannot be told apart. The first is kept, which is
+/// the one the television has room to show.
 func genresOf(_ nav: [NavItem]) -> [NavItem] {
     var known: Set<String> = []
-    return nav.filter { $0.screen == .genre && $0.hasGenre && known.insert($0.genre).inserted }
+    return nav.filter { $0.screen == .genre && $0.hasGenre && known.insert($0.label).inserted }
 }

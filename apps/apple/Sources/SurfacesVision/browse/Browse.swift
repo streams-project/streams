@@ -60,13 +60,21 @@ final class MoreRows {
     func readOn(_ shell: Shell) {
         guard let mark = cursor, !reading else { return }
         reading = true
-        Task { @MainActor in
-            let answer = await shell.read("/v1/more/" + mark)
-            reading = false
-            guard let answer, let got = try? More(serializedBytes: answer) else { return }
-            extra += got.sections
-            cursor = got.hasCursor ? got.cursor : nil
-        }
+        Task { @MainActor in await fetch(shell, mark) }
+    }
+
+    func loadMore(_ shell: Shell) async {
+        guard let mark = cursor, !reading else { return }
+        reading = true
+        await fetch(shell, mark)
+    }
+
+    private func fetch(_ shell: Shell, _ mark: Cursor) async {
+        defer { reading = false }
+        let answer = await shell.read("/v1/more/" + mark)
+        guard let answer, let got = try? More(serializedBytes: answer) else { return }
+        extra += got.sections
+        cursor = got.hasCursor ? got.cursor : nil
     }
 }
 

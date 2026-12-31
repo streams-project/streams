@@ -51,7 +51,18 @@ final class NoShell: Shell {
     func swap(_ address: String) {}
     func back() {}
     func act(_ action: Action) {}
-    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
+    /// Optional replies keyed by path, for tests that drive paging or detail reads.
+    var replies: [String: (Int, Data)] = [:]
+    /// Optional handler when a test holds an in-flight read to check deduplication.
+    var askHandler: ((String, @escaping (Int, Data) -> Void) -> Void)?
+    /// The addresses asked of the server, in order.
+    private(set) var asks: [String] = []
+    func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        asks.append(path)
+        if let askHandler { return askHandler(path, reply) }
+        if let hit = replies[path] { return reply(hit.0, hit.1) }
+        reply(0, Data())
+    }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) { reply(0, Data()) }
     func keep(_ profile: Profile) {}
     func keepAll(_ profiles: [Profile]) {}

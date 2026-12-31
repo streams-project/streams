@@ -12,18 +12,22 @@ struct Pill: SwiftUI.View {
     var first = false
     var wide: CGFloat?
     var state = ""
+    var compact = false
     let page: Page
     let act: () -> Void
 
     var body: some SwiftUI.View {
         let ink = first ? Back : Ink
-        let size = page.of(32)
+        let size = compact ? page.of(26) : page.of(32)
         Button(action: act) {
-            HStack(spacing: page.of(12)) {
-                if let icon { Icon(icon, page.of(34), tint: ink).decoration() }
-                Text(word).brand(size, 700).foregroundStyle(ink).multilineTextAlignment(.center)
+            HStack(spacing: compact ? page.of(10) : page.of(12)) {
+                if let icon { Icon(icon, compact ? page.of(28) : page.of(34), tint: ink).decoration() }
+                Text(word).brand(size, 700).foregroundStyle(ink)
+                    .lineLimit(compact ? 1 : nil)
+                    .minimumScaleFactor(compact ? 0.85 : 1)
+                    .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, page.of(46))
+            .padding(.horizontal, compact ? max(page.of(28), 18) : page.of(46))
             .padding(.vertical, 6)
             .frame(minWidth: wide, minHeight: Reach.target)
             .background(first ? Ink : Quiet, in: Capsule())

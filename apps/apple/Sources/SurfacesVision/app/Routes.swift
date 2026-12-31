@@ -30,8 +30,9 @@ struct Film: UIViewRepresentable {
 /// The door before anyone has signed in: the showreel with the ways in on it, then a card for each
 /// title people watch today.
 ///
-/// The television moves between the cards with the arrows of its remote. Here two buttons do it, so
-/// nothing has to be dragged.
+/// Kept at `app/Routes.swift` so `platform/tools/check_bound_server.py` checks the live door surface
+/// directly. The television moves between the cards with the arrows of its remote; here two buttons
+/// do it, so nothing has to be dragged.
 struct Door: SwiftUI.View {
     let shell: Shell
     let seen: Seen
@@ -157,7 +158,7 @@ struct DoorCard: SwiftUI.View {
                 Art(pictures, images: detail.images, box: space.size)
                     .frame(width: space.size.width, height: space.size.height)
                     .decoration()
-                SideShade().decoration()
+                SideShade(across: page.narrow).decoration()
                 VStack(alignment: .leading, spacing: 14) {
                     TitleWordmark(
                         pictures, logoURL: detail.images.first { $0.role == .logo }?.url, title: detail.name,

@@ -93,6 +93,15 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(pictureSets(sets, worn: nil, history: "History").map(\.name), ["One", "Two"])
     }
 
+    func testAnUnnamedProfileCardLeavesNoSilentElement() {
+        let shell = aBrowsingShell()
+        let unnamed = ProfileCard(
+            pictures: shell.shown, person: person("+", "new"), server: "", under: "", named: false, page: aPage
+        )
+        let found = heard(unnamed, size: aWindow, settle: 0.4)
+        XCTAssertEqual(silent(found), [], "an unnamed profile card reached a reader saying nothing")
+    }
+
     // MARK: - Notifications
 
     func testANoticeIsOneStopAndSaysWhetherItIsRead() {
@@ -112,6 +121,57 @@ final class PagesTests: XCTestCase {
         let items = ["1", "2", "3"].map { aNotice($0, unread: true) }
         XCTAssertEqual(readTo("2", items).map(\.unread), [false, false, true])
         XCTAssertEqual(readTo("9", items).map(\.unread), [true, true, true])
+    }
+
+    func testNotificationsPageOnAndDeduplicate() async throws {
+        let shell = NoShell()
+        let first = try Notifications.with {
+            $0.items = [aNotice("1", unread: true), aNotice("2", unread: true)]
+            $0.hasMore_p = true
+            $0.cursor = "c2"
+        }.serializedData()
+        let second = try Notifications.with {
+            $0.items = [aNotice("2", unread: true), aNotice("3", unread: false)]
+            $0.hasMore_p = false
+        }.serializedData()
+        shell.replies = [
+            "/v1/notifications": (200, first),
+            "/v1/notifications?cursor=c2": (200, second),
+        ]
+        let feed = NoticeFeed()
+        await feed.load(shell)
+        XCTAssertEqual(feed.items.map(\.id), ["1", "2"])
+        XCTAssertEqual(feed.next, "c2")
+        await feed.more(shell)
+        XCTAssertEqual(feed.items.map(\.id), ["1", "2", "3"])
+        XCTAssertNil(feed.next)
+        await feed.more(shell)
+        XCTAssertEqual(shell.asks, ["/v1/notifications", "/v1/notifications?cursor=c2"])
+    }
+
+    func testBrowsePagingAppendsSectionsAndStopsWithoutACursor() async throws {
+        let shell = NoShell()
+        let page1 = try More.with {
+            $0.sections = [section("extra-1", "More Drama", .row, [tile("Nightbus", "movie:104")])]
+            $0.cursor = "m2"
+        }.serializedData()
+        let page2 = try More.with {
+            $0.sections = [section("extra-2", "More Sci-Fi", .row, [tile("Paper Moon", "tv:106")])]
+        }.serializedData()
+        shell.replies = [
+            "/v1/more/m1": (200, page1),
+            "/v1/more/m2": (200, page2),
+        ]
+        let more = MoreRows()
+        more.cursor = "m1"
+        await more.loadMore(shell)
+        XCTAssertEqual(more.extra.map(\.id), ["extra-1"])
+        XCTAssertEqual(more.cursor, "m2")
+        await more.loadMore(shell)
+        XCTAssertEqual(more.extra.map(\.id), ["extra-1", "extra-2"])
+        XCTAssertNil(more.cursor)
+        await more.loadMore(shell)
+        XCTAssertEqual(shell.asks, ["/v1/more/m1", "/v1/more/m2"])
     }
 
     // MARK: - Settings

@@ -42,11 +42,11 @@ those is a decision argued in the file that makes it rather than a thing left ou
 
 | Folder | What is in it |
 |---|---|
-| app | The root (`Window`), the bar beside it (`Tabs`), the gaze-and-pinch model and the minimum target (`Reach`), the ground, the glass and the z axis (`Surface`), the window rule and the brand's corners (`Sizes`), the shared re-export (`Shared`) |
+| app | The root (`Window`), the bar beside it (`Tabs`), the door (`Routes`), the gaze-and-pinch model and the minimum target (`Reach`), the ground, the glass and the z axis (`Surface`), the window rule and the brand's corners (`Sizes`), the shared re-export (`Shared`) |
 | browse | A page of rows: its top, the hero, the wide cards, the Top 10 and the rows; search |
 | title | One title: its artwork, facts, menu, reactions, episodes and what else is like it |
 | watch | The player, its panel and its tracks |
-| door | The opening, the door, signing in, and letting a television in |
+| door | The opening, signing in, and letting a television in |
 | profiles | Who is watching; adding, changing and locking a profile |
 | notifications, settings, help | One page each, with the pages for what went wrong under help |
 | parts | Small pieces the pages share |

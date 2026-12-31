@@ -260,9 +260,9 @@ struct WatchPanel: SwiftUI.View {
         let live = isLive(seen)
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Pill(word: seen.say("player.back"), icon: "icon_back", page: page, act: leave)
-                if !live { Pill(word: seen.say("player.restart"), icon: "icon_restart", page: page) { to(0) } }
-                if let next { Pill(word: seen.say("player.next"), icon: "icon_next", page: page, act: next) }
+                Pill(word: seen.say("player.back"), icon: "icon_back", compact: true, page: page, act: leave).fixedSize(horizontal: true, vertical: false)
+                if !live { Pill(word: seen.say("player.restart"), icon: "icon_restart", compact: true, page: page) { to(0) }.fixedSize(horizontal: true, vertical: false) }
+                if let next { Pill(word: seen.say("player.next"), icon: "icon_next", compact: true, page: page, act: next).fixedSize(horizontal: true, vertical: false) }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(name).brand(20, 700).foregroundStyle(Ink).lineLimit(1)
@@ -280,7 +280,7 @@ struct WatchPanel: SwiftUI.View {
                         ForEach(Array(choicesOf(seen).enumerated()), id: \.offset) { _, choice in
                             Pill(
                                 word: choice.word, icon: choice.ticked ? "icon_check" : nil,
-                                state: choice.ticked ? seen.say("say.chosen") : "", page: page
+                                state: choice.ticked ? seen.say("say.chosen") : "", compact: true, page: page
                             ) { choose(choice) }
                         }
                     }
