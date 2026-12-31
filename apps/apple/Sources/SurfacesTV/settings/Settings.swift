@@ -24,6 +24,8 @@ public struct Settings: View {
     @State private var subColor = "#ffffff"
     @State private var subBg = "none"
     @State private var historyCleared = false
+    /// What the viewer has set here: an answer read before that is older than it.
+    @State private var edited: Set<SettingKey> = []
     @State private var devices: [DeviceSession] = []
     @State private var account: Account?
     @State private var languages: [Language] = []
@@ -46,6 +48,7 @@ public struct Settings: View {
     }
 
     private func sendSetting(key: SettingKey, value: String) {
+        edited.insert(key)
         shell.act(.command(ActionCommand(command: .setting(CommandSetting(key: key, value: value)))))
     }
 
@@ -313,11 +316,11 @@ public struct Settings: View {
                 }
                 if let text = await shell.read("/v1/profiles/me/settings"),
                    let loaded = try? ProfileSettings(serializedBytes: text) {
-                    autoplayNext = loaded.autoplayNext
-                    autoplayPreviews = loaded.autoplayPreviews
-                    audioLanguage = loaded.audioLanguage
-                    subtitleLanguage = loaded.subtitleLanguage
-                    if case let style = loaded.subtitleStyle, !style.isEmpty {
+                    if !edited.contains(.autoplayNext) { autoplayNext = loaded.autoplayNext }
+                    if !edited.contains(.autoplayPreviews) { autoplayPreviews = loaded.autoplayPreviews }
+                    if !edited.contains(.audioLanguage) { audioLanguage = loaded.audioLanguage }
+                    if !edited.contains(.subtitleLanguage) { subtitleLanguage = loaded.subtitleLanguage }
+                    if case let style = loaded.subtitleStyle, !style.isEmpty, !edited.contains(.subtitleStyle) {
                         subSize = style["size"] ?? "1"
                         subColor = style["color"] ?? "#ffffff"
                         subBg = style["background"] ?? "none"
