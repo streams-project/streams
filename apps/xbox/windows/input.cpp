@@ -16,12 +16,34 @@ using winrt::Windows::UI::Core::KeyEventArgs;
 using winrt::Windows::UI::Core::SystemNavigationManager;
 
 void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
+    detach();
+    window_ = window;
     on_back_ = std::move(on_back);
+    attached_ = true;
+
     // Xbox media remote and keyboard arrive as VirtualKey events per Microsoft's mapping table:
     // arrows -> D-pad, Enter/Space -> Select/A, Escape -> Back/B.
+    //
+    // Two critical Xbox UWP deduplication rules:
+    //  1. When a physical gamepad is connected (`Gamepad::Gamepads().Size() > 0`), `poll()` reads
+    //     every gamepad button/stick/trigger through `streams::remote::Pad` (with our dead zone,
+    //     rebound guard, trigger threshold, and repeat clock). `KeyDown` must NOT push
+    //     `VirtualKey::Gamepad*` a second time, or Y/LB/RB/LT/RT/View/Menu would double-fire.
+    //  2. `GamepadB`, `NavigationCancel`, and `GoBack` are left unhandled in `KeyDown` so UWP's
+    //     `SystemNavigationManager::BackRequested` fires ONCE as the single owner of Back (and
+    //     hands off to the Xbox shell when `on_back_()` returns false at the top of Home).
     key_down_token_ = window.KeyDown([this](const CoreWindow &, const KeyEventArgs &args) {
         using streams::remote::InputSource;
         using streams::remote::Word;
+        const bool have_polled_pad = (Gamepad::Gamepads().Size() > 0);
+        auto queueGamepadKey = [&](Word w) {
+            last_source_ = InputSource::Controller;
+            if (!have_polled_pad) {
+                queued_.push_back(w);
+            }
+            args.Handled(true);
+        };
+
         switch (args.VirtualKey()) {
         case VirtualKey::Up:
         case VirtualKey::NavigationUp:
@@ -55,11 +77,42 @@ void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
             args.Handled(true);
             break;
         case VirtualKey::Escape:
+            // Desktop PC keyboard Escape (does not trigger `BackRequested`).
+            last_source_ = InputSource::Remote;
+            if (on_back_) {
+                (void)on_back_();
+            } else {
+                queued_.push_back(Word::Back);
+            }
+            args.Handled(true);
+            break;
         case VirtualKey::NavigationCancel:
         case VirtualKey::GoBack:
+            // Leave unhandled in KeyDown so `SystemNavigationManager::BackRequested` fires once.
             last_source_ = InputSource::Remote;
-            queued_.push_back(Word::Back);
-            args.Handled(true);
+            break;
+        case VirtualKey::GamepadB:
+            // Record controller source and leave unhandled so `BackRequested` fires once.
+            last_source_ = InputSource::Controller;
+            break;
+        case VirtualKey::GamepadA:
+            queueGamepadKey(Word::Ok);
+            break;
+        case VirtualKey::GamepadDPadUp:
+        case VirtualKey::GamepadLeftThumbstickUp:
+            queueGamepadKey(Word::Up);
+            break;
+        case VirtualKey::GamepadDPadDown:
+        case VirtualKey::GamepadLeftThumbstickDown:
+            queueGamepadKey(Word::Down);
+            break;
+        case VirtualKey::GamepadDPadLeft:
+        case VirtualKey::GamepadLeftThumbstickLeft:
+            queueGamepadKey(Word::Left);
+            break;
+        case VirtualKey::GamepadDPadRight:
+        case VirtualKey::GamepadLeftThumbstickRight:
+            queueGamepadKey(Word::Right);
             break;
         case VirtualKey::NavigationView:
             last_source_ = InputSource::Remote;
@@ -67,9 +120,7 @@ void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
             args.Handled(true);
             break;
         case VirtualKey::GamepadView:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::TopBar);
-            args.Handled(true);
+            queueGamepadKey(Word::TopBar);
             break;
         case VirtualKey::NavigationMenu:
             last_source_ = InputSource::Remote;
@@ -77,29 +128,19 @@ void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
             args.Handled(true);
             break;
         case VirtualKey::GamepadMenu:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::Options);
-            args.Handled(true);
+            queueGamepadKey(Word::Options);
             break;
         case VirtualKey::GamepadY:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::Search);
-            args.Handled(true);
+            queueGamepadKey(Word::Search);
             break;
         case VirtualKey::GamepadLeftShoulder:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::PageLeft);
-            args.Handled(true);
+            queueGamepadKey(Word::PageLeft);
             break;
         case VirtualKey::GamepadRightShoulder:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::PageRight);
-            args.Handled(true);
+            queueGamepadKey(Word::PageRight);
             break;
         case VirtualKey::GamepadLeftTrigger:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::PageUp);
-            args.Handled(true);
+            queueGamepadKey(Word::PageUp);
             break;
         case VirtualKey::PageUp:
             last_source_ = InputSource::Remote;
@@ -107,9 +148,7 @@ void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
             args.Handled(true);
             break;
         case VirtualKey::GamepadRightTrigger:
-            last_source_ = InputSource::Controller;
-            queued_.push_back(Word::PageDown);
-            args.Handled(true);
+            queueGamepadKey(Word::PageDown);
             break;
         case VirtualKey::PageDown:
             last_source_ = InputSource::Remote;
@@ -135,6 +174,20 @@ void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
             queued_.push_back(streams::remote::Word::Back);
         }
     });
+}
+
+void InputBridge::detach() {
+    if (!attached_) return;
+    attached_ = false;
+    try {
+        if (window_) {
+            window_.KeyDown(key_down_token_);
+        }
+        SystemNavigationManager::GetForCurrentView().BackRequested(back_token_);
+    } catch (...) {
+    }
+    window_ = nullptr;
+    on_back_ = {};
 }
 
 std::uint16_t InputBridge::toPadMask(GamepadButtons buttons) {
@@ -177,7 +230,15 @@ void InputBridge::poll(std::int64_t now_ms, std::vector<streams::remote::Word> &
     }
 
     const GamepadReading reading = pads.GetAt(0).GetCurrentReading();
-    const std::uint16_t mask = toPadMask(reading.Buttons);
+    std::uint16_t mask = toPadMask(reading.Buttons);
+    if ((mask & streams::remote::pad::B) != 0) {
+        last_source_ = streams::remote::InputSource::Controller;
+        // When `on_back_` is bound to `SystemNavigationManager::BackRequested`, BackRequested owns
+        // Gamepad B so one B press never steps back twice.
+        if (on_back_) {
+            mask = static_cast<std::uint16_t>(mask & ~streams::remote::pad::B);
+        }
+    }
     const auto toAxis = [](double v) -> std::int16_t {
         const double clamped = std::clamp(v, -1.0, 1.0);
         return static_cast<std::int16_t>(std::lround(clamped * 32767.0));

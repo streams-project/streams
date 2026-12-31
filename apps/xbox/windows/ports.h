@@ -6,9 +6,11 @@
 #ifndef STREAMS_XBOX_WINDOWS_PORTS_H
 #define STREAMS_XBOX_WINDOWS_PORTS_H
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -131,9 +133,14 @@ public:
     };
 
     VideoPort() = default;
+    ~VideoPort() { shutdown(); }
+
+    VideoPort(const VideoPort &) = delete;
+    VideoPort &operator=(const VideoPort &) = delete;
 
     HRESULT initialize(ID3D11Device *d3d_device, std::uint32_t width = 1920,
                        std::uint32_t height = 1080);
+    void shutdown();
     void setCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
 
     void open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms = 0);
@@ -157,12 +164,14 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Texture2D> frame_texture_;
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface frame_surface_{nullptr};
     winrt::event_token frame_token_{};
+    winrt::event_token opened_token_{};
     winrt::event_token ended_token_{};
     winrt::event_token failed_token_{};
     winrt::event_token smtc_token_{};
     Callbacks callbacks_;
     streams::app::MediaControlState last_smtc_{};
     std::uint32_t generation_ = 0;
+    std::uint64_t pending_start_at_ms_ = 0;
     bool active_ = false;
     bool saw_first_frame_ = false;
 };
@@ -178,7 +187,13 @@ private:
 class DisplayController {
 public:
     DisplayController() = default;
-    ~DisplayController() { releaseAll(); }
+    ~DisplayController() {
+        if (alive_) alive_->store(false);
+        releaseAll();
+    }
+
+    DisplayController(const DisplayController &) = delete;
+    DisplayController &operator=(const DisplayController &) = delete;
 
     void setKeepAwake(bool keep_awake);
     void applyMode(const streams::app::DisplayModeRequest &req);
@@ -189,6 +204,7 @@ private:
     winrt::fire_and_forget restoreHdmiAsync();
     winrt::fire_and_forget setHdcpAsync(bool required);
 
+    std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
     winrt::Windows::System::Display::DisplayRequest display_request_{nullptr};
     bool awake_held_ = false;
 

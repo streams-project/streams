@@ -153,10 +153,14 @@ target_include_directories(streams_xbox PRIVATE
 )
 
 target_compile_definitions(streams_xbox PRIVATE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
     XBOX_BOUND_SERVER="${XBOX_BOUND_SERVER}"
 )
 
-target_compile_options(streams_xbox PRIVATE /W4 /await /bigobj)
+# CMake's CMAKE_CXX_STANDARD=20 enables /std:c++20 standard coroutines natively (legacy /await
+# is deprecated and conflicts with /std:c++20 on MSVC 2022).
+target_compile_options(streams_xbox PRIVATE /W4 /bigobj)
 
 target_link_libraries(streams_xbox PRIVATE
     "${BRIDGE_LIB}"
@@ -164,6 +168,7 @@ target_link_libraries(streams_xbox PRIVATE
     d2d1.lib
     dwrite.lib
     dxgi.lib
+    ole32.lib
     windowscodecs.lib
     xaudio2.lib
     windowsapp.lib

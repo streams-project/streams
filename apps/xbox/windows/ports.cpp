@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -358,6 +359,13 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
                 if (callbacks_.on_first_frame) callbacks_.on_first_frame(generation_);
             }
         });
+    opened_token_ = player_.MediaOpened(
+        [this](const MediaPlayer &sender, const winrt::Windows::Foundation::IInspectable &) {
+            if (pending_start_at_ms_ > 0) {
+                sender.PlaybackSession().Position(std::chrono::milliseconds(pending_start_at_ms_));
+                pending_start_at_ms_ = 0;
+            }
+        });
     ended_token_ = player_.MediaEnded(
         [this](const MediaPlayer &, const winrt::Windows::Foundation::IInspectable &) {
             if (callbacks_.on_ended) callbacks_.on_ended(generation_);
@@ -369,10 +377,33 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
     return S_OK;
 }
 
+void VideoPort::shutdown() {
+    stop();
+    try {
+        if (smtc_) {
+            smtc_.ButtonPressed(smtc_token_);
+            smtc_.IsEnabled(false);
+        }
+        if (player_) {
+            player_.VideoFrameAvailable(frame_token_);
+            player_.MediaOpened(opened_token_);
+            player_.MediaEnded(ended_token_);
+            player_.MediaFailed(failed_token_);
+            player_.Close();
+        }
+    } catch (...) {
+    }
+    smtc_ = nullptr;
+    player_ = nullptr;
+    frame_surface_ = nullptr;
+    frame_texture_.Reset();
+}
+
 void VideoPort::open(std::string_view url, std::uint32_t generation, std::uint64_t start_at_ms) {
     if (!player_ || url.empty()) return;
     generation_ = generation;
     saw_first_frame_ = false;
+    pending_start_at_ms_ = start_at_ms;
     player_.Source(MediaSource::CreateFromUri(Uri(toHString(url))));
     if (start_at_ms > 0) {
         player_.PlaybackSession().Position(std::chrono::milliseconds(start_at_ms));
@@ -491,6 +522,7 @@ void DisplayController::releaseAll() {
 }
 
 winrt::fire_and_forget DisplayController::switchHdmiAsync(streams::app::DisplayModeRequest req) {
+    auto alive = alive_;
     try {
         using namespace winrt::Windows::Graphics::Display::Core;
         auto info = HdmiDisplayInformation::GetForCurrentView();
@@ -523,6 +555,7 @@ winrt::fire_and_forget DisplayController::switchHdmiAsync(streams::app::DisplayM
             const auto hdr_opt =
                 req.hdr ? HdmiDisplayHdrOption::Eotf2084 : HdmiDisplayHdrOption::EotfSdr;
             const bool ok = co_await info.RequestSetCurrentDisplayModeAsync(best, hdr_opt);
+            if (!alive->load()) co_return;
             if (ok) hdmi_switched_ = true;
         }
     } catch (...) {
@@ -530,29 +563,35 @@ winrt::fire_and_forget DisplayController::switchHdmiAsync(streams::app::DisplayM
 }
 
 winrt::fire_and_forget DisplayController::restoreHdmiAsync() {
+    auto alive = alive_;
     try {
         using namespace winrt::Windows::Graphics::Display::Core;
         auto info = HdmiDisplayInformation::GetForCurrentView();
-        if (info && saved_hdmi_mode_) {
-            (void)co_await info.RequestSetCurrentDisplayModeAsync(saved_hdmi_mode_,
+        auto saved = saved_hdmi_mode_;
+        if (info && saved) {
+            (void)co_await info.RequestSetCurrentDisplayModeAsync(saved,
                                                                   HdmiDisplayHdrOption::None);
         }
     } catch (...) {
     }
+    if (!alive->load()) co_return;
     hdmi_switched_ = false;
     saved_hdmi_mode_ = nullptr;
 }
 
 winrt::fire_and_forget DisplayController::setHdcpAsync(bool required) {
     if (required == hdcp_held_) co_return;
+    auto alive = alive_;
     try {
         using namespace winrt::Windows::Media::Protection;
         if (!hdcp_session_) {
             hdcp_session_ = HdcpSession();
         }
+        auto session = hdcp_session_;
         const auto target =
             required ? HdcpProtection::OnWithTypeEnforcement : HdcpProtection::Off;
-        (void)co_await hdcp_session_.SetDesiredMinProtectionAsync(target);
+        (void)co_await session.SetDesiredMinProtectionAsync(target);
+        if (!alive->load()) co_return;
         hdcp_held_ = required;
     } catch (...) {
     }

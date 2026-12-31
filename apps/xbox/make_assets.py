@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -217,14 +218,90 @@ def verify_assets(out_dir: Path) -> int:
     return checked
 
 
+def verify_windows_project(brand_path: Path, brand: dict) -> None:
+    """Verify apps/xbox/windows/{CMakeLists.txt,Package.appxmanifest.in,*.{h,cpp}} statically."""
+    root = brand_path.parent
+    xbox = root / "apps/xbox"
+    win = xbox / "windows"
+
+    cmake = (win / "CMakeLists.txt").read_text(encoding="utf-8")
+    missing = []
+    checked_paths = 0
+    for m in re.finditer(r'"\$\{(XBOX_ROOT|CMAKE_CURRENT_SOURCE_DIR)\}/([^"]+)"', cmake):
+        base = xbox if m.group(1) == "XBOX_ROOT" else win
+        p = (base / m.group(2)).resolve()
+        checked_paths += 1
+        if not p.exists():
+            missing.append(str(p))
+    if missing:
+        raise AssertionError(f"missing paths in windows/CMakeLists.txt: {missing}")
+
+    inc_dirs = [
+        win,
+        xbox,
+        root / "platform/contract/generated/types",
+        root / "platform/bridges/c",
+        xbox / "wire",
+    ]
+    bad_inc = []
+    checked_inc = 0
+    for f in sorted(list(win.glob("*.h")) + list(win.glob("*.cpp"))):
+        text = f.read_text(encoding="utf-8")
+        for m in re.finditer(r'^\s*#include\s+"([^"]+)"', text, re.M):
+            hdr = m.group(1)
+            if hdr == "brand_shape.h":
+                continue
+            checked_inc += 1
+            if not any((d / hdr).is_file() for d in inc_dirs):
+                bad_inc.append(f"{f.name}: {hdr}")
+    if bad_inc:
+        raise AssertionError(f"unresolved local headers in apps/xbox/windows: {bad_inc}")
+
+    manifest_in = (win / "Package.appxmanifest.in").read_text(encoding="utf-8")
+    manifest_xml = manifest_in.replace("@XBOX_BRAND_NAME@", brand["name"]).replace(
+        "@XBOX_BRAND_BG@", brand["colors"]["background"]
+    )
+    if "@" in manifest_xml:
+        raise AssertionError("unreplaced template placeholder in Package.appxmanifest.in")
+    ET.fromstring(manifest_xml)
+
+    spec_stems = {name.split(".scale-")[0] for name, *_ in ASSET_SPECS}
+    manifest_assets = re.findall(r"Assets\\([A-Za-z0-9_]+)\.png", manifest_xml)
+    if not manifest_assets:
+        raise AssertionError("no Assets\\*.png targets found in Package.appxmanifest.in")
+    for stem in manifest_assets:
+        if stem not in spec_stems:
+            raise AssertionError(f"manifest target Assets\\{stem}.png missing from ASSET_SPECS")
+
+    cmake_assets = set(re.findall(r'\$\{ASSETS_OUT\}/([^"]+\.png)', cmake))
+    py_assets = {name for name, *_ in ASSET_SPECS}
+    if cmake_assets != py_assets:
+        raise AssertionError(f"CMakeLists XBOX_PACKAGE_ASSETS mismatch: {cmake_assets ^ py_assets}")
+
+    if "NOMINMAX" not in cmake or "WIN32_LEAN_AND_MEAN" not in cmake:
+        raise AssertionError("windows/CMakeLists.txt must define NOMINMAX and WIN32_LEAN_AND_MEAN")
+    for line in cmake.splitlines():
+        if line.strip().startswith("target_compile_options") and "/await" in line:
+            raise AssertionError("legacy /await must not be combined with /std:c++20")
+
+    print(
+        f"verified windows project: {checked_paths} CMake paths, {checked_inc} local headers, "
+        f"{len(manifest_assets)} manifest asset targets, {len(py_assets)}/28 CMake PNGs"
+    )
+
+
 def main() -> None:
     if len(sys.argv) < 3:
-        print("usage: make_assets.py <brand.json> <out_dir> [--check]", file=sys.stderr)
+        print(
+            "usage: make_assets.py <brand.json> <out_dir> [--check] [--check-windows]",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     brand_path = Path(sys.argv[1]).resolve()
     out_dir = Path(sys.argv[2]).resolve()
     do_check = "--check" in sys.argv[3:]
+    do_check_windows = "--check-windows" in sys.argv[3:]
 
     brand = json.loads(brand_path.read_text(encoding="utf-8"))
     assets_dir = brand_path.parent / brand["assets"]
@@ -242,6 +319,8 @@ def main() -> None:
     if do_check:
         n = verify_assets(out_dir)
         print(f"verified {n} of {len(ASSET_SPECS)} Xbox package assets in {out_dir}")
+    if do_check_windows:
+        verify_windows_project(brand_path, brand)
 
 
 if __name__ == "__main__":
