@@ -148,6 +148,52 @@ class RefusedTest {
         assertEquals(1, opened)
     }
 
+    private val typed = Profile.newBuilder().setId("p2").setName("Sam").build()
+
+    /** Types one letter and presses Next, on the page that asks for the account's password. */
+    private fun lock(person: Profile): Watching {
+        val shell = Watching(seen)
+        compose.setContent { EditLock(shell, seen, person, 4) { shell.went += "left" } }
+        compose.waitForIdle()
+        return shell
+    }
+
+    private fun password() {
+        // The keyboard opens on a letter; Next is the last pill under the letters.
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN, 5)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    @Test fun `a password is called wrong only when the server says it is`() {
+        val shell = lock(typed)
+        val said = mapOf(0 to "error.no_server", 403 to "error.sign_in", 429 to "error.rate_limited", 500 to "error.try_again")
+        for ((status, key) in said) {
+            shell.changesAnswered = status
+            password()
+            assertEquals("POST /v1/auth/confirm", shell.sent.last())
+            assertTrue("$status does not say $key", shown(book.getValue(key)))
+            assertTrue("$status is not spoken: ${heard()}", heard().contains(book.getValue(key)))
+            press(KeyEvent.KEYCODE_DPAD_UP, 5)
+        }
+    }
+
+    @Test fun `a PIN that could not be saved is said`() {
+        val shell = lock(typed)
+        shell.changesAnswered = 200
+        password()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        shell.changesAnswered = 0
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("PUT /v1/profiles/p2/pin", shell.sent.last())
+        assertEquals(emptyList<String>(), shell.went)
+        assertTrue(shown(book.getValue("error.no_server")))
+        assertTrue(heard().contains(book.getValue("error.no_server")))
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertTrue("it is still said after a digit was turned", !shown(book.getValue("error.no_server")))
+    }
+
     @Test fun `yellow is yellow however another app wrote it`() {
         for (yellow in listOf("#ffff00", "#FFD54F", "yellow")) assertTrue(yellow, isYellow(yellow))
         assertTrue(!isYellow("#ffffff"))
