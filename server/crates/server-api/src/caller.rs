@@ -4,7 +4,7 @@ use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use contract::client::DeviceClass;
-use server_accounts::{AccessDecision, Door, HybridClaims, Member, ProfileScope};
+use server_accounts::{AccessDecision, Door, Member, ProfileScope};
 use server_domain::DoorError;
 use server_rules::{RuleError, Viewer};
 
@@ -128,7 +128,7 @@ async fn authenticate_ht1(
     state: &Shared,
     door: &Door,
     token: &str,
-) -> ApiResult<Option<(HybridClaims, Member, bool)>> {
+) -> ApiResult<Option<Member>> {
     if !token.starts_with("ht1.") {
         return Ok(None);
     }
@@ -148,14 +148,14 @@ async fn authenticate_ht1(
             // The snapshot knows accounts, not the one device that was signed out somewhere else.
             let member =
                 deadline::store(door.member_known(claims.session_id, claims.account_id)).await?;
-            Ok(Some((claims, member, true)))
+            Ok(Some(member))
         }
         AccessDecision::VerifyWithDb(claims) => {
             let member =
                 deadline::store(door.member_by_session(claims.session_id, claims.account_id))
                     .await?;
             state.check_db_epoch_ok(&claims).await?;
-            Ok(Some((claims, member, false)))
+            Ok(Some(member))
         }
     }
 }
@@ -170,7 +170,7 @@ impl FromRequestParts<Shared> for Caller {
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> ApiResult<Self> {
         let door = door(state)?;
         let token = bearer(&parts.headers).ok_or(DoorError::Unauthorized)?;
-        if let Some((_, member, _)) = authenticate_ht1(parts, state, door, token).await? {
+        if let Some(member) = authenticate_ht1(parts, state, door, token).await? {
             return Ok(Self(member));
         }
         Ok(Self(deadline::store(door.member(token)).await?))
@@ -190,44 +190,10 @@ impl FromRequestParts<Shared> for Watching {
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> ApiResult<Self> {
         let door = door(state)?;
         let token = bearer(&parts.headers).ok_or(DoorError::Unauthorized)?;
-        if let Some((claims, member, verified_locally)) =
-            authenticate_ht1(parts, state, door, token).await?
-        {
-            if verified_locally {
-                let profile_id = claims.profile_id.or_else(|| {
-                    state.cached_session_profile(
-                        claims.session_id,
-                        claims.account_id,
-                        claims.permission_epoch,
-                    )
-                });
-                if let Some(pid) = profile_id
-                    && let Some(cached) = state.cached_profile_scope(
-                        claims.account_id,
-                        pid,
-                        claims.session_id,
-                        claims.permission_epoch,
-                    )
-                {
-                    return Ok(Self {
-                        member: cached.member,
-                        scope: cached.scope,
-                    });
-                }
-                let scope = deadline::store(door.scope(&member)).await?;
-                state.store_profile_scope(
-                    claims.session_id,
-                    claims.account_id,
-                    claims.permission_epoch,
-                    member.clone(),
-                    scope.clone(),
-                );
-                return Ok(Self { member, scope });
-            }
-            let scope = deadline::store(door.scope(&member)).await?;
-            return Ok(Self { member, scope });
-        }
-        let member = deadline::store(door.member(token)).await?;
+        let member = match authenticate_ht1(parts, state, door, token).await? {
+            Some(member) => member,
+            None => deadline::store(door.member(token)).await?,
+        };
         let scope = deadline::store(door.scope(&member)).await?;
         Ok(Self { member, scope })
     }

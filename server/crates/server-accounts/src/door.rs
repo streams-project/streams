@@ -859,13 +859,17 @@ impl Door {
         Ok(())
     }
 
-    /// Set consent on this session.
+    /// Set consent on this session, and name the profile it is in now. The caller may have been
+    /// read before a switch made on another server.
     ///
     /// # Errors
     /// The store's refusal.
-    pub async fn set_consent(&self, member: &Member, consent: Consent) -> Result<(), DoorError> {
-        self.store.set_consent(member.session_id(), consent).await?;
-        Ok(())
+    pub async fn set_consent(
+        &self,
+        member: &Member,
+        consent: Consent,
+    ) -> Result<Option<ProfileId>, DoorError> {
+        Ok(self.store.set_consent(member.session_id(), consent).await?)
     }
 
     /// Profiles of the caller's account.

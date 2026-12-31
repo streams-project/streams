@@ -243,7 +243,6 @@ pub async fn enter(
         asked.pin.as_deref(),
     ))
     .await?;
-    state.invalidate_session_scope(member.session_id());
     let home = if row.kind == ProfileKind::Kids {
         ScreenName::Kids
     } else {

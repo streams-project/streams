@@ -612,17 +612,23 @@ heard!("s", "id")
         Ok(())
     }
 
-    async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()> {
-        sqlx::query(concat!(
-            "update device_sessions set consent_personal = $2 where id = $1 returning ",
+    async fn set_consent(
+        &self,
+        session: SessionId,
+        consent: Consent,
+    ) -> StoreResult<Option<ProfileId>> {
+        let row = sqlx::query(concat!(
+            "update device_sessions set consent_personal = $2 where id = $1 \
+             returning active_profile, ",
             heard!("s", "id")
         ))
         .bind(session.0)
         .bind(consent.personal)
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await
         .map_err(fail)?;
-        Ok(())
+        let profile: Option<uuid::Uuid> = row.try_get("active_profile").map_err(fail)?;
+        Ok(profile.map(ProfileId))
     }
 
     async fn log_event(&self, account: AccountId, event: &str) -> StoreResult<()> {

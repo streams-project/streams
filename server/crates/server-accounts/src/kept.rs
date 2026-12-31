@@ -344,7 +344,11 @@ impl AccountStore for KeptAccounts {
         done
     }
 
-    async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()> {
+    async fn set_consent(
+        &self,
+        session: SessionId,
+        consent: Consent,
+    ) -> StoreResult<Option<ProfileId>> {
         let writing = self.writing([Who::Session(session)]);
         let done = self.store.set_consent(session, consent).await;
         writing.ended();

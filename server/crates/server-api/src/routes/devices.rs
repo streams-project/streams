@@ -134,23 +134,9 @@ pub async fn set_consent(
     let consent = Consent {
         personal: asked.personal,
     };
-    let door = door(&state)?;
-    let active_profile = if !asked.personal {
-        if let Some(pid) = member.active_profile().or_else(|| {
-            state.cached_session_profile_for_account(member.session_id(), member.account())
-        }) {
-            Some(pid)
-        } else {
-            door.scope(&member).await.ok().map(|s| s.profile())
-        }
-    } else {
-        None
-    };
-    deadline::store(door.set_consent(&member, consent)).await?;
-    state.invalidate_session_scope(member.session_id());
+    let in_use = deadline::store(door(&state)?.set_consent(&member, consent)).await?;
     // withdrawal deletes what was learned for the profile on this session
-    if let (false, Some(library), Some(profile)) = (asked.personal, &state.library, active_profile)
-    {
+    if let (false, Some(library), Some(profile)) = (asked.personal, &state.library, in_use) {
         library
             .store()
             .forget_taste(profile)

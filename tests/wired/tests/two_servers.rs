@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use processes::{Running, built, free_port, migrated, start, wait_for};
 use serde_json::{Value, json};
+use server_catalog::sample::special::ADULT_FLAG;
 use uuid::Uuid;
 
 /// Long enough for a loaded computer, and far under the minute a stale answer used to live.
@@ -20,6 +21,7 @@ struct Pair {
     one: At,
     two: At,
     servers: Vec<Running>,
+    pool: sqlx::PgPool,
     settings: Vec<(&'static str, String)>,
     _database: launcher::postgres::Postgres,
     dir: PathBuf,
@@ -117,6 +119,7 @@ impl Pair {
                 format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
             ),
         ];
+        let pool = sqlx::PgPool::connect(&database.url).await.expect("a pool");
         let mut servers = Vec::new();
         let one = another(&mut servers, &settings).await;
         let two = another(&mut servers, &settings).await;
@@ -128,6 +131,7 @@ impl Pair {
             one,
             two,
             servers,
+            pool,
             settings,
             _database: database,
             dir,
@@ -225,6 +229,52 @@ async fn a_stolen_refresh_token_ends_the_session_on_every_server() {
     let (status, _) = pair.one.ask("POST", "/v1/auth/refresh", "", dead).await;
     assert_eq!(status, 401);
     pair.two.until(ACCOUNT, &token, 401).await;
+}
+
+#[tokio::test]
+async fn a_profile_entered_on_one_server_is_the_one_every_other_answers_for() {
+    let pair = Pair::new("entered").await;
+    let (one, two) = (&pair.one, &pair.two);
+    let (token, _) = one.sign_in().await;
+    let (main, kids) = pair.profiles(&token).await;
+    let grown_up = format!("/v1/titles/movie/{ADULT_FLAG}");
+    one.enter(&token, &main).await;
+    two.until(&grown_up, &token, 200).await;
+
+    one.enter(&token, &kids).await;
+    two.until(&grown_up, &token, 403).await;
+}
+
+#[tokio::test]
+async fn consent_withdrawn_right_after_a_switch_forgets_the_profile_in_use() {
+    let pair = Pair::new("consent").await;
+    let (one, two) = (&pair.one, &pair.two);
+    let (token, _) = one.sign_in().await;
+    let (main, kids) = pair.profiles(&token).await;
+    for profile in [&main, &kids] {
+        sqlx::query(
+            "insert into profile_taste (profile_id, genre_weights, taste_version) \
+             values ($1::text::uuid, '{\"Drama\": 0.9}', 1)",
+        )
+        .bind(profile)
+        .execute(&pair.pool)
+        .await
+        .expect("a taste");
+    }
+    one.enter(&token, &main).await;
+    two.until(SETTINGS, &token, 200).await;
+
+    // Nothing waits here for the other server to hear of the switch.
+    one.enter(&token, &kids).await;
+    let no = json!({"personal": false});
+    two.done("PUT", "/v1/consent", &token, no).await;
+    let left: Vec<String> = sqlx::query_scalar(
+        "select profile_id::text from profile_taste where genre_weights <> '{}'::jsonb",
+    )
+    .fetch_all(&pair.pool)
+    .await
+    .expect("the tastes");
+    assert_eq!(left, [main]);
 }
 
 #[tokio::test]

@@ -12,8 +12,8 @@ use contract::screen::ScreenName;
 use moka::sync::Cache;
 use server_accounts::mail::MailSender;
 use server_accounts::{
-    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, Member, MemoryWebAuthnStore, ProfileScope,
-    RevocationCache, RevocationSyncSource, SystemClock, WebAuthnStore,
+    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, MemoryWebAuthnStore, RevocationCache,
+    RevocationSyncSource, SystemClock, WebAuthnStore,
 };
 use server_catalog::DataSlot;
 use server_domain::session::IssuedTokens;
@@ -48,17 +48,6 @@ const HOST_PENALTIES_DEBOUNCE: Duration = Duration::from_secs(5);
 /// Maximum cached anonymous browse slices and their TTL.
 const BROWSE_CACHE_MAX: u64 = 512;
 const BROWSE_CACHE_TTL: Duration = Duration::from_secs(30);
-/// Maximum cached `ht1`-verified profile scopes and their TTL.
-const SCOPE_CACHE_MAX: u64 = 16_384;
-const SCOPE_CACHE_TTL: Duration = Duration::from_secs(60);
-
-/// Epoch-validated [`ProfileScope`] + [`Member`] cached for zero-DB `ht1` authenticated reads.
-#[derive(Clone, Debug)]
-pub(crate) struct CachedScope {
-    pub member: Member,
-    pub scope: ProfileScope,
-}
-
 #[derive(Clone, Debug)]
 struct PenaltySnapshot {
     fetched_at: Instant,
@@ -108,11 +97,6 @@ pub struct AppState {
     pub reuse: Reuse,
     /// Compressed bodies by what they hold.
     pub(crate) pressed: Pressed,
-    /// Bounded, epoch-keyed `ProfileScope` cache for zero-DB `ht1` authenticated requests.
-    pub(crate) scope_cache: Cache<(AccountId, ProfileId, SessionId, u64), CachedScope>,
-    /// Bounded mapping from `SessionId` -> `(AccountId, ProfileId, permission_epoch)` for `ht1`
-    /// tokens signed prior to `POST /v1/profiles/{id}/enter`.
-    pub(crate) session_profiles: Cache<SessionId, (AccountId, ProfileId, u64)>,
     /// Off with no subtitle source.
     pub subtitles: Option<Subtitles>,
     /// Off with no DRM licence server.
@@ -231,14 +215,6 @@ impl AppState {
                 .build(),
             reuse: Reuse::default(),
             pressed: Pressed::default(),
-            scope_cache: Cache::builder()
-                .max_capacity(SCOPE_CACHE_MAX)
-                .time_to_live(SCOPE_CACHE_TTL)
-                .build(),
-            session_profiles: Cache::builder()
-                .max_capacity(SCOPE_CACHE_MAX)
-                .time_to_live(SCOPE_CACHE_TTL)
-                .build(),
             subtitles,
             drm,
             mail: None,
@@ -409,70 +385,6 @@ impl AppState {
         if let Some((_, cache)) = &self.hybrid_auth {
             cache.revoke_session(session, self.clock.now_ms());
         }
-        self.invalidate_session_scope(session);
-    }
-
-    /// Look up the last cached active profile for `session` if it belongs to `(account, epoch)`.
-    #[must_use]
-    pub fn cached_session_profile(
-        &self,
-        session: SessionId,
-        account: AccountId,
-        epoch: u64,
-    ) -> Option<ProfileId> {
-        self.session_profiles
-            .get(&session)
-            .filter(|(a, _, e)| *a == account && *e == epoch)
-            .map(|(_, p, _)| p)
-    }
-
-    /// Look up the last cached active profile for `session` belonging to `account` across epochs.
-    #[must_use]
-    pub fn cached_session_profile_for_account(
-        &self,
-        session: SessionId,
-        account: AccountId,
-    ) -> Option<ProfileId> {
-        self.session_profiles
-            .get(&session)
-            .filter(|(a, _, _)| *a == account)
-            .map(|(_, p, _)| p)
-    }
-
-    pub(crate) fn cached_profile_scope(
-        &self,
-        account: AccountId,
-        profile: ProfileId,
-        session: SessionId,
-        epoch: u64,
-    ) -> Option<CachedScope> {
-        self.scope_cache.get(&(account, profile, session, epoch))
-    }
-
-    pub(crate) fn store_profile_scope(
-        &self,
-        session: SessionId,
-        account: AccountId,
-        epoch: u64,
-        member: Member,
-        scope: ProfileScope,
-    ) {
-        let profile = scope.profile();
-        self.session_profiles
-            .insert(session, (account, profile, epoch));
-        self.scope_cache.insert(
-            (account, profile, session, epoch),
-            CachedScope { member, scope },
-        );
-    }
-
-    /// Evict any cached `ProfileScope` for `session` (called on `enter`, `set_consent`, sign-out).
-    pub fn invalidate_session_scope(&self, session: SessionId) {
-        if let Some((account, profile, epoch)) = self.session_profiles.get(&session) {
-            self.scope_cache
-                .invalidate(&(account, profile, session, epoch));
-        }
-        self.session_profiles.invalidate(&session);
     }
 
     /// Make every signed token of this account lapse now, so its devices ask for one that was

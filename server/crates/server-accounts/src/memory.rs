@@ -445,14 +445,18 @@ impl AccountStore for MemoryStore {
         Ok(())
     }
 
-    async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()> {
+    async fn set_consent(
+        &self,
+        session: SessionId,
+        consent: Consent,
+    ) -> StoreResult<Option<ProfileId>> {
         let mut rows = self.guard()?;
         let row = rows
             .sessions
             .get_mut(&session)
             .ok_or(StoreError::NotFound)?;
         row.consent = consent;
-        Ok(())
+        Ok(row.active_profile)
     }
 
     async fn log_event(&self, account: AccountId, event: &str) -> StoreResult<()> {

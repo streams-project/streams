@@ -124,8 +124,13 @@ pub trait AccountStore: Send + Sync {
         profile: ProfileId,
         limits: &ProfileLimitsRow,
     ) -> StoreResult<()>;
-    /// Set consent on one session.
-    async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()>;
+    /// Set consent on one session, and name the profile it is in, as the row says in that same
+    /// write.
+    async fn set_consent(
+        &self,
+        session: SessionId,
+        consent: Consent,
+    ) -> StoreResult<Option<ProfileId>>;
     /// Add a row to the audit log.
     async fn log_event(&self, account: AccountId, event: &str) -> StoreResult<()>;
     /// The newest audit rows of an account.

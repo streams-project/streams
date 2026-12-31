@@ -595,7 +595,7 @@ async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
         .await;
     assert_eq!(entered.status, StatusCode::OK);
 
-    // First Watching/Reader calls warm the epoch-keyed ProfileScope cache.
+    // First Watching/Reader calls read the rows once.
     let title_path = format!(
         "/v1/titles/movie/{}",
         server_catalog::sample::special::ADULT_FLAG
@@ -624,7 +624,7 @@ async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
         assert_eq!(ans.status, StatusCode::OK, "expected 0-DB hit on {path}");
     }
 
-    // Stale RevocationCache bypasses scope_cache and fails closed to DB (503).
+    // A stale RevocationCache asks for nothing that was kept and fails closed to DB (503).
     server.clock.advance_ms(DEFAULT_MAX_STALENESS_MS + 1);
     assert_eq!(
         get(&title_path)
@@ -637,7 +637,7 @@ async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
+async fn ht1_profile_limit_enter_and_delete_hold_from_the_next_request_on() {
     let mut server = harness_with_auth(&[]);
     enable_hybrid(&mut server, true);
 
@@ -647,7 +647,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
     let main_id = list[0]["id"].as_str().unwrap().to_owned();
     let kids_id = list[1]["id"].as_str().unwrap().to_owned();
 
-    // Enter main (18) profile and warm scope_cache.
+    // Enter main (18) profile and read with it.
     assert_eq!(
         call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
             .token(&access)
@@ -670,7 +670,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
         StatusCode::OK
     );
 
-    // 1. Entering Kids profile with the SAME ht1 token immediately evicts cached main scope.
+    // 1. Entering Kids profile with the SAME ht1 token ends the main scope at once.
     assert_eq!(
         call(Method::POST, &format!("/v1/profiles/{kids_id}/enter"))
             .token(&access)
@@ -689,7 +689,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
         StatusCode::FORBIDDEN
     );
 
-    // 2. Switch back to main, warm scope_cache, then lower main's age limit to PG.
+    // 2. Switch back to main, read with it, then lower main's age limit to PG.
     assert_eq!(
         call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
             .token(&access)
@@ -739,7 +739,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
         StatusCode::FORBIDDEN
     );
 
-    // 3. Create 3rd profile, enter & warm scope_cache, then delete it -> invalidated immediately.
+    // 3. Create 3rd profile, enter it and read with it, then delete it -> gone immediately.
     let guest = call(Method::POST, "/v1/profiles")
         .token(&access2)
         .json(json!({ "name": "TempGuest", "kids": false }))
