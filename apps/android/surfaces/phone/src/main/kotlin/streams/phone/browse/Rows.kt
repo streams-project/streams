@@ -63,6 +63,7 @@ import contract.v1.SectionKind
 import contract.v1.Tile
 import streams.shared.Accent
 import streams.shared.Art
+import streams.shared.BrandFont
 import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Plate
@@ -285,16 +286,19 @@ fun SectionRow(
 
 /**
  * Top 10 row item: draws a large outlined rank numeral (80-100 dp high) beside the tile,
- * with the poster tile overlapping the numeral on top. Digits follow the language.
+ * with the poster tile overlapping the numeral on top. The numeral is the same drawing in every
+ * language, 1 to 10; what the tile says of its place is in the language's own digits.
  */
 @Composable
-private fun RankedTileCard(
+internal fun RankedTileCard(
     rank: Int,
     tile: Tile,
     words: Map<String, String>,
     open: () -> Unit,
 ) {
-    val rankText = number(rank)
+    val rankText = rank.toString()
+    // Drawn to the box and not to the reader's text size, which some languages raise.
+    val rankType = with(LocalDensity.current) { 90.dp.toSp() }
     val isDoubleDigit = rank >= 10
     val extraWide = if (isDoubleDigit) 34.dp else 26.dp
     val itemWide = TileWide + extraWide
@@ -318,14 +322,16 @@ private fun RankedTileCard(
             val strokeWidthPx = with(LocalDensity.current) { 3.dp.toPx() }
             Text(
                 text = rankText,
-                fontSize = 90.sp,
+                fontSize = rankType,
+                fontFamily = BrandFont,
                 fontWeight = FontWeight.Black,
                 color = Color(0xFF1E1E1E),
                 maxLines = 1,
             )
             Text(
                 text = rankText,
-                fontSize = 90.sp,
+                fontSize = rankType,
+                fontFamily = BrandFont,
                 fontWeight = FontWeight.Black,
                 style = LocalTextStyle.current.copy(
                     drawStyle = Stroke(width = strokeWidthPx),
@@ -343,7 +349,7 @@ private fun RankedTileCard(
                 percent = null,
                 words = words,
                 open = open,
-                says = words["say.ranked"].orEmpty().fill("rank", rankText).fill("title", tile.name),
+                says = words["say.ranked"].orEmpty().fill("rank", number(rank)).fill("title", tile.name),
             )
         }
     }
