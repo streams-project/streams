@@ -9,6 +9,7 @@
 
 #include "../scene/browse_scene.h"
 #include "../scene/door_scene.h"
+#include "../scene/episodes_scene.h"
 #include "../scene/gate_scene.h"
 #include "../scene/parts.h"
 #include "../scene/scene.h"
@@ -300,6 +301,28 @@ int main(int argc, char **argv) {
         buildReminderScene(frame, {"Coming Horizon", "Arriving 14 January", "", false, 0}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "05c-title-reminder", "",
                        "05c · Title Page — Reminder Panel");
+    }
+
+    // 7. Episodes
+    {
+        streams::title::Detail detail;
+        detail.key = "tv:twin";
+        detail.name = "Twin Series";
+        detail.genres = {"Comedy"};
+        detail.year = 2020;
+        detail.age_label = "All";
+        detail.age_tone = "clear";
+        detail.seasons = {{1, 2}};
+
+        streams::title::Episodes eps(detail);
+        eps.arrived(1, {
+            {1, "First Episode", "", "It begins.", false, 0, 45},
+            {2, "Second Episode", "", "It goes on.", false, 0, 44},
+        });
+        frame.reset();
+        buildEpisodesScene(frame, {&detail, &eps}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "06-episodes", "gtv-after-episodes-real.png",
+                       "06 · Episodes");
     }
 
     return 0;

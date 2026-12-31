@@ -204,6 +204,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     apps/xbox/scene/title_scene_test.cpp -o "$out/title_scene"
 "$out/title_scene"
 
+echo
+echo "== episodes scene: season rail, 459x261 episode cards, progress bar, culling"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/title.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp apps/xbox/scene/title_scene.cpp \
+    apps/xbox/scene/episodes_scene.cpp apps/xbox/scene/episodes_scene_test.cpp \
+    -o "$out/episodes_scene"
+"$out/episodes_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"
