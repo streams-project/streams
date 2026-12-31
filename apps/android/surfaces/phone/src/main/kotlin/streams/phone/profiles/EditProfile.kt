@@ -181,6 +181,9 @@ fun EditProfile(
     var nameError by remember { mutableStateOf<String?>(null) }
     /** What the profile may watch, as the server holds it, and the page it is chosen on. */
     var limits by remember { mutableStateOf<ProfileLimits?>(null) }
+    var limitsRefused by remember { mutableStateOf(false) }
+    /** How many changes have gone out, so that an older read cannot undo a newer one. */
+    var limitsSent by remember { mutableStateOf(0) }
     var showAges by remember { mutableStateOf(false) }
     var goingRating by remember { mutableStateOf<String?>(null) }
     var ageWrong by remember { mutableStateOf<String?>(null) }
@@ -210,7 +213,10 @@ fun EditProfile(
 
     // Asked again when the profile turns into a child's or back: the server may move the level with it.
     LaunchedEffect(person.id, person.kids) {
-        shell.read("/v1/profiles/${person.id}/limits", ProfileLimits::parseFrom)?.let { limits = it }
+        val mark = if (goingRating == null) limitsSent else -1
+        val read = shell.read("/v1/profiles/${person.id}/limits", ProfileLimits::parseFrom)
+        limitsRefused = read == null
+        if (read != null && mark == limitsSent) limits = read
     }
 
     val sets by produceState<AvatarSets?>(null, person.id) {
@@ -284,6 +290,7 @@ fun EditProfile(
     /** The titles blocked one by one go back as they were: this page does not show them. */
     fun putLimits(next: ProfileLimits, confirmed: Boolean) {
         goingRating = next.ageRating
+        limitsSent++
         ageWrong = null
         scope.launch {
             val reply = shell.sendStatus("PUT", "/v1/profiles/${person.id}/limits", next.toByteArray())
@@ -306,6 +313,8 @@ fun EditProfile(
         scope.launch {
             val reply = shell.sendStatus("POST", "/v1/auth/confirm", Confirm.newBuilder().setPassword(password).build().toByteArray())
             confirming = false
+            // Cancelled or gone back while the answer was on its way: nothing more is sent.
+            if (unconfirmed !== next) return@launch
             if (reply.status in 200..299) {
                 unconfirmed = null
                 putLimits(next, confirmed = true)
@@ -528,6 +537,15 @@ fun EditProfile(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // With no level to show, the Kids switch keeps its old place here.
+                if (limits == null && limitsRefused && !person.main) {
+                    KidsCard(words, kids) { on ->
+                        kids = on
+                        nameError = null
+                        send({ setKids(on) }) { kept -> if (!kept) { kids = !on; nameError = words["error.try_again"] } }
+                    }
+                }
+
                 // What the profile may watch, with the Kids switch on its page, as on the iPhone.
                 limits?.let { held ->
                     val age = AgeWords.of(held.ageRating, kids, words)

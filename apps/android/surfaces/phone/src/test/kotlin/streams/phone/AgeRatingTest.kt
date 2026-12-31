@@ -50,15 +50,20 @@ class AgeRatingTest {
 
     private val blocked = listOf("The Vault")
 
-    private fun open(kids: Boolean = false, rating: String = "12"): Keeping {
+    private fun open(kids: Boolean = false, rating: String = "12", status: Int = 200): Keeping {
         val person = Profile.newBuilder().setId("p2").setName("Rose").setKids(kids).build()
         val shell = Keeping(Seen(words = book, language = "en", active = "p1", profiles = listOf(person)))
         compose.setContent { Brand { EditProfile(shell, shell.seen.value, person) {} } }
         compose.waitForIdle()
-        val limits = ProfileLimits.newBuilder().setAgeRating(rating).addAllBlockedTitles(blocked).build()
-        compose.runOnIdle { shell.under.answerWhere(200, limits.toByteArray()) { it == "/v1/profiles/p2/limits" } }
-        compose.waitForIdle()
+        limits(shell, rating, status)
         return shell
+    }
+
+    /** Answers the oldest question about the limits that is still waiting. */
+    private fun limits(shell: Keeping, rating: String, status: Int = 200) {
+        val body = ProfileLimits.newBuilder().setAgeRating(rating).addAllBlockedTitles(blocked).build()
+        compose.runOnIdle { shell.under.answerWhere(status, body.toByteArray()) { it == "/v1/profiles/p2/limits" } }
+        compose.waitForIdle()
     }
 
     private fun tap(text: String) {
@@ -123,5 +128,40 @@ class AgeRatingTest {
         assertEquals(true, shown(upTo("PG")))
         assertEquals(false, shown(upTo("12")))
         assertEquals(false, shown(word("profile.age.18")))
+    }
+
+    @Test fun `a server that will not say the limits does not take the Kids switch with it`() {
+        open(status = 500)
+        compose.onNodeWithContentDescription(word("profile.add.kids")).assertExists()
+    }
+
+    @Test fun `a password step that was left sends nothing when its answer comes`() {
+        val shell = open()
+        openAges(upTo("12"))
+        tap(word("profile.age.18"))
+        answer(shell, 403)
+        compose.onNodeWithContentDescription(word("signin.password")).performTextInput("hunter2")
+        tap(word("common.next"))
+        tap(word("common.cancel"))
+        answer(shell, 200)
+        assertEquals(listOf("PUT /v1/profiles/p2/limits", "POST /v1/auth/confirm"), shell.sent.map { it.line })
+    }
+
+    @Test fun `an answer asked for before a new level was picked does not undo it`() {
+        val shell = open(kids = true, rating = "PG")
+        openAges(word("profile.age.kids"))
+        compose.onNodeWithContentDescription(word("profile.add.kids")).performScrollTo().performClick()
+        compose.waitForIdle()
+        // No longer a child's: the limits are asked again, and the answer is slow to come.
+        val grown = Profile.newBuilder().setId("p2").setName("Rose").build()
+        compose.runOnIdle { shell.sent.last().reply(200, grown.toByteArray()) }
+        compose.waitForIdle()
+        compose.onNodeWithText(upTo("15")).performScrollTo()
+        tap(upTo("15"))
+        answer(shell, 200)
+        limits(shell, "PG")
+        compose.onNodeWithContentDescription(word("common.back")).performClick()
+        compose.waitForIdle()
+        assertEquals(true, shown(upTo("15")))
     }
 }
