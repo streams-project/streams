@@ -15,6 +15,7 @@ from ..errors import StageFailed
 from ..keys import item_key
 from ..pull.details import refresh_cutoff
 from ..settings import Bar
+from .card_art import CARD_ART_FILE, read_card_art
 from .judge import judged, story
 from .proof import BROWSE, Facts, Verdict
 from .rule import OPEN_BASE
@@ -31,7 +32,7 @@ CREATE TABLE titles (
   runtime INTEGER, adult INTEGER, status TEXT, imdb_id TEXT, networks TEXT, network_logos TEXT,
   production_companies TEXT, company_logos TEXT, creators TEXT, crew TEXT, videos TEXT,
   translations TEXT, other_names TEXT, collection TEXT, seasons INTEGER, episodes INTEGER,
-  source TEXT, fetched_at INTEGER, art_path TEXT,
+  source TEXT, fetched_at INTEGER, art_path TEXT, card_art TEXT,
   shelf TEXT, stage TEXT, proof REAL, reasons TEXT, item TEXT);
 CREATE UNIQUE INDEX idx_titles_key ON titles(media_type, tmdb_id);
 CREATE INDEX idx_titles_shelf ON titles(shelf);
@@ -50,7 +51,7 @@ TITLE_COLUMNS = (
     "overview poster_path backdrop_path logo_path vote_average vote_count popularity is_anime "
     "original_language origin_country certs keywords tv_type runtime adult status imdb_id "
     "networks network_logos production_companies company_logos creators crew videos translations "
-    "other_names collection seasons episodes source fetched_at art_path "
+    "other_names collection seasons episodes source fetched_at art_path card_art "
     "shelf stage proof reasons item"
 ).split()
 
@@ -206,6 +207,8 @@ def clean(ctx: Context) -> None:
     kept, stale = 0, 0
     batch: list[dict[str, Any]] = []
     held: set[int] = set()
+    chosen, refused = read_card_art(ctx.work / CARD_ART_FILE)
+    carded = 0
     for row in pull.execute("SELECT * FROM titles ORDER BY media_type, id"):
         if row["fetched_at"] < cutoff:
             stale += 1
@@ -213,6 +216,8 @@ def clean(ctx: Context) -> None:
         title = title_row(row, ctx.settings.bar)
         if verdicts is not None:
             title.update(verdicts[row["media_type"], row["id"]])
+        title["card_art"] = chosen.get((row["media_type"], row["id"]))
+        carded += title["card_art"] is not None
         batch.append(title)
         kept += 1
         if row["media_type"] == "tv":
@@ -258,6 +263,8 @@ def clean(ctx: Context) -> None:
     out.close()
     pull.close()
     ctx.say(f"clean: {kept} titles kept, {stale} older than the refresh limit left out")
+    if chosen or refused:
+        ctx.say(f"clean: {carded} titles have a chosen card, {refused} choices refused")
     if not kept:
         raise StageFailed("clean: no titles left")
     ctx.say(f"clean: {', '.join(f'{n} {name}' for name, n in shelves.items() if name)}")
