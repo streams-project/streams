@@ -87,6 +87,33 @@ public final class HeroAndCardOutlineTest {
                 Color.red(edgePixel) > 30);
     }
 
+    /**
+     * The hero is a wider box than the still inside it, so some of the still is lost. It is lost
+     * from the foot, where the words lie over it: the top is where a person's head is.
+     */
+    @Test
+    public void heroKeepsTheTopOfItsPicture() {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        // A 16:9 still with a red band across its top tenth.
+        Bitmap still = Bitmap.createBitmap(1600, 900, Bitmap.Config.ARGB_8888);
+        still.eraseColor(Color.BLUE);
+        Canvas paint = new Canvas(still);
+        paint.clipRect(0, 0, 1600, 90);
+        paint.drawColor(Color.RED);
+        HeroView hero = new HeroView(ctx, (url, wide, high, done) -> {
+            done.painted(still);
+            return () -> {};
+        });
+        hero.show(new Feed.Card("tv:1", "Lantern Hill", "", "http://art/hero.png", new String[0]), null, -1);
+
+        int w = Ref.px(ctx, Ref.W - 2 * Round.PAGE_EDGE);
+        int h = Ref.px(ctx, HeroView.HIGH);
+        // Past the shade on the words' side and above the one at the foot, so the still's own colour.
+        int top = render(hero, w, h).getPixel(w * 9 / 10, Ref.px(ctx, 20));
+        assertTrue("the top of the still is cut off, got 0x" + Integer.toHexString(top),
+                Color.red(top) > 200 && Color.blue(top) < 60);
+    }
+
     @Test
     public void rowPosterAndOpenCardClipRoundedCorners() {
         Context ctx = ApplicationProvider.getApplicationContext();
