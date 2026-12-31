@@ -636,6 +636,10 @@ export struct Watch {
     this.shell.swap(watchEpisodeAddress(play.title, play.next_episode.season, play.next_episode.episode));
   }
 
+  private leftMs(): number {
+    return this.seen.lengthMs > 0 ? this.seen.lengthMs - this.activePositionMs() : this.activePositionMs();
+  }
+
   private positionLabel(): string {
     if (isLiveStream(this.seen)) {
       return word(this.seen, 'player.live');
@@ -1091,47 +1095,43 @@ export struct Watch {
           .backgroundColor(JOIN)
           .borderRadius(round(CORNER_BUTTON, WATCH_BAR_HIGH))
       } else {
-        Row() {
-          Text(clock(this.activePositionMs()))
+        Row({ space: WATCH_ACTION_PAD_HIGH }) {
+          Slider({
+            value: this.sliderValue(),
+            min: 0,
+            max: this.seen.lengthMs > 0 ? this.seen.lengthMs : 1,
+            style: SliderStyle.OutSet,
+          })
+            .layoutWeight(1)
+            .blockColor(ACCENT)
+            .trackColor(argb(INK, 0.33))
+            .selectedColor(ACCENT)
+            .trackThickness(WATCH_BAR_HIGH)
+            .enabled(canSeek(this.seen))
+            .onChange((value: number, mode: SliderChangeMode) => {
+              if (!canSeek(this.seen)) {
+                return;
+              }
+              const clamped = Math.max(0, Math.min(this.seen.lengthMs, Math.round(value)));
+              if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+                this.scrubbing = true;
+                this.scrubMs = clamped;
+                this.wake();
+              } else {
+                this.scrubbing = false;
+                this.seekTo(clamped);
+              }
+            })
+            .accessibilityText(this.positionLabel())
+
+          // What is left, and not how long it is: that is what is wanted here.
+          Text(clock(this.leftMs()))
             .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontColor(INK)
-          Blank()
-          Text(clock(this.seen.lengthMs))
-            .fontFamily(brandFont(this.seen))
-            .fontSize(WATCH_CLOCK_TYPE)
-            .fontColor(argb(INK, 0.78))
+            .maxLines(1)
         }
         .width('100%')
-        .margin({ bottom: WATCH_ACTION_PAD_HIGH })
-
-        Slider({
-          value: this.sliderValue(),
-          min: 0,
-          max: this.seen.lengthMs > 0 ? this.seen.lengthMs : 1,
-          style: SliderStyle.OutSet,
-        })
-          .width('100%')
-          .blockColor(ACCENT)
-          .trackColor(argb(INK, 0.33))
-          .selectedColor(ACCENT)
-          .trackThickness(WATCH_BAR_HIGH)
-          .enabled(canSeek(this.seen))
-          .onChange((value: number, mode: SliderChangeMode) => {
-            if (!canSeek(this.seen)) {
-              return;
-            }
-            const clamped = Math.max(0, Math.min(this.seen.lengthMs, Math.round(value)));
-            if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
-              this.scrubbing = true;
-              this.scrubMs = clamped;
-              this.wake();
-            } else {
-              this.scrubbing = false;
-              this.seekTo(clamped);
-            }
-          })
-          .accessibilityText(this.positionLabel())
       }
 
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceAround, alignItems: ItemAlign.Center }) {

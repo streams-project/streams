@@ -154,10 +154,10 @@ class SweepTest {
     }
 
     @Test fun watch() {
-        // Half an hour into a film of one hour forty-four, so the clock says a real time rather
-        // than the 0:00 / 0:00 a player with nothing playing draws, and the control names what a
+        // Half an hour into a film of one hour forty-four, so the clock says a real time left
+        // rather than the 0:00 a player with nothing playing draws, and the control names what a
         // tap on a playing film does.
-        sweep("Watch", listOf(words.getValue("say.pause"), "30:00", "1:44:00")) {
+        sweep("Watch", listOf(words.getValue("say.pause"), "1:14:00")) {
             Watch(Showing(), watchSeen(), tv = false)
         }
     }

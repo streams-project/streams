@@ -1004,13 +1004,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            clock(activeMs),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                        )
                         Slider(
                             value = if (seen.lengthMs > 0) activeMs.coerceIn(0L, seen.lengthMs).toFloat() else 0f,
                             onValueChange = { next ->
@@ -1069,9 +1062,10 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                                     stateDescription = position
                                 },
                         )
+                        // What is left, and not how long it is: that is what is wanted here.
                         Text(
-                            clock(seen.lengthMs),
-                            color = Color.White.copy(alpha = 0.85f),
+                            clock(if (seen.lengthMs > 0) seen.lengthMs - activeMs else activeMs),
+                            color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,

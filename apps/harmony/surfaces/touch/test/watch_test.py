@@ -205,6 +205,19 @@ def suite_cards() -> None:
        "this.readKeeping();" in code[code.index("private openEpisodes()") : code.index("private closeEpisodes(")])
 
 
+def suite_clock() -> None:
+    print("== the player's bar is followed by what is left, as on the other phones")
+    code = no_comments((TOUCH / "Watch.ets").read_text(encoding="utf-8"))
+    bar = code[code.rfind("Row(", 0, code.index("value: this.sliderValue(),")) : code.index("Flex({ wrap: FlexWrap.Wrap", code.index("value: this.sliderValue(),"))]
+    ok("the time left stands after the bar", bar.find("Text(clock(this.leftMs()))") > bar.find("Slider({") > 0)
+    ok("and neither where the film is nor how long it is stands beside it",
+       "Text(clock(this.activePositionMs()))" not in bar and "Text(clock(this.seen.lengthMs))" not in code)
+    left = code[code.index("private leftMs()") :]
+    left = left[: left.index("\n  }")]
+    ok("a film with no length yet says where it is",
+       "this.seen.lengthMs > 0 ? this.seen.lengthMs - this.activePositionMs() : this.activePositionMs()" in left)
+
+
 def suite_places() -> None:
     print("== the numeral of a Top 10 row")
     code = no_comments((TOUCH / "Tiles.ets").read_text(encoding="utf-8"))
@@ -497,6 +510,7 @@ def main() -> int:
     suite_wiring()
     suite_choices()
     suite_cards()
+    suite_clock()
     suite_places()
     suite_sides()
     suite_runtime()
