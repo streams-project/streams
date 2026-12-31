@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "paint.h"
+
 namespace streams::reading {
 namespace {
 
@@ -28,26 +30,55 @@ bool filled(const contract::Section &section) {
     return section.tiles.has_value() && !section.tiles->empty();
 }
 
-void addFilled(std::vector<contract::Section> &into, const std::vector<contract::Section> &from) {
+void addFilledRows(std::vector<contract::Section> &into,
+                   const std::vector<contract::Section> &from) {
     for (const contract::Section &section : from) {
-        if (filled(section)) {
+        if (filled(section) && isRow(section.kind)) {
             into.push_back(section);
         }
     }
 }
 
-// The first picture with this role, or nothing.
+// Scales a 1920x1080 reference width into rendered pixels for `screen_wide`.
+constexpr int refPx(int ref, int screen_wide) {
+    return screen_wide > 0 ? (ref * screen_wide + 960) / 1920 : ref;
+}
+
+// Narrowest picture with this role whose width is at least `width_px` (or widest if none is wide
+// enough; first of the role when no widths are given or `width_px <= 0`).
 std::string roled(const std::optional<std::vector<contract::Image>> &images,
-                  std::string_view role) {
+                  std::string_view role, int width_px = 0) {
     if (!images.has_value()) {
         return std::string();
     }
+    const contract::Image *first = nullptr;
+    const contract::Image *best_fit = nullptr;
+    const contract::Image *widest = nullptr;
     for (const contract::Image &image : *images) {
-        if (image.role.value == role) {
-            return image.url;
+        if (image.role.value != role || image.url.empty()) {
+            continue;
+        }
+        if (first == nullptr) {
+            first = &image;
+        }
+        if (image.width.has_value() && *image.width > 0) {
+            const std::int64_t w = *image.width;
+            if (widest == nullptr || w > *widest->width) {
+                widest = &image;
+            }
+            if (width_px > 0 && w >= width_px &&
+                (best_fit == nullptr || w < *best_fit->width)) {
+                best_fit = &image;
+            }
         }
     }
-    return std::string();
+    if (first == nullptr) {
+        return std::string();
+    }
+    if (width_px <= 0 || widest == nullptr) {
+        return first->url;
+    }
+    return best_fit != nullptr ? best_fit->url : widest->url;
 }
 
 } // namespace
@@ -62,18 +93,15 @@ std::vector<contract::Section> rowsOn(const std::string &current,
                                       const std::string &answerName,
                                       const std::vector<contract::Section> &answer,
                                       const std::vector<contract::Section> &extra) {
-    std::vector<contract::Section> held;
-    if (current != Games) {
-        addFilled(held, answer);
-    }
-    if (answerIsThisPage(current, asked, answerName)) {
-        addFilled(held, extra);
-    }
     std::vector<contract::Section> out;
-    for (const contract::Section &section : held) {
-        if (isRow(section.kind)) {
-            out.push_back(section);
-        }
+    const bool includeAnswer = current != Games;
+    const bool includeExtra = answerIsThisPage(current, asked, answerName);
+    out.reserve((includeAnswer ? answer.size() : 0) + (includeExtra ? extra.size() : 0));
+    if (includeAnswer) {
+        addFilledRows(out, answer);
+    }
+    if (includeExtra) {
+        addFilledRows(out, extra);
     }
     return out;
 }
@@ -94,21 +122,21 @@ std::optional<contract::Tile> heroOn(const std::string &current,
     return std::nullopt;
 }
 
-std::string wide(const std::optional<std::vector<contract::Image>> &images) {
-    std::string found = roled(images, contract::ImageRole::backdrop);
+std::string wide(const std::optional<std::vector<contract::Image>> &images, int width_px) {
+    std::string found = roled(images, contract::ImageRole::backdrop, width_px);
     if (!found.empty()) {
         return found;
     }
-    found = roled(images, contract::ImageRole::still);
+    found = roled(images, contract::ImageRole::still, width_px);
     if (!found.empty()) {
         return found;
     }
-    return roled(images, contract::ImageRole::poster);
+    return roled(images, contract::ImageRole::poster, width_px);
 }
 
-std::string tall(const std::optional<std::vector<contract::Image>> &images) {
-    const std::string found = roled(images, contract::ImageRole::poster);
-    return found.empty() ? wide(images) : found;
+std::string tall(const std::optional<std::vector<contract::Image>> &images, int width_px) {
+    const std::string found = roled(images, contract::ImageRole::poster, width_px);
+    return found.empty() ? wide(images, width_px) : found;
 }
 
 std::string logo(const std::optional<std::vector<contract::Image>> &images) {
@@ -143,12 +171,12 @@ std::vector<contract::NavItem> tabs(const std::vector<contract::NavItem> &nav) {
     return out;
 }
 
-place::Feed::Card cardOf(const contract::Tile &tile) {
+place::Feed::Card cardOf(const contract::Tile &tile, int screen_wide) {
     place::Feed::Card card;
     card.key = tile.title.value;
     card.name = tile.name;
-    card.tall = tall(tile.images);
-    card.wide = wide(tile.images);
+    card.tall = tall(tile.images, refPx(paint::Row::TILE_WIDE, screen_wide));
+    card.wide = wide(tile.images, refPx(paint::Row::CARD_WIDE, screen_wide));
     card.logo = logo(tile.images);
     if (tile.percent.has_value()) {
         card.has_percent = true;
@@ -161,12 +189,13 @@ place::Feed::Card cardOf(const contract::Tile &tile) {
         card.episode = tile.episode->episode;
     }
     if (tile.badges.has_value()) {
+        card.badges.reserve(tile.badges->size());
         for (const contract::Badge &badge : *tile.badges) {
             place::Feed::Card::Mark mark;
             mark.kind = badge.kind.value;
             mark.has_rank = badge.rank.has_value();
             mark.rank = badge.rank.value_or(0);
-            card.badges.push_back(mark);
+            card.badges.push_back(std::move(mark));
         }
     }
     return card;
@@ -176,13 +205,14 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
                    const std::optional<contract::Profile> &person, const std::string &server,
                    const std::vector<contract::Section> &rows,
                    const std::optional<contract::Tile> &lead, const std::string &empty,
-                   int unread) {
+                   int unread, int screen_wide) {
     place::Feed feed;
+    feed.tabs.reserve(bar.size());
     for (const contract::NavItem &item : bar) {
         place::Feed::Tab tab;
         tab.label = item.label;
         tab.screen = item.screen.value;
-        feed.tabs.push_back(tab);
+        feed.tabs.push_back(std::move(tab));
     }
     feed.active = active;
     if (person.has_value()) {
@@ -194,6 +224,7 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
         feed.who.kids = person->kids;
     }
     feed.server = server;
+    feed.rows.reserve(rows.size());
     for (const contract::Section &section : rows) {
         place::Feed::Row row;
         row.id = section.id;
@@ -201,15 +232,17 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
         row.kind = section.kind.value;
         row.cursor = section.cursor.value_or(std::string());
         if (section.tiles.has_value()) {
+            row.cards.reserve(section.tiles->size());
             for (const contract::Tile &tile : *section.tiles) {
-                row.cards.push_back(cardOf(tile));
+                row.cards.push_back(cardOf(tile, screen_wide));
             }
         }
-        feed.rows.push_back(row);
+        feed.rows.push_back(std::move(row));
     }
     if (lead.has_value()) {
         feed.has_hero = true;
-        feed.hero = cardOf(*lead);
+        feed.hero = cardOf(*lead, screen_wide);
+        feed.hero.wide = wide(lead->images, refPx(paint::Hero::WIDE, screen_wide));
     }
     feed.empty = empty;
     return feed;
@@ -504,14 +537,15 @@ gate::Person personOf(const contract::Profile &profile, const std::string &serve
     return out;
 }
 
-std::vector<gate::FeatureItem> gateTitlesOf(const contract::ProfileGate &gate) {
+std::vector<gate::FeatureItem> gateTitlesOf(const contract::ProfileGate &gate, int screen_wide) {
     std::vector<gate::FeatureItem> out;
     out.reserve(gate.titles.size());
+    const int backdrop_px = refPx(1440, screen_wide);
     for (const contract::GateTitle &entry : gate.titles) {
         gate::FeatureItem item;
         item.key = entry.tile.title.value;
         item.name = entry.tile.name;
-        item.backdrop = wide(entry.tile.images);
+        item.backdrop = wide(entry.tile.images, backdrop_px);
         item.logo = logo(entry.tile.images);
         item.line_kind = entry.line.kind.value;
         if (entry.line.media.has_value()) {
@@ -546,17 +580,18 @@ std::string noticeKindKey(const contract::NoticeKind &kind) {
     return std::string();
 }
 
-notifications::Notices notificationsOf(const contract::Notifications &answer) {
+notifications::Notices notificationsOf(const contract::Notifications &answer, int screen_wide) {
     notifications::Notices out;
     out.cursor = answer.cursor.value_or(std::string());
     out.more = answer.has_more;
     out.items.reserve(answer.items.size());
+    const int still_px = refPx(paint::Notifications::STILL_WIDE, screen_wide);
     for (const contract::NoticeItem &item : answer.items) {
         notifications::Notice row;
         row.id = item.id;
         row.key = item.tile.title.value;
         row.name = item.tile.name;
-        row.still = wide(item.tile.images);
+        row.still = wide(item.tile.images, still_px);
         row.kind = noticeKindKey(item.kind);
         row.day = item.date.value;
         row.unread = item.unread;
@@ -593,12 +628,12 @@ std::vector<search::GenreItem> genreItemsOf(const std::vector<contract::NavItem>
     return out;
 }
 
-title::Detail detailOf(const contract::TitleDetail &detail) {
+title::Detail detailOf(const contract::TitleDetail &detail, int screen_wide) {
     title::Detail out;
     out.key = detail.title.value;
     out.name = detail.name;
     out.logo = logo(detail.images);
-    out.backdrop = wide(detail.images);
+    out.backdrop = wide(detail.images, refPx(paint::Ref::W, screen_wide));
     out.overview = detail.overview.value_or(std::string());
     out.year = detail.year.value_or(0);
     out.runtime_min = detail.runtime_min.value_or(0);
@@ -622,7 +657,7 @@ title::Detail detailOf(const contract::TitleDetail &detail) {
     }
     if (detail.more_like_this.has_value()) {
         for (const contract::Tile &tile : *detail.more_like_this) {
-            out.more.push_back(cardOf(tile));
+            out.more.push_back(cardOf(tile, screen_wide));
         }
     }
     out.in_list = detail.in_list.value_or(false);
@@ -648,14 +683,15 @@ title::Detail detailOf(const contract::TitleDetail &detail) {
     return out;
 }
 
-std::vector<title::Episode> episodesOf(const contract::Season &season) {
+std::vector<title::Episode> episodesOf(const contract::Season &season, int screen_wide) {
     std::vector<title::Episode> out;
     out.reserve(season.episodes.size());
+    const int still_px = refPx(paint::Episodes::STILL_WIDE, screen_wide);
     for (const contract::Episode &ep : season.episodes) {
         title::Episode item;
         item.number = ep.number;
         item.name = ep.name;
-        item.still = wide(ep.images);
+        item.still = wide(ep.images, still_px);
         item.overview = ep.overview.value_or(std::string());
         if (ep.percent.has_value()) {
             item.has_percent = true;
@@ -668,7 +704,7 @@ std::vector<title::Episode> episodesOf(const contract::Season &season) {
     return out;
 }
 
-search::Recommended recommendedFromScreen(const contract::Screen &screen) {
+search::Recommended recommendedFromScreen(const contract::Screen &screen, int screen_wide) {
     search::Recommended out;
     for (const contract::Section &section : screen.sections) {
         if (section.id != "recommended" || section.kind.value != contract::SectionKind::grid ||
@@ -677,7 +713,7 @@ search::Recommended recommendedFromScreen(const contract::Screen &screen) {
         }
         out.title = section.title.value_or(std::string());
         for (const contract::Tile &tile : *section.tiles) {
-            out.cards.push_back(cardOf(tile));
+            out.cards.push_back(cardOf(tile, screen_wide));
             if (out.cards.size() >= static_cast<std::size_t>(search::OfferedLimit)) {
                 break;
             }

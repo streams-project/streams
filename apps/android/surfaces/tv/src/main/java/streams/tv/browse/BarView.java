@@ -175,6 +175,12 @@ final class BarView extends RefLayout implements Words.Bound {
      *              is what {@code Browse.kt:269} and {@code Waiting.kt:42} both pass
      */
     void show(Feed feed, int focus) {
+        if (feed == shownFeed && focus == shownFocus && isMirrored() == shownMirrored) {
+            return;
+        }
+        shownFeed = feed;
+        shownFocus = focus;
+        shownMirrored = isMirrored();
         boolean searchOn = focus == Feed.SEARCH_TAB;
         boolean whoOn = focus == Feed.WHO_TAB;
         boolean searchHere = feed.active == Feed.SEARCH_TAB;
@@ -305,6 +311,11 @@ final class BarView extends RefLayout implements Words.Bound {
      * bell's is a key, a number and a plural-free template, so what has to be kept is the book.
      */
     private Words book = new Words();
+
+    /** Last rendered snapshot, so row-scroll repaints skip redundant bar work. */
+    private Feed shownFeed;
+    private int shownFocus = Integer.MIN_VALUE;
+    private boolean shownMirrored;
 
     /** How many notices were waiting at the last answer, so {@link #words} can say it again. */
     private int bellUnread;

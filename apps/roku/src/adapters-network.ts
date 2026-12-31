@@ -27,15 +27,37 @@ export interface BinaryRequest {
 // Hex uses only ASCII in SceneGraph fields. The Task decodes it before making the HTTP request.
 export type StartBinaryTask = (request: BinaryRequest, result: (reply: unknown) => void) => Stop;
 
+const HEX_BYTE: readonly string[] = Array.from({ length: 256 }, (_unused, value) =>
+  value.toString(16).padStart(2, "0"),
+);
+
+function hexNibble(code: number): number {
+  if (code >= 48 && code <= 57) return code - 48;
+  if (code >= 97 && code <= 102) return code - 87;
+  if (code >= 65 && code <= 70) return code - 55;
+  return -1;
+}
+
 function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const len = bytes.length;
+  if (len === 0) return "";
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += HEX_BYTE[bytes[i]!]!;
+  }
+  return out;
 }
 
 function fromHex(hex: string): Uint8Array | null {
-  if (hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) return null;
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let index = 0; index < bytes.length; index++) {
-    bytes[index] = parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  const len = hex.length;
+  if ((len & 1) !== 0) return null;
+  const half = len >>> 1;
+  const bytes = new Uint8Array(half);
+  for (let i = 0, j = 0; i < half; i++, j += 2) {
+    const hi = hexNibble(hex.charCodeAt(j));
+    const lo = hexNibble(hex.charCodeAt(j + 1));
+    if ((hi | lo) < 0) return null;
+    bytes[i] = (hi << 4) | lo;
   }
   return bytes;
 }

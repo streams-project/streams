@@ -199,7 +199,7 @@ class Modules(unittest.TestCase):
         named = set(android.A_MODULE.findall(android.SETTINGS.read_text()))
         self.assertEqual(tested | compiled, named)
         self.assertIn(":core", compiled)
-        self.assertIn(":app", compiled)
+        self.assertIn(":app", tested)
 
     def test_every_module_it_will_test_is_a_folder_that_is_there(self):
         modules = android.surfaces()

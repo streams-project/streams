@@ -42,7 +42,7 @@ pub mod sizes;
 mod title;
 mod watch;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -89,6 +89,8 @@ const FIRST_WORDS: &str = include_str!("../../../../strings/en.json");
 const WORDS: &str = "surface.words";
 const SUBTITLE_PREFIX: &str = "surface.subtitle:";
 const DETAIL_PREFIX: &str = "surface.detail:";
+const BEHIND_HOME_ID: &str = "surface.behind.home";
+const BEHIND_NAV_ID: &str = "surface.behind.nav";
 const SEASON_PREFIX: &str = "surface.season:";
 const FACTS_PREFIX: &str = "surface.facts:";
 const SEARCH_PREFIX: &str = "surface.search:";
@@ -194,8 +196,10 @@ pub enum LocalMove {
     NamesFrom(usize),
     /// Bring up the three things a viewer can think of a title.
     Rate,
-    /// Shut the title and go back to what it was opened from.
+    /// Shut the title pop-up and go straight back to the page behind it.
     CloseTitle,
+    /// Step one level back in the title trail (More Like This -> prior title -> page behind).
+    TitleBack,
     Report(ReportMove),
     CloseProfile,
     SaveProfile,
@@ -438,6 +442,17 @@ pub struct Surface {
     trail: Vec<(String, f64)>,
     /// How far the page being gone back to was scrolled when it was left.
     returning: Option<f64>,
+    /// The focus index on the browse page that opened the current title pop-up, restored on close.
+    opener_focus: Option<usize>,
+    /// True once `/v1/screens/home` has been requested to draw behind a directly-opened `/title/...`.
+    behind_home_asked: bool,
+    /// Generation bumped whenever state affecting the browse page behind changes (never on title
+    /// pop-up open/scroll/season/close), paired with a cached layout of the page behind.
+    behind_rev: Cell<u64>,
+    behind_cache: RefCell<Option<browse::CachedBehind>>,
+    browse_layouts: Cell<usize>,
+    /// True for the single frame right after closing a title pop-up back to the same page behind.
+    just_closed_title: Cell<bool>,
     /// Scroll motion and position by section id.
     paged: BTreeMap<String, browse::RowPaging>,
     /// The parts of this page and of its rows that were asked for, by cursor.
@@ -566,11 +581,28 @@ impl Surface {
             under: None,
             trail: Vec::new(),
             returning: None,
+            opener_focus: None,
+            behind_home_asked: false,
+            behind_rev: Cell::new(0),
+            behind_cache: RefCell::new(None),
+            browse_layouts: Cell::new(0),
+            just_closed_title: Cell::new(false),
             paged: BTreeMap::new(),
             more_asked: BTreeSet::new(),
             reduce_motion: false,
             peek: peek::Peek::default(),
         }
+    }
+
+    /// Number of times `browse::page` has laid out the page behind (used by tests to ensure
+    /// opening/scrolling a title pop-up never triggers a second layout of the rows).
+    #[cfg(test)]
+    pub(super) fn browse_layout_count(&self) -> usize {
+        self.browse_layouts.get()
+    }
+
+    fn invalidate_behind(&self) {
+        self.behind_rev.set(self.behind_rev.get().wrapping_add(1));
     }
 
     /// True when the active interface language flows right-to-left (`ar`, `fa`, `he`).
@@ -811,6 +843,9 @@ impl Surface {
     /// Handle a named keyboard key (`Tab`, `Shift+Tab`, `Escape`, `Enter`, ` `, `k`, `ArrowLeft`, `ArrowRight`).
     pub fn key(&mut self, key: &str) -> Vec<Ask> {
         self.stir();
+        if key == "Back" && self.on_a_title() {
+            return self.does(Ask::Local(LocalMove::TitleBack));
+        }
         if key == "Escape" && self.peek_escape() {
             return Vec::new();
         }
@@ -834,10 +869,12 @@ impl Surface {
             }
             if self.profile_menu_open {
                 self.profile_menu_open = false;
+                self.invalidate_behind();
                 return Vec::new();
             }
             if self.genres_from.take().is_some() {
                 self.focus = None;
+                self.invalidate_behind();
                 return Vec::new();
             }
             if self.step_up_open {
@@ -847,10 +884,12 @@ impl Surface {
                 self.step_up_retry = None;
                 self.forget_secrets();
                 self.caret = None;
+                self.invalidate_behind();
                 return Vec::new();
             }
             if self.downloads_open {
                 self.downloads_open = false;
+                self.invalidate_behind();
                 return Vec::new();
             }
             if self.report.take().is_some() {
@@ -1006,6 +1045,7 @@ impl Surface {
             && from == Some(if forward { interactive.len() - 1 } else { 1 })
             && browse::turn_genres(self, scene.window, if forward { 1.0 } else { -1.0 })
         {
+            self.invalidate_behind();
             return;
         }
         let next_pos = match from {
@@ -1102,16 +1142,56 @@ impl Surface {
         }
         for page in &turn.pages {
             if let Some(screen) = WIRE.read::<Screen>(page.body.as_bytes()) {
-                self.turn_page(screen);
-                self.down = 0.0;
-                self.paged.clear();
-                self.forget_unanswered_facts();
-            } else if let Some(nav) = WIRE.read::<Nav>(page.body.as_bytes()) {
+                if self.screen.as_ref() != Some(&screen) {
+                    let keep_down = self
+                        .screen
+                        .as_ref()
+                        .is_some_and(|prev| prev.name == screen.name)
+                        && self.down > 0.0;
+                    self.turn_page(screen);
+                    if !keep_down {
+                        self.down = 0.0;
+                    }
+                    self.paged.clear();
+                    self.forget_unanswered_facts();
+                    self.invalidate_behind();
+                }
+            } else if let Some(nav) = WIRE.read::<Nav>(page.body.as_bytes())
+                && self.nav != nav.items
+            {
                 self.nav = nav.items;
+                self.invalidate_behind();
             }
         }
         for reply in &turn.replies {
             if self.more_answered(reply) {
+                self.invalidate_behind();
+                continue;
+            }
+            let behind_reply = !reply.request.starts_with(DETAIL_PREFIX)
+                && !reply.request.starts_with(SEASON_PREFIX)
+                && !reply.request.starts_with(SUBTITLE_PREFIX);
+            if behind_reply {
+                self.invalidate_behind();
+            }
+            if reply.request == BEHIND_HOME_ID {
+                if (200..300).contains(&reply.status)
+                    && self.screen.is_none()
+                    && let Some(screen) = WIRE.read::<Screen>(&reply.body)
+                {
+                    self.turn_page(screen);
+                    self.invalidate_behind();
+                }
+                continue;
+            }
+            if reply.request == BEHIND_NAV_ID {
+                if (200..300).contains(&reply.status)
+                    && self.nav.is_empty()
+                    && let Some(nav) = WIRE.read::<Nav>(&reply.body)
+                {
+                    self.nav = nav.items;
+                    self.invalidate_behind();
+                }
                 continue;
             }
             if let Some(asks) = self
@@ -1605,6 +1685,23 @@ impl Surface {
                 path: "/v1/devices".to_owned(),
             });
         }
+        if self.on_a_title() && self.screen.is_none() && self.signed_in() {
+            if !self.behind_home_asked {
+                self.behind_home_asked = true;
+                out_asks.push(Ask::Read {
+                    id: BEHIND_HOME_ID.to_owned(),
+                    path: "/v1/screens/home".to_owned(),
+                });
+                if self.nav.is_empty() {
+                    out_asks.push(Ask::Read {
+                        id: BEHIND_NAV_ID.to_owned(),
+                        path: "/v1/nav".to_owned(),
+                    });
+                }
+            }
+        } else {
+            self.behind_home_asked = false;
+        }
         let wanted_title = self
             .route
             .as_ref()
@@ -1677,6 +1774,7 @@ impl Surface {
                 self.forget_secrets();
             }
             self.session = Some(session.clone());
+            self.invalidate_behind();
         }
         if let Some(route) = &view.route {
             self.shut_peek();
@@ -1756,21 +1854,32 @@ impl Surface {
             self.downloads_open = false;
             let was_title = self.on_a_title();
             let back_to = self.returning.take();
+            let returning_to_behind =
+                was_title && route.target != Target::Title && self.under.as_ref() == Some(route);
             if route.target == Target::Title {
                 // The page it was opened from stays behind it, where it was.
                 if !was_title {
                     self.under.clone_from(&self.route);
                 }
                 self.detail_down = back_to.unwrap_or(0.0);
+                self.focus = None;
             } else {
                 self.down = back_to.unwrap_or(0.0);
                 self.detail_down = 0.0;
                 self.under = None;
                 self.trail.clear();
+                if returning_to_behind {
+                    self.focus = self.opener_focus.take();
+                    self.just_closed_title.set(true);
+                } else {
+                    self.opener_focus = None;
+                    self.focus = None;
+                    self.just_closed_title.set(false);
+                    self.invalidate_behind();
+                }
             }
             self.route = Some(route.clone());
             self.notice = None;
-            self.focus = None;
             if route.target == Target::SignIn {
                 self.caret = self.first_empty();
             }
@@ -1802,9 +1911,11 @@ impl Surface {
         }
         if let Some(profiles) = &view.profiles {
             self.profiles.clone_from(&profiles.profiles);
+            self.invalidate_behind();
         }
         if let Some(hello) = &view.hello {
             self.hello = Some(hello.clone());
+            self.invalidate_behind();
         }
         if let Some(play) = &view.play {
             let changed = self.play.as_ref().is_none_or(|prev| {
@@ -1990,9 +2101,22 @@ impl Surface {
         if self.stir() {
             return Vec::new();
         }
-        let Some(touch) = self.draw(window).touch(x, y).cloned() else {
+        let scene = self.draw(window);
+        let Some((idx, touch)) = scene.parts.iter().enumerate().rev().find_map(|(i, part)| {
+            if part.touch.is_some() && part.rect.holds(x, y) {
+                part.touch.clone().map(|t| (i, t))
+            } else {
+                None
+            }
+        }) else {
             return Vec::new();
         };
+        if let Touch::Does(Ask::Go(addr)) = &touch
+            && addr.starts_with(contract::address::TITLE)
+            && !self.on_a_title()
+        {
+            self.opener_focus = Some(idx);
+        }
         match touch {
             Touch::Field(field) => {
                 self.caret = Some(field);
@@ -2052,6 +2176,23 @@ impl Surface {
         if !stays {
             self.shut_peek();
         }
+        let title_only = matches!(
+            &ask,
+            Ask::Local(
+                LocalMove::Noop
+                    | LocalMove::Rate
+                    | LocalMove::CloseTitle
+                    | LocalMove::TitleBack
+                    | LocalMove::ToggleSeasonMenu
+                    | LocalMove::SelectSeason(_)
+                    | LocalMove::Report(_)
+            ) | Ask::Act(Action::Command {
+                command: Command::List { .. } | Command::Rate { .. } | Command::Remind { .. }
+            })
+        ) || matches!(&ask, Ask::Go(addr) if addr.starts_with(contract::address::TITLE));
+        if !title_only {
+            self.invalidate_behind();
+        }
         match ask {
             Ask::Act(Action::EnterProfile { profile, pin: None })
                 if self.profile_is_locked(&profile) =>
@@ -2097,6 +2238,9 @@ impl Surface {
             }
             Ask::Go(address) => {
                 if address.starts_with(contract::address::TITLE) {
+                    if !self.on_a_title() && self.opener_focus.is_none() {
+                        self.opener_focus = self.focus;
+                    }
                     let here = self.place();
                     self.trail.push(here);
                 }
@@ -2124,6 +2268,15 @@ impl Surface {
                 Vec::new()
             }
             Ask::Local(LocalMove::CloseTitle) => {
+                let (address, down) = self
+                    .trail
+                    .drain(..)
+                    .next()
+                    .unwrap_or_else(|| (contract::address::HOME.to_owned(), 0.0));
+                self.returning = Some(down);
+                vec![Ask::Go(address)]
+            }
+            Ask::Local(LocalMove::TitleBack) => {
                 let (address, down) = self
                     .trail
                     .pop()
@@ -2713,8 +2866,10 @@ impl Surface {
     }
 
     fn leave_managing(&mut self) {
-        self.close_profile();
-        self.managing = false;
+        if self.managing || self.opened.is_some() || self.adding {
+            self.close_profile();
+            self.managing = false;
+        }
     }
 
     /// Whether the card for a profile's PIN is up.
@@ -2751,6 +2906,7 @@ impl Surface {
             }
         }
         self.typed.entry(field).or_default().push(mark);
+        self.invalidate_behind();
         if field == Field::Search {
             self.search_soon();
         }
@@ -2764,6 +2920,7 @@ impl Surface {
     pub fn rubbed(&mut self) {
         if let Some(field) = self.caret {
             self.typed.entry(field).or_default().pop();
+            self.invalidate_behind();
             if field == Field::Search {
                 self.search_soon();
             }
@@ -3008,8 +3165,15 @@ impl Surface {
     /// What was waiting for this moment: the words in Search, once the typing has stopped, and what
     /// comes up under a pointer that has rested.
     pub fn tick(&mut self, now: Instant) -> Vec<Ask> {
+        let mut moved = false;
         for page in self.paged.values_mut() {
-            page.advance(now);
+            if page.moving() {
+                page.advance(now);
+                moved = true;
+            }
+        }
+        if moved {
+            self.invalidate_behind();
         }
         let mut asks = self.peek_tick(now);
         asks.extend(self.more_rows());
@@ -3285,6 +3449,7 @@ impl Surface {
         }
         if self.genres_from.is_some() {
             browse::turn_genres(self, window, by);
+            self.invalidate_behind();
             return;
         }
         let page = browse::page_high(self, window);

@@ -96,6 +96,7 @@ async fn tmr3_images_served_with_size_per_role() {
     let mut roles_seen = std::collections::HashSet::new();
     for section in &page.sections {
         for tile in &section.tiles {
+            let mut widths = Vec::new();
             for image in &tile.images {
                 roles_seen.insert(image.role);
                 match image.role {
@@ -109,10 +110,12 @@ async fn tmr3_images_served_with_size_per_role() {
                         );
                     }
                     ImageRole::Backdrop => {
+                        let wide = image.width.expect("a backdrop says how wide it is");
+                        widths.push(wide);
                         assert!(
                             image
                                 .url
-                                .starts_with("https://images.host.example/t/p/w1280/"),
+                                .starts_with(&format!("https://images.host.example/t/p/w{wide}/")),
                             "backdrop URL: {}",
                             image.url
                         );
@@ -129,9 +132,14 @@ async fn tmr3_images_served_with_size_per_role() {
                     _ => {}
                 }
             }
+            assert!(
+                widths.is_empty() || widths == [1280, 780, 500],
+                "{widths:?}"
+            );
         }
     }
     assert!(roles_seen.contains(&ImageRole::Poster));
+    assert!(roles_seen.contains(&ImageRole::Backdrop));
 }
 
 #[tokio::test]

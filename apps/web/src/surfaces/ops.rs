@@ -4,8 +4,8 @@ use contract::address as contract_address;
 use contract::hello::ServiceState;
 use leptos::prelude::*;
 
-use super::label_text;
 use super::words::in_digits;
+use super::{label_text, txt};
 use crate::host;
 use crate::ports::ops;
 use crate::state::Shared;
@@ -62,7 +62,7 @@ pub fn OpsEntry() -> impl IntoView {
         view! {
             <footer class="page-foot">
                 <button class="plain" on:click=move |_| host::open_ops()>
-                    {move || label_text(shared, "ops.title")}
+                    {txt(shared, "ops.title")}
                 </button>
             </footer>
         }
@@ -135,56 +135,56 @@ pub fn Ops() -> impl IntoView {
             <header class="sheet-top ops-top">
                 <button
                     class="plain"
-                    aria-label=move || label_text(shared, "common.back")
+                    aria-label=txt(shared, "common.back")
                     on:click=move |_| host::go(contract_address::HOME)
                 >
-                    {move || label_text(shared, "common.back")}
+                    {txt(shared, "common.back")}
                 </button>
-                <h1>{move || label_text(shared, "ops.title")}</h1>
+                <h1>{txt(shared, "ops.title")}</h1>
                 <span class="grow"></span>
                 {move || has_saved_token.get().then(|| view! {
                     <button class="plain" on:click=clear_token>
-                        {move || label_text(shared, "ops.token.clear")}
+                        {txt(shared, "ops.token.clear")}
                     </button>
                 })}
                 <button class="glass" disabled=move || loading.get() on:click=refresh>
-                    {move || label_text(shared, "ops.refresh")}
+                    {txt(shared, "ops.refresh")}
                 </button>
             </header>
             <main class="ops-body">
                 {move || match reply.get() {
                     None => view! {
                         <p class="ops-note" role="status" aria-live="polite">
-                            {move || label_text(shared, "say.loading")}
+                            {txt(shared, "say.loading")}
                         </p>
                     }.into_any(),
                     Some(ops::HealthReply::Unauthorized) => view! {
                         <section class="ops-card ops-auth">
-                            <p role="alert">{move || label_text(shared, "ops.unauthorized")}</p>
+                            <p role="alert">{txt(shared, "ops.unauthorized")}</p>
                             <form class="ops-token-form" on:submit=submit_token>
                                 <label class="field-name" for="ops-token">
-                                    {move || label_text(shared, "ops.token")}
+                                    {txt(shared, "ops.token")}
                                 </label>
                                 <input
                                     id="ops-token"
                                     type="password"
                                     autocomplete="off"
                                     required
-                                    aria-label=move || label_text(shared, "ops.token")
+                                    aria-label=txt(shared, "ops.token")
                                     bind:value=token_input
                                 />
                                 <button class="solid" type="submit" disabled=move || loading.get()>
-                                    {move || label_text(shared, "ops.token.submit")}
+                                    {txt(shared, "ops.token.submit")}
                                 </button>
                             </form>
                         </section>
                     }.into_any(),
                     Some(ops::HealthReply::Unavailable(_)) => view! {
                         <section class="ops-card ops-auth">
-                            <p role="alert">{move || label_text(shared, "ops.unavailable")}</p>
+                            <p role="alert">{txt(shared, "ops.unavailable")}</p>
                             <div class="row-of-buttons">
                                 <button class="solid" on:click=refresh>
-                                    {move || label_text(shared, "problem.retry")}
+                                    {txt(shared, "problem.retry")}
                                 </button>
                             </div>
                         </section>
@@ -238,43 +238,43 @@ fn HealthReport(health: ops::HealthSnapshot) -> impl IntoView {
 
     view! {
         <section class="ops-summary">
-            <span class="ops-summary-label">{move || label_text(shared, "ops.status")}</span>
+            <span class="ops-summary-label">{txt(shared, "ops.status")}</span>
             <span class=state_class(status)>{move || state_label(shared, status)}</span>
         </section>
 
         <div class="ops-grid">
             <section class="ops-card">
-                <h2>{move || label_text(shared, "ops.build")}</h2>
+                <h2>{txt(shared, "ops.build")}</h2>
                 <dl class="ops-list">
-                    <dt>{move || label_text(shared, "ops.build")}</dt>
+                    <dt>{txt(shared, "ops.build")}</dt>
                     <dd>{if build.id.is_empty() { String::from("—") } else { build.id }}</dd>
-                    <dt>{move || label_text(shared, "ops.wire")}</dt>
+                    <dt>{txt(shared, "ops.wire")}</dt>
                     <dd>{wire_text}</dd>
                 </dl>
             </section>
 
             <section class="ops-card">
-                <h2>{move || label_text(shared, "ops.schema")}</h2>
+                <h2>{txt(shared, "ops.schema")}</h2>
                 <dl class="ops-list">
-                    <dt>{move || label_text(shared, "ops.database")}</dt>
+                    <dt>{txt(shared, "ops.database")}</dt>
                     <dd>{move || yes_no(shared, schema.database_connected)}</dd>
-                    <dt>{move || label_text(shared, "ops.manifest")}</dt>
+                    <dt>{txt(shared, "ops.manifest")}</dt>
                     <dd>{manifest_text}</dd>
-                    <dt>{move || label_text(shared, "ops.play_log")}</dt>
+                    <dt>{txt(shared, "ops.play_log")}</dt>
                     <dd>{move || yes_no(shared, schema.play_log_active)}</dd>
-                    <dt>{move || label_text(shared, "ops.accounts_required")}</dt>
+                    <dt>{txt(shared, "ops.accounts_required")}</dt>
                     <dd>{move || format!("{}{visitor_suffix}", yes_no(shared, schema.accounts_required))}</dd>
                 </dl>
             </section>
 
             <section class="ops-card">
-                <h2>{move || label_text(shared, "ops.catalogue")}</h2>
+                <h2>{txt(shared, "ops.catalogue")}</h2>
                 <dl class="ops-list">
-                    <dt>{move || label_text(shared, "ops.loaded")}</dt>
+                    <dt>{txt(shared, "ops.loaded")}</dt>
                     <dd>{move || yes_no(shared, catalogue.loaded)}</dd>
-                    <dt>{move || label_text(shared, "ops.rows")}</dt>
+                    <dt>{txt(shared, "ops.rows")}</dt>
                     <dd>{rows_text}</dd>
-                    <dt>{move || label_text(shared, "ops.index")}</dt>
+                    <dt>{txt(shared, "ops.index")}</dt>
                     <dd>
                         <span class=state_class(catalogue.index)>
                             {move || state_label(shared, catalogue.index)}
@@ -288,15 +288,15 @@ fn HealthReport(health: ops::HealthSnapshot) -> impl IntoView {
             </section>
 
             <section class="ops-card">
-                <h2>{move || label_text(shared, "ops.finder")}</h2>
+                <h2>{txt(shared, "ops.finder")}</h2>
                 <dl class="ops-list">
-                    <dt>{move || label_text(shared, "ops.status")}</dt>
+                    <dt>{txt(shared, "ops.status")}</dt>
                     <dd>
                         <span class=state_class(finder.state)>
                             {move || state_label(shared, finder.state)}
                         </span>
                     </dd>
-                    <dt>{move || label_text(shared, "ops.finder")}</dt>
+                    <dt>{txt(shared, "ops.finder")}</dt>
                     <dd>{finder_counts}</dd>
                 </dl>
                 {(!finder.finders.is_empty()).then(|| view! {
@@ -314,9 +314,9 @@ fn HealthReport(health: ops::HealthSnapshot) -> impl IntoView {
             </section>
 
             <section class="ops-card">
-                <h2>{move || label_text(shared, "ops.features_off")}</h2>
+                <h2>{txt(shared, "ops.features_off")}</h2>
                 {if features_off.is_empty() {
-                    view! { <p class="ops-empty">{move || label_text(shared, "ops.none")}</p> }.into_any()
+                    view! { <p class="ops-empty">{txt(shared, "ops.none")}</p> }.into_any()
                 } else {
                     view! {
                         <dl class="ops-list">
@@ -332,26 +332,26 @@ fn HealthReport(health: ops::HealthSnapshot) -> impl IntoView {
 
         <section class="ops-card ops-reachability">
             <div class="ops-reachability-head">
-                <h2>{move || label_text(shared, "ops.reachability")}</h2>
+                <h2>{txt(shared, "ops.reachability")}</h2>
                 {(!reachability.day.is_empty()).then(|| view! {
                     <span class="ops-day">{digits_str(shared, &reachability.day)}</span>
                 })}
             </div>
             {if !reachability.available || reachability.hosts.is_empty() {
-                view! { <p class="ops-empty">{move || label_text(shared, "ops.none")}</p> }.into_any()
+                view! { <p class="ops-empty">{txt(shared, "ops.none")}</p> }.into_any()
             } else {
                 view! {
                     <div class="ops-table-wrap">
                         <table class="ops-table">
                             <thead>
                                 <tr>
-                                    <th scope="col">{move || label_text(shared, "ops.class")}</th>
-                                    <th scope="col">{move || label_text(shared, "ops.host")}</th>
-                                    <th scope="col">{move || label_text(shared, "ops.tries")}</th>
-                                    <th scope="col">{move || label_text(shared, "ops.starts")}</th>
-                                    <th scope="col">{move || label_text(shared, "ops.mean_start_ms")}</th>
-                                    <th scope="col">{move || label_text(shared, "ops.rebuffers")}</th>
-                                    <th scope="col">{move || label_text(shared, "ops.failures")}</th>
+                                    <th scope="col">{txt(shared, "ops.class")}</th>
+                                    <th scope="col">{txt(shared, "ops.host")}</th>
+                                    <th scope="col">{txt(shared, "ops.tries")}</th>
+                                    <th scope="col">{txt(shared, "ops.starts")}</th>
+                                    <th scope="col">{txt(shared, "ops.mean_start_ms")}</th>
+                                    <th scope="col">{txt(shared, "ops.rebuffers")}</th>
+                                    <th scope="col">{txt(shared, "ops.failures")}</th>
                                 </tr>
                             </thead>
                             <tbody>

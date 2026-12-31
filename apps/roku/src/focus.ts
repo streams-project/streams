@@ -706,21 +706,30 @@ export class SearchState {
     return this.text.trim() === "" ? this.offered : this.results;
   }
 
+  private cachedKeysSig = "";
+  private cachedKeys: LetterKeys | null = null;
+
   keys(words: Record<string, string>, rtl: boolean): LetterKeys {
     const own = ownLettersOf(words);
     const hasOwn = own !== "" && own !== ENGLISH_LETTERS;
     const useEnglish = !hasOwn || this.english;
     const alphabet = useEnglish ? ENGLISH_LETTERS : own;
     const digitsScript = words[KEY.digits] ?? "latn";
+    const sig = `${this.digits ? "1" : "0"}|${useEnglish ? "1" : "0"}|${hasOwn ? "1" : "0"}|${rtl ? "1" : "0"}|${digitsScript}|${alphabet}`;
+    if (this.cachedKeys !== null && this.cachedKeysSig === sig) {
+      return this.cachedKeys;
+    }
     const switchWord = this.digits
       ? charsOf(alphabet).slice(0, 3).join("")
       : formatNumber("123", digitsScript);
-    return makeLetterKeys({
+    this.cachedKeysSig = sig;
+    this.cachedKeys = makeLetterKeys({
       letters: this.digits ? DIGIT_KEYS : alphabet,
       globe: hasOwn,
       mirrored: (useEnglish || this.digits) && rtl,
       switchWord,
     });
+    return this.cachedKeys;
   }
 
   heading(words: Record<string, string>): string {

@@ -7398,6 +7398,7 @@ struct ImageRole {
 struct Image {
     ImageRole role;
     std::string url;
+    /// The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell.
     std::optional<std::int64_t> width;
 
     static Image read(const Json::Value& document) {

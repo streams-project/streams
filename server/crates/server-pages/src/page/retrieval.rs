@@ -1,10 +1,21 @@
 //! Finding titles for a row: nearest neighbours of a vector, eligible titles of a list of keys, and rows made of them.
 use super::*;
 
+/// How far down its ranked titles a row looks for its own.
+pub(crate) const ROW_DEPTH: usize = 60;
+
 impl<'a> PageContext<'a> {
     /// Nearest titles of a query, reranked by popularity, by the index or by the exact scan.
     pub(crate) fn retrieve_candidates(&self, query: &[f32], k: usize) -> Vec<(u32, f32)> {
         self.data.nearest(query, k)
+    }
+
+    /// The titles of these row items, in their order.
+    pub(crate) fn titles<'r>(
+        &'r self,
+        items: &'r [RowItem],
+    ) -> impl Iterator<Item = &'a CatalogItem> + 'r {
+        items.iter().filter_map(|item| self.catalog.get(&item.id))
     }
 
     /// The titles of a list of keys that this page may show, best quality first; `any_genre` skips the page's genre rule.
@@ -68,7 +79,7 @@ impl<'a> PageContext<'a> {
     }
 
     pub(crate) fn row_of(&self, title: &str, kind: &str, items: &[&CatalogItem]) -> Option<Row> {
-        let ids: Vec<u32> = items.iter().take(60).map(|i| i.id).collect();
+        let ids: Vec<u32> = items.iter().take(ROW_DEPTH).map(|i| i.id).collect();
         let row_items = self.diverse_titles(&ids, ROW_SIZE);
         if row_items.len() < COHERENCE_MIN_ITEMS {
             return None;

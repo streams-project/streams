@@ -5,7 +5,7 @@
 // outline on still ONLY, `COLOUR.accent` watched progress bar, title + overview + runtime beside).
 // While fetching a season, the right column stays cleanly empty so stale episodes never flash.
 
-import { For, Show, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Show, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE, watchAddress } from "../api";
 import { logo, wide } from "../art";
@@ -112,31 +112,31 @@ export function Episodes(props: {
   const digits = (): string => seen().words[KEY.digits] ?? "latn";
   const mark = (): string | null => logo(props.data.images);
 
-  const visibleSeasons = (): { season: SeasonSummary; index: number; slot: number }[] => {
+  const seasonWindowStart = createMemo(() => {
     void tick();
     const list = focus.seasons;
     const anchor = focus.inList ? focus.line : focus.chosen;
     const maxStart = Math.max(0, list.length - SEASONS_VISIBLE);
-    const start = Math.max(0, Math.min(anchor - 2, maxStart));
-    const end = Math.min(list.length, start + SEASONS_VISIBLE);
-    const out: { season: SeasonSummary; index: number; slot: number }[] = [];
-    for (let i = start; i < end; i++) {
-      out.push({ season: list[i]!, index: i, slot: i - start });
-    }
-    return out;
-  };
+    return Math.max(0, Math.min(anchor - 2, maxStart));
+  });
 
-  const visibleEpisodes = (): { episode: Episode; index: number }[] => {
+  const visibleSeasons = createMemo((): SeasonSummary[] => {
     void tick();
-    const eps = focus.episodes;
-    const out: { episode: Episode; index: number }[] = [];
-    for (let i = 0; i < eps.length; i++) {
-      if (i >= focus.card - 1 && i <= focus.card + EPISODES_LAYOUT.near) {
-        out.push({ episode: eps[i]!, index: i });
-      }
-    }
-    return out;
-  };
+    const start = seasonWindowStart();
+    return focus.seasons.slice(start, start + SEASONS_VISIBLE);
+  });
+
+  const episodeWindowStart = createMemo(() => {
+    void tick();
+    return Math.max(0, focus.card - 1);
+  });
+
+  const visibleEpisodes = createMemo((): Episode[] => {
+    void tick();
+    const start = episodeWindowStart();
+    const end = Math.min(focus.episodes.length, focus.card + EPISODES_LAYOUT.near + 1);
+    return focus.episodes.slice(start, end);
+  });
 
   const cardOffset = (): number => {
     void tick();
@@ -151,11 +151,13 @@ export function Episodes(props: {
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
       {/* Subtle backdrop tint behind the dark ground (`android-tv.md`). */}
-      <Show when={wide(props.data.images)} keyed>
+      <Show when={wide(props.data.images, SCREEN_WIDE)} keyed>
         {(url: string) => (
           <poster
             width={SCREEN_WIDE}
             height={SCREEN_HIGH}
+            loadWidth={SCREEN_WIDE}
+            loadHeight={SCREEN_HIGH}
             opacity={0.18}
             loadDisplayMode="scaleToZoom"
             uri={url}
@@ -199,6 +201,8 @@ export function Episodes(props: {
           <poster
             width={EPISODES_LAYOUT.logoWide}
             height={EPISODES_LAYOUT.logoHigh}
+            loadWidth={EPISODES_LAYOUT.logoWide}
+            loadHeight={EPISODES_LAYOUT.logoHigh}
             translation={[
               across(PAGE_EDGE, EPISODES_LAYOUT.logoWide, rtl(), SCREEN_WIDE),
               EPISODES_LAYOUT.headY,
@@ -227,9 +231,10 @@ export function Episodes(props: {
         ]}
       >
         <For each={visibleSeasons()}>
-          {(entry: { season: SeasonSummary; index: number; slot: number }) => {
-            const on = (): boolean => (tick(), focus.inList && focus.line === entry.index);
-            const chosen = (): boolean => (tick(), focus.chosen === entry.index);
+          {(season: SeasonSummary, slot: () => number) => {
+            const index = (): number => seasonWindowStart() + slot();
+            const on = (): boolean => (tick(), focus.inList && focus.line === index());
+            const chosen = (): boolean => (tick(), focus.chosen === index());
             const back = (): string => {
               if (on()) return COLOUR.focus;
               if (chosen()) return COLOUR.tabHere;
@@ -240,19 +245,19 @@ export function Episodes(props: {
               fill(
                 say(seen().words, KEY.titleSeasonNumber),
                 "n",
-                formatNumber(entry.season.number, digits()),
+                formatNumber(season.number, digits()),
               );
             const countLabel = (): string =>
               fill(
                 say(seen().words, KEY.titleEpisodesCount),
                 "n",
-                formatNumber(entry.season.episode_count, digits()),
+                formatNumber(season.episode_count, digits()),
               );
             return (
               <group
                 translation={[
                   0,
-                  entry.slot * (EPISODES_LAYOUT.seasonHigh + EPISODES_LAYOUT.seasonGap),
+                  slot() * (EPISODES_LAYOUT.seasonHigh + EPISODES_LAYOUT.seasonGap),
                 ]}
               >
                 <rectangle
@@ -310,9 +315,9 @@ export function Episodes(props: {
           ms={SLIDE_MS}
         >
           <For each={visibleEpisodes()}>
-            {(entry: { episode: Episode; index: number }) => {
-              const ep = entry.episode;
-              const on = (): boolean => !inList() && cardOffset() === entry.index;
+            {(ep: Episode, localIdx: () => number) => {
+              const index = (): number => episodeWindowStart() + localIdx();
+              const on = (): boolean => !inList() && cardOffset() === index();
               const epTag = (): string =>
                 fill(
                   say(seen().words, KEY.titleEpisode),
@@ -339,7 +344,7 @@ export function Episodes(props: {
                 SCREEN_WIDE,
               );
               return (
-                <group translation={[0, entry.index * EPISODES_LAYOUT.cardStep]}>
+                <group translation={[0, index() * EPISODES_LAYOUT.cardStep]}>
                   {/* 459x261 still: white focus ring sits on the still ONLY (`05-episodes-screen-1920x1080.jpg`). */}
                   <group translation={[stillX, 0]}>
                     <rectangle
@@ -348,11 +353,13 @@ export function Episodes(props: {
                       color={COLOUR.raised}
                       effect={<effect borderRadius={ROUND.card} />}
                     />
-                    <Show when={wide(ep.images)} keyed>
+                    <Show when={wide(ep.images, EPISODES_LAYOUT.stillWide)} keyed>
                       {(url: string) => (
                         <poster
                           width={EPISODES_LAYOUT.stillWide}
                           height={EPISODES_LAYOUT.stillHigh}
+                          loadWidth={EPISODES_LAYOUT.stillWide}
+                          loadHeight={EPISODES_LAYOUT.stillHigh}
                           loadDisplayMode="scaleToZoom"
                           shaderCompatible={true}
                           effect={<effect borderRadius={ROUND.card} />}

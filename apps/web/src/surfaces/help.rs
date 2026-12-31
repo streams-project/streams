@@ -16,7 +16,7 @@ use leptos::prelude::*;
 use super::browse::Top;
 use super::door::put_on;
 use super::words::{fill, in_digits};
-use super::{icons, label_text, on_window};
+use super::{icons, label_text, on_window, txt};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -422,7 +422,7 @@ pub fn Help() -> impl IntoView {
                 >
                     {icons::icon(icons::GLOBE)}
                     <span class="settings-row-text">
-                        <span class="settings-name">{move || label_text(shared, "help.check")}</span>
+                        <span class="settings-name">{txt(shared, "help.check")}</span>
                         <span class="settings-help" role="status">
                             {move || net_status.get().unwrap_or_else(|| label_text(shared, "help.check.hint"))}
                         </span>
@@ -432,7 +432,7 @@ pub fn Help() -> impl IntoView {
                 <div class="settings-row">
                     {icons::icon(icons::MAIL)}
                     <span class="settings-row-text">
-                        <span class="settings-name">{move || label_text(shared, "help.contact")}</span>
+                        <span class="settings-name">{txt(shared, "help.contact")}</span>
                         <span class="settings-help">
                             {move || match support_email() {
                                 Some(email) => view! {
@@ -455,22 +455,22 @@ pub fn Help() -> impl IntoView {
             <main class="settings-body help-frame">
                 <button class="settings-back" type="button" on:click=go_back>
                     {icons::turning(icons::BACK)}
-                    <span>{move || label_text(shared, "common.back")}</span>
+                    <span>{txt(shared, "common.back")}</span>
                 </button>
                 <h1 id=HEAD tabindex="-1">{title}</h1>
                 {move || match (place.get(), page.get()) {
                     (Place::Home, _) => view! {
-                        <p class="help-intro">{move || label_text(shared, "help.intro")}</p>
+                        <p class="help-intro">{txt(shared, "help.intro")}</p>
                         <form class="help-search" role="search" on:submit=run_search>
                             {icons::icon(icons::SEARCH)}
                             <input
                                 type="search"
                                 autocomplete="off"
-                                aria-label=move || label_text(shared, "nav.search")
-                                placeholder=move || label_text(shared, "nav.search")
+                                aria-label=txt(shared, "nav.search")
+                                placeholder=txt(shared, "nav.search")
                                 bind:value=query
                             />
-                            <button class="settings-small" type="submit">{move || label_text(shared, "nav.search")}</button>
+                            <button class="settings-small" type="submit">{txt(shared, "nav.search")}</button>
                         </form>
                         {list}
                         {tools}

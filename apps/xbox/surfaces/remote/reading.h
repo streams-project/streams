@@ -77,9 +77,10 @@ std::optional<contract::Tile> heroOn(const std::string &current,
                                      const std::vector<contract::Section> &answer);
 
 // The picture for a wide place, a tall one, and a title logo (`shared/Art.kt:19-22`).
-// Empty when there is no picture at all.
-std::string wide(const std::optional<std::vector<contract::Image>> &images);
-std::string tall(const std::optional<std::vector<contract::Image>> &images);
+// Empty when there is no picture at all. `width_px` picks the narrowest image of the matching role
+// that is at least `width_px` wide (or the widest when none is wide enough; first when unsized).
+std::string wide(const std::optional<std::vector<contract::Image>> &images, int width_px = 0);
+std::string tall(const std::optional<std::vector<contract::Image>> &images, int width_px = 0);
 std::string logo(const std::optional<std::vector<contract::Image>> &images);
 
 // A profile's picture, made absolute against the server. `shared/Face.kt:35`: a path on the server
@@ -91,8 +92,9 @@ std::string face(const contract::Profile &person, const std::string &server);
 // `browse/TopBar.kt:42`.
 std::vector<contract::NavItem> tabs(const std::vector<contract::NavItem> &nav);
 
-// One tile, flattened. `Reading.kt:cardOf`.
-place::Feed::Card cardOf(const contract::Tile &tile);
+// One tile, flattened. `Reading.kt:cardOf`. `screen_wide` scales reference coordinates to device
+// pixels (1920 for 1080p, 3840 for 4K).
+place::Feed::Card cardOf(const contract::Tile &tile, int screen_wide = 1920);
 
 // Everything a page of rows draws, flattened. `Reading.kt:feedOf`.
 //
@@ -104,7 +106,7 @@ place::Feed feedOf(const std::vector<contract::NavItem> &bar, int active,
                    const std::optional<contract::Profile> &person, const std::string &server,
                    const std::vector<contract::Section> &rows,
                    const std::optional<contract::Tile> &lead, const std::string &empty,
-                   int unread = 0);
+                   int unread = 0, int screen_wide = 1920);
 
 // One `contract::TimeWindow`, flattened into `watch::Window`.
 watch::Window windowOf(const contract::TimeWindow &window);
@@ -142,21 +144,23 @@ settings::Preferences preferencesOf(const contract::ProfileSettings &settings);
 // `contract::AvatarSets`, `contract::Profile`, and `contract::ProfileGate` flattened for `gate`.
 std::vector<gate::AvatarRow> avatarSetsOf(const contract::AvatarSets &sets);
 gate::Person personOf(const contract::Profile &profile, const std::string &server);
-std::vector<gate::FeatureItem> gateTitlesOf(const contract::ProfileGate &gate);
+std::vector<gate::FeatureItem> gateTitlesOf(const contract::ProfileGate &gate,
+                                            int screen_wide = 1920);
 
 // `contract::Notifications` and `contract::NotificationCount` flattened for `notifications`.
 std::string noticeKindKey(const contract::NoticeKind &kind);
-notifications::Notices notificationsOf(const contract::Notifications &answer);
+notifications::Notices notificationsOf(const contract::Notifications &answer,
+                                       int screen_wide = 1920);
 int unreadCountOf(const contract::NotificationCount &count);
 
 // `contract::TitleDetail` and `contract::Season` flattened for `streams::title`.
-title::Detail detailOf(const contract::TitleDetail &detail);
-std::vector<title::Episode> episodesOf(const contract::Season &season);
+title::Detail detailOf(const contract::TitleDetail &detail, int screen_wide = 1920);
+std::vector<title::Episode> episodesOf(const contract::Season &season, int screen_wide = 1920);
 
 // `contract::Suggestions`, genre nav items, and `GET /v1/screens/search` flattened for `search`.
 std::vector<std::string> suggestionsOf(const contract::Suggestions &answer);
 std::vector<search::GenreItem> genreItemsOf(const std::vector<contract::NavItem> &nav);
-search::Recommended recommendedFromScreen(const contract::Screen &screen);
+search::Recommended recommendedFromScreen(const contract::Screen &screen, int screen_wide = 1920);
 
 } // namespace streams::reading
 

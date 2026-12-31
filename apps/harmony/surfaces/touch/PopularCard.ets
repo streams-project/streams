@@ -126,7 +126,8 @@ export struct PopularCard {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
         Art({
-          url: wide(this.tile.images) ?? tall(this.tile.images),
+          url: wide(this.tile.images, this.getUIContext().vp2px(this.cardWidth)) ??
+            tall(this.tile.images, this.getUIContext().vp2px(this.cardWidth)),
           wide: this.cardWidth,
           high: Math.round(this.cardWidth / TITLE_ART_RATIO),
           pictures: this.pictures,

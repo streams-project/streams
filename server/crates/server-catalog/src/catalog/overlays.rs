@@ -7,10 +7,7 @@ pub static POPULARITY_ASOF: AtomicU32 = AtomicU32::new(0);
 /// Daily freshness: `popularity_refresh.db` next to the catalog (written by the data builder from
 /// the source's daily export) replaces the stored popularity, so the Top 10, trending and ranking follow source day by day.
 /// A missing or unreadable file leaves the catalog as it is. Re-read on every catalog reload (every 5 minutes).
-pub fn apply_popularity_overlay(
-    map: &mut HashMap<u32, CatalogItem>,
-    files: &crate::manifest::DataFiles,
-) {
+pub fn apply_popularity_overlay(map: &mut Items, files: &crate::manifest::DataFiles) {
     let Some(path) = files.get(crate::manifest::role::POPULARITY) else {
         return;
     };
@@ -43,7 +40,7 @@ pub fn apply_popularity_overlay(
 /// Adds the awards file to the keywords of the titles as `award:<family>:won` or `award:<family>:nominated`, so any
 /// page rule or banner line can ask for them. The file is `{ "emmy": { "<title id>": { "won": n, "nominated": n } }, "oscar": ..., "bafta": ..., "globe": ... }`
 /// with `_tv` after the family name for series ids (`emmy` is series only). A missing file adds nothing.
-pub fn apply_awards(map: &mut HashMap<u32, CatalogItem>, files: &crate::manifest::DataFiles) {
+pub fn apply_awards(map: &mut Items, files: &crate::manifest::DataFiles) {
     let Some(path) = files.get(crate::manifest::role::AWARDS) else {
         return;
     };
@@ -55,6 +52,7 @@ pub fn apply_awards(map: &mut HashMap<u32, CatalogItem>, files: &crate::manifest
     };
     let Some(obj) = raw.as_object() else { return };
     let mut added = 0usize;
+    let mut said = Said::default();
     for (fam, titles) in obj {
         let (base, media) = match fam.strip_suffix("_tv") {
             Some(b) => (b, "tv"),
@@ -74,7 +72,7 @@ pub fn apply_awards(map: &mut HashMap<u32, CatalogItem>, files: &crate::manifest
             } else {
                 "nominated"
             };
-            let tag = format!("award:{base}:{kind}");
+            let tag = said.word(&format!("award:{base}:{kind}"));
             if !item.keywords.contains(&tag) {
                 item.keywords.push(tag);
                 added += 1;
@@ -87,10 +85,7 @@ pub fn apply_awards(map: &mut HashMap<u32, CatalogItem>, files: &crate::manifest
 /// Adds the judged memberships of page categories and topic rows to the keywords of the titles as
 /// `cat:<slug>` and `topic:<slug>`. Both files are `{ "<slug>": { "<movie|tv>:<title id>": probability } }`, only titles the judge accepted. A missing file adds nothing.
 /// True when page categories were marked, so those pages use the judged list alone.
-pub fn apply_categories(
-    map: &mut HashMap<u32, CatalogItem>,
-    files: &crate::manifest::DataFiles,
-) -> bool {
+pub fn apply_categories(map: &mut Items, files: &crate::manifest::DataFiles) -> bool {
     let mut judged = false;
     for (file, prefix) in [
         (crate::manifest::role::CATEGORIES, "cat"),
@@ -111,7 +106,7 @@ pub fn apply_categories(
             let Some(members) = members.as_object() else {
                 continue;
             };
-            let tag = format!("{prefix}:{slug}");
+            let tag = Word::from(format!("{prefix}:{slug}"));
             for key in members.keys() {
                 let Some((media, id)) = key.split_once(':') else {
                     continue;

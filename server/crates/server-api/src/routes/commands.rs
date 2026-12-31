@@ -16,6 +16,7 @@ use crate::answer::{Body, Keep, send, send_cleared};
 use crate::caller::{Watching, viewer_of};
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
+use crate::reuse::{self, Asked};
 use crate::routes::titles::data;
 use crate::state::Shared;
 
@@ -40,11 +41,9 @@ struct CatalogFacts(Option<std::sync::Arc<DataSet>>);
 
 impl TitleFacts for CatalogFacts {
     fn genres(&self, title: TitleKey) -> Vec<String> {
-        let found = self
-            .0
-            .as_ref()
-            .and_then(|set| set.catalog.get(&packed(title)).cloned());
-        found.map_or_else(Vec::new, |item| item.genres)
+        let set = self.0.as_ref();
+        let found = set.and_then(|set| set.catalog.get(&packed(title)));
+        found.map_or_else(Vec::new, |item| item.genres.to_strings())
     }
 }
 
@@ -75,12 +74,24 @@ pub async fn changes(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let scope = &watching.scope;
-    let found =
-        deadline::store(library(&state)?.changes(scope.profile(), query.cursor.as_deref())).await?;
+    let library = library(&state)?;
     let set = data(&state)?;
-    let viewer = viewer_of(scope)?;
-    let keep = |title: &TitleKey| viewer.see(set.as_ref(), packed(*title)).is_some();
-    send_cleared(&headers, &SafeChanges::new(found, keep), Keep::Never)
+    let asked = Asked::Changes(query.cursor.clone());
+    reuse::answer(
+        &state,
+        &headers,
+        Some(&watching),
+        &set,
+        asked,
+        async |headers| {
+            let changes = library.changes(scope.profile(), query.cursor.as_deref());
+            let found = deadline::store(changes).await?;
+            let viewer = viewer_of(scope)?;
+            let keep = |title: &TitleKey| viewer.see(set.as_ref(), packed(*title)).is_some();
+            send_cleared(headers, &SafeChanges::new(found, keep), Keep::Never)
+        },
+    )
+    .await
 }
 
 fn settings_view(view: SettingsView) -> ProfileSettings {

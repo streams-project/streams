@@ -19,7 +19,7 @@ pub const TAXONOMY_PREFIX_DEPTH: usize = 500;
 const MAX_ROWS: usize = 4096;
 const MAX_BYTES: u64 = (72 + MAX_ROWS * (2 + TAXONOMY_PREFIX_DEPTH * 4)) as u64;
 // Change this marker whenever query semantics or serialized representation changes.
-const MAGIC: &[u8; 8] = b"ROWANN01";
+const MAGIC: &[u8; 8] = b"ROWANN02";
 type Rows = Vec<Arc<[u32]>>;
 
 pub(crate) struct RowPrefixes {
@@ -173,7 +173,11 @@ fn compile(data: &DataSet, taxonomy: &TaxonomyStore, index: &HnswIndex) -> anyho
         .entries
         .iter()
         .map(|entry| {
-            let mut hits = index.search(&entry.embedding, TAXONOMY_PREFIX_DEPTH)?;
+            // The way a live search would go, so a kept row holds what a live one would.
+            let mut hits = match data.keys_scanned(&entry.embedding, TAXONOMY_PREFIX_DEPTH) {
+                Some(hits) => hits,
+                None => index.search(&entry.embedding, TAXONOMY_PREFIX_DEPTH)?,
+            };
             rank_neighbours(&data.catalog, &mut hits);
             let ids: Vec<_> = hits.into_iter().map(|(key, _)| key).collect();
             anyhow::ensure!(

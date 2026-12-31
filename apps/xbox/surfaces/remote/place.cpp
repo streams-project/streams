@@ -66,13 +66,46 @@ int RowMemory::columnOf(const std::string &id, const std::vector<std::string> &t
 }
 
 void RowMemory::keep(const std::string &id, const std::vector<std::string> &titles, int at) {
-    Kept kept;
+    Kept &kept = columns_[id];
     kept.at = at;
     kept.titled = at >= 0 && static_cast<std::size_t>(at) < titles.size();
     if (kept.titled) {
         kept.title = titles[static_cast<std::size_t>(at)];
+    } else {
+        kept.title.clear();
     }
-    columns_[id] = kept;
+}
+
+int RowMemory::columnOf(const std::string &id, const std::vector<Feed::Card> &cards) const {
+    const auto found = columns_.find(id);
+    if (found == columns_.end()) {
+        return 0;
+    }
+    const Kept &kept = found->second;
+    const int last = static_cast<int>(cards.size()) - 1;
+    if (kept.at >= 0 && kept.at <= last && kept.titled &&
+        cards[static_cast<std::size_t>(kept.at)].key == kept.title) {
+        return kept.at;
+    }
+    if (kept.titled) {
+        for (int at = 0; at <= last; ++at) {
+            if (cards[static_cast<std::size_t>(at)].key == kept.title) {
+                return at;
+            }
+        }
+    }
+    return std::min(std::max(kept.at, 0), std::max(last, 0));
+}
+
+void RowMemory::keep(const std::string &id, const std::vector<Feed::Card> &cards, int at) {
+    Kept &kept = columns_[id];
+    kept.at = at;
+    kept.titled = at >= 0 && static_cast<std::size_t>(at) < cards.size();
+    if (kept.titled) {
+        kept.title = cards[static_cast<std::size_t>(at)].key;
+    } else {
+        kept.title.clear();
+    }
 }
 
 bool RowMemory::knows(const std::string &id) const { return columns_.find(id) != columns_.end(); }
@@ -102,7 +135,7 @@ int Place::columnOf(int index) const {
     if (found == nullptr) {
         return 0;
     }
-    return columns_.columnOf(found->id, found->keys());
+    return columns_.columnOf(found->id, found->cards);
 }
 
 int Place::column() const { return columnOf(row_); }
@@ -112,7 +145,7 @@ void Place::keep(int at) {
     if (found == nullptr) {
         return;
     }
-    columns_.keep(found->id, found->keys(), at);
+    columns_.keep(found->id, found->cards, at);
 }
 
 int Place::lastColumn() const {

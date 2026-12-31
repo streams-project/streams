@@ -1,7 +1,7 @@
 //! From a screen name to a safe answer. Rows are built and kept per surface, genre, tier and class;
 //! the viewer's blocked names apply last, per request, when each title is turned into a tile.
 
-use std::collections::HashMap as StdMap;
+use std::collections::{HashMap as StdMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -55,12 +55,21 @@ const MIN_ROW_ITEMS: usize = 4;
 /// A profile's own list makes a row from its first title.
 const MIN_OWN_ROW_ITEMS: usize = 1;
 /// Full rows are kept for paging.
-const ROWS_KEPT_S: u64 = 600;
+const ROWS_IDLE_S: u64 = 1800;
 /// Bytes the rows of all pages may hold, as an estimate.
-const ROWS_KEPT_BYTES: u64 = 256 * 1024 * 1024;
+const ROWS_KEPT_BYTES: u64 = 96 * 1024 * 1024;
 const SHARED_POOLS_BYTES: u64 = 64 * 1024 * 1024;
 const TILE_CACHE_CAPACITY: u64 = 16_384;
-const BYTES_PER_ITEM: usize = 512;
+/// A row without its titles: its name, its kind and the facts for the client.
+const BYTES_PER_ROW: usize = 512;
+/// The longest search kept, in bytes. A longer one is nobody else's.
+const KEPT_QUERY: usize = 48;
+/// Names a suggestion holds at most.
+const SUGGESTED: usize = 12;
+const KEPT_SEARCHES: u64 = 8192;
+const KEPT_MORE_LIKE: u64 = 16_384;
+/// Tiers times the days one set is in service for.
+const KEPT_NEW: u64 = 16;
 /// Titles a search screen shows.
 const SEARCH_TITLES: usize = 40;
 /// Titles on the search page before anything is typed.
@@ -92,8 +101,6 @@ pub struct Personal {
     pub seen: Vec<u32>,
     /// Percent watched and episode of each Continue Watching title.
     pub progress: StdMap<u32, (u32, Option<EpisodeRef>)>,
-    /// Changes when the library changes, so kept rows are not reused.
-    pub version: u64,
 }
 
 /// One request for a screen.
@@ -115,19 +122,43 @@ pub struct ScreenAsk {
     pub language: String,
 }
 
+/// The facts of one data set, or of one being read. Whoever asks for a set waits for its own facts
+/// only, so a set made ready holds up nobody served from the one before.
+struct SetSlot {
+    hash: String,
+    facts: OnceLock<Arc<SetFacts>>,
+}
+
+/// Sets whose facts are held: the one in service, and the one before it or after it.
+const SETS: usize = 2;
+
 /// Facts built once per data set.
 struct SetFacts {
-    hash: String,
     requests: RequestStore,
     search: OnceLock<(TitleIndex, Vec<Vec<String>>)>,
+    /// What a search found, for a word many people type.
+    found: Cache<(Tier, usize, String), Arc<[u32]>>,
+    /// More Like This of a title.
+    more_like: Cache<(Tier, u32), Arc<[u32]>>,
+    /// The rows of `new` on a day.
+    new_rows: Cache<(Tier, i64), KeptRows>,
 }
 
 impl SetFacts {
-    fn search_keys(&self, data: &DataSet, tier: Tier, query: &str, limit: usize) -> Vec<u32> {
-        let (titles, aliases) = self
-            .search
-            .get_or_init(|| (TitleIndex::build(data), load_aliases(data)));
-        search_keys(data, titles, aliases, tier, query, limit)
+    fn searched(&self, data: &DataSet) -> &(TitleIndex, Vec<Vec<String>>) {
+        self.search
+            .get_or_init(|| (TitleIndex::build(data), load_aliases(data)))
+    }
+
+    fn search_keys(&self, data: &DataSet, tier: Tier, query: &str, limit: usize) -> Arc<[u32]> {
+        let find = || {
+            let (titles, aliases) = self.searched(data);
+            Arc::from(search_keys(data, titles, aliases, tier, query, limit))
+        };
+        if query.len() > KEPT_QUERY {
+            return find();
+        }
+        self.found.get_with((tier, limit, query.to_owned()), find)
     }
 }
 
@@ -144,6 +175,18 @@ struct SharedPoolKey {
     tier: &'static str,
     slot: u64,
     wanted: usize,
+}
+
+/// Everything the rows of a page are built from. It holds what the builder reads of a profile, not
+/// a count of its changes, so a changed list is never answered with old rows, and a play position,
+/// which changes no row, rebuilds nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct RowsKey {
+    page: SharedPoolKey,
+    seed: String,
+    signals: Signals,
+    /// Genre and the bits of its weight.
+    taste: Vec<(String, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -166,12 +209,12 @@ pub struct Pages {
     key: CursorKey,
     images: Images,
     words: Words,
-    rows: Cache<String, KeptRows>,
+    rows: Cache<RowsKey, KeptRows>,
     shared_pools: Cache<SharedPoolKey, Arc<SharedPagePool>>,
     tiles: Cache<TileCacheKey, Option<CachedTile>>,
     caps: Cache<String, usize>,
     gates: Cache<String, Arc<Vec<crate::gate::GatePick>>>,
-    set: Mutex<Option<Arc<SetFacts>>>,
+    sets: Mutex<VecDeque<Arc<SetSlot>>>,
     games_enabled: Option<bool>,
 }
 
@@ -224,6 +267,21 @@ fn gate_line(line: &crate::gate::Line) -> Option<GateLine> {
     })
 }
 
+impl SharedPoolKey {
+    fn of(data: &DataSet, ask: &ScreenAsk, shape: &Shape, slot: u64, wanted: usize) -> Self {
+        Self {
+            data_hash: data.data_hash.clone(),
+            surface: shape.surface.word(),
+            genre: ask.genre.clone(),
+            language: shape.language.clone(),
+            collection: shape.collection.clone(),
+            tier: shape.tier.as_str(),
+            slot,
+            wanted,
+        }
+    }
+}
+
 fn slot_of(now_ms: u64) -> u64 {
     now_ms / SLOT_MS
 }
@@ -240,8 +298,11 @@ fn screen_of_word(word: &str) -> Option<ScreenName> {
 }
 
 fn weigh(rows: &KeptRows) -> u32 {
-    let items: usize = rows.iter().map(|row| row.items.len()).sum();
-    u32::try_from(items.saturating_mul(BYTES_PER_ITEM)).unwrap_or(u32::MAX)
+    let bytes: usize = rows
+        .iter()
+        .map(|row| BYTES_PER_ROW + row.items.len() * size_of::<RowItem>())
+        .sum();
+    u32::try_from(bytes).unwrap_or(u32::MAX)
 }
 
 impl Pages {
@@ -261,28 +322,28 @@ impl Pages {
             rows: Cache::builder()
                 .max_capacity(ROWS_KEPT_BYTES)
                 .weigher(|_, rows: &KeptRows| weigh(rows))
-                .time_to_live(Duration::from_secs(ROWS_KEPT_S))
+                .time_to_idle(Duration::from_secs(ROWS_IDLE_S))
                 .build(),
             shared_pools: Cache::builder()
                 .max_capacity(SHARED_POOLS_BYTES)
                 .weigher(|_, pool: &Arc<SharedPagePool>| {
                     u32::try_from(pool.approx_bytes()).unwrap_or(u32::MAX)
                 })
-                .time_to_live(Duration::from_secs(ROWS_KEPT_S))
+                .time_to_live(Duration::from_millis(SLOT_MS))
                 .build(),
             tiles: Cache::builder()
                 .max_capacity(TILE_CACHE_CAPACITY)
-                .time_to_live(Duration::from_secs(ROWS_KEPT_S))
+                .time_to_live(Duration::from_millis(SLOT_MS))
                 .build(),
             caps: Cache::builder()
                 .max_capacity(4096)
-                .time_to_live(Duration::from_secs(ROWS_KEPT_S))
+                .time_to_live(Duration::from_millis(SLOT_MS))
                 .build(),
             gates: Cache::builder()
                 .max_capacity(64)
                 .time_to_live(Duration::from_secs(u64::from(GATE_TTL_S)))
                 .build(),
-            set: Mutex::new(None),
+            sets: Mutex::default(),
             games_enabled: None,
         }
     }
@@ -343,27 +404,50 @@ impl Pages {
         words.row_title(meta, &row.title, args.as_ref())
     }
 
-    fn facts(&self, data: &DataSet) -> Arc<SetFacts> {
-        let mut held = self
-            .set
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(facts) = held.as_ref().filter(|facts| facts.hash == data.data_hash) {
-            return facts.clone();
+    /// Read what is read once for a set, so the first to ask does not wait for it.
+    pub fn ready(&self, data: &DataSet) {
+        self.facts(data).searched(data);
+        // The menu asks how full each genre's page is.
+        for tier in Tier::ALL {
+            let _menu = self.nav(data, tier, "");
         }
+    }
+
+    fn facts(&self, data: &DataSet) -> Arc<SetFacts> {
+        let slot = {
+            let mut sets = self
+                .sets
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(slot) = sets.iter().find(|slot| slot.hash == data.data_hash) {
+                slot.clone()
+            } else {
+                let slot = Arc::new(SetSlot {
+                    hash: data.data_hash.clone(),
+                    facts: OnceLock::new(),
+                });
+                sets.push_front(slot.clone());
+                sets.truncate(SETS);
+                slot
+            }
+        };
+        slot.facts.get_or_init(|| Self::read_facts(data)).clone()
+    }
+
+    fn read_facts(data: &DataSet) -> Arc<SetFacts> {
         let requests = data
             .files
             .get(role::REQUESTS)
             .map_or_else(RequestStore::default, |path| {
                 RequestStore::load(path, &data.catalog, &data.vectors, &data.mean, &data.events)
             });
-        let facts = Arc::new(SetFacts {
-            hash: data.data_hash.clone(),
+        Arc::new(SetFacts {
             requests,
             search: OnceLock::new(),
-        });
-        *held = Some(facts.clone());
-        facts
+            found: Cache::new(KEPT_SEARCHES),
+            more_like: Cache::new(KEPT_MORE_LIKE),
+            new_rows: Cache::new(KEPT_NEW),
+        })
     }
 
     fn shape(data: &DataSet, viewer: &Viewer, ask: &ScreenAsk) -> Result<Shape, PageError> {
@@ -466,16 +550,7 @@ impl Pages {
         slot: u64,
         wanted: usize,
     ) -> Arc<SharedPagePool> {
-        let key = SharedPoolKey {
-            data_hash: data.data_hash.clone(),
-            surface: shape.surface.word(),
-            genre: ask.genre.clone(),
-            language: shape.language.clone(),
-            collection: shape.collection.clone(),
-            tier: shape.tier.as_str(),
-            slot,
-            wanted,
-        };
+        let key = SharedPoolKey::of(data, ask, shape, slot, wanted);
         self.shared_pools.get_with(key, || {
             let set = self.facts(data);
             let composed = set.requests.version >= 2;
@@ -503,13 +578,10 @@ impl Pages {
             let mut pool = context.prebake_shared_pool(shape.collection.as_deref());
             // Pre-build English base tiles for all keys reachable from this shared pool.
             let today = server_catalog::fresh::days_of_ms(ask.now_ms);
-            let tier_viewer = Viewer::visitor(shape.tier);
             let mut en_tiles = rustc_hash::FxHashMap::default();
             for key in pool.collect_item_ids() {
-                if let Some((proof, tile)) =
-                    self.build_base_tile(data, &tier_viewer, key, today, "")
-                {
-                    en_tiles.insert(key, (proof, tile));
+                if let Some(held) = self.held_tile(data, shape.tier, key, today, "") {
+                    en_tiles.insert(key, (held.proof, held.tile));
                 }
             }
             pool.en_tiles = en_tiles;
@@ -553,18 +625,17 @@ impl Pages {
         wanted: usize,
         precomputed_pool: Option<&SharedPagePool>,
     ) -> KeptRows {
-        let key = format!(
-            "{}|{}|{:?}|{:?}|{:?}|{}|{:?}|{slot}|{}|v{}|{wanted}",
-            data.data_hash,
-            shape.surface.word(),
-            ask.genre,
-            shape.language,
-            shape.collection,
-            shape.tier.as_str(),
-            ask.class,
-            ask.seed,
-            ask.personal.version,
-        );
+        let key = RowsKey {
+            page: SharedPoolKey::of(data, ask, shape, slot, wanted),
+            seed: ask.seed.clone(),
+            signals: ask.personal.signals.clone(),
+            taste: ask
+                .personal
+                .taste
+                .iter()
+                .map(|(genre, weight)| (genre.clone(), weight.to_bits()))
+                .collect(),
+        };
         self.rows.get_with(key, || {
             Arc::new(self.build_rows(data, ask, shape, slot, wanted, precomputed_pool))
         })
@@ -625,11 +696,6 @@ impl Pages {
         context.build_page_from_pool(pool)
     }
 
-    /// The rows of `new`.
-    fn new_rows(data: &DataSet, tier: Tier, now_ms: u64) -> Vec<Row> {
-        crate::new_popular::new_popular_rows(data, tier, server_catalog::fresh::days_of_ms(now_ms))
-    }
-
     fn tile(
         &self,
         data: &DataSet,
@@ -640,6 +706,44 @@ impl Pages {
         ask: &ScreenAsk,
     ) -> Option<SafeTile> {
         self.tile_with_pool(data, viewer, row, key, rank, ask, None)
+    }
+
+    /// The one copy of a tile that every page showing it at this tier and in this language holds.
+    fn held_tile(
+        &self,
+        data: &DataSet,
+        tier: Tier,
+        key: u32,
+        today: i64,
+        language: &str,
+    ) -> Option<CachedTile> {
+        let cache_key = TileCacheKey {
+            data_hash: data.data_hash.clone(),
+            tier: tier.as_str(),
+            lang: self.words.speaking(language).lang().to_owned(),
+            today,
+            key,
+        };
+        self.tiles.get_with(cache_key, || {
+            let visitor = Viewer::visitor(tier);
+            let (proof, tile) = self.build_base_tile(data, &visitor, key, today, language)?;
+            Some(CachedTile { proof, tile })
+        })
+    }
+
+    /// A tile that says nothing of who asked, kept for everyone at the tier.
+    fn plain_tile(
+        &self,
+        data: &DataSet,
+        viewer: &Viewer,
+        key: u32,
+        today: i64,
+        language: &str,
+    ) -> Option<SafeTile> {
+        let held = self.held_tile(data, viewer.tier(), key, today, language)?;
+        // Always verify caller's per-profile blocked_titles + tier against the cached proof.
+        viewer.visible(data, held.proof)?;
+        Some(held.tile)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -665,22 +769,7 @@ impl Pages {
                 let _visible = viewer.visible(data, *proof)?;
                 return Some(tile.clone());
             }
-            let cache_key = TileCacheKey {
-                data_hash: data.data_hash.clone(),
-                tier: viewer.tier().as_str(),
-                lang: lang_code.to_owned(),
-                today,
-                key,
-            };
-            let cached = self.tiles.get_with(cache_key, || {
-                let tier_viewer = Viewer::visitor(viewer.tier());
-                let (proof, tile) =
-                    self.build_base_tile(data, &tier_viewer, key, today, &ask.language)?;
-                Some(CachedTile { proof, tile })
-            })?;
-            // Always verify caller's per-profile blocked_titles + tier against the cached proof.
-            let _visible = viewer.visible(data, cached.proof)?;
-            return Some(cached.tile);
+            return self.plain_tile(data, viewer, key, today, &ask.language);
         }
 
         let title = viewer.see(data, key)?;
@@ -763,12 +852,16 @@ impl Pages {
         rows: &[Row],
         ask: &ScreenAsk,
         composed: bool,
+        upto: &UpTo<'_>,
     ) -> Vec<Shown> {
         let seen = &ask.personal.seen;
         let seen: HashSet<u32> = seen.iter().copied().collect();
         let mut shown_before: HashSet<u32> = HashSet::default();
         let mut out = Vec::new();
         for (position, row) in rows.iter().enumerate() {
+            if upto.reached(&out) {
+                break;
+            }
             if !ask.blocked_rows.is_empty() && ask.blocked_rows.contains(&row.title.to_lowercase())
             {
                 continue;
@@ -810,12 +903,15 @@ impl Pages {
             {
                 continue;
             }
-            let titles: Vec<&CatalogItem> = kept
-                .iter()
-                .filter_map(|key| data.catalog.get(key))
-                .collect();
-            if !crate::row_label::name_fits(&row.title, &titles) {
-                continue;
+            let promise = crate::row_label::Promise::of(&row.title);
+            if !promise.is_empty() {
+                let titles: Vec<&CatalogItem> = kept
+                    .iter()
+                    .filter_map(|key| data.catalog.get(key))
+                    .collect();
+                if !promise.kept_by(&titles) {
+                    continue;
+                }
             }
             shown_before.extend(
                 kept.iter()
@@ -981,8 +1077,16 @@ impl Pages {
         let slot = slot_of(ask.now_ms);
         let pool = (ask.screen != ScreenName::New)
             .then(|| self.shared_pool(data, ask, &shape, slot, ROWS_CAP.max(MIN_ROWS_FLOOR)));
-        let (rows, shown) = self.rows_of_viewer(data, viewer, ask, &shape, slot, pool.as_deref());
         let per_page = Self::wanted(ask, &shape);
+        let (rows, shown) = self.rows_of_viewer(
+            data,
+            viewer,
+            ask,
+            &shape,
+            slot,
+            pool.as_deref(),
+            &UpTo::Rows(per_page + 1),
+        );
         let mut sections = Vec::new();
         if ask.screen != ScreenName::New && shape.collection.is_none() {
             sections.extend(self.hero(data, viewer, ask, &shape, slot, pool.as_deref()));
@@ -1035,6 +1139,7 @@ impl Pages {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn rows_of_viewer(
         &self,
         data: &DataSet,
@@ -1043,14 +1148,18 @@ impl Pages {
         shape: &Shape,
         slot: u64,
         pool: Option<&SharedPagePool>,
+        upto: &UpTo<'_>,
     ) -> (KeptRows, Vec<Shown>) {
         let rows = if ask.screen == ScreenName::New {
-            Arc::new(Self::new_rows(data, shape.tier, ask.now_ms))
+            let today = server_catalog::fresh::days_of_ms(ask.now_ms);
+            let build = || crate::new_popular::new_popular_rows(data, shape.tier, today);
+            let kept = &self.facts(data).new_rows;
+            kept.get_with((shape.tier, today), || Arc::new(build()))
         } else {
             self.rows_with_pool(data, ask, shape, slot, ROWS_CAP.max(MIN_ROWS_FLOOR), pool)
         };
         let composed = self.facts(data).requests.version >= 2;
-        let shown = Self::share_out(data, viewer, &rows, ask, composed);
+        let shown = Self::share_out(data, viewer, &rows, ask, composed, upto);
         (rows, shown)
     }
 
@@ -1179,8 +1288,13 @@ impl Pages {
         } else {
             Self::shape(data, viewer, &ask)?
         };
-        let (rows, shown) = self.rows_of_viewer(data, viewer, &ask, &shape, at.slot, None);
         let offset = at.offset as usize;
+        let per_page = Self::wanted(&ask, &shape).min(MIN_ROWS_FLOOR);
+        let upto = at.section.as_deref().map_or_else(
+            || UpTo::Rows(offset.saturating_add(per_page + 1)),
+            UpTo::Row,
+        );
+        let (rows, shown) = self.rows_of_viewer(data, viewer, &ask, &shape, at.slot, None, &upto);
         if let Some(section) = &at.section {
             let row = shown
                 .iter()
@@ -1204,7 +1318,6 @@ impl Pages {
                 .then(|| self.position(&ask, at.slot, Some(section.clone()), end));
             return Ok(SafeMore::new(Vec::new(), tiles, cursor));
         }
-        let per_page = Self::wanted(&ask, &shape).min(MIN_ROWS_FLOOR);
         let end = (offset + per_page).min(shown.len());
         let sections = shown[offset.min(end)..end]
             .iter()
@@ -1221,20 +1334,15 @@ impl Pages {
         data: &DataSet,
         viewer: &Viewer,
         query: &str,
-        ask: &ScreenAsk,
+        language: &str,
+        now_ms: u64,
     ) -> SafeScreen {
         let set = self.facts(data);
         let keys = set.search_keys(data, viewer.tier(), query, SEARCH_TITLES);
-        let row = Row {
-            title: String::new(),
-            archetype: String::from("search"),
-            kind: String::new(),
-            items: Vec::new(),
-            meta: None,
-        };
+        let today = server_catalog::fresh::days_of_ms(now_ms);
         let tiles: Vec<SafeTile> = keys
             .iter()
-            .filter_map(|key| self.tile(data, viewer, &row, *key, None, ask))
+            .filter_map(|key| self.plain_tile(data, viewer, *key, today, language))
             .collect();
         let section = SafeSection::new(
             String::from("results"),
@@ -1306,23 +1414,25 @@ impl Pages {
         SafeScreen::new(ask.screen, sections, SCREEN_TTL_S, refresh_triggers(), None)
     }
 
-    /// Search suggestions: names that start with what was typed, best first, or the recommended
-    /// mix before anything was typed.
+    /// Search suggestions: names that start with what was typed, best first.
     #[must_use]
-    pub fn suggest(
-        &self,
-        data: &DataSet,
-        viewer: &Viewer,
-        query: &str,
-        ask: &ScreenAsk,
-    ) -> SafeSuggestions {
-        const LIMIT: usize = 12;
-        let keys = if query.trim().is_empty() {
-            Self::recommended_keys(data, viewer, ask, LIMIT)
-        } else {
-            let set = self.facts(data);
-            set.search_keys(data, viewer.tier(), query, LIMIT)
-        };
+    pub fn suggest(&self, data: &DataSet, viewer: &Viewer, query: &str) -> SafeSuggestions {
+        let set = self.facts(data);
+        Self::names_of(
+            data,
+            viewer,
+            &set.search_keys(data, viewer.tier(), query, SUGGESTED),
+        )
+    }
+
+    /// The names offered before anything is typed: the start of the recommended mix.
+    #[must_use]
+    pub fn offer(&self, data: &DataSet, viewer: &Viewer, ask: &ScreenAsk) -> SafeSuggestions {
+        let keys = Self::recommended_keys(data, viewer, ask, SUGGESTED);
+        Self::names_of(data, viewer, &keys)
+    }
+
+    fn names_of(data: &DataSet, viewer: &Viewer, keys: &[u32]) -> SafeSuggestions {
         let titles: Vec<Visible<'_>> = keys
             .iter()
             .filter_map(|key| viewer.see(data, *key))
@@ -1372,13 +1482,10 @@ impl Pages {
         let today = server_catalog::fresh::days_of_ms(now_ms);
         let kept = format!("{}|{}|{today}", data.data_hash, tier.as_str());
         let picks = self.gates.get_with(kept, || {
-            let starts = data.files.get(role::CATALOG).map_or_else(Vec::new, |db| {
-                server_catalog::seasons::seasons_starting(
-                    db,
-                    &server_catalog::fresh::ymd(today),
-                    &server_catalog::fresh::ymd(today + crate::gate::COMING_DAYS),
-                )
-            });
+            let starts = data.seasons_starting(
+                server_catalog::fresh::ymd(today),
+                server_catalog::fresh::ymd(today + crate::gate::COMING_DAYS),
+            );
             Arc::new(crate::gate::gate_picks(data, tier, today, &starts))
         });
         let viewer = Viewer::visitor(tier);
@@ -1413,13 +1520,10 @@ impl Pages {
         read_state: &server_library::NotificationReadState,
     ) -> crate::notifications::NotificationFeed {
         let today = server_catalog::fresh::days_of_ms(now_ms);
-        let starts = data.files.get(role::CATALOG).map_or_else(Vec::new, |db| {
-            server_catalog::seasons::seasons_starting(
-                db,
-                &server_catalog::fresh::ymd(today - 30),
-                &server_catalog::fresh::ymd(today + 30),
-            )
-        });
+        let starts = data.seasons_starting(
+            server_catalog::fresh::ymd(today - 30),
+            server_catalog::fresh::ymd(today + 30),
+        );
         crate::notifications::build_notifications(&crate::notifications::NotificationFeedAsk {
             data,
             viewer,
@@ -1452,12 +1556,11 @@ impl Pages {
             sure.then(|| server_rules::age::age_mark_elsewhere(system, item.cert))
                 .flatten()
         });
-        let keys = crate::more_like::more_like_keys(
-            data,
-            viewer.tier(),
-            anchor,
-            crate::more_like::DEFAULT_LIMIT,
-        );
+        let set = self.facts(data);
+        let keys = set.more_like.get_with((viewer.tier(), anchor), || {
+            let limit = crate::more_like::DEFAULT_LIMIT;
+            crate::more_like::more_like_keys(data, viewer.tier(), anchor, limit).into()
+        });
         let more_like_this = keys
             .iter()
             .filter_map(|key| {
@@ -1469,23 +1572,20 @@ impl Pages {
                 SafeTile::new(other, &self.images, extras)
             })
             .collect();
-        let cast = data
-            .files
-            .get(role::CATALOG)
-            .map(|db| server_catalog::people::cast_of(db, anchor))
-            .unwrap_or_default();
         let made_by = title
             .item()
             .director
             .as_deref()
             .map(server_catalog::people::names_in)
             .unwrap_or_default();
+        let told = data.told_of(anchor);
         SafeTitleDetail::new(
             title,
             &self.images,
             DetailExtras {
                 age,
-                cast,
+                story: told.story.to_string(),
+                cast: told.cast.to_vec(),
                 made_by,
                 seasons: Vec::new(),
                 more_like_this,
@@ -1633,6 +1733,22 @@ fn refresh_triggers() -> Vec<RefreshTrigger> {
     ]
 }
 
+/// How far down a page is worked out: no further than the answer needs, and one row more to know
+/// that there is a next part.
+enum UpTo<'a> {
+    Rows(usize),
+    Row(&'a str),
+}
+
+impl UpTo<'_> {
+    fn reached(&self, out: &[Shown]) -> bool {
+        match self {
+            Self::Rows(count) => out.len() >= *count,
+            Self::Row(id) => out.last().is_some_and(|row| row.id == *id),
+        }
+    }
+}
+
 /// One row as this viewer gets it.
 struct Shown {
     id: String,
@@ -1671,6 +1787,26 @@ mod tests {
     }
 
     #[test]
+    fn a_set_made_ready_leaves_the_facts_of_the_one_in_service() {
+        let pages = Pages::new(Images::default());
+        let set = |name: &str| {
+            let mut data = sample_data(&format!("ready_{name}"));
+            data.data_hash = name.to_owned();
+            data
+        };
+        let (first, second, third) = (set("first"), set("second"), set("third"));
+        pages.ready(&first);
+        let held = pages.facts(&first);
+        assert!(held.search.get().is_some(), "search waits for nobody");
+        pages.ready(&second);
+        assert!(Arc::ptr_eq(&held, &pages.facts(&first)));
+        assert!(!Arc::ptr_eq(&held, &pages.facts(&second)));
+        pages.ready(&third);
+        assert_eq!(pages.sets.lock().expect("sets").len(), SETS);
+        assert!(!Arc::ptr_eq(&held, &pages.facts(&first)), "let go of");
+    }
+
+    #[test]
     fn the_personal_page_is_watching_then_saved_then_liked() {
         let data = sample_data("mine");
         let viewer = Viewer::visitor(Tier::Adult);
@@ -1680,7 +1816,7 @@ mod tests {
         let one = pages
             .screen(&data, &viewer, &ask)
             .expect("films")
-            .wire()
+            .whole()
             .sections
             .iter()
             .flat_map(|section| section.tiles.iter())
@@ -1692,8 +1828,71 @@ mod tests {
         ask.personal.signals.recent = vec![one];
         ask.personal.signals.liked = vec![one];
         let mine = pages.screen(&data, &viewer, &ask).expect("mine");
-        let ids: Vec<&str> = mine.wire().sections.iter().map(|s| s.id.as_str()).collect();
+        let mine = mine.whole();
+        let ids: Vec<&str> = mine.sections.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["continue", "my-list", "liked"]);
+    }
+
+    fn row_keys(screen: &SafeScreen, id: &str) -> Vec<contract::TitleKey> {
+        let wire = screen.whole();
+        let row = wire.sections.iter().find(|row| row.id.starts_with(id));
+        row.map(|row| row.tiles.iter().map(|tile| tile.title).collect())
+            .unwrap_or_default()
+    }
+
+    /// Eight films this viewer may see, with a home page to put them on.
+    fn home_and_films(name: &str) -> (DataSet, Pages, ScreenAsk, Vec<u32>) {
+        let data = composed_sample_data(name);
+        let pages = Pages::new(Images::default());
+        let mut ask = games_ask();
+        ask.screen = ScreenName::Home;
+        let mut films: Vec<u32> = data
+            .catalog
+            .values()
+            .filter(|item| item.has_poster())
+            .map(|item| item.id)
+            .collect();
+        films.sort_unstable();
+        films.truncate(8);
+        assert_eq!(films.len(), 8);
+        (data, pages, ask, films)
+    }
+
+    #[test]
+    fn one_saved_title_put_in_place_of_another_shows_on_the_next_home() {
+        let (data, pages, mut ask, films) = home_and_films("swap");
+        let viewer = Viewer::visitor(Tier::Adult);
+        ask.personal.signals.saved = films[..4].to_vec();
+        let before = pages.screen(&data, &viewer, &ask).expect("home");
+        let before = row_keys(&before, "list-");
+        assert_eq!(before.len(), 4);
+        // as many titles as before, so a count of them says nothing changed
+        ask.personal.signals.saved = vec![films[4], films[0], films[1], films[2]];
+        let after = pages.screen(&data, &viewer, &ask).expect("home");
+        let after = row_keys(&after, "list-");
+        assert_eq!(after.len(), 4);
+        assert_eq!(after[1..], before[..3]);
+        assert_ne!(after[0], before[3]);
+    }
+
+    #[test]
+    fn a_play_position_moves_its_bar_and_rebuilds_no_rows() {
+        let (data, pages, mut ask, films) = home_and_films("position");
+        let viewer = Viewer::visitor(Tier::Adult);
+        ask.personal.signals.recent = vec![films[0]];
+        ask.personal.progress.insert(films[0], (10, None));
+        let _ = pages.screen(&data, &viewer, &ask).expect("home");
+        ask.personal.progress.insert(films[0], (55, None));
+        let after = pages.screen(&data, &viewer, &ask).expect("home");
+        let bar = after
+            .whole()
+            .sections
+            .iter()
+            .find(|row| row.kind == SectionKind::Continue)
+            .and_then(|row| row.tiles[0].percent);
+        assert_eq!(bar, Some(55));
+        pages.rows.run_pending_tasks();
+        assert_eq!(pages.rows.entry_count(), 1);
     }
 
     #[test]
@@ -1712,7 +1911,7 @@ mod tests {
         let screen = opted_in
             .screen(&data, &viewer, &ask)
             .expect("games screen when opted in");
-        let wire = screen.wire();
+        let wire = screen.whole();
         assert_eq!(wire.name, ScreenName::Games);
         assert_eq!(wire.sections.len(), 3);
 
@@ -1791,7 +1990,7 @@ mod tests {
             .screen(&data, &kids_viewer, &adult_a)
             .expect("kids screen");
         // Verify zero adult-only titles leaked into the kids screen from any shared pool.
-        for section in &kids_screen.wire().sections {
+        for section in &kids_screen.whole().sections {
             for tile in &section.tiles {
                 let kind_word = if tile.title.kind() == TitleKind::Tv {
                     "tv"
@@ -1809,7 +2008,7 @@ mod tests {
 
         // Verify blocked_rows only suppresses rows for the caller requesting it, not shared pool peers.
         if let Some(first_row_title) = screen_a
-            .wire()
+            .whole()
             .sections
             .iter()
             .find_map(|s| s.title.clone())
@@ -1822,7 +2021,7 @@ mod tests {
                 .expect("blocked ask");
             assert!(
                 !blocked_screen
-                    .wire()
+                    .whole()
                     .sections
                     .iter()
                     .any(|s| s.title.as_deref() == Some(first_row_title.as_str()))
@@ -1830,7 +2029,7 @@ mod tests {
             let unblocked_screen = pages
                 .screen(&data, &adult_viewer, &adult_b)
                 .expect("unblocked peer");
-            assert!(!unblocked_screen.wire().sections.is_empty());
+            assert!(!unblocked_screen.whole().sections.is_empty());
             let _ = screen_b;
         }
     }
@@ -1887,7 +2086,6 @@ mod tests {
                     taste: vec![(String::from("Drama"), 1.0), (String::from("Action"), 0.7)],
                     seen: seen.clone(),
                     progress: progress.clone(),
-                    version: iter + 1,
                 },
                 blocked_rows: vec![blocked_title.to_lowercase()],
                 language: String::new(),
@@ -1895,7 +2093,7 @@ mod tests {
             let t0 = Instant::now();
             let out = pages.screen(&data, &viewer, &ask).expect("screen ok");
             lat_us.push(t0.elapsed().as_micros());
-            total_sections += out.wire().sections.len();
+            total_sections += out.whole().sections.len();
         }
 
         // Measure repeated same-user hot cache hit latency too for reference.
@@ -1917,7 +2115,6 @@ mod tests {
                 taste: vec![(String::from("Drama"), 1.0)],
                 seen,
                 progress,
-                version: 1,
             },
             blocked_rows: Vec::new(),
             language: String::new(),

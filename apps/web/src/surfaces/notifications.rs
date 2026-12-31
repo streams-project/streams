@@ -13,7 +13,7 @@ use contract::screen::ImageRole;
 use leptos::prelude::*;
 
 use super::words::{calendar_day, filled, in_digits};
-use super::{icons, image_with_role, label_text, maybe_text, on_window, title_address};
+use super::{icons, image_with_role, label_text, maybe_text, on_window, title_address, txt};
 use crate::host;
 use crate::ports::address;
 use crate::state::Shared;
@@ -183,12 +183,12 @@ pub fn Notices() -> impl IntoView {
             <header class="sheet-top">
                 <button
                     class="sheet-back"
-                    aria-label=move || label_text(shared, "common.back")
+                    aria-label=txt(shared, "common.back")
                     on:click=move |_| address::back()
                 >
                     {icons::turning(icons::BACK)}
                 </button>
-                <h1>{move || label_text(shared, "notifications.title")}</h1>
+                <h1>{txt(shared, "notifications.title")}</h1>
             </header>
             {move || {
                 let held = items.get();
@@ -274,7 +274,7 @@ pub fn Notices() -> impl IntoView {
             // One copy of the words for "not read yet", named by every unread notice above rather
             // than written into each one's label: the dot carries no words of its own, and the
             // phone says the same thing as the control's state (`Notifications.kt:243-245`).
-            <span id="unread-said" hidden>{move || label_text(shared, "say.unread")}</span>
+            <span id="unread-said" hidden>{txt(shared, "say.unread")}</span>
         </main>
     }
 }

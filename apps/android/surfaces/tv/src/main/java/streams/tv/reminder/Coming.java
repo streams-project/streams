@@ -72,13 +72,18 @@ public final class Coming {
 
     /** The reminder for a title the caller already loaded. */
     public static Coming from(TitleDetail detail, boolean set) {
+        return from(detail, set, 0);
+    }
+
+    /** Same as {@link #from(TitleDetail, boolean)}, choosing the poster for {@code posterWidthPx} pixels. */
+    public static Coming from(TitleDetail detail, boolean set, int posterWidthPx) {
         if (!detail.hasTitle() || !detail.hasName()) {
             return NOTHING;
         }
         return new Coming(
                 WireKt.getText(detail.getTitle()),
                 detail.getName(),
-                ArtKt.tall(detail.getImagesList()),
+                ArtKt.tall(detail.getImagesList(), posterWidthPx),
                 detail.hasAvailableFrom() ? WireKt.getText(detail.getAvailableFrom()) : "",
                 set);
     }

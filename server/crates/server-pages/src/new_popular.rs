@@ -249,7 +249,7 @@ mod tests {
     fn ids(rows: &[Row], title: &str) -> Vec<u32> {
         rows.iter()
             .find(|row| row.title == title)
-            .map(|row| row.items.iter().map(|item| item.title_id).collect())
+            .map(|row| row.items.iter().map(|item| item.id & !(1 << 31)).collect())
             .unwrap_or_default()
     }
 
@@ -284,7 +284,7 @@ mod tests {
         let mut items = (*data.catalog).clone();
         let show = items.get_mut(&key).expect("the reality show");
         (show.cert, show.cert_gb, show.cert_us) = (2, 2, 9);
-        show.networks = vec!["A Channel".into()];
+        show.networks = ["A Channel"].into();
         let mut catalog = Catalog::new(items);
         let opens = |c: &Catalog| eligible(Tier::OlderKids, &c[&key], &data.profiles);
         assert!(!opens(&catalog));
@@ -307,7 +307,7 @@ mod tests {
         for id in [103, 106] {
             let key = item_key("movie", id);
             let item = items.remove(&key).expect("a title of the sample");
-            shelves.aside.insert(key, item);
+            shelves.aside.insert(item);
         }
         shelves.soon.insert(item_key("movie", 106));
         shelves.proof.insert(item_key("movie", 100), 0.8);

@@ -1382,23 +1382,26 @@ export struct EditProfileScreen {
             })
           }
         }
-        ForEach(this.languages, (item: Language) => {
-          ListItem() {
-            this.languageChoiceRow(
-              item.name,
-              this.spokenSubTab ? this.subLang === item.code : this.audioLang === item.code,
-              () => {
-                if (this.spokenSubTab) {
-                  this.subLang = item.code;
-                  this.sendSetting('subtitle_language', item.code);
-                } else {
-                  this.audioLang = item.code;
-                  this.sendSetting('audio_language', item.code);
-                }
-              },
-            )
-          }
-        }, (item: Language) => item.code)
+        Repeat<Language>(this.languages)
+          .each((held: RepeatItem<Language>) => {
+            ListItem() {
+              this.languageChoiceRow(
+                held.item.name,
+                this.spokenSubTab ? this.subLang === held.item.code : this.audioLang === held.item.code,
+                () => {
+                  if (this.spokenSubTab) {
+                    this.subLang = held.item.code;
+                    this.sendSetting('subtitle_language', held.item.code);
+                  } else {
+                    this.audioLang = held.item.code;
+                    this.sendSetting('audio_language', held.item.code);
+                  }
+                },
+              )
+            }
+          })
+          .key((item: Language) => item.code)
+          .virtualScroll()
       }
       .width('100%')
       .layoutWeight(1)
@@ -1515,67 +1518,73 @@ export struct EditProfileScreen {
         back: () => { this.pickAvatar = false; },
       })
 
-      Scroll() {
-        Column({ space: WIDE_BUTTON_GAP }) {
-          ForEach(this.avatarSets, (set: AvatarSet) => {
-            Column({ space: ROW_GAP }) {
-              Text(set.name)
-                .fontFamily(brandFont(this.seen, 700))
-                .fontSize(ROW_NAME_TYPE)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(INK)
+      List({ space: WIDE_BUTTON_GAP }) {
+        Repeat<AvatarSet>(this.avatarSets)
+          .each((heldSet: RepeatItem<AvatarSet>) => {
+            ListItem() {
+              Column({ space: ROW_GAP }) {
+                Text(heldSet.item.name)
+                  .fontFamily(brandFont(this.seen, 700))
+                  .fontSize(ROW_NAME_TYPE)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(INK)
+                  .width('100%')
+                List({ space: TILE_GAP }) {
+                  Repeat<AvatarPicture>(heldSet.item.pictures)
+                    .each((heldPic: RepeatItem<AvatarPicture>) => {
+                      ListItem() {
+                        Stack() {
+                          Art({
+                            url: this.seen.server + heldPic.item.path,
+                            wide: FACE_BOX,
+                            high: FACE_BOX,
+                            pictures: this.pictures,
+                          })
+                        }
+                        .width(FACE_BOX)
+                        .height(FACE_BOX)
+                        .backgroundColor(RAISED)
+                        .borderRadius(CORNER_CARD)
+                        .border({
+                          width: HAIRLINE,
+                          color: this.avatar === heldPic.item.path ? ACCENT : argb(INK, 0.14),
+                        })
+                        .clip(true)
+                        .onClick(() => {
+                          this.pickAvatar = false;
+                          this.saver?.saveAvatar(heldPic.item.path);
+                        })
+                        .focusable(true)
+                        .accessibilityGroup(true)
+                        .accessibilityText(
+                          fill(fill(word(this.seen, 'say.avatar_in_set'), 'n', heldPic.index + 1), 'set', heldSet.item.name),
+                        )
+                      }
+                    })
+                    .key((pic: AvatarPicture) => pic.path)
+                    .virtualScroll()
+                }
+                .listDirection(Axis.Horizontal)
+                .scrollBar(BarState.Off)
                 .width('100%')
-              List({ space: TILE_GAP }) {
-                ForEach(set.pictures, (pic: AvatarPicture, idx: number) => {
-                  ListItem() {
-                    Stack() {
-                      Art({
-                        url: this.seen.server + pic.path,
-                        wide: FACE_BOX,
-                        high: FACE_BOX,
-                        pictures: this.pictures,
-                      })
-                    }
-                    .width(FACE_BOX)
-                    .height(FACE_BOX)
-                    .backgroundColor(RAISED)
-                    .borderRadius(CORNER_CARD)
-                    .border({
-                      width: HAIRLINE,
-                      color: this.avatar === pic.path ? ACCENT : argb(INK, 0.14),
-                    })
-                    .clip(true)
-                    .onClick(() => {
-                      this.pickAvatar = false;
-                      this.saver?.saveAvatar(pic.path);
-                    })
-                    .focusable(true)
-                    .accessibilityGroup(true)
-                    .accessibilityText(fill(fill(word(this.seen, 'say.avatar_in_set'), 'n', idx + 1), 'set', set.name))
-                  }
-                }, (pic: AvatarPicture) => pic.path)
+                .height(FACE_BOX)
               }
-              .listDirection(Axis.Horizontal)
-              .scrollBar(BarState.Off)
               .width('100%')
-              .height(FACE_BOX)
+              .alignItems(HorizontalAlign.Start)
             }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-          }, (set: AvatarSet) => set.name)
-        }
-        .width('100%')
-        .padding({
-          start: LengthMetrics.vp(NOTICE_PAD_SIDE),
-          end: LengthMetrics.vp(NOTICE_PAD_SIDE),
-          top: LengthMetrics.vp(NOTICE_LIST_PAD),
-          bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
-        })
+          })
+          .key((set: AvatarSet) => set.name)
+          .virtualScroll()
       }
       .layoutWeight(1)
       .width('100%')
       .scrollBar(BarState.Off)
-      .align(Alignment.TopStart)
+      .padding({
+        start: LengthMetrics.vp(NOTICE_PAD_SIDE),
+        end: LengthMetrics.vp(NOTICE_PAD_SIDE),
+        top: LengthMetrics.vp(NOTICE_LIST_PAD),
+        bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
+      })
     }
     .width('100%')
     .height('100%')
@@ -1593,42 +1602,45 @@ export struct EditProfileScreen {
       })
 
       List({ space: TILE_GAP }) {
-        ForEach(this.languages, (item: Language) => {
-          ListItem() {
-            Row() {
-              Text(item.name)
-                .fontFamily(brandFont(this.seen, this.language === item.code ? 700 : 400))
-                .fontSize(NOTICE_NAME_TYPE)
-                .fontWeight(this.language === item.code ? FontWeight.Bold : FontWeight.Normal)
-                .fontColor(this.language === item.code ? ACCENT : INK)
-                .layoutWeight(1)
-              if (this.language === item.code) {
-                Image(ICON_CHECK)
-                  .width(CHIP_CARET)
-                  .height(CHIP_CARET)
-                  .fillColor(ACCENT)
-                  .accessibilityLevel(SKIP_ALL)
+        Repeat<Language>(this.languages)
+          .each((held: RepeatItem<Language>) => {
+            ListItem() {
+              Row() {
+                Text(held.item.name)
+                  .fontFamily(brandFont(this.seen, this.language === held.item.code ? 700 : 400))
+                  .fontSize(NOTICE_NAME_TYPE)
+                  .fontWeight(this.language === held.item.code ? FontWeight.Bold : FontWeight.Normal)
+                  .fontColor(this.language === held.item.code ? ACCENT : INK)
+                  .layoutWeight(1)
+                if (this.language === held.item.code) {
+                  Image(ICON_CHECK)
+                    .width(CHIP_CARET)
+                    .height(CHIP_CARET)
+                    .fillColor(ACCENT)
+                    .accessibilityLevel(SKIP_ALL)
+                }
               }
+              .width('100%')
+              .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
+              .padding({
+                start: LengthMetrics.vp(CARD_PAD),
+                end: LengthMetrics.vp(CARD_PAD),
+                top: LengthMetrics.vp(NOTICE_PAD_HIGH),
+                bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
+              })
+              .backgroundColor(PLATE)
+              .borderRadius(CORNER_CARD)
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => {
+                this.pickLanguage = false;
+                this.saver?.saveLanguage(held.item.code);
+              })
+              .focusable(true)
+              .accessibilityGroup(true)
             }
-            .width('100%')
-            .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
-            .padding({
-              start: LengthMetrics.vp(CARD_PAD),
-              end: LengthMetrics.vp(CARD_PAD),
-              top: LengthMetrics.vp(NOTICE_PAD_HIGH),
-              bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
-            })
-            .backgroundColor(PLATE)
-            .borderRadius(CORNER_CARD)
-            .alignItems(VerticalAlign.Center)
-            .onClick(() => {
-              this.pickLanguage = false;
-              this.saver?.saveLanguage(item.code);
-            })
-            .focusable(true)
-            .accessibilityGroup(true)
-          }
-        }, (item: Language) => item.code)
+          })
+          .key((item: Language) => item.code)
+          .virtualScroll()
       }
       .width('100%')
       .layoutWeight(1)

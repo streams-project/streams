@@ -205,9 +205,12 @@ export class RegistryStore implements Store {
   }
 
   put(key: string, value: string): void {
+    const prev = this.fallback.get(key);
     this.fallback.put(key, value);
     if (this.section !== null) {
       try {
+        const current = prev ?? this.section.read(key);
+        if (current === value) return;
         this.section.write(key, value);
         void Promise.resolve(this.registry?.flush()).catch(() => {});
       } catch {

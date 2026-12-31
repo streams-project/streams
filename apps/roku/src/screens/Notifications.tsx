@@ -134,10 +134,14 @@ export function Notifications(props: { shell: Shell }) {
 
   const { ref } = screenRemote({ read, rtl, says });
 
-  const visible = createMemo(() => {
+  const windowStart = createMemo(() => {
     const list = items();
-    const start = Math.max(0, Math.min(at(), Math.max(0, list.length - VISIBLE_ROWS)));
-    return list.slice(start, start + VISIBLE_ROWS).map((item, idx) => ({ item, realIndex: start + idx }));
+    return Math.max(0, Math.min(at(), Math.max(0, list.length - VISIBLE_ROWS)));
+  });
+
+  const visible = createMemo(() => {
+    const start = windowStart();
+    return items().slice(start, start + VISIBLE_ROWS);
   });
 
   const L = NOTIFICATIONS_LAYOUT;
@@ -172,9 +176,9 @@ export function Notifications(props: { shell: Shell }) {
       >
         <group translation={[0, L.firstY]}>
           <For each={visible()}>
-            {(row: { item: NoticeItem; realIndex: number }, idx: () => number) => {
-              const focused = () => row.realIndex === at();
-              const stillUrl = () => wide(row.item.tile.images) ?? "";
+            {(item: NoticeItem, idx: () => number) => {
+              const focused = () => windowStart() + idx() === at();
+              const stillUrl = () => wide(item.tile.images, L.stillWide) ?? "";
               return (
                 <group translation={[SUB_EDGE, idx() * L.step]}>
                   {/* Full-width rounded card plate matching Android TV (`NoticesView.java`) and Apple TV (`Notices.swift`). */}
@@ -195,8 +199,10 @@ export function Notifications(props: { shell: Shell }) {
                       <poster
                         width={L.stillWide}
                         height={L.stillHigh}
+                        loadWidth={L.stillWide}
+                        loadHeight={L.stillHigh}
                         loadDisplayMode="scaleToZoom"
-                        audioGuideText={row.item.tile.name}
+                        audioGuideText={item.tile.name}
                         shaderCompatible={true}
                         effect={<effect borderRadius={ROUND.card} />}
                         uri={stillUrl()}
@@ -206,7 +212,7 @@ export function Notifications(props: { shell: Shell }) {
 
                   <group translation={[across(L.wordsAt, L.wordsWide, rtl(), L.cardWide), L.wordsTop]}>
                     <label
-                      text={kindWord(row.item.kind, words())}
+                      text={kindWord(item.kind, words())}
                       translation={[0, 0]}
                       width={L.wordsWide}
                       horizAlign={lineStart(rtl())}
@@ -215,16 +221,16 @@ export function Notifications(props: { shell: Shell }) {
                       color={COLOUR.accent}
                     />
                     <label
-                      text={row.item.tile.name}
+                      text={item.tile.name}
                       translation={[0, 44]}
                       width={L.wordsWide}
                       horizAlign={lineStart(rtl())}
                       maxLines={1}
                       font={scaledFont("large", true, scale())}
-                      color={row.item.unread ? COLOUR.text : COLOUR.muted}
+                      color={item.unread ? COLOUR.text : COLOUR.muted}
                     />
                     <label
-                      text={dayWords(row.item.date, seen().language, words()[KEY.digits])}
+                      text={dayWords(item.date, seen().language, words()[KEY.digits])}
                       translation={[0, 108]}
                       width={L.wordsWide}
                       horizAlign={lineStart(rtl())}

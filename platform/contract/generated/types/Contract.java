@@ -11855,6 +11855,7 @@ public final class Contract {
             return url;
         }
 
+        /** The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell. */
         public boolean hasWidth() {
             return width != null;
         }

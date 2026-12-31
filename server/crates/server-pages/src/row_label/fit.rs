@@ -36,135 +36,150 @@ pub(crate) const ORIGIN_WORDS: &[(&str, &[&str], &[&str])] = &[
     ("polish", &["PL"], &["pl"]),
 ];
 
-/// Does a written row title keep its promise? Each genre word in it (comedy, crime, war ...) must be a genre of at least 40 percent of the items shown, a nationality or language
-/// word ("Korean", "British") must be the origin of at least 40 percent, and a leading decade
-/// ("90s", "1980s") must hold at least 60 percent of their release years. Used before a name written for a group is shown as the row title.
-pub fn name_fits(name: &str, items: &[&CatalogItem]) -> bool {
-    if items.is_empty() {
-        return false;
-    }
-    let n = items.len() as f32;
-    const GENRE_WORDS: &[(&str, &str)] = &[
-        ("action", "action"),
-        ("adventure", "adventure"),
-        ("animat", "animation"),
-        ("cartoon", "animation"),
-        ("anime", "animation"),
-        ("comed", "comedy"),
-        ("crime", "crime"),
-        ("documentar", "documentary"),
-        ("drama", "drama"),
-        ("family", "family"),
-        ("fantasy", "fantasy"),
-        ("histor", "history"),
-        ("horror", "horror"),
-        ("music", "music"),
-        ("mystery", "mystery"),
-        ("mysteries", "mystery"),
-        ("romanc", "romance"),
-        ("rom-com", "romance"),
-        ("rom-com", "comedy"),
-        ("romcom", "romance"),
-        ("romcom", "comedy"),
-        ("sci-fi", "sci"),
-        ("thriller", "thriller"),
-        ("war", "war"),
-        ("western", "western"),
-        ("reality", "reality"),
-    ];
-    for w in name
-        .split(|c: char| !c.is_alphabetic() && c != '-')
-        .filter(|w| !w.is_empty())
-    {
-        let lw = w.to_lowercase();
-        if lw.starts_with("warm")
-            || lw.starts_with("warn")
-            || lw.starts_with("ward")
-            || lw.starts_with("warr")
-        {
-            continue;
-        }
-        for (k, g) in GENRE_WORDS {
-            if lw.starts_with(k) {
-                let have = items
-                    .iter()
-                    .filter(|i| i.genres.iter().any(|x| x.to_lowercase().contains(g)))
-                    .count() as f32;
-                if have < 0.4 * n {
-                    return false;
-                }
+/// The start of a word in a name, and the genre it promises.
+const GENRE_WORDS: &[(&str, &str)] = &[
+    ("action", "action"),
+    ("adventure", "adventure"),
+    ("animat", "animation"),
+    ("cartoon", "animation"),
+    ("anime", "animation"),
+    ("comed", "comedy"),
+    ("crime", "crime"),
+    ("documentar", "documentary"),
+    ("drama", "drama"),
+    ("family", "family"),
+    ("fantasy", "fantasy"),
+    ("histor", "history"),
+    ("horror", "horror"),
+    ("music", "music"),
+    ("mystery", "mystery"),
+    ("mysteries", "mystery"),
+    ("romanc", "romance"),
+    ("rom-com", "romance"),
+    ("rom-com", "comedy"),
+    ("romcom", "romance"),
+    ("romcom", "comedy"),
+    ("sci-fi", "sci"),
+    ("thriller", "thriller"),
+    ("war", "war"),
+    ("western", "western"),
+    ("reality", "reality"),
+];
+
+/// Words that start like "war" and are not about one.
+const NOT_WAR: &[&str] = &["warm", "warn", "ward", "warr"];
+
+/// What a row's name promises about its titles. Read from the name alone, so a name that promises
+/// nothing, as most do, asks nothing of the catalog.
+#[derive(Debug, Default)]
+pub struct Promise {
+    genres: Vec<&'static str>,
+    origins: Vec<&'static (
+        &'static str,
+        &'static [&'static str],
+        &'static [&'static str],
+    )>,
+    decades: Vec<i32>,
+}
+
+/// True when `text` holds `word`, a lower case ASCII word, in any case.
+fn holds(text: &str, word: &str) -> bool {
+    text.as_bytes()
+        .windows(word.len())
+        .any(|part| part.eq_ignore_ascii_case(word.as_bytes()))
+}
+
+impl Promise {
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        let name = name.to_lowercase();
+        let mut promise = Self::default();
+        for word in name.split(|c: char| !c.is_alphabetic() && c != '-') {
+            if NOT_WAR.iter().any(|start| word.starts_with(start)) {
+                continue;
             }
+            let named = GENRE_WORDS.iter().filter(|(k, _)| word.starts_with(k));
+            promise.genres.extend(named.map(|(_, genre)| *genre));
         }
-    }
-    // a nationality or language word ("Korean", "British", "Spanish") must be the origin of at least 40 percent of the items; two such words together count as one group
-    let mut origin: Vec<&(&str, &[&str], &[&str])> = Vec::new();
-    for w in name
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|w| !w.is_empty())
-    {
-        let lw = w.to_lowercase();
-        if let Some(rule) = ORIGIN_WORDS.iter().find(|r| r.0 == lw) {
-            origin.push(rule);
+        // two such words together count as one group
+        for word in name.split(|c: char| !c.is_alphabetic()) {
+            promise
+                .origins
+                .extend(ORIGIN_WORDS.iter().find(|rule| rule.0 == word));
         }
-    }
-    if !origin.is_empty() {
-        let have = items
-            .iter()
-            .filter(|i| {
-                origin.iter().any(|(_, countries, langs)| {
-                    primary_country(i).is_some_and(|c| countries.contains(&c))
-                        || langs.contains(&i.original_language.as_str())
-                })
-            })
-            .count() as f32;
-        if have < 0.4 * n {
-            return false;
-        }
-    }
-    // every decade named anywhere in the title ("90s", "2000s", "of the 1950s and 1960") must hold the years of the items: together they cover at least 60 percent
-    let mut decades: Vec<i32> = Vec::new();
-    for w in name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-    {
-        let lw = w.to_lowercase();
-        let Some(digits) = lw
-            .strip_suffix('s')
-            .or(Some(lw.as_str()))
-            .map(|d| d.to_string())
-        else {
-            continue;
-        };
-        let is_decade = lw.ends_with('s')
-            && (digits.len() == 2 || digits.len() == 4)
-            && digits.chars().all(|c| c.is_ascii_digit());
-        let bare_year = !lw.ends_with('s')
-            && digits.len() == 4
-            && digits.chars().all(|c| c.is_ascii_digit())
-            && !name.contains(&format!("{digits}s"))
-            && (name.to_lowercase().contains(" to ") || name.to_lowercase().contains(" and "));
-        if is_decade || bare_year {
-            let d: i32 = digits.parse().unwrap_or(0);
-            decades.push(if digits.len() == 4 {
-                d / 10 * 10
-            } else if d >= 30 {
-                1900 + d
+        // every decade named anywhere in the title ("90s", "2000s", "of the 1950s and 1960")
+        for word in name.split(|c: char| !c.is_alphanumeric()) {
+            let digits = word.strip_suffix('s').unwrap_or(word);
+            if !matches!(digits.len(), 2 | 4) || !digits.bytes().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let bare_year = digits.len() == 4
+                && !name.contains(&format!("{digits}s"))
+                && (name.contains(" to ") || name.contains(" and "));
+            if !word.ends_with('s') && !bare_year {
+                continue;
+            }
+            let number: i32 = digits.parse().unwrap_or(0);
+            promise.decades.push(if digits.len() == 4 {
+                number / 10 * 10
+            } else if number >= 30 {
+                1900 + number
             } else {
-                2000 + d
+                2000 + number
             });
         }
+        promise
     }
-    if !decades.is_empty() {
-        let years: Vec<i32> = items.iter().filter_map(|i| i.release_year).collect();
-        if years.is_empty()
-            || (years
-                .iter()
-                .filter(|y| decades.iter().any(|d| (*d..*d + 10).contains(*y)))
-                .count() as f32)
-                < 0.6 * years.len() as f32
-        {
+
+    /// True for a name any titles would keep.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.genres.is_empty() && self.origins.is_empty() && self.decades.is_empty()
+    }
+
+    /// Each genre word must be a genre of at least 40 percent of the titles, a nationality or
+    /// language word ("Korean", "British") the origin of at least 40 percent, and the decades
+    /// together must hold at least 60 percent of their release years.
+    #[must_use]
+    pub fn kept_by(&self, items: &[&CatalogItem]) -> bool {
+        if items.is_empty() {
             return false;
         }
+        let least = 0.4 * items.len() as f32;
+        let enough = |test: &dyn Fn(&CatalogItem) -> bool| {
+            items.iter().filter(|item| test(item)).count() as f32 >= least
+        };
+        let genres = self
+            .genres
+            .iter()
+            .all(|genre| enough(&|item| item.genres.iter().any(|name| holds(name, genre))));
+        if !genres {
+            return false;
+        }
+        let from = |item: &CatalogItem| {
+            self.origins.iter().any(|(_, countries, languages)| {
+                primary_country(item).is_some_and(|country| countries.contains(&country))
+                    || languages.contains(&item.original_language.as_str())
+            })
+        };
+        if !self.origins.is_empty() && !enough(&from) {
+            return false;
+        }
+        if self.decades.is_empty() {
+            return true;
+        }
+        let years: Vec<i32> = items.iter().filter_map(|item| item.release_year).collect();
+        let within = |year: &&i32| {
+            let mut decades = self.decades.iter();
+            decades.any(|decade| (*decade..*decade + 10).contains(*year))
+        };
+        !years.is_empty() && years.iter().filter(within).count() as f32 >= 0.6 * years.len() as f32
     }
-    true
+}
+
+/// Does a written row title keep its promise? Used before a name written for a group is shown as
+/// the row title.
+#[must_use]
+pub fn name_fits(name: &str, items: &[&CatalogItem]) -> bool {
+    Promise::of(name).kept_by(items)
 }

@@ -80,43 +80,22 @@ impl PageState {
 
 // ── Row / RowItem ─────────────────────────────────────────────────────────────
 
-#[derive(Serialize, Clone)]
+#[derive(Clone, Debug)]
 pub struct Row {
     pub title: String,
     pub archetype: String, // "trending" | "top_picks" | "byw" | "thematic"
     /// Taxonomy row type (vibe, theme, country, calendar, ...) for entry driven rows
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub kind: String,
     pub items: Vec<RowItem>,
     /// Extra facts of the row for the client (a collection's text and target, the title a personal row refers to); absent for ordinary rows
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub meta: Option<serde_json::Value>,
 }
 
-#[derive(Serialize, Clone)]
+/// A title in a row. It is only its key, since a page holds thousands of them; the catalog has the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowItem {
-    /// Internal key (`catalog::item_key`), used for dedup and session state
+    /// Internal key (`catalog::item_key`)
     pub id: u32,
-    /// source id, what clients get as `id` (only unique together with `media_type`)
-    pub title_id: u32,
-    pub title: String,
-    pub media_type: String,
-    pub overview: String,
-    pub poster_path: Option<String>,
-    pub backdrop_path: Option<String>,
-    pub vote_average: f32,
-    pub popularity: f32,
-    pub release_year: Option<i32>,
-    pub genres: Vec<String>,
-    /// source tv type (Scripted, Reality, Talk Show, ...) and original language, for clients and checks
-    pub tv_type: Option<String>,
-    pub language: String,
-    /// British age rank of the title (0 unknown), see `catalog::cert_rank`
-    pub cert: u8,
-    pub cert_gb: u8,
-    pub cert_us: u8,
-    /// Minutes: movie runtime or median episode runtime, 0 when unknown
-    pub runtime: u32,
 }
 
 impl Row {
@@ -128,25 +107,8 @@ impl Row {
 }
 
 impl RowItem {
-    pub fn from_catalog(item: &CatalogItem) -> Self {
-        Self {
-            id: item.id,
-            title_id: item.title_id,
-            title: item.title.clone(),
-            media_type: item.media_type.clone(),
-            overview: item.overview.clone(),
-            poster_path: item.poster_path.clone(),
-            backdrop_path: item.backdrop_path.clone(),
-            vote_average: item.vote_average,
-            popularity: item.popularity,
-            release_year: item.release_year,
-            genres: item.genres.clone(),
-            tv_type: item.tv_type.clone(),
-            language: item.original_language.clone(),
-            cert: item.cert,
-            cert_gb: item.cert_gb,
-            cert_us: item.cert_us,
-            runtime: item.runtime,
-        }
+    #[must_use]
+    pub const fn from_catalog(item: &CatalogItem) -> Self {
+        Self { id: item.id }
     }
 }

@@ -272,7 +272,8 @@ export struct NotificationsScreen {
 
       Stack() {
         Art({
-          url: wide(item.tile.images) ?? tall(item.tile.images),
+          url: wide(item.tile.images, this.getUIContext().vp2px(FEED_ART_WIDE)) ??
+            tall(item.tile.images, this.getUIContext().vp2px(FEED_ART_WIDE)),
           wide: FEED_ART_WIDE,
           high: FEED_ART_HIGH,
           pictures: this.pictures,

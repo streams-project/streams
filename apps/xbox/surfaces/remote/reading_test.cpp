@@ -455,6 +455,46 @@ int main(int count, char **args) {
                eps[0].runtime_min == 42 && !eps[1].has_percent &&
                eps[1].overview == "An invented episode.",
            "Season.basic.json flattens episode progress percent, runtime, and overview");
+
+        // Right-sized picture selection: 1280, 780, 500 offered for 400/600/1000/1600 px,
+        // unsized images, single image, and 1080p vs 4K reading helpers.
+        const contract::Tile sizedTile = contract::Tile::read(contract::Json::parse(
+            R"json({"title":"movie:42","name":"Sized","images":[)json"
+            R"json({"role":"backdrop","url":"https://img.example/w1280.jpg","width":1280},)json"
+            R"json({"role":"backdrop","url":"https://img.example/w780.jpg","width":780},)json"
+            R"json({"role":"backdrop","url":"https://img.example/w500.jpg","width":500}]})json"));
+        ok(streams::reading::wide(sizedTile.images, 400) == "https://img.example/w500.jpg",
+           "wide(400) picks 500 when 1280/780/500 are offered");
+        ok(streams::reading::wide(sizedTile.images, 600) == "https://img.example/w780.jpg",
+           "wide(600) picks 780 when 1280/780/500 are offered");
+        ok(streams::reading::wide(sizedTile.images, 1000) == "https://img.example/w1280.jpg",
+           "wide(1000) picks 1280 when 1280/780/500 are offered");
+        ok(streams::reading::wide(sizedTile.images, 1600) == "https://img.example/w1280.jpg",
+           "wide(1600) never upscales below widest and picks 1280");
+
+        const contract::Tile unsizedTile = contract::Tile::read(contract::Json::parse(
+            R"json({"title":"movie:43","name":"Unsized","images":[)json"
+            R"json({"role":"backdrop","url":"https://img.example/first.jpg"},)json"
+            R"json({"role":"backdrop","url":"https://img.example/second.jpg"}]})json"));
+        ok(streams::reading::wide(unsizedTile.images, 400) == "https://img.example/first.jpg" &&
+               streams::reading::wide(unsizedTile.images, 1600) == "https://img.example/first.jpg",
+           "wide() picks the first matching image when no widths are given");
+
+        const contract::Tile singleTile = contract::Tile::read(contract::Json::parse(
+            R"json({"title":"movie:44","name":"Single","images":[)json"
+            R"json({"role":"backdrop","url":"https://img.example/only.jpg","width":780}]})json"));
+        ok(streams::reading::wide(singleTile.images, 400) == "https://img.example/only.jpg" &&
+               streams::reading::wide(singleTile.images, 1600) == "https://img.example/only.jpg",
+           "wide() returns the only image when one picture is offered");
+
+        const auto card1080 = streams::reading::cardOf(sizedTile, 1920);
+        const auto card4k = streams::reading::cardOf(sizedTile, 3840);
+        ok(card1080.tall == "https://img.example/w500.jpg" &&
+               card1080.wide == "https://img.example/w1280.jpg",
+           "cardOf at 1080p picks 500 for 311 px tall fallback and 1280 for 904 px open card");
+        ok(card4k.tall == "https://img.example/w780.jpg" &&
+               card4k.wide == "https://img.example/w1280.jpg",
+           "cardOf at 4K picks 780 for 622 px tall fallback and 1280 for 1808 px open card");
     }
 
     if (failures > 0) {

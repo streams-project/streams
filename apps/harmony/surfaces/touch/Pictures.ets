@@ -40,20 +40,32 @@ export struct Art {
   @Local painted: image.PixelMap | null = null;
   /** The read in flight, so leaving the screen stops it instead of answering into a gone node. */
   private reading: Stop | null = null;
+  private alive: boolean = false;
 
   aboutToAppear(): void {
+    this.alive = true;
     this.read();
   }
 
   aboutToDisappear(): void {
+    this.alive = false;
     this.drop();
+    this.releasePainted();
   }
 
   @Monitor('url')
   moved(): void {
     this.drop();
-    this.painted = null;
+    this.releasePainted();
     this.read();
+  }
+
+  private releasePainted(): void {
+    const previous = this.painted;
+    this.painted = null;
+    if (previous !== null) {
+      previous.release().catch(() => {});
+    }
   }
 
   private drop(): void {
@@ -82,7 +94,15 @@ export struct Art {
         return;
       }
       const made = picture.picture as image.PixelMap;
+      if (!this.alive) {
+        made.release().catch(() => {});
+        return;
+      }
+      const previous = this.painted;
       this.painted = made;
+      if (previous !== null && previous !== made) {
+        previous.release().catch(() => {});
+      }
       if (this.pixels && picture.pixels !== undefined) {
         this.tint(picture.pixels);
       }

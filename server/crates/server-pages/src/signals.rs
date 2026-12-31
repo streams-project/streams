@@ -2,7 +2,7 @@
 //! from the library on the server, never from an address.
 
 /// A profile's own titles.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct Signals {
     pub saved: Vec<u32>,
     pub recent: Vec<u32>,

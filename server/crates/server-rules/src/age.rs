@@ -6,7 +6,7 @@ use contract::screen::{AgeMark, AgeTone};
 
 use server_domain::catalog::{gb_label, us_label};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RatingSystem {
     British,
     American,

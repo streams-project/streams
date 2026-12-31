@@ -854,17 +854,18 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     // The picture plays in the player's own window. Behind these controls is what is playing, so
     // the window that holds them is not an empty one.
-    if let Some(still) = surface
+    if let Some((still_url, _)) = surface
         .play
         .as_ref()
         .and_then(|play| surface.facts_of(play.title))
         .and_then(|facts| {
-            [ImageRole::Backdrop, ImageRole::Still, ImageRole::Art]
-                .iter()
-                .find_map(|role| facts.images.iter().find(|image| image.role == *role))
+            super::browse::image_with_role(
+                &facts.images,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Art],
+            )
         })
     {
-        scene.add(Part::picture(all, Corner::Square, still.url.clone()));
+        scene.add(Part::picture(all, Corner::Square, still_url));
         scene.add(Part::plate(all, Ink::Black, Corner::Square).opacity(0.18));
     }
 

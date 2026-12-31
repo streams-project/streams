@@ -8,8 +8,7 @@ fn item(genres: &[&str], countries: &[&str], keywords: &[&str], year: i32) -> Ca
         title: "t".into(),
         release_year: Some(year),
         genres: genres.iter().map(|s| s.to_string()).collect(),
-        overview: String::new(),
-        tagline: None,
+        overview_chars: 0,
         director: None,
         poster_path: None,
         backdrop_path: None,
@@ -32,9 +31,9 @@ fn item(genres: &[&str], countries: &[&str], keywords: &[&str], year: i32) -> Ca
         countries: countries.iter().map(|s| s.to_string()).collect(),
         keywords: keywords.iter().map(|s| s.to_string()).collect(),
         runtime: 0,
-        networks: vec![],
+        networks: Default::default(),
         flags: 0,
-        other_names: vec![],
+        other_names: Default::default(),
         cert: 0,
         cert_gb: 0,
         cert_us: 0,
@@ -67,7 +66,7 @@ fn a_country_needs_the_first_listed_country_and_a_fitting_language() {
     assert!(candidates(&refs).iter().any(|c| c.starts_with("Spanish")));
     // first country France but the film is in English: no country in the name
     for it in items.iter_mut() {
-        it.countries = vec!["FR".into(), "US".into()];
+        it.countries = ["FR", "US"].into();
         it.original_language = "en".into();
     }
     let refs: Vec<&CatalogItem> = items.iter().collect();
@@ -168,11 +167,10 @@ mod name_fit_tests {
             id: year as u32,
             title_id: year as u32,
             media_type: "movie".into(),
-            title: format!("T{year}"),
+            title: format!("T{year}").into(),
             release_year: Some(year),
             genres: genres.iter().map(|g| g.to_string()).collect(),
-            overview: String::new(),
-            tagline: None,
+            overview_chars: 0,
             director: None,
             poster_path: None,
             backdrop_path: None,
@@ -185,15 +183,15 @@ mod name_fit_tests {
             adult: false,
             original_language: "en".into(),
             tv_type: None,
-            countries: vec![],
-            keywords: vec![],
+            countries: Default::default(),
+            keywords: Default::default(),
             cert: 0,
             cert_gb: 0,
             cert_us: 0,
             runtime: 100,
-            networks: vec![],
+            networks: Default::default(),
             flags: 0,
-            other_names: vec![],
+            other_names: Default::default(),
         }
     }
 
@@ -249,7 +247,7 @@ mod name_fit_tests {
             (2000..2010)
                 .map(|y| {
                     let mut it = item(y, &["Thriller", "Crime"]);
-                    it.countries = vec![country.into()];
+                    it.countries = [country].into();
                     it.original_language = lang.into();
                     it
                 })
@@ -270,7 +268,7 @@ mod name_fit_tests {
         assert!(name_fits("Crime Stories", &u));
         let mut no_country = mk("KR", "ko");
         for it in no_country.iter_mut() {
-            it.countries.clear();
+            it.countries = Default::default();
         }
         let n: Vec<&CatalogItem> = no_country.iter().collect();
         assert!(name_fits("Korean Thrillers", &n));

@@ -10,7 +10,7 @@ use contract::screen::{ImageRole, Screen, SectionKind, Suggestions, Tile};
 
 use crate::host::Reply;
 
-use super::browse::{TILE_ART, image_with_role, title_address};
+use super::browse::{TILE_ART, image_for_width, title_address};
 use super::letters::wide_of;
 use super::scene::{Corner, Field, Glyph, Ink, Mark, Part, Rect, Scene, ScrimDir, Spot, Touch};
 use super::{
@@ -431,7 +431,9 @@ fn named_tile(scene: &mut Scene, rect: Rect, tile: &Tile) {
             .touched(Touch::Does(Ask::Go(title_address(tile))))
             .saying(tile.name.clone()),
     );
-    if let Some((url, role)) = image_with_role(&tile.images, &TILE_ART) {
+    if let Some((url, role)) =
+        image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
+    {
         scene.add(Part::picture(rect, Corner::Card, url).fitted(role == ImageRole::Poster));
     }
     // Under the name, and gone at the picture's middle.

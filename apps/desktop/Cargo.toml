@@ -19,6 +19,7 @@ path = "src/main.rs"
 contract.workspace = true
 # `proto`: this host speaks protobuf to its server through the core (decision 82, D4).
 core-rules = { path = "../../platform/core", package = "core" }
+flate2.workspace = true
 game-host = { path = "../../platform/games/host" }
 offline = { path = "../../platform/offline", features = ["chunk-integrity"] }
 qrcodegen = "1.8"

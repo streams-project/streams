@@ -283,7 +283,7 @@ fun Home(shell: Shell, seen: Seen, openDownloads: (() -> Unit)? = null) {
                                         .says(tile.name),
                                 ) {
                                     streams.shared.Art(
-                                        streams.shared.tall(tile.imagesList),
+                                        streams.shared.tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }),
                                         Modifier.fillMaxSize(),
                                         TileWide,
                                         TileHigh,

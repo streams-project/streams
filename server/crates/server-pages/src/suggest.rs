@@ -281,7 +281,7 @@ fn take_in_turn(sources: &[(&str, Vec<&CatalogItem>)], limit: usize) -> Vec<u32>
                 let item = list[cursors[n]];
                 cursors[n] += 1;
                 let genre = per_genre
-                    .entry(item.genres.first().map_or("", String::as_str))
+                    .entry(item.genres.first().map_or("", |genre| genre.as_str()))
                     .or_insert(0);
                 if used.contains(&item.id) || *genre >= 3 {
                     continue;
@@ -398,7 +398,7 @@ mod tests {
                         .iter()
                         .map(|genre| (*genre).to_owned())
                         .collect();
-                    (id, item)
+                    item
                 })
                 .collect(),
         );

@@ -175,9 +175,16 @@ function TitleSummary(props: {
   return (
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-      <Show when={wide(props.held.images)} keyed>
+      <Show when={wide(props.held.images, SCREEN_WIDE)} keyed>
         {(url: string) => (
-          <poster width={SCREEN_WIDE} height={SCREEN_HIGH} loadDisplayMode="scaleToZoom" uri={url} />
+          <poster
+            width={SCREEN_WIDE}
+            height={SCREEN_HIGH}
+            loadWidth={SCREEN_WIDE}
+            loadHeight={SCREEN_HIGH}
+            loadDisplayMode="scaleToZoom"
+            uri={url}
+          />
         )}
       </Show>
       <rectangle
@@ -216,6 +223,8 @@ function TitleSummary(props: {
           <poster
             width={TITLE_LOGO.maxWide}
             height={TITLE_LOGO.maxHigh}
+            loadWidth={TITLE_LOGO.maxWide}
+            loadHeight={TITLE_LOGO.maxHigh}
             translation={[across(TITLE_LOGO.x, TITLE_LOGO.maxWide, rtl(), SCREEN_WIDE), TITLE_LOGO.y]}
             loadDisplayMode="scaleToFit"
             audioGuideText={props.held.name}

@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use server_catalog::names::Names;
+
 use super::rank;
 
 mod anchors;
@@ -12,44 +14,47 @@ use bits::BitsQuery;
 const MAX_EDITS: usize = 2;
 const OUTSIDE: u8 = (MAX_EDITS + 1) as u8;
 
-type Name = (u32, f32, String);
-
-fn title(row: &Name) -> &str {
-    &row.2[1..row.2.len() - 1]
+fn plain<'a>(names: &'a Names, entry: &(u32, f32)) -> &'a str {
+    names.plain(entry.0 as usize)
 }
 
 #[derive(Debug)]
 pub(super) struct FuzzyTitles {
-    // Offset in the shared title rows and popularity used by fuzzy ranking.
-    primary: Box<[(usize, f32)]>,
+    // Row in the shared names and popularity used by fuzzy ranking.
+    primary: Box<[(u32, f32)]>,
     anchors: Option<Anchors>,
 }
 
 impl FuzzyTitles {
-    pub(super) fn new(mut primary: Vec<(usize, f32)>, rows: &[Name]) -> Self {
-        primary.sort_unstable_by(|a, b| title(&rows[a.0]).cmp(title(&rows[b.0])));
+    pub(super) fn new(primary: Vec<(usize, f32)>, rows: &Names) -> Self {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "no set has that many names"
+        )]
+        let mut primary: Box<[_]> = primary
+            .into_iter()
+            .map(|(row, popularity)| (row as u32, popularity))
+            .collect();
+        primary.sort_unstable_by(|a, b| plain(rows, a).cmp(plain(rows, b)));
         let anchors = Anchors::build(&primary, rows);
-        Self {
-            primary: primary.into_boxed_slice(),
-            anchors,
-        }
+        Self { primary, anchors }
     }
 
-    pub(super) fn matches(&self, rows: &[Name], query: &str) -> Vec<u32> {
+    pub(super) fn matches(&self, rows: &Names, query: &str) -> Vec<u32> {
         let mut hits = Vec::new();
         self.visit(rows, query, |score, key| hits.push((score, key)));
         rank(hits, 12)
     }
 
-    fn visit(&self, rows: &[Name], query: &str, mut hit: impl FnMut(f32, u32)) {
+    fn visit(&self, rows: &Names, query: &str, mut hit: impl FnMut(f32, u32)) {
         let query: Vec<_> = query.chars().collect();
         let edits = if query.len() <= 7 { 1 } else { MAX_EDITS };
         if let Some(anchors) = &self.anchors
             && let Some(bits) = BitsQuery::new(&query, edits)
             && anchors.candidates(&bits, self.primary.len(), |offset| {
                 let (row, popularity) = self.primary[offset];
-                if bits.matches(title(&rows[row])) {
-                    hit(popularity, rows[row].0);
+                if bits.matches(rows.plain(row as usize)) {
+                    hit(popularity, rows.key(row as usize));
                 }
             })
         {
@@ -60,12 +65,12 @@ impl FuzzyTitles {
 
     fn visit_trie(
         &self,
-        rows: &[Name],
+        rows: &Names,
         query: &[char],
         edits: usize,
         mut hit: impl FnMut(f32, u32),
     ) {
-        let text = |index: usize| title(&rows[self.primary[index].0]);
+        let text = |index: usize| plain(rows, &self.primary[index]);
         let mut initial = Band::empty(0);
         for (i, cost) in initial.cost[..=edits.min(query.len())]
             .iter_mut()
@@ -91,7 +96,7 @@ impl FuzzyTitles {
             let Some(letter) = suffix.chars().next() else {
                 if prefix.band.get(query.len()) <= edits as u8 {
                     let (row, popularity) = self.primary[first];
-                    hit(popularity, rows[row].0);
+                    hit(popularity, rows.key(row as usize));
                 }
                 prefix.left.start += 1;
                 continue;
@@ -104,7 +109,7 @@ impl FuzzyTitles {
                 // All remaining names have the parent prefix; equal next scalars form one run.
                 first
                     + self.primary[first..prefix.left.end].partition_point(|entry| {
-                        title(&rows[entry.0])[prefix.end..].starts_with(&suffix[..bytes])
+                        plain(rows, entry)[prefix.end..].starts_with(&suffix[..bytes])
                     })
             };
             prefix.left.start = end;
@@ -191,35 +196,33 @@ mod tests {
     use super::*;
     use server_catalog::people::within_edits;
 
-    fn fixture(names: impl IntoIterator<Item = String>) -> (Vec<Name>, FuzzyTitles) {
-        let rows: Vec<_> = names
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| (i as u32, (i % 107 + 1) as f32 / 10.0, format!(" {name} ")))
-            .collect();
-        let primary = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| (row.1 >= 1.0).then_some((i, row.1)))
+    fn fixture(names: impl IntoIterator<Item = String>) -> (Names, FuzzyTitles) {
+        let mut rows = Names::default();
+        for (i, name) in names.into_iter().enumerate() {
+            rows.push(i as u32, (i % 107 + 1) as f32 / 10.0, &name);
+        }
+        let primary = (0..rows.len())
+            .map(|row| (row, rows.weight(row)))
+            .filter(|row| row.1 >= 1.0)
             .collect();
         let index = FuzzyTitles::new(primary, &rows);
         (rows, index)
     }
 
-    fn scan_matches(rows: &[Name], query: &str) -> Vec<(f32, u32)> {
+    fn scan_matches(rows: &Names, query: &str) -> Vec<(f32, u32)> {
         let length = query.chars().count();
         let edits = if length <= 7 { 1 } else { 2 };
-        rows.iter()
-            .filter(|row| row.1 >= 1.0)
-            .filter(|row| {
-                let name = title(row);
+        (0..rows.len())
+            .filter(|&row| rows.weight(row) >= 1.0)
+            .filter(|&row| {
+                let name = rows.plain(row);
                 name.chars().count().abs_diff(length) <= edits && within_edits(query, name, edits)
             })
-            .map(|row| (row.1, row.0))
+            .map(|row| (rows.weight(row), rows.key(row)))
             .collect()
     }
 
-    fn assert_parity(rows: &[Name], index: &FuzzyTitles, query: &str) {
+    fn assert_parity(rows: &Names, index: &FuzzyTitles, query: &str) {
         let mut expected = scan_matches(rows, query);
         let mut actual = Vec::new();
         index.visit(rows, query, |score, key| actual.push((score, key)));
@@ -257,8 +260,12 @@ mod tests {
                 .unwrap()
                 .candidates(&bits, index.primary.len(), |i| candidates.push(i))
         );
-        let id = rows.last().unwrap().0;
-        assert!(candidates.iter().any(|&i| rows[index.primary[i].0].0 == id));
+        let id = rows.key(rows.len() - 1);
+        assert!(
+            candidates
+                .iter()
+                .any(|&i| rows.key(index.primary[i].0 as usize) == id)
+        );
         assert!(bits.matches(&target));
         assert_parity(&rows, &index, &shifted.iter().collect::<String>());
         for size in [4, 7, 8, 10, 11, 62, 63] {

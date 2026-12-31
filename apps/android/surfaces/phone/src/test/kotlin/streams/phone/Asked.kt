@@ -2,6 +2,7 @@ package streams.phone
 
 import contract.v1.Action
 import contract.v1.Profile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import streams.ports.Pictures
@@ -9,6 +10,7 @@ import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.parsing
 
 /**
  * A shell that writes down what was asked of the network and answers only when a test says to.
@@ -21,6 +23,11 @@ import streams.ports.Shell
  * test that reached one of these would be testing something it did not mean to.
  */
 internal class Asked : Shell {
+    init {
+        // An answer given to this shell is on the page when `waitForIdle` returns.
+        parsing = Dispatchers.Unconfined
+    }
+
     /** Every path asked for, in order. */
     val asks = mutableListOf<String>()
 

@@ -635,9 +635,13 @@ struct TilePlace {
 // stays wide so the row does not jump, and `outline` is false so no dual focus ring appears.
 std::vector<TilePlace> rowPlaces(int count, int at, bool rtl, bool ranked,
                                  bool row_focused = true);
+void rowPlacesInto(int count, int at, bool rtl, bool ranked, bool row_focused,
+                   std::vector<TilePlace> &out);
 
 // Computes visible closed-poster positions for the peeking next row below the Hero or open row.
 std::vector<TilePlace> nextRowPlaces(int count, int at, bool rtl, bool ranked, int top_y);
+void nextRowPlacesInto(int count, int at, bool rtl, bool ranked, int top_y,
+                       std::vector<TilePlace> &out);
 
 } // namespace Rtl
 

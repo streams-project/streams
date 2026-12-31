@@ -11,6 +11,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
+use crate::positions::PositionAsk;
 use crate::reads::SettingsView;
 use crate::taste::Taste;
 
@@ -32,6 +33,8 @@ pub type Row<T> = Result<T, LibraryError>;
 /// One open transaction on one profile.
 #[async_trait]
 pub trait LibraryTx: Send {
+    /// Whose library this writes.
+    fn profile(&self) -> ProfileId;
     /// The next change number of this profile.
     async fn next_seq(&mut self) -> Row<u64>;
     /// The answer given to an op id already seen.
@@ -106,8 +109,16 @@ pub trait LibraryRead: Send + Sync {
         profile: ProfileId,
         limit: usize,
     ) -> Row<Vec<(TitleKey, contract::Rating)>>;
+    /// Whether a title is on the list, and how it is rated.
+    async fn standing(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+    ) -> Row<(bool, Option<contract::Rating>)>;
     /// The newest positions, hidden titles left out.
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>>;
+    /// The newest position of one title, or none when it is hidden.
+    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>>;
     /// Every saved position, newest first, hidden titles included. `recent` is what rows are
     /// built from; this is what a person is owed when they ask for their viewing activity, which
     /// must not stop at the titles they hid.
@@ -134,6 +145,8 @@ pub trait LibraryRead: Send + Sync {
     async fn seen(&self, profile: ProfileId, limit: usize) -> Row<Vec<TitleKey>>;
     /// Settings of a profile.
     async fn settings(&self, profile: ProfileId) -> Row<SettingsView>;
+    /// The last change number given out.
+    async fn latest(&self, profile: ProfileId) -> Row<u64>;
     /// Changes after a change number, oldest first, at most `limit`. The cursor is the last seq.
     async fn changes_after(
         &self,
@@ -151,6 +164,11 @@ pub trait LibraryRead: Send + Sync {
     async fn is_reminded(&self, profile: ProfileId, title: TitleKey) -> Row<bool>;
     /// Read marks for notifications of a profile.
     async fn notification_reads(&self, profile: ProfileId) -> Row<NotificationReadState>;
+    /// A number that moves whenever anything of this profile's library is written, so what was made
+    /// from it can be used again. None when this store cannot tell.
+    fn stamp(&self, _profile: ProfileId) -> Option<u64> {
+        None
+    }
 }
 
 /// A whole library store.
@@ -158,6 +176,13 @@ pub trait LibraryRead: Send + Sync {
 pub trait LibraryStore: LibraryRead {
     /// Open the writer of one profile. A second writer waits.
     async fn begin(&self, profile: ProfileId) -> Row<Box<dyn LibraryTx>>;
+    /// Save one position report of each of these profiles, all of them or none, and answer with
+    /// their outcomes in order. An op id seen before gets its old answer. No profile is named
+    /// twice.
+    ///
+    /// # Errors
+    /// The store did not answer, or refused one of them. None is kept then.
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>>;
     /// Remove everything this store holds for a profile: its list and ratings, its positions and
     /// hidden titles, its settings, its taste and viewing signals, its reminders, its read marks,
     /// its refused trailers, its op ids and its change counter.

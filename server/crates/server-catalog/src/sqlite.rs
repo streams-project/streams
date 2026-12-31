@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{Connection, OpenFlags};
 
@@ -43,4 +44,36 @@ pub fn open_read_only_with_flags(path: &Path, flags: OpenFlags) -> rusqlite::Res
     let conn = Connection::open_with_flags(path, flags)?;
     configure_read_only(&conn, configured_mmap_bytes())?;
     Ok(conn)
+}
+
+/// Connections to one file that stay open between readers. Opening one reads the whole schema
+/// again, which takes ten times as long as finding one title in it.
+#[derive(Default)]
+pub(crate) struct Readers(Mutex<Vec<Connection>>);
+
+/// Readers rarely meet, because what they read is kept.
+const IDLE: usize = 4;
+
+impl Readers {
+    fn idle(&self) -> std::sync::MutexGuard<'_, Vec<Connection>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Read the file at `path`, which is the same file every time. A connection that read nothing
+    /// is closed, so a fault in one is gone with it.
+    pub fn read<T>(&self, path: &Path, read: impl FnOnce(&Connection) -> Option<T>) -> Option<T> {
+        // One reader holds a connection at a time, so SQLite need not lock it as well.
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let waiting = self.idle().pop();
+        let conn = match waiting {
+            Some(conn) => conn,
+            None => open_read_only_with_flags(path, flags).ok()?,
+        };
+        let found = read(&conn)?;
+        let mut idle = self.idle();
+        if idle.len() < IDLE {
+            idle.push(conn);
+        }
+        Some(found)
+    }
 }

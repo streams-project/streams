@@ -76,24 +76,27 @@ impl Rules {
         {
             return false;
         }
-        if !self.languages_any.is_empty() && !self.languages_any.contains(&it.original_language) {
+        if !self.languages_any.is_empty() && !it.original_language.is_one_of(&self.languages_any) {
             return false;
         }
         if !self.countries_any.is_empty()
-            && !it.countries.iter().any(|c| self.countries_any.contains(c))
+            && !it
+                .countries
+                .iter()
+                .any(|c| c.is_one_of(&self.countries_any))
         {
             return false;
         }
-        if !self.genres_any.is_empty() && !it.genres.iter().any(|g| self.genres_any.contains(g)) {
+        if !self.genres_any.is_empty() && !it.genres.iter().any(|g| g.is_one_of(&self.genres_any)) {
             return false;
         }
-        if it.genres.iter().any(|g| self.genres_none.contains(g)) {
+        if it.genres.iter().any(|g| g.is_one_of(&self.genres_none)) {
             return false;
         }
         if !self
             .genres_all
             .iter()
-            .all(|group| it.genres.iter().any(|g| group.contains(g)))
+            .all(|group| it.genres.iter().any(|g| g.is_one_of(group)))
         {
             return false;
         }
@@ -106,7 +109,7 @@ impl Rules {
         if self.runtime_min.is_some_and(|m| it.runtime < m) {
             return false;
         }
-        if !self.languages_none.is_empty() && self.languages_none.contains(&it.original_language) {
+        if !self.languages_none.is_empty() && it.original_language.is_one_of(&self.languages_none) {
             return false;
         }
         if !self.tv_types_any.is_empty()
@@ -133,12 +136,12 @@ impl Rules {
         if !self
             .keyword_groups
             .iter()
-            .all(|group| it.keywords.iter().any(|k| group.contains(k)))
+            .all(|group| it.keywords.iter().any(|k| k.is_one_of(group)))
         {
             return false;
         }
         if !self.keywords_none.is_empty()
-            && it.keywords.iter().any(|k| self.keywords_none.contains(k))
+            && it.keywords.iter().any(|k| k.is_one_of(&self.keywords_none))
         {
             return false;
         }
@@ -151,17 +154,17 @@ impl Rules {
             return false;
         }
         if !self.networks_any.is_empty()
-            && !it.networks.iter().any(|n| self.networks_any.contains(n))
+            && !it.networks.iter().any(|n| n.is_one_of(&self.networks_any))
         {
             return false;
         }
         if !self.networks_none.is_empty()
-            && it.networks.iter().any(|n| self.networks_none.contains(n))
+            && it.networks.iter().any(|n| n.is_one_of(&self.networks_none))
         {
             return false;
         }
         if !self.keywords_any.is_empty()
-            && !it.keywords.iter().any(|k| self.keywords_any.contains(k))
+            && !it.keywords.iter().any(|k| k.is_one_of(&self.keywords_any))
         {
             return false;
         }
@@ -203,8 +206,7 @@ mod tests {
             title: "t".into(),
             release_year: Some(year),
             genres: genres.iter().map(|s| s.to_string()).collect(),
-            overview: String::new(),
-            tagline: None,
+            overview_chars: 0,
             director: None,
             poster_path: None,
             backdrop_path: None,
@@ -223,9 +225,9 @@ mod tests {
             cert_gb: 0,
             cert_us: 0,
             runtime: 100,
-            networks: vec![],
+            networks: Default::default(),
             flags: 0,
-            other_names: vec![],
+            other_names: Default::default(),
         }
     }
 

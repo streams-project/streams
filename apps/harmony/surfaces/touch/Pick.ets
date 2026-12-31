@@ -11,31 +11,49 @@
 // NOT COMPILED. See ../../OPEN-QUESTIONS.md.
 import { ADDRESS, Image as Art, ImageRole, Tile, TitleKey } from '../../contract/contract';
 
-function find(images: Art[] | undefined, role: ImageRole): string | null {
+function find(images: Art[] | undefined, role: ImageRole, widthPx: number = 0): string | null {
   if (images === undefined) {
     return null;
   }
+  let first: string | null = null;
+  let bestFit: Art | null = null;
+  let widest: Art | null = null;
   for (const held of images) {
-    if (held.role === role) {
-      return held.url;
+    if (held.role !== role || held.url.length === 0) {
+      continue;
+    }
+    if (first === null) {
+      first = held.url;
+    }
+    const w = held.width;
+    if (w !== undefined && w > 0) {
+      if (widest === null || w > (widest.width ?? 0)) {
+        widest = held;
+      }
+      if (widthPx > 0 && w >= widthPx && (bestFit === null || w < (bestFit.width ?? 0))) {
+        bestFit = held;
+      }
     }
   }
-  return null;
+  if (widthPx <= 0 || widest === null) {
+    return first;
+  }
+  return (bestFit ?? widest).url;
 }
 
-/** The picture for a wide place: a backdrop, else a still, else the poster. `Art.kt:18-19`. */
-export function wide(images: Art[] | undefined): string | null {
-  return find(images, 'backdrop') ?? find(images, 'still') ?? find(images, 'poster');
+/** The picture for a wide place, sized for [widthPx] rendered pixels. `Art.kt:18-19`. */
+export function wide(images: Art[] | undefined, widthPx: number = 0): string | null {
+  return find(images, 'backdrop', widthPx) ?? find(images, 'still', widthPx) ?? find(images, 'poster', widthPx);
 }
 
-/** The picture for a tall place: the poster, else whatever a wide place would take. `Art.kt:22`. */
-export function tall(images: Art[] | undefined): string | null {
-  return find(images, 'poster') ?? wide(images);
+/** The picture for a tall place, sized for [widthPx] rendered pixels. `Art.kt:22`. */
+export function tall(images: Art[] | undefined, widthPx: number = 0): string | null {
+  return find(images, 'poster', widthPx) ?? wide(images, widthPx);
 }
 
 /** A title's own artwork with no words on it. `door/Doors.kt:146`. */
-export function bare(images: Art[] | undefined): string | null {
-  return find(images, 'art');
+export function bare(images: Art[] | undefined, widthPx: number = 0): string | null {
+  return find(images, 'art', widthPx);
 }
 
 /** A title's own logo, which is its name as a picture. `browse/Billboard.kt:144`. */
