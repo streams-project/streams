@@ -85,6 +85,10 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== review-words High and Medium Harmony rules"
     node apps/harmony/surfaces/touch/test/review_words_test.mjs
+
+    echo
+    echo "== decoded PixelMap refcounting, byte budget, and low-memory cache rules"
+    node apps/harmony/adapters/test/picture_cache_test.mjs
 fi
 
 echo

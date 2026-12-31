@@ -20,13 +20,14 @@ import { SERVER_URL } from '../ServerConfig';
 struct Index {
   @Local edges: Edges = AppStorageV2.connect(Edges, () => new Edges()) ?? new Edges();
   private readonly filesDir: string = AppStorage.get<string>('filesDir') ?? '/data/storage/el2/base/haps/entry/files';
+  private readonly pictures: ImagePictures = new ImagePictures();
   private readonly host: Host = new Host(
     new HttpNetwork(),
     new AssetSecrets(),
     new FileStore(this.filesDir),
     new AvPlayer(),
     new AvReel(),
-    new ImagePictures(),
+    this.pictures,
     new SystemSharing(() => this.getUIContext().getHostContext() as common.UIAbilityContext),
     new HarmonyMachine(),
     'phone',
@@ -39,6 +40,11 @@ struct Index {
     ),
     BUILT_IN_WORDS,
   );
+
+  @Monitor('edges.memorySeq')
+  onMemoryPressure(): void {
+    this.pictures.onMemoryLevel(this.edges.memoryLevel);
+  }
 
   onPageShow(): void {
     this.host.shown(true);

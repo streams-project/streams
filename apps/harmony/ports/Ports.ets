@@ -174,6 +174,8 @@ export interface Painted {
   picture: Object;
   /** Optional 32x18 sRGB RGBA sample returned when `Want.pixels` is true, for shared hero tinting. */
   pixels?: Uint8Array;
+  /** Drop the caller's lease on this picture; adapters own native PixelMap release when refs hit zero. */
+  drop?: () => void;
 }
 
 /** Why there is no picture. The caller draws something else; it never waits for one that is not coming. */

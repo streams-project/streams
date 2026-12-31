@@ -128,29 +128,54 @@ struct DoorTitle {
   @Local letteringWide: number = FIRST_LOGO_WIDE;
   @Local letteringHigh: number = FIRST_LOGO_HIGH;
   private reading: Stop | null = null;
+  private letteringDrop: (() => void) | null = null;
+  private alive: boolean = false;
 
   aboutToAppear(): void {
+    this.alive = true;
     const url = logo(this.title.images);
     if (url === null || url.length === 0) {
       return;
     }
     const context = this.getUIContext();
-    this.reading = this.pictures.fetch({
+    let settled = false;
+    const stop = this.pictures.fetch({
       url: url,
       wide: context.vp2px(FIRST_LOGO_WIDE),
       high: context.vp2px(FIRST_LOGO_HIGH),
       pixels: false,
     }, (picture: Picture): void => {
+      settled = true;
       this.reading = null;
       if (picture.kind === 'painted') {
-        this.lettering = (picture as Painted).picture as PixelMap;
+        const painted = picture as Painted;
+        if (!this.alive) {
+          if (painted.drop !== undefined) {
+            painted.drop();
+          }
+          return;
+        }
+        if (this.letteringDrop !== null) {
+          this.letteringDrop();
+        }
+        this.letteringDrop = painted.drop ?? null;
+        this.lettering = painted.picture as PixelMap;
       }
     });
+    if (!settled) {
+      this.reading = stop;
+    }
   }
 
   aboutToDisappear(): void {
+    this.alive = false;
     this.reading?.stop();
     this.reading = null;
+    this.lettering = null;
+    if (this.letteringDrop !== null) {
+      this.letteringDrop();
+      this.letteringDrop = null;
+    }
   }
 
   build() {
