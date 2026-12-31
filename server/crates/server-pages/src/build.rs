@@ -144,6 +144,26 @@ struct SetFacts {
     new_rows: Cache<(Tier, i64), KeptRows>,
 }
 
+/// The kept value of `key`, or a new one. One made while the catalogue file could not be read lacks
+/// something: it is answered with and not kept.
+fn kept_when_whole<K, V>(kept: &Cache<K, V>, data: &DataSet, key: K, make: impl Fn() -> V) -> V
+where
+    K: std::hash::Hash + Eq + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+{
+    let mut lacking = None;
+    let whole = kept.optionally_get_with(key, || {
+        let faults = data.faults();
+        let made = make();
+        if data.faults() == faults {
+            return Some(made);
+        }
+        lacking = Some(made);
+        None
+    });
+    whole.or(lacking).unwrap_or_else(make)
+}
+
 impl SetFacts {
     fn searched(&self, data: &DataSet) -> &(TitleIndex, Vec<Vec<String>>) {
         self.search
@@ -158,7 +178,7 @@ impl SetFacts {
         if query.len() > KEPT_QUERY {
             return find();
         }
-        self.found.get_with((tier, limit, query.to_owned()), find)
+        kept_when_whole(&self.found, data, (tier, limit, query.to_owned()), find)
     }
 }
 
@@ -1481,7 +1501,7 @@ impl Pages {
     pub fn gate(&self, data: &DataSet, tier: Tier, now_ms: u64) -> SafeProfileGate {
         let today = server_catalog::fresh::days_of_ms(now_ms);
         let kept = format!("{}|{}|{today}", data.data_hash, tier.as_str());
-        let picks = self.gates.get_with(kept, || {
+        let picks = kept_when_whole(&self.gates, data, kept, || {
             let starts = data.seasons_starting(
                 server_catalog::fresh::ymd(today),
                 server_catalog::fresh::ymd(today + crate::gate::COMING_DAYS),
@@ -1804,6 +1824,34 @@ mod tests {
         pages.ready(&third);
         assert_eq!(pages.sets.lock().expect("sets").len(), SETS);
         assert!(!Arc::ptr_eq(&held, &pages.facts(&first)), "let go of");
+    }
+
+    #[test]
+    fn what_was_made_without_the_catalogue_file_is_not_kept() {
+        let dir = std::env::temp_dir().join(format!("pages_away_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let set = DataSet::load(&write_sample(&dir), &sample_trust()).expect("sample dataset");
+        let file = set.files.get("catalog").expect("a catalogue").to_owned();
+        let away = file.with_extension("away");
+        // The second season of a series starts sixteen days later, and only the file knows it.
+        let now_ms = 1_700_000_100_000;
+        let viewer = Viewer::visitor(Tier::Adult);
+        let answers = |pages: &Pages| {
+            let gate = pages.gate(&set, Tier::Adult, now_ms);
+            let found = pages.suggest(&set, &viewer, "invented");
+            (format!("{gate:?}"), format!("{found:?}"))
+        };
+        let pages = Pages::new(Images::default());
+        pages.ready(&set);
+        std::fs::rename(&file, &away).expect("moved away");
+        let without = answers(&pages);
+        std::fs::rename(&away, &file).expect("moved back");
+        let again = answers(&pages);
+        let whole = answers(&Pages::new(Images::default()));
+        assert_ne!(without.0, whole.0);
+        assert_ne!(without.1, whole.1);
+        assert_eq!(again, whole);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
