@@ -40,7 +40,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -559,7 +561,7 @@ private fun LikedTileCard(
  * the reference has no tall first row and no text on a tile at all, so both are gone.
  */
 @Composable
-private fun TileCard(
+internal fun TileCard(
     tile: Tile,
     rank: Int?,
     percent: Int?,
@@ -579,6 +581,7 @@ private fun TileCard(
         Art(tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
 
         if (rank != null) {
+            val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
             Text(
                 words["badge.ranked"].orEmpty().fill("rank", rank),
                 Modifier
@@ -588,20 +591,29 @@ private fun TileCard(
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
+                style = LocalTextStyle.current.copy(textDirection = dir),
             )
         }
         if (tile.badgesList.orEmpty().any { it.kind == BadgeKind.BADGE_KIND_NEW }) {
-            Text(
-                words["badge.new"] ?: "New",
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .background(Accent, RoundedCornerShape((Corner.CHIP / 3).dp))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            val newWord = words["badge.new"].orEmpty()
+            if (newWord.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .height(18.dp)
+                        .background(Accent, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        newWord,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         if (percent != null) {
             Box(

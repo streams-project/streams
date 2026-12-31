@@ -26,11 +26,16 @@ struct Coming: Equatable {
     /// `set` opens a setter inside a computed property's braces and does not compile here.
     var reminded: Bool
 
-    init(key: TitleKey, name: String, day: String, reminded: Bool) {
+    /// The title's artwork, so the reminder page draws its poster beside the two lines, matching
+    /// Android TV (`ReminderView.java`) and Roku (`ReminderPage.tsx`).
+    let images: [Contract.Image]
+
+    init(key: TitleKey, name: String, day: String, reminded: Bool, images: [Contract.Image] = []) {
         self.key = key
         self.name = name
         self.day = day
         self.reminded = reminded
+        self.images = images
     }
 
     /// Nothing for a title that is already here, or that has no name to ask about.
@@ -38,7 +43,7 @@ struct Coming: Equatable {
         guard detail.hasAvailableFrom, case let day = detail.availableFrom.rawValue, !day.isEmpty, !detail.name.isEmpty else {
             return nil
         }
-        self.init(key: detail.title, name: detail.name, day: day, reminded: detail.reminderSet)
+        self.init(key: detail.title, name: detail.name, day: day, reminded: detail.reminderSet, images: detail.images)
     }
 
     /// The words on the line that turns the reminder: what pressing Ok there would leave behind.
@@ -137,21 +142,52 @@ struct Reminder: View {
         _reminded = State(initialValue: coming.reminded)
     }
 
+    /// The poster box and gap beside it, matching Android TV (`ReminderView.java:53-70`) and Roku (`ReminderPage.tsx`).
+    static let posterBox = CGSize(width: 311, height: 504)
+    static let gap: CGFloat = 25
+    static let firstY = PageHead.under + gap
+
     var body: some View {
         let words = seen.words
-        let now = Coming(key: coming.key, name: coming.name, day: coming.day, reminded: reminded)
+        let now = Coming(key: coming.key, name: coming.name, day: coming.day, reminded: reminded, images: coming.images)
+        let under = now.comingWords(words)
 
-        return ZStack {
+        return ZStack(alignment: .topLeading) {
             Back
-            QuestionPanel(
-                prompt: now.name,
-                under: now.comingWords(words),
-                yes: words[now.turnKey] ?? "",
-                close: words["common.cancel"] ?? "",
-                at: question.at
+            Text(now.name)
+                .brand(PageHead.titleType, 700)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(width: (pageWide - 2 * subEdge).ref, alignment: .leading)
+                .offset(x: subEdge.ref, y: PageHead.titleAt.ref)
+                .accessibilityAddTraits(.isHeader)
+            if !under.isEmpty {
+                Text(under)
+                    .brand(PageHead.helpType)
+                    .foregroundStyle(Muted)
+                    .lineLimit(1)
+                    .frame(width: (pageWide - 2 * subEdge).ref, alignment: .leading)
+                    .offset(x: subEdge.ref, y: PageHead.helpAt.ref)
+            }
+            ZStack {
+                Raised
+                Art(shell.pictures, images: now.images, box: Self.posterBox, kind: .tall)
+            }
+            .frame(width: Self.posterBox.width.ref, height: Self.posterBox.height.ref)
+            .clipShape(shapeOf(Round.card))
+            .offset(x: subEdge.ref, y: Self.firstY.ref)
+            .decoration()
+            Menu(
+                lines: [
+                    MenuLine(word: words[now.turnKey] ?? ""),
+                    MenuLine(word: words["common.cancel"] ?? ""),
+                ],
+                focus: question.at,
+                width: 520
             )
+            .offset(x: (subEdge + Self.posterBox.width + Self.gap).ref, y: Self.firstY.ref)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // What the remote is on: the line it stands on, with what this screen is about said before
         // it at both stops.
         .remote(says: now.says(words, at: question.at)) { press($0) }

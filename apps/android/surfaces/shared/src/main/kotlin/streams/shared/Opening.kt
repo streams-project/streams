@@ -1,6 +1,12 @@
 package streams.shared
 
 import android.content.res.Resources
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -13,19 +19,25 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // The brand's opening, drawn live: the mark and text from opening.json, and the motion of direction
@@ -85,7 +97,7 @@ private class Fill(json: JSONObject) {
 
 /** A picture drawn once, so a frame only moves and scales it. */
 private fun bake(width: Int, height: Int, draw: DrawScope.() -> Unit): ImageBitmap {
-    val image = ImageBitmap(width, height)
+    val image = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).asImageBitmap()
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), Size(width.toFloat(), height.toFloat()), draw)
     return image
 }
@@ -184,6 +196,51 @@ class OpeningArt(resources: Resources, val bake: Float = 0.9f, val textBake: Flo
 }
 
 private val kept = HashMap<Pair<Float, Float>, OpeningArt>()
+private val markBitmaps = HashMap<Int, Bitmap>()
+
+/**
+ * The bundled brand mark as a square Android [Bitmap] of [sizePx] pixels, drawn from the app's
+ * shipped `opening.json` so Views (like `BarView`) never depend on a network download for our mark.
+ */
+fun brandMarkBitmap(resources: Resources, sizePx: Int): Bitmap {
+    val px = sizePx.coerceAtLeast(1)
+    synchronized(markBitmaps) {
+        markBitmaps[px]?.let { return it }
+    }
+    val art = openingArtAt(resources, px / MARK_H / (BIG * 1.03f))
+    val fit = minOf(px / art.markWide, px / MARK_H) * art.unit / art.bake
+    val whole = IntSize((art.arrow.width * fit).roundToInt(), (art.arrow.height * fit).roundToInt())
+    val corner = IntOffset(((px - whole.width) / 2f).roundToInt(), ((px - whole.height) / 2f).roundToInt())
+    val image = bake(px, px) {
+        drawImage(art.ribbon, dstOffset = corner, dstSize = whole, filterQuality = FilterQuality.High)
+        drawImage(art.arrow, dstOffset = corner, dstSize = whole, filterQuality = FilterQuality.High)
+    }
+    val bmp = image.asAndroidBitmap()
+    synchronized(markBitmaps) {
+        return markBitmaps.getOrPut(px) { bmp }
+    }
+}
+
+/**
+ * The bundled brand mark in Compose, drawn from the shipped `opening.json` without any network call.
+ */
+@Composable
+fun BrandMark(size: Dp, modifier: Modifier = Modifier) {
+    val resources = LocalContext.current.resources
+    Spacer(
+        modifier.size(size).drawWithCache {
+            val box = this.size
+            val art = openingArtAt(resources, box.height / MARK_H / (BIG * 1.03f))
+            val fit = minOf(box.width / art.markWide, box.height / MARK_H) * art.unit / art.bake
+            val whole = IntSize((art.arrow.width * fit).roundToInt(), (art.arrow.height * fit).roundToInt())
+            val corner = IntOffset(((box.width - whole.width) / 2).roundToInt(), ((box.height - whole.height) / 2).roundToInt())
+            onDrawBehind {
+                drawImage(art.ribbon, dstOffset = corner, dstSize = whole, filterQuality = FilterQuality.High)
+                drawImage(art.arrow, dstOffset = corner, dstSize = whole, filterQuality = FilterQuality.High)
+            }
+        },
+    )
+}
 
 /** The pictures are made once for the run of the app, for each size a screen asks for. */
 fun openingArt(resources: Resources, bake: Float = 0.9f, textBake: Float = 0.5f): OpeningArt =

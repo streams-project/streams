@@ -60,9 +60,10 @@ private func pressing<V: SwiftUI.View>(
 }
 
 /// A title, here or still to come.
-private func aTitle(coming day: String?, reminded: Bool = false) throws -> TitleDetail {
+private func aTitle(coming day: String?, reminded: Bool = false, images: [Contract.Image] = []) throws -> TitleDetail {
     TitleDetail(
         availableFrom: try day.map { try CalendarDay($0) },
+        images: images,
         name: "Dune",
         overview: "A story.",
         reminderSet: reminded,
@@ -199,6 +200,27 @@ final class RemindTests: XCTestCase {
                 "the panel does not say \(key): \(heardWords)"
             )
         }
+    }
+
+    /// The reminder panel carries the title's poster and asks the picture port to draw it beside
+    /// the two lines, matching Android TV (`ReminderView.java`) and Roku (`ReminderPage.tsx`).
+    func testTheReminderPanelDrawsTheTitlesPoster() throws {
+        let book = try said()
+        let posterUrl = "https://art.example/dune-poster.jpg"
+        let data = try aTitle(
+            coming: "2026-12-01",
+            images: [Contract.Image(role: .poster, url: posterUrl)]
+        )
+        let coming = try XCTUnwrap(Coming(data))
+        XCTAssertEqual(coming.images.map(\.url), [posterUrl])
+
+        let seen = try aSeen(data, words: book)
+        let shell = TellingShell(seen: seen)
+        _ = heard(Reminder(shell: shell, seen: seen, coming: coming, leave: {}), size: tv, settle: 0.2)
+        XCTAssertTrue(
+            shell.shown.addresses.contains(posterUrl),
+            "the reminder panel did not ask for the title's poster: \(shell.shown.addresses)"
+        )
     }
 }
 #endif

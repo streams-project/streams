@@ -15,7 +15,7 @@
 // and against the words in `strings/`.
 
 import type { Badge } from "./contract";
-import { KEY, fill, say } from "./words";
+import { KEY, fill, number, say } from "./words";
 
 /**
  * The word this badge carries, or nothing at all.
@@ -23,12 +23,15 @@ import { KEY, fill, say } from "./words";
  * A ranked badge with no rank behind it answers nothing rather than a word with a hole in it:
  * `Badge.kt:26-27` returns early for exactly that, and `rank` is optional on the wire.
  */
-export function badgeWord(badge: Badge, words: Record<string, string>): string {
+export function badgeWord(badge: Badge, words: Record<string, string>, rtl = false): string {
   if (badge.kind === "new") return say(words, KEY.badgeNew);
   if (badge.kind === "ranked") {
     const rank = badge.rank;
     if (rank === undefined) return "";
-    return fill(say(words, KEY.badgeRanked), "rank", rank);
+    const formatted = fill(say(words, KEY.badgeRanked), "rank", number(rank, say(words, KEY.digits)));
+    // In RTL, `#` before an Arabic-Indic number has no strong RTL letter, so prefix RLM to keep
+    // `#` at the logical start (right) and the digits to its left (`١#`).
+    return rtl && formatted !== "" ? `\u200f${formatted}` : formatted;
   }
   return "";
 }
@@ -43,6 +46,7 @@ export function badgeWord(badge: Badge, words: Record<string, string>): string {
 export function badgeWords(
   badges: Badge[] | undefined,
   words: Record<string, string>,
+  rtl = false,
 ): string[] {
-  return (badges ?? []).map((badge) => badgeWord(badge, words)).filter((word) => word !== "");
+  return (badges ?? []).map((badge) => badgeWord(badge, words, rtl)).filter((word) => word !== "");
 }

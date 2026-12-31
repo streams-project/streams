@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import streams.shared.BrandMark
 import streams.ports.ActionDeviceSignIn
 import streams.ports.ActionSignIn
 import contract.v1.DeviceSignInState
@@ -241,7 +241,7 @@ fun SignIn(shell: Shell, seen: Seen) {
     }
 
     Box(Modifier.fillMaxSize().background(Wash).remote(here, @DontMemoize { press(it) })) {
-        AsyncImage("${seen.server}/mark.svg", null, Modifier.offset((1920 - PAGE_EDGE - 64).ref, 40.ref).size(64.ref))
+        BrandMark(64.ref, Modifier.offset((1920 - PAGE_EDGE - 64).ref, 40.ref))
         Text(
             words.say("signin.choose"),
             Modifier.fillMaxWidth().padding(top = 48.ref),

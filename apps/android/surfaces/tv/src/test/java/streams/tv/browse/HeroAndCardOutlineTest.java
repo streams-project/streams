@@ -159,4 +159,24 @@ public final class HeroAndCardOutlineTest {
             }
         }
     }
+
+    @Test
+    public void rankedBadgeInRightToLeftPlacesHashToTheRightOfArabicDigit() {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        String arabicRank = "#\u2068\u0661\u2069";
+        ViewGroup rtlRow = Parts.badges(ctx, new String[] {arabicRank}, true);
+        TextView chip = (TextView) rtlRow.getChildAt(0);
+        chip.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.AT_MOST));
+        chip.layout(0, 0, chip.getMeasuredWidth(), chip.getMeasuredHeight());
+        String drawn = chip.getText().toString();
+        int hashIdx = drawn.indexOf('#');
+        int digitIdx = drawn.indexOf('\u0661');
+        assertTrue("badge text must contain '#' and Arabic digit '١'", hashIdx >= 0 && digitIdx >= 0);
+        float hashX = chip.getLayout().getPrimaryHorizontal(hashIdx);
+        float digitX = chip.getLayout().getPrimaryHorizontal(digitIdx);
+        assertTrue("In Arabic RTL, '#' (x=" + hashX + ") must sit to the right of '١' (x=" + digitX + ")",
+                hashX > digitX);
+    }
 }

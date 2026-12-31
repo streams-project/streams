@@ -853,6 +853,9 @@ export class Host implements Shell {
         });
       });
     }
+    if (switchingProfile && selected !== null && this.isMember()) {
+      this.loadUnreadCount();
+    }
   }
 
   keepProfiles(profiles: Profile[]): void {
@@ -924,7 +927,6 @@ export class Host implements Shell {
         this.setProfile(merged, entered.profile.id);
         this.loadNav();
         this.loadProfileSettings();
-        this.loadUnreadCount();
         const destination =
           this.pendingNext ?? (this.profileHome === "kids_home" ? ADDRESS.KIDS : ADDRESS.HOME);
         this.pendingNext = null;

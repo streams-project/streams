@@ -28,12 +28,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import coil3.compose.AsyncImage
 import streams.ports.ActionEnterProfile
 import contract.v1.Hello
 import contract.v1.Profile
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.BrandMark
 import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
@@ -167,7 +167,7 @@ fun Profiles(shell: Shell, seen: Seen, fromInside: Boolean = false) {
     Box(Modifier.fillMaxSize().background(Back).remote(here, @DontMemoize { press(it) })) {
         ProfileFeature(shell, featurePerson.id)
         Column(Modifier.offset(190.ref, 44.ref).width(200.ref), horizontalAlignment = Alignment.CenterHorizontally) {
-            AsyncImage("${seen.server}/mark.svg", null, Modifier.size(68.ref))
+            BrandMark(68.ref)
             Text(
                 seen.words["profiles.choose"].orEmpty(),
                 Modifier.padding(top = 8.ref),
