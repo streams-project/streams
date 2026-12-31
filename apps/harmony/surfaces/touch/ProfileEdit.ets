@@ -423,6 +423,7 @@ export struct EditProfileScreen {
   @Local ages: AgeView = { rating: '', failed: '', asking: false, busy: false, refused: '' };
   @Local showAges: boolean = false;
   @Local agePassword: string = '';
+  @Local limitsRefused: boolean = false;
 
   private nameMax: number = DEFAULT_PROFILE_NAME_MAX;
   private pinDigits: number = DEFAULT_PIN_DIGITS;
@@ -458,7 +459,7 @@ export struct EditProfileScreen {
 
   private handleBack(): boolean {
     if (this.ages.asking) {
-      this.age?.dismiss();
+      this.closeAgePassword();
       return true;
     }
     if (this.showAges) {
@@ -731,10 +732,12 @@ export struct EditProfileScreen {
   }
 
   private readLimits(): void {
+    const mark: number = this.age?.mark() ?? 0;
     this.shell.ask('/v1/profiles/' + encodeURIComponent(this.start.id) + '/limits', (status: number, body: ArrayBuffer): void => {
       const limits = good(status) ? readProfileLimits(body) : null;
+      this.limitsRefused = limits === null;
       if (limits !== null) {
-        this.age?.hold({ age_rating: limits.age_rating, blocked_titles: limits.blocked_titles });
+        this.age?.hold({ age_rating: limits.age_rating, blocked_titles: limits.blocked_titles }, mark);
       }
     });
   }
@@ -750,6 +753,16 @@ export struct EditProfileScreen {
 
   private ageCard(): string[] {
     return this.ages.rating.length > 0 ? [this.ageName(this.ages.rating, this.kids)] : [];
+  }
+
+  /** With no level to show, the Kids switch keeps its old place on the main page. */
+  private kidsAlone(): boolean {
+    return !this.start.main && this.limitsRefused && this.ages.rating.length === 0;
+  }
+
+  private closeAgePassword(): void {
+    this.agePassword = '';
+    this.age?.dismiss();
   }
 
   private sendAgePassword(): void {
@@ -954,6 +967,17 @@ export struct EditProfileScreen {
                   () => { this.showAges = true; },
                 )
               }, (name: string) => name)
+
+              if (this.kidsAlone()) {
+                this.switchCard(
+                  ICON_FACE,
+                  word(this.seen, 'profile.age.kids'),
+                  word(this.seen, 'profile.age.kids.help'),
+                  word(this.seen, 'profile.add.kids'),
+                  this.kids,
+                  (isOn: boolean) => { this.saver?.saveKids(isOn); },
+                )
+              }
 
               // Profile Lock card (capture 161811).
               this.optionCard(
@@ -1801,7 +1825,7 @@ export struct EditProfileScreen {
         .width('100%')
         .height('100%')
         .backgroundColor(argb(BLACK, 0.78))
-        .onClick(() => this.age?.dismiss())
+        .onClick(() => this.closeAgePassword())
 
       Column({ space: ROW_GAP }) {
         Text(word(this.seen, 'signin.password'))
@@ -1843,7 +1867,7 @@ export struct EditProfileScreen {
             .backgroundColor(RAISED)
             .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
             .fontColor(INK)
-            .onClick(() => this.age?.dismiss())
+            .onClick(() => this.closeAgePassword())
           Button(word(this.seen, 'common.next'))
             .fontFamily(brandFont(this.seen))
             .layoutWeight(1)

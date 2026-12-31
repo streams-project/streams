@@ -63,6 +63,7 @@ export class AgeLimit {
   private busy: boolean = false;
   private failed: string = '';
   private refused: string = '';
+  private sent: number = 0;
   // A password step that was left must not be answered later.
   private asked: number = 0;
 
@@ -81,8 +82,16 @@ export class AgeLimit {
     };
   }
 
-  /** Takes what the server says it keeps. */
-  hold(limits: Limits): void {
+  /** Taken before the limits are asked for, and handed to `hold` with the answer. */
+  mark(): number {
+    return this.going === null ? this.sent : -1;
+  }
+
+  /** Takes what the server says it keeps, unless a change has gone out that it may not know of. */
+  hold(limits: Limits, mark: number): void {
+    if (mark !== this.sent) {
+      return;
+    }
     this.kept = limits;
     this.emit();
   }
@@ -129,6 +138,7 @@ export class AgeLimit {
 
   private send(next: Limits, confirmed: boolean): void {
     this.going = next;
+    this.sent++;
     this.failed = '';
     this.emit();
     this.host.put(next, (status: number): void => {
