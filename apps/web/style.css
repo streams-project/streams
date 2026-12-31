@@ -2002,9 +2002,9 @@ body:has(.watch) .notice { bottom: 136px; }
 
 /* A title in a wide window is a pop-up over the page it was opened from: 930 wide (never wider
    than the page less 48 each side), 32 from the top, surface ground over 70% black, 16:9 picture
-   fading into surface, 48 inside edge, sticky 36 round cross, More Like This three across. Number
-   for number what the desktop window (apps/desktop/src/surfaces/title.rs) and the Mac
-   (MacTitle.swift) draw, and a test in the first reads this block. */
+   fading into surface, 48 inside edge, sticky 36 round cross, More Like This three across. Only the
+   website does this: the Mac and the desktop window open a title as a page of its own, the owner's
+   choice, so do not bring them together. */
 @media (min-width: 960px) {
   html:has(.scrim:not(.leaving)) { overflow: hidden; }
   .scrim { padding: 0 48px; background: transparent; overscroll-behavior: contain;
