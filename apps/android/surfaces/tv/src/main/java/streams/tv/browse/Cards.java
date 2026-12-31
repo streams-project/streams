@@ -65,7 +65,8 @@ final class Cards {
         }
 
         void show(int rank) {
-            String next = rank > 0 ? ThemeKt.number(Integer.valueOf(rank)) : "";
+            // The same drawing in every language: only what is said of the place is in its own digits.
+            String next = rank > 0 ? Integer.toString(rank) : "";
             if (!next.equals(label)) {
                 label = next;
                 invalidate();
