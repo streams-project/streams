@@ -594,6 +594,9 @@ pub struct Part {
     pub keep_x: bool,
     /// True to draw this part's glyphs, corners and text left to right in every language.
     pub ltr: bool,
+    /// Visible (or masked for secrets) text currently inside a `Touch::Field` control, exposed to
+    /// screen readers via `accessibilityValue`.
+    pub field_value: Option<String>,
 }
 
 impl Part {
@@ -618,6 +621,7 @@ impl Part {
             fallback: None,
             keep_x: false,
             ltr: false,
+            field_value: None,
         }
     }
 
@@ -669,6 +673,7 @@ impl Part {
             fallback: None,
             keep_x: false,
             ltr: false,
+            field_value: None,
         }
     }
 
@@ -701,6 +706,7 @@ impl Part {
             fallback: None,
             keep_x: false,
             ltr: false,
+            field_value: None,
         }
     }
 
@@ -737,6 +743,7 @@ impl Part {
             fallback: None,
             keep_x: false,
             ltr: false,
+            field_value: None,
         }
     }
 
@@ -878,6 +885,7 @@ impl Part {
             fallback: None,
             keep_x: false,
             ltr: false,
+            field_value: None,
         }
     }
 
@@ -1054,6 +1062,9 @@ pub struct Scene {
     pub overs: Vec<Over>,
     /// The disc that asks what a viewer thinks, where it stands.
     pub thumb: Option<Rect>,
+    /// First part index belonging to an active modal trap (`0` when no modal is open), so screen
+    /// readers do not expose static background text behind a modal or popover.
+    pub modal_from: usize,
 }
 
 impl Scene {
@@ -1072,6 +1083,7 @@ impl Scene {
             spots: Vec::new(),
             overs: Vec::new(),
             thumb: None,
+            modal_from: 0,
         }
     }
 
@@ -1086,6 +1098,7 @@ impl Scene {
             part.touch = None;
             part.focused = false;
         }
+        self.modal_from = self.parts.len();
     }
 
     /// Whether a painter draws the focus ring round this part. A field in use already wears a

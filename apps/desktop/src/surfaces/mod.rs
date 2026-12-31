@@ -1936,6 +1936,21 @@ impl Surface {
                 }
             }
         }
+        for part in &mut scene.parts {
+            if let Some(Touch::Field(which)) = part.touch {
+                let typed = self.text_in(which);
+                let eye = matches!(
+                    which,
+                    Field::Password | Field::NewPassword | Field::StepUpPassword
+                );
+                let shown = if which.secret() && !(eye && self.password_shown) {
+                    "\u{2022}".repeat(typed.chars().count())
+                } else {
+                    typed.to_owned()
+                };
+                part.field_value = Some(shown);
+            }
+        }
         if let Some(idx) = self.focus
             && let Some(part) = scene.parts.get_mut(idx)
             && part.touch.is_some()

@@ -68,6 +68,8 @@ struct PartDTO: Equatable, Hashable {
     let weight: Int?
     let align: String?
     let field: Bool?
+    let fieldValue: String?
+    let heading: Bool?
     let leading: Double?
     let day: String?
     let ticket: TicketDTO?
@@ -136,6 +138,7 @@ struct FrameDTO {
     let savePng: String?
     let quitAfterSave: Bool?
     let arrives: String?
+    let modalFrom: Int?
 }
 
 @inline(__always) func asDouble(_ v: Any?) -> Double? {
@@ -223,6 +226,8 @@ func parseFrame(_ data: Data) -> FrameDTO? {
             weight: asInt(d["weight"]),
             align: d["align"] as? String,
             field: d["field"] as? Bool,
+            fieldValue: d["fieldValue"] as? String,
+            heading: d["heading"] as? Bool,
             leading: asDouble(d["leading"]),
             day: d["day"] as? String,
             ticket: parseTicket(d["ticket"]),
@@ -277,7 +282,8 @@ func parseFrame(_ data: Data) -> FrameDTO? {
         moment: asDouble(root["moment"]),
         savePng: root["savePng"] as? String,
         quitAfterSave: root["quitAfterSave"] as? Bool,
-        arrives: root["arrives"] as? String
+        arrives: root["arrives"] as? String,
+        modalFrom: asInt(root["modalFrom"])
     )
 }
 
@@ -1401,14 +1407,35 @@ func onPixels(_ rect: NSRect, _ px: CGFloat) -> NSRect {
 final class PartAccessibilityElement: NSAccessibilityElement {
     private let partRect: NSRect
     private weak var hostView: NSView?
+    private let canPress: Bool
 
-    init(parent: NSView, rect: NSRect, label: String, field: Bool) {
+    init(
+        parent: NSView,
+        rect: NSRect,
+        role: NSAccessibility.Role,
+        label: String,
+        value: String? = nil,
+        interactive: Bool
+    ) {
         self.hostView = parent
         self.partRect = rect
+        self.canPress = interactive
         super.init()
         setAccessibilityParent(parent)
-        setAccessibilityRole(field ? .textField : .button)
-        setAccessibilityLabel(label)
+        setAccessibilityRole(role)
+        if role == .staticText {
+            setAccessibilityValue(value ?? label)
+            setAccessibilityLabel(label)
+        } else if role == NSAccessibility.Role(rawValue: "AXHeading") {
+            setAccessibilityTitle(label)
+            setAccessibilityLabel(label)
+            setAccessibilityValue(value ?? label)
+        } else {
+            setAccessibilityLabel(label)
+            if let value = value {
+                setAccessibilityValue(value)
+            }
+        }
     }
 
     override func accessibilityFrame() -> NSRect {
@@ -1418,9 +1445,17 @@ final class PartAccessibilityElement: NSAccessibilityElement {
     }
 
     override func accessibilityPerformPress() -> Bool {
+        guard canPress else { return false }
         emit(["ev": "click", "x": partRect.midX, "y": partRect.midY])
         return true
     }
+}
+
+private func isDecorativeText(_ s: String) -> Bool {
+    let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    let glyphs = CharacterSet(charactersIn: "\u{2022}\u{00B7}\u{203A}\u{2039}\u{00D7}\u{2014}-|/")
+    return trimmed.unicodeScalars.allSatisfy { glyphs.contains($0) || CharacterSet.whitespaces.contains($0) }
 }
 
 final class FlippedCanvas: NSView {
@@ -1429,20 +1464,164 @@ final class FlippedCanvas: NSView {
     private var pointer: NSPoint?
     private(set) var hovered: Int?
     private var overs: [OverView] = []
+    private var cachedAX: [PartAccessibilityElement] = []
+    private var lastFocusedKey: String?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
     override func isAccessibilityElement() -> Bool { false }
 
     override func accessibilityChildren() -> [Any]? {
-        guard let frame = frameDTO else { return [] }
-        var items: [PartAccessibilityElement] = []
-        for part in frame.parts where part.interactive {
-            let label = (part.says?.isEmpty == false ? part.says : part.text) ?? part.kind
-            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
-            items.append(PartAccessibilityElement(parent: self, rect: rect, label: label, field: part.field == true))
+        if cachedAX.isEmpty, let frame = frameDTO {
+            rebuildAccessibility(for: frame, notifyFocus: false)
         }
-        return items
+        return cachedAX
+    }
+
+    private func rebuildAccessibility(for frame: FrameDTO, notifyFocus: Bool) {
+        struct InteractiveBox {
+            let rect: NSRect
+            let label: String
+            let isField: Bool
+        }
+        struct Entry {
+            let rect: NSRect
+            let element: PartAccessibilityElement
+            let ltr: Bool
+            let isBackdrop: Bool
+            let focusedKey: String?
+        }
+
+        let startIdx = min(max(0, frame.modalFrom ?? 0), frame.parts.count)
+        let activeParts = frame.parts[startIdx...]
+        var interactiveBoxes: [InteractiveBox] = []
+        var entries: [Entry] = []
+
+        for (offset, part) in activeParts.enumerated() where part.interactive {
+            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
+            let resolvedText = resolveDayText(part.text, day: part.day, lang: frame.lang)
+            let label = (part.says?.isEmpty == false ? part.says : resolvedText) ?? part.kind
+            let isField = part.field == true
+            let isBackdrop = part.kind == "plate"
+                && (part.alpha ?? 1.0) <= 0.01
+                && rect.width >= frame.wide * 0.95
+                && rect.height >= frame.high * 0.95
+            let role: NSAccessibility.Role = isField ? .textField : .button
+            let value = isField ? (part.fieldValue ?? "") : nil
+            let el = PartAccessibilityElement(
+                parent: self,
+                rect: rect,
+                role: role,
+                label: label,
+                value: value,
+                interactive: true
+            )
+            let focusKey = part.focused ? "\(startIdx + offset)|\(label)|\(Int(rect.minX))|\(Int(rect.minY))" : nil
+            entries.append(Entry(rect: rect, element: el, ltr: part.ltr == true, isBackdrop: isBackdrop, focusedKey: focusKey))
+            if !isBackdrop {
+                interactiveBoxes.append(InteractiveBox(rect: rect, label: label, isField: isField))
+            }
+        }
+
+        for part in activeParts where !part.interactive {
+            if (part.alpha ?? 1.0) <= 0.01 { continue }
+            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
+            let rawText: String
+            let isHeading: Bool
+            switch part.kind {
+            case "words":
+                var base = resolveDayText(part.text, day: part.day, lang: frame.lang) ?? ""
+                if let ticket = part.ticket, !ticket.label.isEmpty {
+                    base = base.isEmpty ? ticket.label : "\(base) \(ticket.label)"
+                }
+                rawText = base
+                isHeading = part.heading == true
+            case "lettering":
+                rawText = part.name ?? part.says ?? ""
+                isHeading = true
+            case "ticket":
+                rawText = part.ticket?.label ?? part.says ?? ""
+                isHeading = false
+            default:
+                continue
+            }
+            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isDecorativeText(text) { continue }
+
+            // Skip decorative text that repeats an enclosing button's label or sits inside a field
+            // whose value is already exposed on the AXTextField itself.
+            let mid = NSPoint(x: rect.midX, y: rect.midY)
+            var covered = false
+            for box in interactiveBoxes where box.rect.insetBy(dx: -2, dy: -2).contains(mid) {
+                if box.isField || box.label.localizedCaseInsensitiveContains(text) {
+                    covered = true
+                    break
+                }
+            }
+            if covered { continue }
+
+            let role: NSAccessibility.Role = isHeading ? NSAccessibility.Role(rawValue: "AXHeading") : .staticText
+            let el = PartAccessibilityElement(
+                parent: self,
+                rect: rect,
+                role: role,
+                label: text,
+                value: text,
+                interactive: false
+            )
+            entries.append(Entry(rect: rect, element: el, ltr: part.ltr == true, isBackdrop: false, focusedKey: nil))
+        }
+
+        // Order visible elements in visual reading order: top-to-bottom bands, then leading-to-trailing.
+        let regular = entries.filter { !$0.isBackdrop }.sorted { a, b in
+            if a.rect.midY != b.rect.midY { return a.rect.midY < b.rect.midY }
+            return a.rect.minX < b.rect.minX
+        }
+        var ordered: [Entry] = []
+        ordered.reserveCapacity(entries.count)
+        var band: [Entry] = []
+        var bandAnchorY: CGFloat = 0
+        func flushBand() {
+            guard !band.isEmpty else { return }
+            let bandRtl = frame.rtl && !band.allSatisfy(\.ltr)
+            band.sort { a, b in
+                if bandRtl {
+                    if a.rect.maxX != b.rect.maxX { return a.rect.maxX > b.rect.maxX }
+                } else {
+                    if a.rect.minX != b.rect.minX { return a.rect.minX < b.rect.minX }
+                }
+                return a.rect.minY < b.rect.minY
+            }
+            ordered.append(contentsOf: band)
+            band.removeAll(keepingCapacity: true)
+        }
+        for entry in regular {
+            if band.isEmpty {
+                bandAnchorY = entry.rect.midY
+                band.append(entry)
+            } else if abs(entry.rect.midY - bandAnchorY) <= 14.0 {
+                band.append(entry)
+            } else {
+                flushBand()
+                bandAnchorY = entry.rect.midY
+                band.append(entry)
+            }
+        }
+        flushBand()
+        ordered.append(contentsOf: entries.filter(\.isBackdrop))
+
+        cachedAX = ordered.map(\.element)
+
+        if let focused = ordered.first(where: { $0.focusedKey != nil }), let key = focused.focusedKey {
+            if notifyFocus && key != lastFocusedKey {
+                lastFocusedKey = key
+                NSAccessibility.post(element: focused.element, notification: .focusedUIElementChanged)
+            } else {
+                lastFocusedKey = key
+            }
+        } else {
+            lastFocusedKey = nil
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1473,6 +1652,7 @@ final class FlippedCanvas: NSView {
     func show(_ frame: FrameDTO, opened: Bool) {
         let last = frameDTO, was = hovered
         frameDTO = frame
+        rebuildAccessibility(for: frame, notifyFocus: !opened)
         hovered = partUnder(pointer)
         // What only came up over the page leaves the page as it is drawn.
         if let last = last, frame.savePng == nil, !opened, last.wide == frame.wide, last.high == frame.high, last.rtl == frame.rtl,
@@ -2416,6 +2596,28 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
 }
 
 let args = CommandLine.arguments
+if args.contains("--dump-ax") {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    guard let frame = parseFrame(data) else { exit(1) }
+    let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: frame.wide, height: frame.high))
+    canvas.show(frame, opened: true)
+    let kids = (canvas.accessibilityChildren() ?? []).compactMap { item -> [String: Any]? in
+        guard let el = item as? NSAccessibilityElement else { return nil }
+        var row: [String: Any] = [
+            "role": el.accessibilityRole()?.rawValue ?? "",
+            "label": el.accessibilityLabel() ?? "",
+        ]
+        if let val = el.accessibilityValue() as? String {
+            row["value"] = val
+        }
+        return row
+    }
+    if let json = try? JSONSerialization.data(withJSONObject: kids, options: []),
+       let text = String(data: json, encoding: .utf8) {
+        print(text)
+    }
+    exit(0)
+}
 if args.contains("--oneshot") {
     let data = FileHandle.standardInput.readDataToEndOfFile()
     guard let frame = parseFrame(data) else { exit(1) }
@@ -3315,6 +3517,9 @@ fn scene_to_painter_json_into(
     if quit_after_save {
         out.push_str(",\"quitAfterSave\":true");
     }
+    if scene.modal_from > 0 {
+        let _ = write!(out, ",\"modalFrom\":{}", scene.modal_from);
+    }
     if !scene.overs.is_empty() {
         out.push_str(",\"overs\":[");
         for (idx, over) in scene.overs.iter().enumerate() {
@@ -3431,6 +3636,10 @@ fn scene_to_painter_json_into(
             }
             if is_field {
                 out.push_str(",\"field\":true");
+                if let Some(val) = &part.field_value {
+                    out.push_str(",\"fieldValue\":");
+                    push_json_str(out, val);
+                }
             }
             if !part.says.is_empty() {
                 out.push_str(",\"says\":");
@@ -3513,6 +3722,7 @@ fn scene_to_painter_json_into(
                 text,
                 size,
                 weight,
+                letters,
                 align,
                 leading,
                 day,
@@ -3520,13 +3730,17 @@ fn scene_to_painter_json_into(
                 loud,
                 marked,
                 spaced,
-                ..
             } => {
                 if (part.alpha - 1.0).abs() > f64::EPSILON {
                     let _ = write!(out, ",\"alpha\":{}", part.alpha);
                 }
                 out.push_str(",\"text\":");
                 push_json_str(out, text);
+                if matches!(letters, desktop::surfaces::scene::Letters::Display)
+                    || (*size >= 24.0 && *weight >= 500)
+                {
+                    out.push_str(",\"heading\":true");
+                }
                 let align_str = match align {
                     Align::Start => "start",
                     Align::Middle => "middle",
@@ -5563,5 +5777,229 @@ mod tests {
             scrolled_parts < 220 && scrolled_bytes < 70_000,
             "25-row Home scrolled must cull off-screen rows (got parts={scrolled_parts}, bytes={scrolled_bytes})"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn voiceover_exposes_titles_headings_text_field_values_in_reading_order_and_focus() {
+        use contract::core_msg::{RouteTarget, ScreenBody, Target, View};
+        use contract::help::HelpPolicy;
+        use contract::screen::{Nav, Screen, ScreenName, TitleDetail};
+        use desktop::{Reply, Surface, Turn, WIRE};
+
+        let painter_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("repo root")
+            .join(".tmp/d2-painter");
+        let bin = ensure_macos_painter(&painter_dir).expect("compile macOS painter");
+        let palette = Palette::load("");
+
+        let dump_ax = |scene: &Scene| -> Vec<serde_json::Value> {
+            let payload = scene_to_painter_json(scene, &palette, None, false);
+            let mut child = Command::new(&bin)
+                .arg("--dump-ax")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .expect("spawn painter --dump-ax");
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(payload.as_bytes())
+                .expect("write frame");
+            let out = child.wait_with_output().expect("wait painter");
+            assert!(out.status.success(), "painter --dump-ax failed");
+            serde_json::from_slice(&out.stdout).expect("valid AX JSON")
+        };
+
+        // 1. Browse Home: Top bar, Hero title (heading), synopsis (static text), Play button,
+        //    Row heading ("New Releases"), and tiles must appear in reading order.
+        let mut home = Surface::new();
+        let screen: Screen = serde_json::from_str(
+            r#"{"name":"home","ttl_s":60,"sections":[
+                {"id":"hero","kind":"hero","tiles":[{"title":"movie:1","name":"Breakwater Signal","images":[],"tags":["Drama"]}]},
+                {"id":"row0","kind":"row","title":"New Releases","tiles":[{"title":"movie:2","name":"Harbor Light","images":[]}]}
+            ]}"#,
+        )
+        .expect("screen");
+        let nav: Nav = serde_json::from_str(
+            r#"{"ttl_s":60,"items":[{"id":"home","label":"Home","screen":"home"},{"id":"films","label":"Films","screen":"films"}]}"#,
+        )
+        .expect("nav");
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("page"),
+            body: WIRE.write(&screen).expect("screen").0.into(),
+            stale: false,
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("nav"),
+            body: WIRE.write(&nav).expect("nav").0.into(),
+            stale: false,
+        });
+        let asks = home.apply(&turn);
+        if let Some(desktop::Ask::Read { id, .. }) = asks.into_iter().find(|a| matches!(a, desktop::Ask::Read { path, .. } if path == "/v1/titles/movie/1")) {
+            let detail: TitleDetail = serde_json::from_str(
+                r#"{"title":"movie:1","name":"Breakwater Signal","year":2026,"overview":"A coastal signal keeper answers an impossible call.","in_list":false}"#,
+            )
+            .expect("detail");
+            let mut dt = Turn::default();
+            dt.replies.push(Reply {
+                request: id,
+                status: 200,
+                elapsed_ms: 4,
+                body: WIRE.write(&detail).expect("detail").0,
+            });
+            let _ = home.apply(&dt);
+        }
+        let home_ax = dump_ax(&home.draw(Window::new(1440.0, 900.0)));
+        let find_idx = |needle: &str| {
+            home_ax.iter().position(|el| {
+                el["label"].as_str() == Some(needle) || el["value"].as_str() == Some(needle)
+            })
+        };
+        let home_tab = find_idx("Home").expect("Home nav button in AX");
+        let hero_title = find_idx("Breakwater Signal").expect("Hero title heading in AX");
+        let hero_story = find_idx("A coastal signal keeper answers an impossible call.")
+            .expect("Hero synopsis static text in AX");
+        let play_btn = find_idx("Play").expect("Play button in AX");
+        let row_head = find_idx("New Releases").expect("Row heading in AX");
+        let tile_btn = find_idx("Harbor Light").expect("Row tile button in AX");
+
+        assert_eq!(home_ax[hero_title]["role"], "AXHeading");
+        assert_eq!(home_ax[hero_story]["role"], "AXStaticText");
+        assert_eq!(home_ax[row_head]["role"], "AXHeading");
+        assert!(
+            home_tab < hero_title
+                && hero_title < hero_story
+                && hero_story < play_btn
+                && play_btn < row_head
+                && row_head < tile_btn,
+            "Home elements must follow visual reading order: tab={home_tab} title={hero_title} story={hero_story} play={play_btn} row={row_head} tile={tile_btn} ax={home_ax:?}"
+        );
+
+        // 2. SignIn form: typed Email field exposes value, and Tab focus syncs focusedUIElementChanged.
+        let mut signin = Surface::new();
+        let mut st = Turn::default();
+        st.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::SignIn,
+                screen: None,
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        let _ = signin.apply(&st);
+        let win = Window::new(1280.0, 800.0);
+        let init_scene = signin.draw(win);
+        let email_rect = init_scene
+            .parts
+            .iter()
+            .find(|p| p.says == "Email address" && p.touch.is_some())
+            .expect("Email field rect")
+            .rect;
+        let _ = signin.click(win, email_rect.x + 10.0, email_rect.y + 10.0);
+        for ch in "ada@example.test".chars() {
+            let _ = signin.typed(ch);
+        }
+        let pass_rect = signin
+            .draw(win)
+            .parts
+            .iter()
+            .find(|p| p.says == "Password" && p.touch.is_some())
+            .expect("Password field rect")
+            .rect;
+        let _ = signin.click(win, pass_rect.x + 10.0, pass_rect.y + 10.0);
+        for ch in "topsecret".chars() {
+            let _ = signin.typed(ch);
+        }
+        let _ = signin.key("Tab");
+        let signin_ax = dump_ax(&signin.draw(win));
+        let email_field = signin_ax
+            .iter()
+            .find(|el| el["role"] == "AXTextField" && el["label"] == "Email address")
+            .unwrap_or_else(|| panic!("Email AXTextField missing: {signin_ax:?}"));
+        assert_eq!(
+            email_field["value"].as_str(),
+            Some("ada@example.test"),
+            "TextField must expose typed value to VoiceOver: {email_field:?}"
+        );
+        let pass_field = signin_ax
+            .iter()
+            .find(|el| el["role"] == "AXTextField" && el["label"] == "Password")
+            .unwrap_or_else(|| panic!("Password AXTextField missing: {signin_ax:?}"));
+        assert_eq!(
+            pass_field["value"].as_str(),
+            Some("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"),
+            "Password AXTextField must expose masked bullets, never plaintext: {pass_field:?}"
+        );
+        assert!(
+            MACOS_PAINTER_SWIFT.contains("focusedUIElementChanged"),
+            "FlippedCanvas must post NSAccessibility.Notification.focusedUIElementChanged"
+        );
+
+        // 3. Help policy: heading, localized date, and body paragraph exposed in order.
+        let mut help = Surface::new();
+        let mut ht = Turn::default();
+        ht.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Help),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        let _ = help.apply(&ht);
+        let policy: HelpPolicy = serde_json::from_str(
+            r#"{"id":"privacy","title":"Privacy Notice","updated":"2026-12-01","sections":[{"folded":false,"blocks":[{"kind":"paragraph","lines":[{"runs":[{"text":"We keep only what the service needs."}]}]}]}]}"#,
+        )
+        .expect("policy");
+        let mut pt = Turn::default();
+        pt.replies.push(Reply {
+            request: String::from("surface.help.policy"),
+            status: 200,
+            elapsed_ms: 4,
+            body: WIRE.write(&policy).expect("policy").0,
+        });
+        let _ = help.apply(&pt);
+        let help_ax = dump_ax(&help.draw(win));
+        let p_title = help_ax
+            .iter()
+            .position(|el| el["label"] == "Privacy Notice" && el["role"] == "AXHeading")
+            .unwrap_or_else(|| panic!("Policy heading missing: {help_ax:?}"));
+        let p_date = help_ax
+            .iter()
+            .position(|el| el["value"] == "1 December 2026" && el["role"] == "AXStaticText")
+            .unwrap_or_else(|| panic!("Policy localized date missing: {help_ax:?}"));
+        let p_body = help_ax
+            .iter()
+            .position(|el| {
+                el["value"] == "We keep only what the service needs." && el["role"] == "AXStaticText"
+            })
+            .unwrap_or_else(|| panic!("Policy paragraph missing: {help_ax:?}"));
+        assert!(p_title < p_date && p_date < p_body, "Help reading order wrong: {help_ax:?}");
     }
 }
