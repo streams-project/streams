@@ -1,9 +1,8 @@
 //! One title: its facts, seasons, and what is like it.
 //!
 //! Opens as a pop-up window over the page it was opened from, keeping the page behind drawn and
-//! still. In a wide window (960 px and up) it matches the desktop window
-//! (`apps/desktop/src/surfaces/title.rs`) and the Mac (`MacTitle.swift`) number for number; in a
-//! narrow window it keeps its compact modal layout.
+//! still, in a wide window (960 px and up) and in a narrow one. The desktop window and the Mac open
+//! a title as a page of its own instead: the owner's choice, so do not bring them together.
 
 use contract::address as route_address;
 use contract::command::Command;

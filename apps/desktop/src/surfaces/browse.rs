@@ -540,21 +540,7 @@ fn bar(surface: &Surface, scene: &mut Scene) {
     } else {
         NAV_TYPE
     };
-    let on_it = |item: &NavItem| {
-        !surface.downloads_open
-            && match surface.page_behind() {
-                Some(route) => here(Some(route), item),
-                None if surface.on_a_title()
-                    && surface
-                        .screen
-                        .as_ref()
-                        .is_some_and(|s| s.name == ScreenName::Home) =>
-                {
-                    item.screen == ScreenName::Home && item.genre.is_none()
-                }
-                None => false,
-            }
-    };
+    let on_it = |item: &NavItem| !surface.downloads_open && here(surface.page_behind(), item);
     let weight_of = |item: &NavItem| if on_it(item) { 600 } else { 500 };
     let from = margin + logo_wide + 12.0;
     let room = (right_cursor - from).max(0.0);
@@ -1634,72 +1620,11 @@ fn page_top(sections: &[&Section]) -> f64 {
     }
 }
 
-/// Cache key for the laid-out browse page behind an open title pop-up so opening, scrolling,
-/// replacing, or closing the pop-up never re-runs row layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct BehindKey {
-    rev: u64,
-    wide: u64,
-    high: u64,
-    scale: u64,
-    down: u64,
-    rtl: bool,
-    lang: String,
-    peek_active: bool,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct CachedBehind {
-    key: BehindKey,
-    parts: Vec<Part>,
-    spots: Vec<Spot>,
-}
-
-/// Draw the page (reusing the cached layout when nothing behind a title pop-up changed), and draw
-/// any open title pop-up over it.
+/// What is open: a title, or a page. The page a title is opened from stays until the title is here.
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
-    let key = BehindKey {
-        rev: surface.behind_rev.get(),
-        wide: scene.window.wide.to_bits(),
-        high: scene.window.high.to_bits(),
-        scale: scene.window.scale.to_bits(),
-        down: surface.down.to_bits(),
-        rtl: surface.rtl,
-        lang: surface.lang.clone(),
-        peek_active: surface.peek.title().is_some(),
-    };
-    let want_cached = surface.title_page_open() || surface.just_closed_title.replace(false);
-    let reused = if want_cached {
-        let cache = surface.behind_cache.borrow();
-        if let Some(cached) = cache.as_ref().filter(|c| c.key == key) {
-            scene.parts.extend(cached.parts.iter().cloned());
-            scene.spots.extend(cached.spots.iter().cloned());
-            true
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-    if !reused {
-        let from_parts = scene.parts.len();
-        let from_spots = scene.spots.len();
-        page(surface, scene);
-        surface.browse_layouts.set(surface.browse_layouts.get() + 1);
-        // Only cache clean page layouts (without transient hover-card overlays, which have their
-        // own `scene.overs`).
-        if !key.peek_active && scene.overs.is_empty() {
-            *surface.behind_cache.borrow_mut() = Some(CachedBehind {
-                key,
-                parts: scene.parts[from_parts..].to_vec(),
-                spots: scene.spots[from_spots..].to_vec(),
-            });
-        }
-    }
-    if let Some(detail) = &surface.detail
-        && surface.title_page_open()
-    {
-        title::draw(surface, scene, detail);
+    match &surface.detail {
+        Some(detail) if surface.title_page_open() => title::draw(surface, scene, detail),
+        _ => page(surface, scene),
     }
 }
 
