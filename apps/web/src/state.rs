@@ -90,6 +90,7 @@ pub struct Shared {
     pub screen: RwSignal<Option<Screen>>,
     pub search: Search,
     pub detail: RwSignal<Option<TitleDetail>>,
+    pub title_request: RwSignal<Option<String>>,
     pub notice: RwSignal<Option<Notice>>,
     /// Where the last thing asked about the account stands.
     pub account: RwSignal<Option<AccountStepView>>,
@@ -126,6 +127,7 @@ impl Shared {
             screen: RwSignal::new(None),
             search: Search::new(),
             detail: RwSignal::new(None),
+            title_request: RwSignal::new(None),
             notice: RwSignal::new(None),
             account: RwSignal::new(None),
             faces: RwSignal::new(Vec::new()),

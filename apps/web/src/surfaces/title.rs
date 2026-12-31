@@ -623,8 +623,6 @@ fn DetailsDialog(
     Effect::new(move |prev: Option<Option<TitleKey>>| {
         let now = current_title.get();
         if let Some(prev) = prev
-            && prev.is_some()
-            && now.is_some()
             && prev != now
         {
             if let Some(el) = scrim.get_untracked() {
@@ -656,7 +654,9 @@ fn DetailsDialog(
                 node_ref=panel
                 role="dialog"
                 aria-modal="true"
-                aria-label=move || shown.with(|d| d.as_ref().map(|d| d.name.clone()).unwrap_or_default())
+                aria-label=move || shown.with(|d| d.as_ref().map(|d| d.name.clone()))
+                    .unwrap_or_else(|| label_text(shared, "say.loading"))
+                aria-busy=move || if shown.with(Option::is_none) { "true" } else { "false" }
                 on:click=|event| event.stop_propagation()
             >
                 <button
@@ -667,15 +667,20 @@ fn DetailsDialog(
                     <span aria-hidden="true">"×"</span>
                     {icons::icon(icons::CROSS)}
                 </button>
-                {move || shown.get().map(|detail| {
-                    view! {
+                {move || match shown.get() {
+                    Some(detail) => view! {
                         <DetailsBody
                             detail=detail
                             report_open=report_open
                             rating_open=rating_open
                         />
-                    }
-                })}
+                    }.into_any(),
+                    None => view! {
+                        <div class="panel-art">
+                            <span class="waiting-said" role="status">{txt(shared, "say.loading")}</span>
+                        </div>
+                    }.into_any(),
+                }}
             </article>
         </div>
     }
@@ -687,6 +692,7 @@ pub fn Details() -> impl IntoView {
     let report_open = RwSignal::new(false);
     let rating_open = RwSignal::new(false);
     let shown = RwSignal::new(None::<TitleDetail>);
+    let open = RwSignal::new(false);
     let leaving = RwSignal::new(false);
     let trail = StoredValue::new(TitleTrail::default());
     let close_timer = StoredValue::new_local(None::<Timeout>);
@@ -709,24 +715,27 @@ pub fn Details() -> impl IntoView {
         };
         trail.update_value(|t| t.follow(route.target, route.title));
         if route.target == Target::Title {
-            if let Some(detail) = detail {
+            let detail = detail.filter(|detail| Some(detail.title) == route.title);
+            if open.get_untracked() || detail.is_some() {
                 let _ = close_timer.try_update_value(Option::take);
                 leaving.set(false);
-                if shown.with_untracked(Option::is_none) {
+                if !open.get_untracked() {
                     let active = web_sys::window()
                         .and_then(|w| w.document())
                         .and_then(|d| d.active_element())
                         .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
                     opener.set_value(active);
+                    open.set(true);
                 }
-                if shown.with_untracked(|prev| prev.as_ref().map(|d| d.title) != Some(detail.title))
+                if shown.with_untracked(|prev| prev.as_ref().map(|d| d.title))
+                    != detail.as_ref().map(|d| d.title)
                 {
                     report_open.set(false);
                     rating_open.set(false);
                 }
-                shown.set(Some(detail));
+                shown.set(detail);
             }
-        } else if shown.with_untracked(Option::is_some) {
+        } else if open.get_untracked() {
             report_open.set(false);
             rating_open.set(false);
             let immediate = matches!(
@@ -736,6 +745,7 @@ pub fn Details() -> impl IntoView {
             if immediate {
                 let _ = close_timer.try_update_value(Option::take);
                 leaving.set(false);
+                open.set(false);
                 shown.set(None);
                 let _ = opener.try_update_value(Option::take);
             } else if !leaving.get_untracked() {
@@ -743,6 +753,7 @@ pub fn Details() -> impl IntoView {
                 restore_opener();
                 close_timer.set_value(Timeout::set(CLOSE_MS, move || {
                     if leaving.try_get_untracked() == Some(true) {
+                        let _ = open.try_set(false);
                         let _ = shown.try_set(None);
                         let _ = leaving.try_set(false);
                     }
@@ -764,10 +775,7 @@ pub fn Details() -> impl IntoView {
     });
 
     on_window(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape"
-            && shown.with_untracked(Option::is_some)
-            && !leaving.get_untracked()
-        {
+        if event.key() == "Escape" && open.get_untracked() && !leaving.get_untracked() {
             if report_open.get_untracked() {
                 report_open.set(false);
             } else if rating_open.get_untracked() {
@@ -778,7 +786,6 @@ pub fn Details() -> impl IntoView {
         }
     });
 
-    let open = Memo::new(move |_| shown.with(Option::is_some));
     move || {
         open.get().then(|| {
             view! {
