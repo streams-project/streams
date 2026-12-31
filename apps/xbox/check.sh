@@ -226,6 +226,18 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     apps/xbox/scene/search_scene_test.cpp -o "$out/search_scene"
 "$out/search_scene"
 
+echo
+echo "== notifications scene: heading, empty state, 1660x261 cards, unread weight, culling"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/surfaces/remote/notifications.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/notifications_scene.cpp apps/xbox/scene/notifications_scene_test.cpp \
+    -o "$out/notifications_scene"
+"$out/notifications_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"

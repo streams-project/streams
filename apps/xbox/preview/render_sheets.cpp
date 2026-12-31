@@ -11,6 +11,7 @@
 #include "../scene/door_scene.h"
 #include "../scene/episodes_scene.h"
 #include "../scene/gate_scene.h"
+#include "../scene/notifications_scene.h"
 #include "../scene/parts.h"
 #include "../scene/scene.h"
 #include "../scene/search_scene.h"
@@ -69,9 +70,12 @@ std::map<std::string, std::string> loadWords(const std::string &path) {
     return out;
 }
 
+std::string g_only_prefix;
+
 void renderAndSheet(const Frame &frame, const std::string &out_dir, const std::string &ref_dir,
                     const std::string &slug, const std::string &ref_file,
                     const std::string &title) {
+    if (!g_only_prefix.empty() && slug.rfind(g_only_prefix, 0) != 0) return;
     std::string raw_png = out_dir + "/raw-" + slug + ".png";
     std::string sheet_png = out_dir + "/" + slug + "-sheet.png";
     if (!streams::preview::renderPng(frame, raw_png)) {
@@ -96,6 +100,7 @@ int main(int argc, char **argv) {
     std::string ref_dir =
         argc > 3 ? argv[3]
                  : "/Users/ibrahim/code/platform/.notes/streams-client-readiness/screenshots";
+    if (argc > 4) g_only_prefix = argv[4];
 
     std::filesystem::create_directories(out_dir);
     auto words = loadWords(words_path);
@@ -351,6 +356,28 @@ int main(int argc, char **argv) {
         buildSearchScene(frame, {&s, &who}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "07-search", "gtv-08-search.png",
                        "07 · Search");
+    }
+
+    // 9. Notifications (empty + populated)
+    {
+        streams::notifications::Notices empty_feed;
+        streams::notifications::Spot empty_spot(empty_feed);
+        frame.reset();
+        buildNotificationsScene(frame, {&empty_spot}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "08-notifications-empty",
+                       "gtv-14-notifications.png", "08 · Notifications (Empty)");
+
+        streams::notifications::Notices feed;
+        feed.items = {
+            {"n1", "tv:1", "Twin Series — Season 2", "", "notification.new_season", "2026-12-28",
+             true},
+            {"n2", "mv:2", "Copsun Lanbel", "", "notification.reminder_live", "2026-12-20", false},
+        };
+        streams::notifications::Spot spot(feed);
+        frame.reset();
+        buildNotificationsScene(frame, {&spot}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "08b-notifications-list", "",
+                       "08b · Notifications (Populated)");
     }
 
     return 0;
