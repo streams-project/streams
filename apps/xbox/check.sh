@@ -271,6 +271,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     -o "$out/watch_scene"
 "$out/watch_scene"
 
+echo
+echo "== status scenes: waiting, empty, problem (not found / upgrade / offline), lost"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/help.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/status_scene.cpp apps/xbox/scene/status_scene_test.cpp \
+    -o "$out/status_scene"
+"$out/status_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"

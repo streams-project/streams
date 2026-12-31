@@ -17,6 +17,7 @@
 #include "../scene/scene.h"
 #include "../scene/search_scene.h"
 #include "../scene/settings_scene.h"
+#include "../scene/status_scene.h"
 #include "../scene/title_scene.h"
 #include "../scene/watch_scene.h"
 #include "mac_painter.h"
@@ -435,6 +436,36 @@ int main(int argc, char **argv) {
         buildWatchScene(frame, {&w, &audio, &text, {}, {}, {34, kWhite, 0u}}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "11b-watch-tracks", "",
                        "11b · Player — Audio, Subtitles & Speed Panel");
+    }
+
+    // 13. Status screens: Empty My Streams (vs gtv-after-library.png), Offline / Lost, Problem
+    {
+        streams::place::Feed f;
+        f.has_who = true;
+        f.who.name = "Test";
+        f.has_bell = true;
+        f.active = 5;
+        f.tabs = {{"Home", "home"},           {"Series", "series"}, {"Films", "films"},
+                  {"New & Popular", "new"},   {"Games", "games"},   {"My Streams", "list"}};
+        const std::string empty_msg =
+            words.count("mine.empty") ? words.at("mine.empty")
+                                      : "Titles you save, like or start will show up here.";
+        frame.reset();
+        buildEmptyScene(frame, &f, 5, empty_msg, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "12-status-empty", "gtv-after-library.png",
+                       "12 · Empty Screen (My Streams)");
+
+        frame.reset();
+        buildLostScene(frame, "http://127.0.0.1:18080", words, &words, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "12b-status-lost", "",
+                       "12b · Offline / Lost Screen");
+
+        streams::help::Problem offline_prob(streams::help::ProblemKind::Offline);
+        offline_prob.tick(streams::help::OfflineWaitMs, false);
+        frame.reset();
+        buildProblemScene(frame, offline_prob, words, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "12c-status-problem", "",
+                       "12c · Offline Problem Screen");
     }
 
     return 0;
