@@ -28,6 +28,7 @@ import type { Machine, Shell } from "../ports";
 import {
   OFF,
   SETTINGS_SECTIONS,
+  SettingsShown,
   SUBTITLE_YELLOW,
   gridStep,
   isYellow,
@@ -127,7 +128,8 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   const [secAt, setSecAt] = createSignal(props.verified ? 5 : 0);
   const [rowAt, setRowAt] = createSignal(0);
 
-  const [settings, setSettings] = createSignal<ProfileSettings>(DEFAULT_SETTINGS);
+  const kept = new SettingsShown(DEFAULT_SETTINGS);
+  const [settings, setSettings] = createSignal<ProfileSettings>(kept.shown);
   const [languages, setLanguages] = createSignal<Language[]>([]);
   const [devices, setDevices] = createSignal<DeviceSession[]>([]);
   const [account, setAccount] = createSignal<Account | null>(null);
@@ -141,20 +143,26 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
 
   /** The settings as they stood before the last change, for when it is refused and nothing can be read. */
   let settingsBefore: ProfileSettings | null = null;
+  const show = (): void => {
+    setSettings(kept.shown);
+  };
 
   /** Draw the change and send that one setting: the server takes them one at a time. */
   function save(next: Partial<ProfileSettings>, key: SettingKey, value: string): void {
     setStatusMessage(null);
     settingsBefore = settings();
-    setSettings({ ...settings(), ...next });
+    kept.set(key, next);
+    show();
     props.shell.act({ action: "command", command: { command: "setting", key, value } });
   }
 
   function readSettings(): void {
+    const take = kept.reading();
     props.shell.ask(ROUTE.profileSettings(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
-          setSettings(decodeProfileSettings(body));
+          take(decodeProfileSettings(body));
+          show();
         } catch {
           // Keep defaults on decode error.
         }
@@ -167,9 +175,11 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   createEffect(() => {
     const lost = unsaved();
     if (lost === null) return;
-    const kept = settingsBefore;
     if (lost.command.command === "setting") {
-      if (kept !== null) setSettings(kept);
+      if (settingsBefore !== null) {
+        kept.shown = settingsBefore;
+        show();
+      }
       readSettings();
     }
     setStatusMessage(lost.why);

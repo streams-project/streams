@@ -5,6 +5,7 @@ import {
   GRID_LINES,
   OFF,
   SETTINGS_SECTIONS,
+  SettingsShown,
   gridStep,
   nextStyle,
   pushedUp,
@@ -17,10 +18,25 @@ const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "u
 const ROUTER = readFileSync(join(ROOT, "server/crates/server-api/src/router.rs"), "utf8");
 
 describe("a changed setting", () => {
+  it("reads and sets through what Settings shows", () => {
+    expect(SCREEN).toContain("kept.set(key, next)");
+    expect(SCREEN).toContain("kept.reading(");
+  });
   it("is sent as the setting command, because the server has no route that takes the settings whole", () => {
     expect(ROUTER).toContain('.route("/v1/profiles/me/settings", get(commands::settings))');
     expect(SCREEN).not.toContain('"PUT"');
     expect(SCREEN).toContain('command: { command: "setting", key, value }');
+  });
+});
+
+describe("what Settings shows", () => {
+  const read = { autoplay_next: true, autoplay_previews: true };
+  it("keeps a line set while the settings were being read", () => {
+    const page = new SettingsShown(read);
+    const answer = page.reading();
+    page.set("autoplay_next", { autoplay_next: false });
+    answer({ autoplay_next: true, autoplay_previews: false });
+    expect(page.shown).toEqual({ autoplay_next: false, autoplay_previews: false });
   });
 });
 

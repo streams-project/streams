@@ -84,6 +84,7 @@ export type {
   ProfileLimits,
   ProfileList,
   ProfileSettings,
+  SettingKey,
   ProfileUpdate,
   PublicTitles,
   Rating,

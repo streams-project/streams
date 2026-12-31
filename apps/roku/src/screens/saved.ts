@@ -5,7 +5,7 @@
 // this app's own here would read as nothing on all the others.
 
 import { ROUTE } from "../api";
-import type { AvatarSet, Language, Profile, ProfileUpdate } from "../contract";
+import type { AvatarSet, Language, Profile, ProfileSettings, ProfileUpdate, SettingKey } from "../contract";
 import { decodeAvatarSets, decodeLanguageList, decodeLimits, decodeProfile, decodeProfileList } from "../decode";
 import { encodeConfirm, encodePinSet, encodeProfileCreate, encodeProfileEnter, encodeProfileUpdate } from "../encode";
 import { KeyboardFocus, PictureFocus, PinFocus, type PictureRow } from "../focus";
@@ -15,6 +15,49 @@ import { KEY, number, refusalKey, say } from "../words";
 
 /** The sections of Settings, the same seven for every profile and in the order of `SettingsRows.kt`. */
 export const SETTINGS_SECTIONS = ["playback", "languages", "subtitles", "history", "devices", "account", "about"] as const;
+
+/** The lines of Settings that are kept on the server. */
+const LINES: readonly SettingKey[] = ["autoplay_next", "autoplay_previews", "audio_language", "subtitle_language", "subtitle_style"];
+
+/** A copy of `to` with one line as `from` has it. */
+function withLine(to: ProfileSettings, from: ProfileSettings, key: SettingKey): ProfileSettings {
+  const next: Record<string, unknown> = { ...to };
+  const value = (from as unknown as Record<string, unknown>)[key];
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next as unknown as ProfileSettings;
+}
+
+/** What Settings shows, as it is read, set and refused. */
+export class SettingsShown {
+  private before: ProfileSettings;
+  /** How often the viewer has set each line, so a read asked before a change does not undo it. */
+  private readonly times = new Map<SettingKey, number>();
+
+  constructor(public shown: ProfileSettings) {
+    this.before = shown;
+  }
+
+  set(key: SettingKey, next: Partial<ProfileSettings>): void {
+    this.times.set(key, (this.times.get(key) ?? 0) + 1);
+    this.before = this.shown;
+    this.shown = { ...this.shown, ...next };
+  }
+
+  /** Begin a read: its answer is taken for the lines not set from here on. */
+  reading(): (answer: ProfileSettings) => void {
+    const asked = new Map(this.times);
+    return (answer) => {
+      for (const key of LINES) {
+        if (this.times.get(key) === asked.get(key)) this.shown = withLine(this.shown, answer, key);
+      }
+    };
+  }
+
+  refused(_key: SettingKey, _was: string | null): void {
+    this.shown = this.before;
+  }
+}
 
 /** Subtitles off, as a language: the empty one. */
 export const OFF = "";
