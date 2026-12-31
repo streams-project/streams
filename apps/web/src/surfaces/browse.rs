@@ -20,8 +20,9 @@ use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    empty, focus, icons, image_with_role, label_text, txt, maybe_text, notifications, on_window, title,
-    title_address, watch_address,
+    display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons, image_for_width,
+    image_with_role, label_text, maybe_text, notifications, on_window, row_tile_css_wide, title,
+    title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::timers::Timeout;
@@ -840,18 +841,37 @@ pub(super) fn Card(
     remove: Option<Callback<()>>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
-    let picture = image_with_role(
-        &tile.images,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-    );
-    let img_failed = RwSignal::new(false);
+    let tile_images = StoredValue::new(tile.images.clone());
+    let picture = Memo::new(move |_| {
+        let (vw, dpr) = display_metrics();
+        let css_wide = if named {
+            grid_tile_css_wide(vw)
+        } else {
+            row_tile_css_wide(vw)
+        };
+        let target = drawn_px(css_wide, dpr);
+        tile_images.with_value(|images| {
+            image_for_width(
+                images,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
+                target,
+            )
+        })
+    });
+    let failed_url = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
     let percent = tile.percent.filter(|&percent| percent > 0);
     let name = tile.name.clone();
     let caption = named.then(|| tile.name.clone());
     // In a wide window a place in a Top 10 row is a poster with its numeral beside it.
-    let poster = rank.and_then(|_| {
-        image_with_role(&tile.images, &[ImageRole::Poster, ImageRole::Art]).map(|(url, _)| url)
+    let poster = Memo::new(move |_| {
+        rank?;
+        let (vw, dpr) = display_metrics();
+        let target = drawn_px(row_tile_css_wide(vw) * 0.5, dpr);
+        tile_images.with_value(|images| {
+            image_for_width(images, &[ImageRole::Poster, ImageRole::Art], target)
+                .map(|(url, _)| url)
+        })
     });
     let new = tile.badges.iter().any(|badge| badge.kind == BadgeKind::New);
     let says = tile_says(shared, &tile, rank);
@@ -867,23 +887,27 @@ pub(super) fn Card(
                 on:pointerleave=move |_| peek.off(me)
                 aria-label=says
             >
-                {move || match picture.clone().filter(|_| !img_failed.get()) {
-                    Some((url, role)) => view! {
-                        <picture>
-                        {poster.clone().map(|poster| view! {
-                            <source media="(min-width: 960px)" srcset=poster/>
-                        })}
-                        <img
-                            class="card-img"
-                            class:card-img-poster=rank.is_none() && role == ImageRole::Poster
-                            src=url
-                            alt=""
-                            loading=loading
-                            decoding="async"
-                            on:error=move |_| img_failed.set(true)
-                        />
-                        </picture>
-                    }.into_any(),
+                {move || match picture.get().filter(|(url, _)| failed_url.get().as_deref() != Some(url.as_str())) {
+                    Some((url, role)) => {
+                        let fail_for = url.clone();
+                        let poster_url = poster.get();
+                        view! {
+                            <picture>
+                            {poster_url.map(|poster| view! {
+                                <source media="(min-width: 960px)" srcset=poster/>
+                            })}
+                            <img
+                                class="card-img"
+                                class:card-img-poster=rank.is_none() && role == ImageRole::Poster
+                                src=url
+                                alt=""
+                                loading=loading
+                                decoding="async"
+                                on:error=move |_| failed_url.set(Some(fail_for.clone()))
+                            />
+                            </picture>
+                        }.into_any()
+                    }
                     None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
                 }}
                 {caption.map(|name| view! {

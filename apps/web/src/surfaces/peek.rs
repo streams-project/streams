@@ -17,7 +17,10 @@ use wasm_bindgen::JsCast;
 use super::age::AgeTicket;
 use super::sizes::page_edge;
 use super::title::{length_of, play_first, play_from};
-use super::{icons, image_with_role, label_text, txt, on_window, title_address, watch_address};
+use super::{
+    display_metrics, drawn_px, icons, image_for_width, image_with_role, label_text, on_window,
+    title_address, txt, watch_address,
+};
 use crate::host;
 use crate::ports::timers::Timeout;
 use crate::state::Shared;
@@ -299,11 +302,15 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
     let details = title_address(title);
     let more = details.clone();
     let words = details.clone();
-    let picture = image_with_role(
-        &tile.images,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-    );
-    let failed = RwSignal::new(false);
+    let (_, dpr) = display_metrics();
+    let roles = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+    // The URL already decoded on the card underneath, and the wider URL for the grown hover card.
+    // Keeping the card image visible until the wider image loads prevents any blank flash.
+    let card_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide / GROWN, dpr));
+    let wide_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide, dpr));
+    let base_failed = RwSignal::new(false);
+    let hi_ready = RwSignal::new(false);
+    let hi_failed = RwSignal::new(false);
     let lettering = image_with_role(&tile.images, &[ImageRole::Logo]).map(|(url, _)| url);
     let lettering_failed = RwSignal::new(false);
     let name = tile.name.clone();
@@ -384,15 +391,50 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
             on:pointerleave=move |_| peek.leave()
         >
             <button class="peek-art" tabindex="-1" aria-label=art_says on:click=move |_| host::go(&details)>
-                {move || picture.clone().filter(|_| !failed.get()).map(|(url, role)| view! {
-                    <img
-                        class:card-img-poster=role == ImageRole::Poster
-                        src=url
-                        alt=""
-                        decoding="async"
-                        on:error=move |_| failed.set(true)
-                    />
-                })}
+                {move || {
+                    let base = card_picture.clone().filter(|_| !base_failed.get());
+                    let wide = wide_picture.clone().filter(|_| !hi_failed.get());
+                    match (base, wide) {
+                        (Some((base_url, base_role)), Some((wide_url, wide_role)))
+                            if base_url != wide_url =>
+                        {
+                            view! {
+                                <img
+                                    class:card-img-poster=base_role == ImageRole::Poster
+                                    src=base_url
+                                    alt=""
+                                    decoding="sync"
+                                    on:error=move |_| base_failed.set(true)
+                                />
+                                <img
+                                    class="peek-img-hi"
+                                    class:ready=move || hi_ready.get()
+                                    class:card-img-poster=wide_role == ImageRole::Poster
+                                    src=wide_url
+                                    alt=""
+                                    decoding="async"
+                                    on:load=move |_| hi_ready.set(true)
+                                    on:error=move |_| hi_failed.set(true)
+                                />
+                            }
+                            .into_any()
+                        }
+                        (_, Some((url, role))) | (Some((url, role)), None) => view! {
+                            <img
+                                class:card-img-poster=role == ImageRole::Poster
+                                src=url
+                                alt=""
+                                decoding="async"
+                                on:error=move |_| {
+                                    hi_failed.set(true);
+                                    base_failed.set(true);
+                                }
+                            />
+                        }
+                        .into_any(),
+                        (None, None) => ().into_any(),
+                    }
+                }}
                 <span class="peek-name" aria-hidden="true">
                     {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
                         Some(url) => view! {

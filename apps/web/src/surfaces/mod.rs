@@ -86,16 +86,210 @@ pub fn safe_image_url(url: &str) -> Option<&str> {
     None
 }
 
-/// The first safe image URL and its matched role, in caller preference order.
+/// Pick the best safe image URL and matched role for a drawn width in physical pixels
+/// (`target_px` = layout CSS width * device pixel ratio).
+///
+/// Selects the first preferred role that has at least one safe URL. Within that role, returns the
+/// narrowest image whose `width >= target_px`; if none is wide enough, returns the widest; if none
+/// carries a `width`, returns the first.
+#[must_use]
+pub fn image_for_width(
+    images: &[Image],
+    roles: &[ImageRole],
+    target_px: u32,
+) -> Option<(String, ImageRole)> {
+    roles.iter().find_map(|role| {
+        let mut first: Option<&str> = None;
+        let mut narrowest_enough: Option<(u32, &str)> = None;
+        let mut widest: Option<(u32, &str)> = None;
+        for image in images.iter().filter(|image| image.role == *role) {
+            let Some(url) = safe_image_url(&image.url) else {
+                continue;
+            };
+            if first.is_none() {
+                first = Some(url);
+            }
+            if let Some(w) = image.width.filter(|&w| w > 0) {
+                if w >= target_px && narrowest_enough.is_none_or(|(best, _)| w < best) {
+                    narrowest_enough = Some((w, url));
+                }
+                if widest.is_none_or(|(best, _)| w > best) {
+                    widest = Some((w, url));
+                }
+            }
+        }
+        let chosen = narrowest_enough
+            .or(widest)
+            .map(|(_, url)| url)
+            .or(first)?;
+        Some((chosen.to_owned(), *role))
+    })
+}
+
+/// The widest safe image URL (or first when widths are absent) and its matched role, in caller
+/// preference order. Used for large surfaces (hero, title header, player) that always keep full
+/// resolution.
 #[must_use]
 pub fn image_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String, ImageRole)> {
-    roles.iter().find_map(|role| {
-        images
-            .iter()
-            .find(|image| image.role == *role)
-            .and_then(|image| safe_image_url(&image.url))
-            .map(|url| (url.to_owned(), *role))
-    })
+    image_for_width(images, roles, u32::MAX)
+}
+
+/// Reactive viewport CSS width and device pixel ratio, updated when the window resizes or moves
+/// to another screen density so right-sized images track the display without reloads.
+#[derive(Clone, Copy)]
+pub struct DisplayMetrics(RwSignal<(f64, f64)>);
+
+fn read_display_metrics() -> (f64, f64) {
+    let Some(window) = web_sys::window() else {
+        return (1440.0, 2.0);
+    };
+    let vw = window
+        .inner_width()
+        .ok()
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(1440.0);
+    let dpr = window.device_pixel_ratio();
+    let dpr = if dpr.is_finite() && dpr > 0.0 {
+        dpr
+    } else {
+        1.0
+    };
+    (vw, dpr)
+}
+
+impl DisplayMetrics {
+    pub fn new() -> Self {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen::prelude::Closure;
+
+        let signal = RwSignal::new(read_display_metrics());
+        let refresh = move || {
+            let next = read_display_metrics();
+            if signal.try_get_untracked() != Some(next) {
+                let _ = signal.try_set(next);
+            }
+        };
+        on_window(leptos::ev::resize, move |_| refresh());
+        // Moving a window between 1x and 2x monitors can change `devicePixelRatio` without
+        // firing `resize`; re-arm a `matchMedia` resolution query whenever DPR changes.
+        let listener = StoredValue::new_local(
+            None::<(web_sys::MediaQueryList, Closure<dyn FnMut(web_sys::Event)>)>,
+        );
+        Effect::new(move |_| {
+            let (_, dpr) = signal.get();
+            listener.update_value(|slot| {
+                if let Some((mql, cb)) = slot.take() {
+                    let _ = mql.remove_event_listener_with_callback(
+                        "change",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                }
+                if let Some(window) = web_sys::window()
+                    && let Ok(Some(mql)) = window.match_media(&format!("(resolution: {dpr}dppx)"))
+                {
+                    let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| refresh());
+                    let _ = mql.add_event_listener_with_callback(
+                        "change",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                    *slot = Some((mql, cb));
+                }
+            });
+        });
+        on_cleanup(move || {
+            let _ = listener.try_update_value(|slot| {
+                if let Some((mql, cb)) = slot.take() {
+                    let _ = mql.remove_event_listener_with_callback(
+                        "change",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                }
+            });
+        });
+        Self(signal)
+    }
+}
+
+/// Current reactive `(viewport_css_width, device_pixel_ratio)`.
+#[must_use]
+pub fn display_metrics() -> (f64, f64) {
+    use_context::<DisplayMetrics>()
+        .and_then(|m| m.0.try_get())
+        .unwrap_or_else(read_display_metrics)
+}
+
+/// Physical pixel width a box of `css_wide` CSS pixels occupies at `dpr`.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn drawn_px(css_wide: f64, dpr: f64) -> u32 {
+    (css_wide.max(1.0) * dpr.max(1.0)).ceil() as u32
+}
+
+fn page_margin(vw: f64) -> f64 {
+    if vw < 600.0 {
+        24.0
+    } else if vw < 1280.0 {
+        36.0
+    } else if vw < 1600.0 {
+        48.0
+    } else {
+        60.0
+    }
+}
+
+/// CSS width of a standard browse row tile at viewport width `vw`, matching `style.css`.
+#[must_use]
+pub fn row_tile_css_wide(vw: f64) -> f64 {
+    let margin = page_margin(vw);
+    let across = if vw < 600.0 {
+        2.0
+    } else if vw < 960.0 {
+        3.0
+    } else if vw < 1280.0 {
+        4.0
+    } else if vw < 1600.0 {
+        5.0
+    } else if vw < 1920.0 {
+        6.0
+    } else {
+        7.0
+    };
+    ((vw - 2.0 * margin - (across - 1.0) * 8.0) / across).max(80.0)
+}
+
+/// CSS width of a search / grid tile at viewport width `vw`, matching `.grid.found` in `style.css`.
+#[must_use]
+pub fn grid_tile_css_wide(vw: f64) -> f64 {
+    let margin = page_margin(vw);
+    let across = if vw < 600.0 {
+        2.0
+    } else if vw < 960.0 {
+        3.0
+    } else if vw < 1280.0 {
+        4.0
+    } else if vw < 1920.0 {
+        5.0
+    } else {
+        6.0
+    };
+    ((vw - 2.0 * margin - (across - 1.0) * 8.0) / across).max(80.0)
+}
+
+/// CSS width of a "More Like This" tile inside the details panel at viewport width `vw`.
+#[must_use]
+pub fn like_tile_css_wide(vw: f64) -> f64 {
+    if vw < 600.0 {
+        ((vw - 48.0 - 16.0) / 2.0).max(80.0)
+    } else {
+        ((vw.min(850.0) - 96.0 - 48.0) / 4.0).max(120.0)
+    }
+}
+
+/// CSS width of an episode thumbnail inside the details panel at viewport width `vw`.
+#[must_use]
+pub fn episode_thumb_css_wide(vw: f64) -> f64 {
+    if vw < 600.0 { 112.0 } else { 144.0 }
 }
 
 /// The brand's name, as the server states it.
@@ -255,6 +449,7 @@ enum PageShell {
 pub fn App() -> impl IntoView {
     let shared = Shared::new();
     provide_context(shared);
+    provide_context(DisplayMetrics::new());
     provide_context(door::Way::new());
     provide_context(RwSignal::new(None::<door::Arrival>));
     door::read_faces(shared);
@@ -792,6 +987,84 @@ mod tests {
                 &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster]
             ),
             Some((String::from("/img/backdrop.jpg"), ImageRole::Backdrop))
+        );
+    }
+
+    #[test]
+    fn image_for_width_picks_narrowest_covering_target_else_widest_else_first() {
+        use contract::screen::{Image, ImageRole};
+
+        let img = |role: ImageRole, url: &str, width: Option<u32>| Image {
+            role,
+            url: url.to_owned(),
+            width,
+        };
+        let multi = vec![
+            img(ImageRole::Backdrop, "/w1280/b.jpg", Some(1280)),
+            img(ImageRole::Backdrop, "/w500/b.jpg", Some(500)),
+            img(ImageRole::Backdrop, "/w780/b.jpg", Some(780)),
+            img(ImageRole::Poster, "/w342/p.jpg", Some(342)),
+        ];
+        let roles = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
+
+        // Narrowest >= target_px (order-independent)
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 263),
+            Some((String::from("/w500/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 500),
+            Some((String::from("/w500/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 501),
+            Some((String::from("/w780/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 780),
+            Some((String::from("/w780/b.jpg"), ImageRole::Backdrop))
+        );
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 781),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // None wide enough -> widest
+        assert_eq!(
+            super::image_for_width(&multi, &roles, 2560),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // Large surfaces (`image_with_role`) always keep the widest
+        assert_eq!(
+            super::image_with_role(&multi, &roles),
+            Some((String::from("/w1280/b.jpg"), ImageRole::Backdrop))
+        );
+        // None has a width -> first safe image
+        let no_width = vec![
+            img(ImageRole::Backdrop, "javascript:alert(1)", None),
+            img(ImageRole::Backdrop, "/first.jpg", None),
+            img(ImageRole::Backdrop, "/second.jpg", None),
+        ];
+        assert_eq!(
+            super::image_for_width(&no_width, &roles, 300),
+            Some((String::from("/first.jpg"), ImageRole::Backdrop))
+        );
+        // Unsafe URL with ideal width is skipped
+        let mixed_safety = vec![
+            img(ImageRole::Backdrop, "javascript:evil", Some(500)),
+            img(ImageRole::Backdrop, "/w780/safe.jpg", Some(780)),
+        ];
+        assert_eq!(
+            super::image_for_width(&mixed_safety, &roles, 400),
+            Some((String::from("/w780/safe.jpg"), ImageRole::Backdrop))
+        );
+        // 1440px row tile at 1x -> 263px (picks 500); at 2x -> 525px (picks 780)
+        assert_eq!(
+            super::drawn_px(super::row_tile_css_wide(1440.0), 1.0),
+            263
+        );
+        assert_eq!(
+            super::drawn_px(super::row_tile_css_wide(1440.0), 2.0),
+            525
         );
     }
 

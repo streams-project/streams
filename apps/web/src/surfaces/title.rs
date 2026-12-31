@@ -19,7 +19,9 @@ use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
-    focus, icons, image_with_role, label_text, txt, maybe_text, on_window, title_address, watch_address,
+    display_metrics, drawn_px, episode_thumb_css_wide, focus, icons, image_for_width,
+    image_with_role, label_text, like_tile_css_wide, maybe_text, on_window, title_address, txt,
+    watch_address,
 };
 use crate::host;
 use crate::ports::address;
@@ -246,11 +248,19 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                     let episode_num = number(shared, episode.number);
                     let says = filled(shared, "title.episode", "n", &episode_num)
                         .map_or_else(|| episode.name.clone(), |words| format!("{words}: {}", episode.name));
-                    let still = image_with_role(
-                        &episode.images,
-                        &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster],
-                    );
-                    let still_failed = RwSignal::new(false);
+                    let ep_images = StoredValue::new(episode.images);
+                    let still = Memo::new(move |_| {
+                        let (vw, dpr) = display_metrics();
+                        let target = drawn_px(episode_thumb_css_wide(vw), dpr);
+                        ep_images.with_value(|images| {
+                            image_for_width(
+                                images,
+                                &[ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster],
+                                target,
+                            )
+                        })
+                    });
+                    let still_failed = RwSignal::new(None::<String>);
                     let runtime = episode
                         .runtime_min
                         .and_then(|minutes| length_words(shared, minutes));
@@ -260,7 +270,9 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                             // The number is drawn beside the name and is already in the control's
                             // own words, so it is a decoration.
                             <span class="episode-number" aria-hidden="true">{episode_num}</span>
-                            {move || still.clone().filter(|_| !still_failed.get()).map(|(url, role)| view! {
+                            {move || still.get().filter(|(url, _)| still_failed.get().as_deref() != Some(url.as_str())).map(|(url, role)| {
+                                let fail_for = url.clone();
+                                view! {
                                 <span class="episode-thumb" aria-hidden="true">
                                     <img
                                         class="episode-thumb-img"
@@ -269,12 +281,13 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                                         alt=""
                                         loading="lazy"
                                         decoding="async"
-                                        on:error=move |_| still_failed.set(true)
+                                        on:error=move |_| still_failed.set(Some(fail_for.clone()))
                                     />
                                     {percent.map(|p| view! {
                                         <span class="progress"><span style=format!("width:{p}%")></span></span>
                                     })}
                                 </span>
+                                }
                             })}
                             <span class="episode-text">
                                 <span class="episode-head">
@@ -294,28 +307,39 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
 }
 
 fn like_this(tile: Tile) -> impl IntoView {
-    let picture = image_with_role(
-        &tile.images,
-        &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
-    );
-    let img_failed = RwSignal::new(false);
+    let tile_images = StoredValue::new(tile.images);
+    let picture = Memo::new(move |_| {
+        let (vw, dpr) = display_metrics();
+        let target = drawn_px(like_tile_css_wide(vw), dpr);
+        tile_images.with_value(|images| {
+            image_for_width(
+                images,
+                &[ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster],
+                target,
+            )
+        })
+    });
+    let img_failed = RwSignal::new(None::<String>);
     let address = title_address(tile.title);
     let name = tile.name;
     let says = name.clone();
     view! {
         <button class="card" aria-label=says on:click=move |_| host::go(&address)>
-            {move || match picture.clone().filter(|_| !img_failed.get()) {
-                Some((url, role)) => view! {
-                    <img
-                        class="card-img"
-                        class:card-img-poster=role == ImageRole::Poster
-                        src=url
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        on:error=move |_| img_failed.set(true)
-                    />
-                }.into_any(),
+            {move || match picture.get().filter(|(url, _)| img_failed.get().as_deref() != Some(url.as_str())) {
+                Some((url, role)) => {
+                    let fail_for = url.clone();
+                    view! {
+                        <img
+                            class="card-img"
+                            class:card-img-poster=role == ImageRole::Poster
+                            src=url
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            on:error=move |_| img_failed.set(Some(fail_for.clone()))
+                        />
+                    }.into_any()
+                }
                 None => view! { <span class="card-name">{name.clone()}</span> }.into_any(),
             }}
         </button>
