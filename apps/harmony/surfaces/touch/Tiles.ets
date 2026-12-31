@@ -121,7 +121,7 @@ export struct TileCard {
       })
 
       if (this.rank > 0) {
-        Text(fill(word(this.seen, 'badge.ranked'), 'rank', this.rank))
+        Text((this.seen.rtl ? '\u200f' : '') + fill(word(this.seen, 'badge.ranked'), 'rank', this.rank))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(BADGE_TYPE)
           .fontWeight(FontWeight.Bold)

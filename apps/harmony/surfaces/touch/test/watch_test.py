@@ -178,6 +178,8 @@ def suite_places() -> None:
        "Alignment.Bottom" in tile_card
        and "topLeft: BADGE_NEW_CORNER, topRight: BADGE_NEW_CORNER, bottomLeft: 0, bottomRight: 0" in tile_card
        and ".height(BADGE_NEW_HIGH)" in tile_card)
+    ok("the ranked badge sets RTL direction on Arabic pages so # stands at the logical start",
+       "(this.seen.rtl ? '\\u200f' : '') + fill(word(this.seen, 'badge.ranked'), 'rank', this.rank)" in tile_card)
 
 
 def suite_sides() -> None:
