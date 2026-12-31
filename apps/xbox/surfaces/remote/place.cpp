@@ -229,6 +229,92 @@ bool Place::press(Word word) {
                 return false;
             }
             return true;
+        case Word::PageLeft:
+            if (where_ == Where::Row && column() > 0) {
+                keep(std::max(0, column() - RowPage));
+                return true;
+            }
+            return false;
+        case Word::PageRight:
+            if (where_ == Where::Row && column() < lastColumn()) {
+                keep(std::min(lastColumn(), column() + RowPage));
+                return true;
+            }
+            return false;
+        case Word::PageUp:
+            if (where_ == Where::Row) {
+                if (row_ >= ScreenPage) {
+                    row_ -= ScreenPage;
+                } else if (row_ > 0) {
+                    row_ = 0;
+                } else {
+                    where_ = above();
+                }
+                return true;
+            }
+            if (where_ == Where::Hero) {
+                where_ = Where::Top;
+                return true;
+            }
+            return false;
+        case Word::PageDown:
+            if (where_ == Where::Top) {
+                if (hero_) {
+                    where_ = Where::Hero;
+                    return true;
+                }
+                if (!feed_.rows.empty()) {
+                    where_ = Where::Row;
+                    row_ = 0;
+                    return true;
+                }
+                return false;
+            }
+            if (where_ == Where::Hero) {
+                if (!feed_.rows.empty()) {
+                    where_ = Where::Row;
+                    row_ = 0;
+                    return true;
+                }
+                return false;
+            }
+            if (where_ == Where::Row && row_ < feed_.lastRow()) {
+                row_ = std::min(feed_.lastRow(), row_ + ScreenPage);
+                return true;
+            }
+            return false;
+        case Word::TopBar:
+            if (where_ != Where::Top) {
+                has_saved_ = true;
+                saved_where_ = where_;
+                saved_row_ = row_;
+                saved_button_ = button_;
+                where_ = Where::Top;
+                return true;
+            }
+            if (has_saved_) {
+                has_saved_ = false;
+                if (saved_where_ == Where::Row && !feed_.rows.empty()) {
+                    where_ = Where::Row;
+                    row_ = std::clamp(saved_row_, 0, feed_.lastRow());
+                    return true;
+                }
+                if (saved_where_ == Where::Hero && hero_) {
+                    where_ = Where::Hero;
+                    button_ = saved_button_;
+                    return true;
+                }
+            }
+            if (hero_) {
+                where_ = Where::Hero;
+                return true;
+            }
+            if (!feed_.rows.empty()) {
+                where_ = Where::Row;
+                row_ = 0;
+                return true;
+            }
+            return false;
         case Word::Back:
             if (where_ == Where::Row) {
                 where_ = above();

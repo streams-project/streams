@@ -53,6 +53,38 @@ void InputBridge::attach(const CoreWindow &window) {
             queued_.push_back(Word::Back);
             args.Handled(true);
             break;
+        case VirtualKey::NavigationView:
+        case VirtualKey::GamepadView:
+            queued_.push_back(Word::TopBar);
+            args.Handled(true);
+            break;
+        case VirtualKey::NavigationMenu:
+        case VirtualKey::GamepadMenu:
+            queued_.push_back(Word::Options);
+            args.Handled(true);
+            break;
+        case VirtualKey::GamepadY:
+            queued_.push_back(Word::Search);
+            args.Handled(true);
+            break;
+        case VirtualKey::GamepadLeftShoulder:
+            queued_.push_back(Word::PageLeft);
+            args.Handled(true);
+            break;
+        case VirtualKey::GamepadRightShoulder:
+            queued_.push_back(Word::PageRight);
+            args.Handled(true);
+            break;
+        case VirtualKey::GamepadLeftTrigger:
+        case VirtualKey::PageUp:
+            queued_.push_back(Word::PageUp);
+            args.Handled(true);
+            break;
+        case VirtualKey::GamepadRightTrigger:
+        case VirtualKey::PageDown:
+            queued_.push_back(Word::PageDown);
+            args.Handled(true);
+            break;
         default:
             break;
         }
@@ -113,8 +145,12 @@ void InputBridge::poll(std::int64_t now_ms, std::vector<streams::remote::Word> &
         const double clamped = std::clamp(v, -1.0, 1.0);
         return static_cast<std::int16_t>(std::lround(clamped * 32767.0));
     };
+    const auto toTrigger = [](double v) -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0));
+    };
     const streams::remote::Heard heard =
-        pad_.frame(mask, toAxis(reading.LeftThumbstickX), toAxis(reading.LeftThumbstickY), now_ms);
+        pad_.frame(mask, toAxis(reading.LeftThumbstickX), toAxis(reading.LeftThumbstickY),
+                   toTrigger(reading.LeftTrigger), toTrigger(reading.RightTrigger), now_ms);
     for (int i = 0; i < heard.count(); ++i) {
         out_words.push_back(heard.at(i));
     }

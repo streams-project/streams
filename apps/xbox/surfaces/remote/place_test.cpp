@@ -381,6 +381,37 @@ int main() {
            "Left from the bell returns to the last tab");
     }
 
+    // ----------------------------------------------------------------- Xbox shortcuts on Browse
+    {
+        Feed wide = page();
+        wide.rows = {row("r0", 10), row("r1", 10), row("r2", 10), row("r3", 10), row("r4", 10)};
+        Place p(wide, 0);
+        // RT from Hero steps onto row 0, then RT pages down 2 rows at a time.
+        ok(p.press(Word::PageDown) && p.where() == Place::Where::Row && p.row() == 0,
+           "RT from Hero steps onto row 0");
+        ok(p.press(Word::PageDown) && p.row() == 2, "RT pages down by ScreenPage (2 rows)");
+        ok(p.press(Word::PageDown) && p.row() == 4, "RT pages down to row 4");
+        ok(!p.press(Word::PageDown) && p.row() == 4, "RT at the last row stops");
+        // RB / LB page sideways across the row in focus by RowPage (4 tiles).
+        ok(p.press(Word::PageRight) && p.column() == 4, "RB pages right by RowPage (4 tiles)");
+        ok(p.press(Word::PageRight) && p.column() == 8, "RB pages right to column 8");
+        ok(p.press(Word::PageRight) && p.column() == 9, "RB clamps cleanly to last tile");
+        ok(p.press(Word::PageLeft) && p.column() == 5, "LB pages left by RowPage (4 tiles)");
+        // View toggles to TopBar and straight back to exact saved row and column!
+        ok(p.press(Word::TopBar) && p.where() == Place::Where::Top,
+           "View jumps directly from a deep row to TopBar");
+        ok(p.press(Word::TopBar) && p.where() == Place::Where::Row && p.row() == 4 &&
+               p.column() == 5,
+           "View again returns to the exact saved row and tile");
+        // LT pages back up by ScreenPage.
+        ok(p.press(Word::PageUp) && p.row() == 2, "LT pages up by ScreenPage (2 rows)");
+        ok(p.press(Word::PageUp) && p.row() == 0, "LT pages up to row 0");
+        ok(p.press(Word::PageUp) && p.where() == Place::Where::Hero,
+           "LT from row 0 steps up to Hero");
+        ok(p.press(Word::PageUp) && p.where() == Place::Where::Top,
+           "LT from Hero steps up to TopBar");
+    }
+
     // ----------------------------------------------------------------- the series prefix
     {
         ok(card("tv:1234", "s").series(), "a key that starts tv: is a series");

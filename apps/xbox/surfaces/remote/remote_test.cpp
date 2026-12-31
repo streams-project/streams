@@ -51,10 +51,13 @@ int main() {
        "the D-pad says the four directions");
     ok(says(Button::A, Word::Ok), "A says OK, which is Select on the Xbox remote control");
     ok(says(Button::B, Word::Back), "B says BACK, which is Back on the Xbox remote control");
-    ok(silent(Button::X) && silent(Button::Y) && silent(Button::View) && silent(Button::Menu) &&
-           silent(Button::LeftShoulder) && silent(Button::RightShoulder) &&
-           silent(Button::LeftThumb) && silent(Button::RightThumb),
-       "the eight buttons the Xbox remote control lacks say nothing");
+    ok(says(Button::Y, Word::Search) && says(Button::LeftShoulder, Word::PageLeft) &&
+           says(Button::RightShoulder, Word::PageRight) &&
+           says(Button::LeftTrigger, Word::PageUp) && says(Button::RightTrigger, Word::PageDown) &&
+           says(Button::View, Word::TopBar) && says(Button::Menu, Word::Options),
+       "Xbox shortcuts map Y, bumpers, triggers, View and Menu to their words");
+    ok(silent(Button::X) && silent(Button::LeftThumb) && silent(Button::RightThumb),
+       "X and the two stick clicks stay silent");
     ok(streams::remote::bitOf(Button::A) == pad::A &&
            streams::remote::bitOf(Button::View) == pad::View &&
            streams::remote::bitOf(Button::Menu) == pad::Menu,
@@ -65,8 +68,38 @@ int main() {
     // Right to left.
     ok(streams::remote::turn(Word::Left) == Word::Right &&
            streams::remote::turn(Word::Right) == Word::Left &&
+           streams::remote::turn(Word::PageLeft) == Word::PageRight &&
+           streams::remote::turn(Word::PageRight) == Word::PageLeft &&
            streams::remote::turn(Word::Up) == Word::Up && streams::remote::turn(Word::Ok) == Word::Ok,
-       "a right to left page swaps left and right and leaves the rest alone");
+       "a right to left page swaps left/right and page-left/page-right and leaves the rest alone");
+
+    // Xbox shortcut press edges, trigger hysteresis, X silence, and RTL bumper swap.
+    {
+        Pad controller;
+        ok(only(controller.frame(pad::Y, 0, 0, 0, 0, 0), Word::Search), "Y says Search once");
+        ok(controller.frame(pad::Y, 0, 0, 0, 0, 16).count() == 0, "Y held does not repeat");
+        ok(controller.frame(pad::X | pad::LeftThumb | pad::RightThumb, 0, 0, 0, 0, 32).count() == 0,
+           "X and thumb clicks say nothing");
+        ok(only(controller.frame(pad::View, 0, 0, 0, 0, 48), Word::TopBar), "View says TopBar");
+        ok(only(controller.frame(pad::Menu, 0, 0, 0, 0, 64), Word::Options), "Menu says Options");
+        ok(only(controller.frame(pad::LeftShoulder, 0, 0, 0, 0, 80), Word::PageLeft),
+           "LB says PageLeft");
+        ok(only(controller.frame(pad::RightShoulder, 0, 0, 0, 0, 96), Word::PageRight),
+           "RB says PageRight");
+        ok(controller.frame(0, 0, 0, 29, 0, 112).count() == 0,
+           "LT under XINPUT_GAMEPAD_TRIGGER_THRESHOLD (30) says nothing");
+        ok(only(controller.frame(0, 0, 0, 30, 0, 128), Word::PageUp), "LT at 30 says PageUp");
+        ok(controller.frame(0, 0, 0, 20, 0, 144).count() == 0,
+           "LT hovering above Rest (15) does not re-fire");
+        ok(controller.frame(0, 0, 0, 15, 0, 160).count() == 0, "LT released to Rest rearms");
+        ok(only(controller.frame(0, 0, 0, 0, 128, 176), Word::PageDown), "RT says PageDown");
+
+        controller.rightToLeft(true);
+        ok(only(controller.frame(pad::LeftShoulder, 0, 0, 0, 0, 192), Word::PageRight),
+           "LB mirrors to PageRight on an RTL page");
+        ok(only(controller.frame(pad::RightShoulder, 0, 0, 0, 0, 208), Word::PageLeft),
+           "RB mirrors to PageLeft on an RTL page");
+    }
 
     // OK and BACK are press edges, so a held button does not fire twice.
     {

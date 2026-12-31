@@ -1858,12 +1858,33 @@ void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mo
     }
 
     const ActiveScreen scr = activeScreen();
-    // Mirror Left/Right in RTL on every screen except Watch (`Television.kt:57`, `Watch.kt:452`).
+    // Mirror Left/Right (and PageLeft/PageRight) in RTL on every screen except Watch
+    // (`Television.kt:57`, `Watch.kt:452`).
     const streams::remote::Word w =
         (rtl_ && scr != ActiveScreen::Watch) ? streams::remote::turn(word) : word;
 
+    // Global Xbox Y shortcut: open Search from any signed-in page except Watch and keyboards
+    // (https://help.netflix.com/en/node/23889, Microsoft Gamepad & Remote interactions).
+    if (w == streams::remote::Word::Search) {
+        const bool keyboard_open =
+            (scr == ActiveScreen::DoorSignIn) || (scr == ActiveScreen::Search) ||
+            (scr == ActiveScreen::Settings && settings_.askingStepUp()) ||
+            (scr == ActiveScreen::ProfileGate);
+        if (inside_ && scr != ActiveScreen::Watch && scr != ActiveScreen::Waiting &&
+            scr != ActiveScreen::Lost && scr != ActiveScreen::Problem &&
+            scr != ActiveScreen::DoorLanding && !keyboard_open) {
+            if (profile_menu_open_) closeProfileMenu();
+            go(std::string(contract::Address::search), now_ms, mono_ms);
+        }
+        return;
+    }
+
     if (profile_menu_open_ && (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
                                scr == ActiveScreen::Search)) {
+        if (w == streams::remote::Word::TopBar) {
+            closeProfileMenu();
+            return;
+        }
         pressProfileMenu(w, now_ms, mono_ms);
         return;
     }
@@ -2223,6 +2244,14 @@ void App::pressBrowse(streams::remote::Word word, std::int64_t now_ms, std::int6
     BrowsePageState *st = activeBrowseState();
     if (!st) return;
 
+    if (word == streams::remote::Word::Options) {
+        // Xbox Menu button: open the focused title's page (Play, My List, rating, More Info).
+        if (const auto *card = st->place.chosenCard()) {
+            go(titleAddressFromKey(card->key), now_ms, mono_ms);
+        }
+        return;
+    }
+
     if (word == streams::remote::Word::Ok) {
         using Chose = streams::place::Place::Chose;
         switch (st->place.choose()) {
@@ -2289,6 +2318,34 @@ void App::pressTitle(streams::remote::Word word, std::int64_t now_ms, std::int64
     TitlePageState *st = activeTitleState();
     if (!st) {
         if (word == streams::remote::Word::Back) back(now_ms, mono_ms);
+        return;
+    }
+
+    if (word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) {
+        // Xbox LT/RT: page episodes or More-Like-This rows by a screen step.
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        const int count = (st->title.page() == streams::title::Page::Episodes) ? 3 : 2;
+        bool moved_any = false;
+        for (int i = 0; i < count; ++i) {
+            if (st->title.press(step) == streams::title::Did::Moved) moved_any = true;
+            else break;
+        }
+        if (moved_any) {
+            if (st->title.page() == streams::title::Page::Episodes &&
+                st->title.episodes() && st->title.episodes()->asking() != st->fetched_season) {
+                fetchSeasonIfNeeded(*st, now_ms, mono_ms);
+            }
+            outbox_.needs_redraw = true;
+        }
+        return;
+    }
+
+    if (word == streams::remote::Word::Options &&
+        st->title.page() == streams::title::Page::More && st->title.posters()) {
+        if (const auto *card = st->title.posters()->open()) {
+            go(titleAddressFromKey(card->key), now_ms, mono_ms);
+        }
         return;
     }
 
@@ -2402,11 +2459,33 @@ void App::pressReminder(streams::remote::Word word, std::int64_t now_ms, std::in
         }
         break;
     case streams::remote::Word::Right:
+    default:
         break;
     }
 }
 
 void App::pressSearch(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (word == streams::remote::Word::Options &&
+        search_.zone() == streams::search::Zone::Results) {
+        const auto &results = search_.results();
+        const int at = search_.result();
+        if (at >= 0 && static_cast<std::size_t>(at) < results.size()) {
+            go(titleAddressFromKey(results[static_cast<std::size_t>(at)].key), now_ms, mono_ms);
+        }
+        return;
+    }
+    if ((word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) &&
+        search_.zone() == streams::search::Zone::Results) {
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        bool moved_any = false;
+        for (int i = 0; i < 2; ++i) {
+            if (search_.press(step, words_, rtl_) == streams::search::Did::Moved) moved_any = true;
+            else break;
+        }
+        if (moved_any) outbox_.needs_redraw = true;
+        return;
+    }
     const auto did = search_.press(word, words_, rtl_);
     switch (did) {
     case streams::search::Did::Moved:
@@ -2496,6 +2575,17 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
         }
         return;
     }
+    if (word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) {
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        bool moved_any = false;
+        for (int i = 0; i < 3; ++i) {
+            if (notifications_.press(step)) moved_any = true;
+            else break;
+        }
+        if (moved_any) outbox_.needs_redraw = true;
+        return;
+    }
     if (notifications_.press(word)) {
         if (!notifications_busy_ && notifications_.wantsMore() &&
             notifications_.feed().more && !notifications_.feed().cursor.empty()) {
@@ -2525,6 +2615,18 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
 
 void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     using SD = streams::settings::Settings::Did;
+    if ((word == streams::remote::Word::PageUp || word == streams::remote::Word::PageDown) &&
+        !settings_.askingStepUp() && !settings_.confirming()) {
+        const auto step = (word == streams::remote::Word::PageUp) ? streams::remote::Word::Up
+                                                                  : streams::remote::Word::Down;
+        bool moved_any = false;
+        for (int i = 0; i < 4; ++i) {
+            if (settings_.press(step, words_) == SD::Moved) moved_any = true;
+            else break;
+        }
+        if (moved_any) outbox_.needs_redraw = true;
+        return;
+    }
     const auto did = settings_.press(word, words_);
     switch (did) {
     case SD::Moved:

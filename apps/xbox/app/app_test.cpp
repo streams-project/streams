@@ -704,6 +704,71 @@ int main() {
            "RTL mirrors Right to logical Left on non-Watch screen");
     }
 
+    // ------------------------------------------------------------------ Xbox shortcuts (Point 1)
+    // Every screen above was reached strictly with {Up, Down, Left, Right, Ok, Back}, proving
+    // every shortcut below is a pure second way.
+    {
+        // Back on Browse Home (app is currently on Browse after Search Back).
+        ok(app.activeScreen() == ActiveScreen::Browse, "shortcuts start on Browse");
+        // Move into row 1 (tv:20) and test View toggle to TopBar and back to exact row & col.
+        while (app.currentBrowsePlace() &&
+               (app.currentBrowsePlace()->where() != streams::place::Place::Where::Row ||
+                app.currentBrowsePlace()->row() < 1)) {
+            app.press(Word::Down, 1700000000000LL + t, t);
+        }
+        const int r0 = app.currentBrowsePlace()->row();
+        const int c0 = app.currentBrowsePlace()->column();
+        app.press(Word::TopBar, 1700000000000LL + t, t);
+        ok(app.currentBrowsePlace()->where() == streams::place::Place::Where::Top,
+           "View (Word::TopBar) jumps from Browse row to TopBar");
+        app.press(Word::TopBar, 1700000000000LL + t, t);
+        ok(app.currentBrowsePlace()->where() == streams::place::Place::Where::Row &&
+               app.currentBrowsePlace()->row() == r0 && app.currentBrowsePlace()->column() == c0,
+           "View again returns to the exact same Browse row and tile");
+
+        // Menu (Word::Options) on a focused tile opens that title's options page (Title).
+        app.press(Word::Options, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Title,
+           "Menu (Word::Options) on a focused tile opens Title page");
+
+        // Y (Word::Search) from Title opens Search; Y while on Search (keyboard open) stays put.
+        app.press(Word::Search, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Search, "Y (Word::Search) opens Search from Title");
+        app.press(Word::Search, 1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Search,
+           "Y does not re-trigger Search when Search keyboard is already open");
+        app.press(Word::Back, 1700000000000LL + t, t); // Search -> Title
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Title, "Back from Y-opened Search returns to Title");
+
+        // Open Watch from Title (line 0 = Play), verify Y is ignored in Watch, and LB/RB seek.
+        app.press(Word::Up, 1700000000000LL + t, t);   // ensure line 0 (Play)
+        app.press(Word::Ok, 1700000000000LL + t, t);   // Play
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "Play enters Watch for shortcut check");
+        PlayerEvent pos_ev;
+        pos_ev.kind = PlayerEvent::Kind::Position;
+        pos_ev.time_ms = 60000;
+        pos_ev.has_duration = true;
+        pos_ev.duration_ms = 600000;
+        app.onPlayerEvent(1, pos_ev, 1700000000000LL + t, t);
+        app.press(Word::Search, 1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Watch, "Y (Word::Search) is ignored inside Watch");
+
+        app.press(Word::PageRight, 1700000000000LL + t, t); // RB skips forward 10 s
+        ok(app.watch().displayedPositionMs() == 60000 + streams::watch::SeekMs,
+           "RB (Word::PageRight) skips forward by SeekMs in Watch");
+        app.press(Word::PageLeft, 1700000000000LL + t, t); // LB skips back 10 s
+        ok(app.watch().displayedPositionMs() == 60000,
+           "LB (Word::PageLeft) skips back by SeekMs in Watch");
+        app.press(Word::Back, 1700000000000LL + t, t); // Watch -> Title
+        pumpHttp(app, routes, t);
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        pumpHttp(app, routes, t);
+    }
+
     if (g_failures > 0) {
         std::printf("%d of %d failed\n", g_failures, g_checks);
         return 1;

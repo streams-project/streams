@@ -8,6 +8,10 @@ Word turn(Word word) {
         return Word::Right;
     case Word::Right:
         return Word::Left;
+    case Word::PageLeft:
+        return Word::PageRight;
+    case Word::PageRight:
+        return Word::PageLeft;
     default:
         return word;
     }
@@ -33,11 +37,34 @@ bool wordOf(Button button, Word &word) {
     case Button::B:
         word = Word::Back;
         return true;
-    // X, Y, View, Menu, both bumpers and both stick buttons say nothing, because the Xbox remote
-    // control has none of them and a screen may not depend on a button half the viewers lack.
-    default:
+    case Button::Y:
+        word = Word::Search;
+        return true;
+    case Button::LeftShoulder:
+        word = Word::PageLeft;
+        return true;
+    case Button::RightShoulder:
+        word = Word::PageRight;
+        return true;
+    case Button::LeftTrigger:
+        word = Word::PageUp;
+        return true;
+    case Button::RightTrigger:
+        word = Word::PageDown;
+        return true;
+    case Button::View:
+        word = Word::TopBar;
+        return true;
+    case Button::Menu:
+        word = Word::Options;
+        return true;
+    // X and the two stick clicks stay silent.
+    case Button::X:
+    case Button::LeftThumb:
+    case Button::RightThumb:
         return false;
     }
+    return false;
 }
 
 std::uint16_t bitOf(Button button) {
@@ -66,6 +93,9 @@ std::uint16_t bitOf(Button button) {
         return pad::LeftShoulder;
     case Button::RightShoulder:
         return pad::RightShoulder;
+    case Button::LeftTrigger:
+    case Button::RightTrigger:
+        return 0; // Analogue triggers live in `bLeftTrigger`/`bRightTrigger`, not `wButtons`.
     case Button::LeftThumb:
         return pad::LeftThumb;
     case Button::RightThumb:
@@ -146,18 +176,50 @@ bool Stick::holdsOn(int x, int y, Word &word) const {
     return true;
 }
 
-Heard Pad::frame(std::uint16_t buttons, int x, int y, std::int64_t mono_ms) {
+bool Trigger::pressed(std::uint8_t value) {
+    if (value <= Rest) {
+        held_ = false;
+        return false;
+    }
+    if (value >= Push && !held_) {
+        held_ = true;
+        return true;
+    }
+    return false;
+}
+
+Heard Pad::frame(std::uint16_t buttons, int x, int y, std::uint8_t left_trigger,
+                 std::uint8_t right_trigger, std::int64_t mono_ms) {
     Heard heard;
     const std::uint16_t went_down = static_cast<std::uint16_t>(buttons & ~before_);
     before_ = buttons;
 
-    // OK and BACK: press edges only, the same rule as `Remote.kt:94`, which answers KeyDown and
-    // ignores KeyUp. A held A must not open a title twice.
+    // Non-directional buttons: press edges only, never repeat while held.
     if ((went_down & pad::A) != 0) {
         heard.add(Word::Ok);
     }
     if ((went_down & pad::B) != 0) {
         heard.add(Word::Back);
+    }
+    if ((went_down & pad::Y) != 0) {
+        heard.add(Word::Search);
+    }
+    if ((went_down & pad::View) != 0) {
+        heard.add(Word::TopBar);
+    }
+    if ((went_down & pad::Menu) != 0) {
+        heard.add(Word::Options);
+    }
+    const bool lb = (went_down & pad::LeftShoulder) != 0;
+    const bool rb = (went_down & pad::RightShoulder) != 0;
+    if (lb != rb) {
+        const Word page = lb ? Word::PageLeft : Word::PageRight;
+        heard.add(turned_ ? turn(page) : page);
+    }
+    const bool lt = left_trigger_.pressed(left_trigger);
+    const bool rt = right_trigger_.pressed(right_trigger);
+    if (lt != rt) {
+        heard.add(lt ? Word::PageUp : Word::PageDown);
     }
 
     // One direction, from the D-pad if it is pushed and from the stick otherwise. Two opposite

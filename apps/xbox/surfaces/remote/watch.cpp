@@ -713,6 +713,15 @@ Did Watch::press(Word word, const Words &words) {
         return was_hidden ? Did::Moved : Did::Nothing;
     }
 
+    // Xbox LB / RB skip back and forward by the family's own `SeekMs` (10 s) from any band.
+    if (word == Word::PageLeft || word == Word::PageRight) {
+        if (live()) {
+            return was_hidden ? Did::Moved : Did::Nothing;
+        }
+        seekBy(word == Word::PageLeft ? -SeekMs : SeekMs);
+        return Did::Seek;
+    }
+
     // `Watch.kt:372-379`, `Watch.swift:276-279`: when the controls were hidden and the remote is
     // on the bar, OK activates the active `TimeWindow` moment pill (`SkipIntro` / `SkipRecap` ->
     // `ActionSeek`, `NextEpisode` -> `goNext()`) before falling back to play/pause.
