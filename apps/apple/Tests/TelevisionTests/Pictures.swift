@@ -144,15 +144,20 @@ final class PicturesTests: XCTestCase {
 final class ReadAheadTests: XCTestCase {
     private let tv = CGSize(width: 1920, height: 1080)
 
-    /// Every picture of every card is read ahead, before any of those cards is in view.
-    func testTheLandingReadsEveryCardsPicturesAheadOfTheViewer() {
+    /// Each card's first picture is read ahead before the card is in view, and its stills once it
+    /// is: every picture from launch held three times the memory.
+    func testTheLandingReadsEachCardsFirstPictureAheadAndItsStillsInView() throws {
         let shell = landingShell()
-        _ = heard(Door(shell: shell, seen: shell.seen, state: opened()), size: tv) {
-            !shell.shown.warmed.isEmpty
-        }
+        let stage = landing(shell)
         XCTAssertEqual(
-            Set(shell.shown.warmed.map(\.url)), Set(everySlide()),
-            "the landing did not read every card's pictures ahead of the viewer"
+            Set(shell.shown.warmed.map(\.url)), Set(firstSlides()),
+            "the landing did not read each card's first picture ahead, and only that"
+        )
+        // Right from the last button on the showreel brings in the first title's card.
+        try stage.press(.right)
+        XCTAssertEqual(
+            Set(shell.shown.warmed.map(\.url)), Set(firstSlides() + stills(1)),
+            "the card in view did not have its stills read ahead"
         )
     }
 
@@ -168,16 +173,15 @@ final class ReadAheadTests: XCTestCase {
     /// screen, so whether one of them has drawn yet is a question about the focus engine. A read
     /// ahead in a box of its own is the failure this is for - it would cost the whole of what it
     /// read and warm nothing, and nothing on screen would look wrong.
-    func testAPictureReadAheadAsksInTheBoxTheCardWillDrawIn() {
+    func testAPictureReadAheadAsksInTheBoxTheCardWillDrawIn() throws {
         let shell = landingShell()
-        _ = heard(Door(shell: shell, seen: shell.seen, state: opened()), size: tv) {
-            !shell.shown.warmed.isEmpty
-        }
+        let stage = landing(shell)
+        try stage.press(.right)
         let warmed = shell.shown.warmed
         XCTAssertFalse(warmed.isEmpty, "the landing read nothing ahead at all")
         let scale = UIScreen.main.scale
         XCTAssertEqual(
-            Set(warmed), Set(everySlide().map { wanted($0, cardBox, scale) }),
+            Set(warmed), Set((firstSlides() + stills(1)).map { wanted($0, cardBox, scale) }),
             "a picture was read ahead in some box other than the card's, so the card's own draw "
                 + "will miss it and hold a second copy"
         )
@@ -240,10 +244,20 @@ final class ReadAheadTests: XCTestCase {
         return state
     }
 
-    private func everySlide() -> [String] {
-        trendingTitles().flatMap { title in
-            [wide(title.images)].compactMap { $0 } + (title.images ?? []).filter { $0.role == .still }.map(\.url)
-        }
+    /// The landing on screen, once it has read something ahead.
+    private func landing(_ shell: LandingShell) -> Stage {
+        let stage = Stage(Door(shell: shell, seen: shell.seen, state: opened()))
+        let deadline = Date().addingTimeInterval(5)
+        while shell.shown.warmed.isEmpty, Date() < deadline { stage.settle() }
+        return stage
+    }
+
+    private func firstSlides() -> [String] {
+        trendingTitles().compactMap { wide($0.images) }
+    }
+
+    private func stills(_ card: Int) -> [String] {
+        (trendingTitles()[card - 1].images ?? []).filter { $0.role == .still }.map(\.url)
     }
 }
 

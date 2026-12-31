@@ -251,38 +251,16 @@ private struct Landing: View {
         }
     }
 
-    /// Every card's pictures, read before any card is in view.
-    ///
-    /// This is what the port's ``Ports/Pictures/warm(_:done:)`` is for, and until 2026-11-13 the
-    /// same job was done by drawing all of them into a four point corner of the screen at no
-    /// opacity: real views, with real layout and a real `task` each, kept alive for the life of the
-    /// landing so that nothing threw their pictures away. A read ahead says what it is instead, and
-    /// it holds no views.
+    /// Each card's first picture, read before any card is in view; ``warmSlides(for:)`` reads the
+    /// stills once a card is the one in view, so launch memory grows with titles and not with
+    /// titles times slides.
     ///
     /// The box is the card's own and not a box of this reader's choosing. The adapter files a
     /// picture under the rung its box falls on (`Adapters/Pictures.swift`), so a read ahead in any
-    /// other box is a second entry that no card ever asks for: it would cost the whole of what it
-    /// read and warm nothing.
+    /// other box is a second entry that no card ever asks for.
     ///
     /// The first picture's answer is what the opening waits on, whether it arrived or not, because
     /// a landing that waits for a picture that is not coming never shows.
-    ///
-    /// What this holds, measured (`TelevisionTests.ReadAheadTests`, three titles of three pictures
-    /// each, decoded from a 1920 by 1080 backdrop): 74,649,600 bytes. The card is 1542 points wide
-    /// on a screen whose point is a pixel, so its box lands on the ladder's top rung, 2048, which
-    /// is above a 1920 picture: nothing is sampled away and every backdrop is held whole. Decoded
-    /// at the box itself it would be 48,191,328. The box stays as it is - the card really is drawn
-    /// 1542 wide, and a box asked smaller than that is soft on a television.
-    ///
-    /// Open, for the owner and not for this file: this reads **every** picture of every trending
-    /// title, so it grows with titles times slides and holds all of it from launch. Reading only
-    /// each title's first picture - the one a card shows when it comes into view - would hold
-    /// 24,883,200 of the same 74,649,600, and the slideshow's later stills would be read when their
-    /// card is the one in view, 4.5 seconds before the first of them is shown. That is a change to
-    /// what the landing does on a slow link, so it is not made here.
-    /// Warm only the first slide of each trending title upfront so launch memory scales with the
-    /// number of titles rather than titles * slides (~25 MB vs ~75 MB for 3x3 1080p backdrops).
-    /// Later slides are warmed lazily when a card becomes active.
     private func readAhead(_ titles: [TitleDetail]) {
         for (which, title) in titles.enumerated() {
             guard let firstUrl = slidesOf(title, pixels: pictureWidth(cardBox.width, scale)).first else { continue }
