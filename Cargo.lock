@@ -834,6 +834,7 @@ version = "0.0.0"
 dependencies = [
  "contract",
  "core",
+ "flate2",
  "game-host",
  "offline",
  "qrcodegen",
