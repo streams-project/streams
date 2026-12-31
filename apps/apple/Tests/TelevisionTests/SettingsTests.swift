@@ -12,7 +12,7 @@ import XCTest
 @MainActor
 final class SettingsShell: Shell {
     let seen = Seen()
-    let shown = ToldPictures()
+    var shown = ToldPictures()
     var pictures: Pictures { shown }
     var answers: [String: Data] = [:]
     var holding: Set<String> = []
@@ -21,6 +21,7 @@ final class SettingsShell: Shell {
     var change: (String, String) -> (Int, Data) = { _, _ in (200, Data()) }
     private(set) var sent: [String] = []
     private(set) var acted: [Action] = []
+    private(set) var asked: [String] = []
 
     /// The values of the settings the screen asked to keep, in order.
     var kept: [String] {
@@ -38,6 +39,7 @@ final class SettingsShell: Shell {
     func back() {}
     func act(_ action: Action) { acted.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        asked.append(path)
         if holding.contains(path) { held[path] = reply; return }
         if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
