@@ -6,6 +6,7 @@ use std::hash::{Hash, Hasher};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use contract::client::DeviceClass;
 use contract::screen::ScreenName;
 use serde::Deserialize;
 use server_pages::{Personal, ScreenAsk, personal_of};
@@ -165,7 +166,20 @@ pub async fn screen(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let response = screen_page(state, reader, name, query, headers).await?;
-    Ok(varying(response, "authorization, client-class"))
+    Ok(varying(
+        response,
+        "authorization, client-class, client-card-art",
+    ))
+}
+
+pub(crate) fn compact_cards(headers: &HeaderMap) -> bool {
+    headers
+        .get(contract::screen::CARD_ART_HEADER)
+        .is_some_and(|value| value == contract::screen::CARD_ART_COMPACT)
+        && matches!(
+            client_class(headers),
+            DeviceClass::Web | DeviceClass::Desktop
+        )
 }
 
 async fn screen_page(
@@ -177,8 +191,9 @@ async fn screen_page(
 ) -> ApiResult<Response> {
     let name = name_of(&name)?;
     let set = data(&state)?;
+    let compact = compact_cards(&headers);
     if let Some(watching) = &reader.watching {
-        let asked = Asked::Screen(name, query.genre.clone(), client_class(&headers));
+        let asked = Asked::Screen(name, query.genre.clone(), client_class(&headers), compact);
         return reuse::answer(
             &state,
             &headers,
@@ -189,6 +204,11 @@ async fn screen_page(
                 let ask = ask_of(&state, &reader, name, query.genre, headers).await?;
                 let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
                 let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
+                let page = if compact {
+                    page.for_compact_cards()
+                } else {
+                    page.without_cards()
+                };
                 send_page(headers, &page, Keep::Private)
             },
         )
@@ -203,6 +223,7 @@ async fn screen_page(
         genre: query.genre,
         tier: viewer.tier(),
         class: ask.class,
+        compact_cards: compact,
         language: ask.language.clone(),
         data_hash: set.data_hash.clone(),
         blocked_hash: hash_blocked_rows(&ask.blocked_rows),
@@ -219,6 +240,11 @@ async fn screen_page(
     }
     let job = state.clone();
     let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
+    let page = if compact {
+        page.for_compact_cards()
+    } else {
+        page.without_cards()
+    };
     let slice = encode_page_precompressed(&page)?;
     state.browse_cache.insert(key, slice.clone());
     Ok(send_cached_slice(
@@ -239,18 +265,26 @@ pub async fn more(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let set = data(&state)?;
+    let compact = compact_cards(&headers);
     let make = async |headers: &HeaderMap| {
         let ask = ask_of(&state, &reader, ScreenName::Home, None, headers).await?;
         let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
         let at = cursor.clone();
         let part = work(&state, move || job.pages.more(&set, &viewer, &at, &ask)).await??;
+        let part = if compact {
+            part.for_compact_cards()
+        } else {
+            part.without_cards()
+        };
         send_page(headers, &part, Keep::Never)
     };
-    let Some(watching) = &reader.watching else {
-        return make(&headers).await;
+    let response = if let Some(watching) = &reader.watching {
+        let asked = Asked::More(cursor.clone(), client_class(&headers), compact);
+        reuse::answer(&state, &headers, Some(watching), &set, asked, make).await?
+    } else {
+        make(&headers).await?
     };
-    let asked = Asked::More(cursor.clone(), client_class(&headers));
-    reuse::answer(&state, &headers, Some(watching), &set, asked, make).await
+    Ok(varying(response, "client-class, client-card-art"))
 }
 
 /// The most typed bytes an answer is kept for. More than that is one person's own words.
@@ -268,6 +302,7 @@ pub async fn search(
     }
     let set = data(&state)?;
     let language = language_of(&state, &reader).await?;
+    let compact = compact_cards(&headers);
     let make = async |headers: &HeaderMap| {
         let (job, set, viewer) = (state.clone(), set.clone(), reader.viewer.clone());
         let (words, language) = (query.q.clone(), language.clone());
@@ -276,13 +311,25 @@ pub async fn search(
             job.pages.search(&set, &viewer, &words, &language, now_ms)
         })
         .await?;
+        let page = if compact {
+            page.for_compact_cards()
+        } else {
+            page.without_cards()
+        };
         send_page(headers, &page, Keep::Never)
     };
-    if query.q.len() > KEPT_WORDS {
-        return make(&headers).await;
-    }
-    let asked = Asked::Search(reader.viewer.tier(), query.q.clone(), language.clone());
-    reuse::answer(&state, &headers, reader.apart(), &set, asked, make).await
+    let response = if query.q.len() > KEPT_WORDS {
+        make(&headers).await?
+    } else {
+        let asked = Asked::Search(
+            reader.viewer.tier(),
+            query.q.clone(),
+            language.clone(),
+            compact,
+        );
+        reuse::answer(&state, &headers, reader.apart(), &set, asked, make).await?
+    };
+    Ok(varying(response, "client-class, client-card-art"))
 }
 
 /// `GET /v1/search/suggest`.

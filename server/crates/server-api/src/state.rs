@@ -70,6 +70,7 @@ pub(crate) struct BrowseSliceKey {
     pub genre: Option<String>,
     pub tier: Tier,
     pub class: DeviceClass,
+    pub compact_cards: bool,
     pub language: String,
     pub data_hash: String,
     pub blocked_hash: u64,

@@ -45,8 +45,8 @@ const SLOT_MS: u64 = 6 * 3_600_000;
 pub enum Asked {
     /// The menu, which is the same for everyone at one tier who reads one language.
     Nav(Tier, String),
-    Screen(ScreenName, Option<String>, DeviceClass),
-    More(String, DeviceClass),
+    Screen(ScreenName, Option<String>, DeviceClass, bool),
+    More(String, DeviceClass, bool),
     Title(Box<TitleAsked>),
     /// A season, once the rules let its series through. It is the same for everyone.
     Season(TitleKey, u32),
@@ -54,7 +54,7 @@ pub enum Asked {
     Unread,
     Changes(Option<String>),
     /// Titles found for some words, at one tier and in one language.
-    Search(Tier, String, String),
+    Search(Tier, String, String, bool),
     /// The names offered for some words at one tier.
     Suggest(Tier, String),
     /// The names offered to one person before anything is typed.
@@ -76,6 +76,7 @@ pub struct TitleAsked {
     pub rating: Option<Rating>,
     pub resume: Option<ResumeAt>,
     pub reminded: bool,
+    pub compact_cards: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
