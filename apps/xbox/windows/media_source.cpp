@@ -35,13 +35,12 @@ template <typename R, typename C, typename B, typename N, typename O>
 O inputOptionsOf(R (C::*)(B, N, O) const);
 using ReadOptions = std::decay_t<decltype(inputOptionsOf(&InputStream::ReadAsync))>;
 
-streams::app::MediaOrigin origin(const Uri &uri) {
-    return {winrt::to_string(uri.SchemeName()), winrt::to_string(uri.Host()), uri.Port()};
-}
-
 struct MediaFilter : winrt::implements<MediaFilter, IHttpFilter, IClosable> {
-    MediaFilter(const Uri &source, std::map<std::string, std::string> headers)
-        : origin_(origin(source)), headers_(std::move(headers)) {
+    MediaFilter(const Uri &source, const std::map<std::string, std::string> &headers)
+        : secure_source_(source.SchemeName() == L"https"), headers_(streams::app::mediaHeaders(headers)) {
+        if (!streams::app::isHttpMedia(winrt::to_string(source.SchemeName()))) {
+            throw winrt::hresult_invalid_argument();
+        }
         HttpBaseProtocolFilter filter;
         filter.AllowAutoRedirect(false);
         filter.AllowUI(false);
@@ -58,13 +57,14 @@ struct MediaFilter : winrt::implements<MediaFilter, IHttpFilter, IClosable> {
         auto cancel = co_await winrt::get_cancellation_token();
         cancel.enable_propagation();
         Uri resource = request.RequestUri();
-        for (int redirects = 0; redirects < 8; ++redirects) {
-            if (!origin(resource).isHttp()) throw winrt::hresult_invalid_argument();
+        streams::app::MediaRequestRoute route(headers_, secure_source_);
+        while (const auto *headers = route.headersFor(winrt::to_string(resource.SchemeName()))) {
             HttpRequestMessage fetch(request.Method(), resource);
             for (const auto &field : request.Headers()) {
                 fetch.Headers().TryAppendWithoutValidation(field.Key(), field.Value());
             }
-            for (const auto &[name, value] : streams::app::mediaHeaders(origin_, origin(resource), headers_)) {
+            // The same attempt can fetch its manifest, segments and keys from different hosts.
+            for (const auto &[name, value] : *headers) {
                 const auto key = winrt::to_hstring(name);
                 fetch.Headers().Remove(key);
                 if (!fetch.Headers().TryAppendWithoutValidation(key, winrt::to_hstring(value))) {
@@ -86,8 +86,8 @@ struct MediaFilter : winrt::implements<MediaFilter, IHttpFilter, IClosable> {
     void Close() { client_.Close(); }
 
 private:
-    streams::app::MediaOrigin origin_;
-    std::map<std::string, std::string> headers_;
+    const bool secure_source_;
+    const std::map<std::string, std::string> headers_;
     HttpClient client_{nullptr};
 };
 
@@ -160,7 +160,7 @@ private:
 
 IAsyncOperation<MediaSource> openHttpMedia(streams::app::PlayerOp op) {
     const Uri uri(winrt::to_hstring(op.url));
-    const HttpClient client(winrt::make<MediaFilter>(uri, std::move(op.headers)));
+    const HttpClient client(winrt::make<MediaFilter>(uri, op.headers));
     winrt::hstring type;
     IReference<std::uint64_t> length{nullptr};
     const auto path = winrt::to_string(uri.Path());
