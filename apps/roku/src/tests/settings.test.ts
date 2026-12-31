@@ -21,6 +21,7 @@ describe("a changed setting", () => {
   it("reads and sets through what Settings shows", () => {
     expect(SCREEN).toContain("kept.set(key, next)");
     expect(SCREEN).toContain("kept.reading(");
+    expect(SCREEN).toContain("kept.refused(");
   });
   it("is sent as the setting command, because the server has no route that takes the settings whole", () => {
     expect(ROUTER).toContain('.route("/v1/profiles/me/settings", get(commands::settings))');
@@ -31,12 +32,51 @@ describe("a changed setting", () => {
 
 describe("what Settings shows", () => {
   const read = { autoplay_next: true, autoplay_previews: true };
+  const opened = (): SettingsShown => {
+    const page = new SettingsShown(read);
+    page.reading()(read);
+    return page;
+  };
   it("keeps a line set while the settings were being read", () => {
     const page = new SettingsShown(read);
     const answer = page.reading();
     page.set("autoplay_next", { autoplay_next: false });
     answer({ autoplay_next: true, autoplay_previews: false });
     expect(page.shown).toEqual({ autoplay_next: false, autoplay_previews: false });
+  });
+
+  it("puts back the refused line alone, when nothing can be read either", () => {
+    const page = opened();
+    page.set("autoplay_next", { autoplay_next: false });
+    page.set("autoplay_previews", { autoplay_previews: false });
+    page.refused("autoplay_next", null);
+    expect(page.shown).toEqual({ autoplay_next: true, autoplay_previews: false });
+  });
+
+  it("takes only the refused line from the reading that follows", () => {
+    const page = opened();
+    page.set("autoplay_next", { autoplay_next: false });
+    page.set("autoplay_previews", { autoplay_previews: false });
+    page.refused("autoplay_next", null);
+    page.reading("autoplay_next")(read);
+    expect(page.shown).toEqual({ autoplay_next: true, autoplay_previews: false });
+  });
+
+  it("goes back to what the server last took, not to what was first read", () => {
+    const page = opened();
+    page.set("autoplay_next", { autoplay_next: false });
+    page.set("autoplay_next", { autoplay_next: true });
+    page.set("autoplay_next", { autoplay_next: false });
+    page.refused("autoplay_next", "false");
+    expect(page.shown.autoplay_next).toBe(false);
+  });
+
+  it("reads a refused look and language back from the words the command carried", () => {
+    const page = opened();
+    page.refused("subtitle_style", styleText({ size: "2", color: "#ffff00", background: "black" }));
+    page.refused("audio_language", "ja");
+    expect(page.shown.subtitle_style).toEqual({ size: "2", color: "#ffff00", background: "black" });
+    expect(page.shown.audio_language).toBe("ja");
   });
 });
 

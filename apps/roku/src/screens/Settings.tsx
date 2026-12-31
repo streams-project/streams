@@ -141,8 +141,6 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   const [picking, setPicking] = createSignal<LanguageLine | null>(null);
   const [gridAt, setGridAt] = createSignal(0);
 
-  /** The settings as they stood before the last change, for when it is refused and nothing can be read. */
-  let settingsBefore: ProfileSettings | null = null;
   const show = (): void => {
     setSettings(kept.shown);
   };
@@ -150,14 +148,13 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   /** Draw the change and send that one setting: the server takes them one at a time. */
   function save(next: Partial<ProfileSettings>, key: SettingKey, value: string): void {
     setStatusMessage(null);
-    settingsBefore = settings();
     kept.set(key, next);
     show();
     props.shell.act({ action: "command", command: { command: "setting", key, value } });
   }
 
-  function readSettings(): void {
-    const take = kept.reading();
+  function readSettings(only?: SettingKey): void {
+    const take = kept.reading(only);
     props.shell.ask(ROUTE.profileSettings(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
@@ -176,11 +173,9 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
     const lost = unsaved();
     if (lost === null) return;
     if (lost.command.command === "setting") {
-      if (settingsBefore !== null) {
-        kept.shown = settingsBefore;
-        show();
-      }
-      readSettings();
+      kept.refused(lost.command.key, typeof lost.was === "string" ? lost.was : null);
+      show();
+      readSettings(lost.command.key);
     }
     setStatusMessage(lost.why);
   });

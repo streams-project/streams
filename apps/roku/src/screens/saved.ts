@@ -28,34 +28,43 @@ function withLine(to: ProfileSettings, from: ProfileSettings, key: SettingKey): 
   return next as unknown as ProfileSettings;
 }
 
+/** One line's value from the words its command carries. */
+function lineSaid(key: SettingKey, word: string): ProfileSettings {
+  const value = key === "autoplay_next" || key === "autoplay_previews" ? word === "true" : key === "subtitle_style" ? JSON.parse(word) : word;
+  return { [key]: value } as unknown as ProfileSettings;
+}
+
 /** What Settings shows, as it is read, set and refused. */
 export class SettingsShown {
-  private before: ProfileSettings;
+  /** What the server is known to hold, for a line to go back to. */
+  private held: ProfileSettings;
   /** How often the viewer has set each line, so a read asked before a change does not undo it. */
   private readonly times = new Map<SettingKey, number>();
 
   constructor(public shown: ProfileSettings) {
-    this.before = shown;
+    this.held = shown;
   }
 
   set(key: SettingKey, next: Partial<ProfileSettings>): void {
     this.times.set(key, (this.times.get(key) ?? 0) + 1);
-    this.before = this.shown;
     this.shown = { ...this.shown, ...next };
   }
 
-  /** Begin a read: its answer is taken for the lines not set from here on. */
-  reading(): (answer: ProfileSettings) => void {
+  /** Begin a read: its answer is taken for the lines, or the one line, not set from here on. */
+  reading(only?: SettingKey): (answer: ProfileSettings) => void {
     const asked = new Map(this.times);
     return (answer) => {
-      for (const key of LINES) {
+      for (const key of only === undefined ? LINES : [only]) {
+        this.held = withLine(this.held, answer, key);
         if (this.times.get(key) === asked.get(key)) this.shown = withLine(this.shown, answer, key);
       }
     };
   }
 
-  refused(_key: SettingKey, _was: string | null): void {
-    this.shown = this.before;
+  /** A line the server did not take goes back by itself. `was` is what it last took, in the command's words. */
+  refused(key: SettingKey, was: string | null): void {
+    if (was !== null) this.held = withLine(this.held, lineSaid(key, was), key);
+    this.shown = withLine(this.shown, this.held, key);
   }
 }
 
