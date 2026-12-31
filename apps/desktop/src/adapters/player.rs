@@ -436,9 +436,11 @@ impl SubprocessPlayer {
                         generation,
                         report,
                         Arc::clone(&stop),
-                        first_frame_seen,
-                        pause_on_first_frame,
-                        reported_position_ms,
+                        ChildSigns {
+                            first_frame_seen,
+                            pause_on_first_frame,
+                            reported_position_ms,
+                        },
                         child_slot,
                     );
                     self.ipc_stop = Some(stop);
@@ -546,9 +548,11 @@ impl SubprocessPlayer {
                             active.generation,
                             report,
                             stop,
-                            first_frame_seen,
-                            pause_on_first_frame,
-                            reported_position_ms,
+                            ChildSigns {
+                                first_frame_seen,
+                                pause_on_first_frame,
+                                reported_position_ms,
+                            },
                             slot,
                         );
                     }
@@ -1344,17 +1348,28 @@ fn parse_ffplay_start_offset_ms(line: &str) -> Option<u64> {
     }
 }
 
+/// What the player and the listener of one `ffplay` child tell each other.
+struct ChildSigns {
+    first_frame_seen: Arc<AtomicBool>,
+    pause_on_first_frame: Arc<AtomicBool>,
+    reported_position_ms: Arc<AtomicU64>,
+}
+
 fn spawn_ffplay_stderr_listener(
     mut stderr: std::process::ChildStderr,
     generation: u32,
     report: Arc<dyn Fn(u32, DriverEvent) + Send + Sync + 'static>,
     stop: Arc<AtomicBool>,
-    first_frame_seen: Arc<AtomicBool>,
-    pause_on_first_frame: Arc<AtomicBool>,
-    reported_position_ms: Arc<AtomicU64>,
+    signs: ChildSigns,
     child_slot: Arc<Mutex<Option<Child>>>,
 ) {
     use std::io::Read as _;
+
+    let ChildSigns {
+        first_frame_seen,
+        pause_on_first_frame,
+        reported_position_ms,
+    } = signs;
 
     std::thread::spawn(move || {
         let mut buf = [0_u8; 512];
