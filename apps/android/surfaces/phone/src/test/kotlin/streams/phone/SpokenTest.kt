@@ -87,6 +87,8 @@ class SpokenTest {
      *
      * On 2026-12-30 the help and the notices gave up controls of their own for the shared ones in
      * `parts/`, which say their words once for every page that uses them.
+     *
+     * On 2026-12-31 the player gained its report sheet and the flag that opens it, one call each.
      */
     @Test
     fun `every screen that spoke still speaks`() {
@@ -96,7 +98,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(172, census.values.sum())
+        assertEquals(174, census.values.sum())
     }
 
     /**
@@ -192,8 +194,9 @@ class SpokenTest {
             "title/MoreLike.kt" to 1,
             "title/Save.kt" to 2,
             "title/Title.kt" to 7,
+            "watch/ReportSheet.kt" to 1,
             "watch/WatchEpisodes.kt" to 5,
-            "watch/Watch.kt" to 22,
+            "watch/Watch.kt" to 23,
         )
     }
 }
