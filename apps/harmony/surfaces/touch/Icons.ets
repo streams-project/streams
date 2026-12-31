@@ -37,6 +37,7 @@ export const ICON_PERSON: Resource = $r('app.media.icon_person');
 export const ICON_PLAY: Resource = $r('app.media.icon_play');
 export const ICON_PLUS: Resource = $r('app.media.icon_plus');
 export const ICON_QUESTION: Resource = $r('app.media.icon_question');
+export const ICON_REPORT: Resource = $r('app.media.icon_report');
 export const ICON_RESTART: Resource = $r('app.media.icon_restart');
 export const ICON_SEARCH: Resource = $r('app.media.icon_search');
 export const ICON_SHARE: Resource = $r('app.media.icon_share');

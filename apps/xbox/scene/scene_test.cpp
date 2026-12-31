@@ -331,11 +331,64 @@ static void testTop10RankNumeralsStayAsciiInArabic() {
     std::cout << "  Top 10 rank numerals stay ASCII 1..10 (LTR '10') on Arabic RTL row ok\n";
 }
 
+static void testArabicRankBadge() {
+    const std::map<std::string, std::string> words{
+        {"badge.ranked", "#{rank}"}, {"language.digits", "arab"}};
+    Context ctx;
+    ctx.words = &words;
+    ctx.language = "ar";
+    ctx.rtl = true;
+    Frame frame;
+    drawBadges(frame, 130.0f, 360.0f, {{"ranked", true, 1}, {"ranked", true, 10}}, ctx);
+    std::vector<std::string> texts;
+    for (const auto &cmd : frame.commands()) {
+        if (cmd.kind != Kind::Text) continue;
+        // Logical order is hash then localized digit(s); the RTL paragraph displays ١# and ١٠#.
+        assert(cmd.rtl);
+        texts.emplace_back(frame.view(cmd.span));
+    }
+    assert(texts.size() == 2 && texts[0] == "#١" && texts[1] == "#١٠");
+
+    // Persian uses extended Arabic-Indic digits.
+    const std::map<std::string, std::string> fa_words{
+        {"badge.ranked", "رتبه {rank}"}, {"language.digits", "arabext"}};
+    ctx.words = &fa_words;
+    ctx.language = "fa";
+    ctx.rtl = true;
+    frame.reset();
+    drawBadges(frame, 130.0f, 360.0f, {{"ranked", true, 10}}, ctx);
+    bool found_fa = false;
+    for (const auto &cmd : frame.commands()) {
+        if (cmd.kind != Kind::Text) continue;
+        assert(cmd.rtl && frame.view(cmd.span) == "رتبه ۱۰");
+        found_fa = true;
+    }
+    assert(found_fa);
+
+    // English stays Latin digits LTR.
+    const std::map<std::string, std::string> en_words{
+        {"badge.ranked", "#{rank}"}, {"language.digits", "latn"}};
+    ctx.words = &en_words;
+    ctx.language = "en";
+    ctx.rtl = false;
+    frame.reset();
+    drawBadges(frame, 130.0f, 360.0f, {{"ranked", true, 1}}, ctx);
+    bool found_en = false;
+    for (const auto &cmd : frame.commands()) {
+        if (cmd.kind != Kind::Text) continue;
+        assert(!cmd.rtl && frame.view(cmd.span) == "#1");
+        found_en = true;
+    }
+    assert(found_en);
+    std::cout << "  ranked badge localizes digits in Arabic (#١ -> ١# in RTL) and Persian ok\n";
+}
+
 int main() {
     testPrimitivesAndBalance();
     testIconsComplete();
     testRtlMirroring();
     testTopBarLayoutAndNoOverlap();
+    testArabicRankBadge();
     testKeyboardRaggedFocusAndZeroAlloc();
     testTop10RankNumeralsStayAsciiInArabic();
     std::cout << "scene_test passed\n";

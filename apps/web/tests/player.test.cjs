@@ -36,6 +36,8 @@ function harness(frameCallbacks, Hls, options = {}) {
   const window = {
     Hls,
     MediaSource: options.mediaSource === false ? undefined : function MediaSource() {},
+    requestAnimationFrame: options.requestAnimationFrame,
+    requestIdleCallback: options.requestIdleCallback,
   };
   const head = {
     appendChild(node) {
@@ -45,13 +47,14 @@ function harness(frameCallbacks, Hls, options = {}) {
   };
   const document = {
     head,
+    querySelectorAll: options.querySelectorAll,
     createElement(tag) {
       if (tag === "video") return video;
-      return { tag, src: "", async: false, onload: null, onerror: null };
+      return { tag, src: "", async: false, fetchPriority: "", onload: null, onerror: null };
     },
     addEventListener(name, listener) { gestures.set(name, listener); },
   };
-  runInNewContext(playerSource, { window, document, Promise });
+  runInNewContext(playerSource, { window, document, Promise, setTimeout, clearTimeout });
   const player = window.webPlayer;
   player.attach({ appendChild: element => equal(element, video) }, (generation, body) => {
     reports.push([generation, JSON.parse(body)]);
@@ -351,4 +354,78 @@ test("playback rate persists across source replacement and HLS attach", () => {
   player.open("second.m3u8", 0, 16);
   equal(video.playbackRate, 1.5);
   equal(video.defaultPlaybackRate, 1.5);
+});
+
+test("preload warms hls.light.min.js once with low priority and shares promise with open", async () => {
+  let injectNode = null;
+  const instances = [];
+  class Hls {
+    static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    static ErrorTypes = { NETWORK_ERROR: "networkError", MEDIA_ERROR: "mediaError" };
+    static isSupported() { return true; }
+    constructor() {
+      this.audioTracks = [];
+      this.subtitleTracks = [];
+      instances.push(this);
+    }
+    on() {}
+    loadSource() {}
+    attachMedia() {}
+    destroy() {}
+  }
+  const { player, injected } = harness(true, undefined, {
+    onInject(node, win) {
+      injectNode = { node, win };
+    },
+  });
+  player.preload();
+  player.preload();
+  equal(injected.length, 1);
+  equal(injected[0].src, "/hls.light.min.js");
+  equal(injected[0].async, true);
+  equal(injected[0].fetchPriority, "low");
+
+  // Pressing Play while preload is in flight reuses the same script request.
+  player.open("ready.m3u8", 0, 17);
+  equal(injected.length, 1);
+  injectNode.win.Hls = Hls;
+  injectNode.node.onload();
+  await Promise.resolve();
+  equal(instances.length, 1);
+
+  // Without MediaSource (native HLS), preload injects nothing.
+  const noMse = harness(true, undefined, { mediaSource: false });
+  noMse.player.preload();
+  equal(noMse.injected.length, 0);
+});
+
+test("preloadAfterPaint waits for pending eager artwork before injecting hls.light.min.js", () => {
+  const rafQueue = [];
+  const idleQueue = [];
+  const listeners = new Map();
+  const pendingImg = {
+    complete: false,
+    addEventListener(type, fn) { listeners.set(type, fn); },
+  };
+  const { player, injected } = harness(true, undefined, {
+    requestAnimationFrame: fn => rafQueue.push(fn),
+    requestIdleCallback: fn => idleQueue.push(fn),
+    querySelectorAll: () => [pendingImg],
+  });
+  player.preloadAfterPaint();
+  // First animation frame inspects eager artwork and waits until it finishes.
+  rafQueue.shift()();
+  equal(injected.length, 0);
+  equal(idleQueue.length, 0);
+
+  // Once the eager image finishes loading, the next frame + idle slice injects the HLS script.
+  pendingImg.complete = true;
+  listeners.get("load")();
+  equal(injected.length, 0);
+  rafQueue.shift()();
+  equal(injected.length, 0);
+  idleQueue.shift()();
+  equal(injected.length, 1);
+  equal(injected[0].src, "/hls.light.min.js");
+  equal(injected[0].fetchPriority, "low");
 });

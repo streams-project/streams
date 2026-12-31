@@ -286,11 +286,15 @@ final class SpeechTests: XCTestCase {
     /// saying the place in words, and the play button carries the same words as its value.
     func testThePlayerSaysWhatItsPressesDoAndWhereTheFilmIs() {
         let shell = aWatchingShell()
-        let playing = heardAtLeast(aWatchPanel(shell), 6)
-        print("WatchPanel:", playing.map { "\($0.label)|\($0.value)" })
-        XCTAssertEqual(silent(playing), [], "something on the player says nothing")
-        XCTAssertEqual(assetNames(playing), [], "something on the player reads a file name")
-        for key in ["player.back", "player.restart", "player.next", "player.back_10", "say.pause", "player.forward_10", "player.full_screen"] {
+        let playing = heardAtLeast(aWatchBar(shell), 8)
+        let top = heardAtLeast(aWatchTop(shell), 3)
+        print("WatchBar:", playing.map { "\($0.label)|\($0.value)" })
+        print("WatchTop:", top.map { "\($0.label)|\($0.value)" })
+        XCTAssertEqual(silent(playing + top), [], "something on the player says nothing")
+        XCTAssertEqual(assetNames(playing + top), [], "something on the player reads a file name")
+        XCTAssertNotNil(saying(top, visionWords["say.close"]!), "the player offers no Close at top-left")
+        XCTAssertNotNil(saying(top, visionWords["player.audio"]!), "the player offers no Volume at top-right")
+        for key in ["player.back_10", "say.pause", "player.forward_10", "player.audio_subtitles", "player.restart", "player.next", "player.speed", "player.full_screen", "say.more_options"] {
             XCTAssertNotNil(saying(playing, visionWords[key]!), "the player offers no \(key)")
         }
         let place = visionWords["say.position"]!.fill("at", "30:30").fill("length", "1:44:00")
@@ -299,9 +303,13 @@ final class SpeechTests: XCTestCase {
             "the player does not say how far through the film it is, in the words the strings give"
         )
         XCTAssertNotNil(saying(playing, place), "the line itself does not say where the film is")
-        let paused = heardAtLeast(aWatchPanel(shell, playing: false), 6)
+        let paused = heardAtLeast(aWatchBar(shell, playing: false), 8)
         XCTAssertNotNil(saying(paused, visionWords["common.play"]!), "a paused film does not offer to play")
         XCTAssertNil(saying(paused, visionWords["say.pause"]!), "a paused film still offers to pause")
+        let narrow = heardAtLeast(aWatchBar(shell, page: Page(760, 620)), 5)
+        XCTAssertNotNil(saying(narrow, visionWords["player.audio_subtitles"]!), "narrow bar dropped audio & subtitles")
+        XCTAssertNotNil(saying(narrow, visionWords["say.more_options"]!), "narrow bar dropped More menu")
+        XCTAssertNil(saying(narrow, visionWords["player.restart"]!), "narrow bar did not move Start Over behind More")
     }
 
     /// Ten seconds either way stays inside the film.
@@ -309,6 +317,20 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(seekAim(from: 4_000, by: -10_000, length: 60_000), 0)
         XCTAssertEqual(seekAim(from: 55_000, by: 10_000, length: 60_000), 60_000)
         XCTAssertEqual(seekAim(from: 20_000, by: 10_000, length: 60_000), 30_000)
+    }
+
+    /// The room dims only while a film is actively playing without an open panel or prompt.
+    func testSurroundingsDimOnlyWhilePlaying() {
+        let playing = PlayView.with { $0.state = .playing }
+        let paused = PlayView.with { $0.state = .paused }
+        let failed = PlayView.with { $0.state = .failed }
+        let still = PlayView.with { $0.state = .playing; $0.stillAsking = true }
+        XCTAssertTrue(shouldDimSurroundings(playing, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(playing, panel: true))
+        XCTAssertFalse(shouldDimSurroundings(paused, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(failed, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(still, panel: false))
+        XCTAssertFalse(shouldDimSurroundings(nil, panel: false))
     }
 }
 #endif

@@ -16,6 +16,10 @@ import {
   seekSeconds,
   stillYes,
 } from "../screens/watching";
+import { BUILD, REPORT_KINDS, reportDetail, reportOffered, reportOpened, reportPress } from "../screens/watching";
+import { episodesOffered, isPlaying, topControlsOf } from "../screens/watching";
+import type { TitleDetail } from "../contract";
+import { EpisodesFocus } from "../title";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Watch.tsx"), "utf8");
@@ -194,5 +198,100 @@ describe("the subtitles over the film", () => {
     });
     expect(cueLook({ size: "2", color: "#ffffff", background: "none" }).size).toBe(52);
     expect(SCREEN).toContain("ROUTE.profileSettings()");
+  });
+});
+
+describe("saying something is wrong with what is playing", () => {
+  it("asks about the website's four things, in its words and under its codes", () => {
+    expect(REPORT_KINDS.map((kind) => [kind.code, kind.key])).toEqual([
+      ["viewer_playback", "settings.playback"],
+      ["viewer_audio", "player.audio"],
+      ["viewer_subtitles", "player.subtitles"],
+      ["viewer_other", "player.other"],
+    ]);
+  });
+
+  it("names this build", () => {
+    const config = readFileSync(join(ROOT, "apps/roku/roku-config.ts"), "utf8");
+    const part = (name: string) => config.match(new RegExp(`${name}_version: (\\d+)`))?.[1];
+    expect(BUILD).toBe(`roku ${part("major")}.${part("minor")}.${part("build")}`);
+  });
+
+  it("says where in what, and nobody's name", () => {
+    expect(reportDetail("tv:102", { season: 1, episode: 3 }, 61_250, "playing")).toBe(
+      "title=tv:102 episode=1x3 at_ms=61250 state=playing",
+    );
+    expect(reportDetail("movie:205", undefined, -40, "failed")).toBe("title=movie:205 at_ms=0 state=failed");
+  });
+
+  it("is offered to members, and only with its own words", () => {
+    const both = { "report.problem": "Report a problem", "report.sent": "Thanks" };
+    expect(reportOffered(1, both)).toBe(true);
+    expect(reportOffered(0, both)).toBe(false);
+    expect(reportOffered(1, { "report.problem": "Report a problem" })).toBe(false);
+  });
+
+  it("sends the line the remote is on, once, and closes on Back", () => {
+    const down = reportPress(reportOpened(), "down").panel!;
+    expect(down.at).toBe(1);
+    const sent = reportPress(down, "ok");
+    expect(sent.send).toBe("viewer_audio");
+    expect(reportPress(sent.panel!, "ok").send).toBeUndefined();
+    expect(reportPress(sent.panel!, "back").panel).toBeNull();
+    expect(reportPress({ at: 1, stands: "sent" }, "ok").panel).toBeNull();
+    expect(reportPress({ at: 1, stands: "failed" }, "ok").send).toBe("viewer_audio");
+  });
+
+  it("keeps the arrows to itself, and says thanks only for an answer the server means as one", () => {
+    expect(SCREEN.indexOf("if (report() !== null) {")).toBeGreaterThan(-1);
+    expect(SCREEN.indexOf("if (report() !== null) {")).toBeLessThan(SCREEN.indexOf("if (panelOpen()) {\n      const col"));
+    expect(SCREEN).toContain('props.shell.send("POST", ROUTE.reports()');
+    expect(SCREEN).toContain('stands: status >= 200 && status < 300 ? "sent" : "failed"');
+  });
+});
+
+describe("choosing another episode from the player", () => {
+  const series = {
+    title: "tv:102",
+    seasons: [{ number: 1, episode_count: 2 }, { number: 2, episode_count: 2 }],
+    resume: { episode: { season: 1, episode: 1 } },
+  } as unknown as TitleDetail;
+
+  it("has its button between the next episode and the flag, as the other televisions do", () => {
+    expect(topControlsOf({ seekable: true, next: true, episodes: true, report: true })).toEqual([
+      "back",
+      "restart",
+      "next",
+      "episodes",
+      "report",
+    ]);
+    expect(topControlsOf({ seekable: false, next: true, episodes: true, report: false })).toEqual(["back"]);
+  });
+
+  it("is offered for an episode of the series in hand, and not for a film or another title's seasons", () => {
+    expect(episodesOffered({ title: "tv:102", episode: { season: 1, episode: 1 } }, series)).toBe(true);
+    expect(episodesOffered({ title: "movie:205" }, series)).toBe(false);
+    expect(episodesOffered({ title: "tv:7", episode: { season: 1, episode: 1 } }, series)).toBe(false);
+    expect(episodesOffered({ title: "tv:102", episode: { season: 1, episode: 1 } }, null)).toBe(false);
+  });
+
+  it("opens on the episode playing, not the one kept to go on from", () => {
+    const focus = new EpisodesFocus(series, { season: 2, episode: 2 });
+    expect(focus.seasonNumber).toBe(2);
+    focus.land(2, [{ number: 1 }, { number: 2 }] as never);
+    expect(focus.card).toBe(1);
+  });
+
+  it("goes back to the one playing rather than starting it again", () => {
+    expect(isPlaying({ season: 2, episode: 2 }, 2, 2)).toBe(true);
+    expect(isPlaying({ season: 2, episode: 2 }, 1, 2)).toBe(false);
+    expect(isPlaying(undefined, 1, 1)).toBe(false);
+  });
+
+  it("draws the page over the film, which takes the keys until it is left", () => {
+    expect(SCREEN).toContain("<Episodes");
+    expect(SCREEN).toContain('focusId={{ id: "player-episodes" }}');
+    expect(SCREEN).toContain("if (browsing() || asking() || failed()) return false;");
+    expect(SCREEN).toContain("!panelOpen() && !asking() && !browsing() && report() === null");
   });
 });

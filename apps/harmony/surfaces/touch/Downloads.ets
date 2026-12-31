@@ -100,6 +100,12 @@ export function fileSize(seen: Seen, bytes: number): string {
   return fill(word(seen, 'size.gb'), 'n', number(raw));
 }
 
+/** Legend text with RTL isolate wrapping so Latin labels keep Arabic "[dot] label • size" order. */
+export function storageLegendText(seen: Seen, label: string, bytes: number): string {
+  const size = fileSize(seen, bytes);
+  return seen.rtl ? '\u2068' + label + '\u2069 • ' + size : label + ' • ' + size;
+}
+
 export function downloadShare(item: DownloadView): number | null {
   const total = item.total_bytes;
   if (total === undefined || total <= 0) {
@@ -253,6 +259,7 @@ export struct DownloadSheet {
         .width('100%')
         .height('100%')
         .backgroundColor(argb(BLACK, 0.65))
+        .accessibilityLevel(SKIP_ALL)
         .onClick(() => this.close())
 
       Column() {
@@ -330,7 +337,8 @@ export struct DownloadSheet {
       return this.item.card.name;
     }
     const epName = this.item.card.episode_name ?? '';
-    return epName.length > 0 ? episodeMark(ep) + ' ' + epName : episodeMark(ep);
+    const mark = episodeMark(ep);
+    return epName.length > 0 ? mark + ' ' + epName : mark;
   }
 
   private act(op: DownloadOp): void {
@@ -490,10 +498,11 @@ export struct StorageBar {
         .height(STORAGE_DOT)
         .backgroundColor(ink)
         .accessibilityLevel(SKIP_ALL)
-      Text(label + ' • ' + fileSize(this.seen, bytes))
+      Text(storageLegendText(this.seen, label, bytes))
         .fontFamily(brandFont(this.seen, 400))
         .fontSize(STORAGE_TEXT_TYPE)
         .fontColor(MUTED)
+        .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
@@ -525,9 +534,17 @@ export struct DownloadsScreen {
   @Local failedToOpen: boolean = false;
 
   aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      this.handleBack();
+      return true;
+    }, 'downloads');
     if (this.startEditing && savedItems(this.seen).length > 0) {
       this.editing = true;
     }
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'downloads');
   }
 
   @Monitor('seen')
@@ -1276,7 +1293,15 @@ export struct LocalWatch {
   @Require @Param path: string;
   @Param topInset: number = 0;
 
+  aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      this.shell.closeLocalPlayback();
+      return true;
+    }, 'local-watch');
+  }
+
   aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'local-watch');
     this.shell.player.command(localCloseCommand());
   }
 

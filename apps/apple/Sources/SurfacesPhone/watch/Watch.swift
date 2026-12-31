@@ -45,7 +45,7 @@ private let watchShade = LinearGradient(
 /// protected from being photographed.
 public struct Watch: View {
     /// What stands over the film, when something does.
-    private enum Over { case tracks, speed, episodes }
+    private enum Over { case tracks, speed, episodes, report }
 
     let shell: Shell
     let seen: Seen
@@ -285,6 +285,11 @@ public struct Watch: View {
                     .buttonStyle(Pressed())
                     .says(seen.say("player.back"))
                 Spacer()
+                if Trouble.offered(seen) {
+                    Button { open(.report) } label: { Icon("icon_report", 22).frame(width: 48, height: 48) }
+                        .buttonStyle(Pressed())
+                        .says(seen.say(Trouble.heading))
+                }
                 if shell.player.isPictureInPictureSupported, !seen.say("player.pip").isEmpty {
                     Button {
                         woke += 1
@@ -396,6 +401,7 @@ public struct Watch: View {
         switch what {
         case .tracks: WatchTrackSheet(shell: shell, seen: seen, onDismiss: close)
         case .speed: SpeedPanel(shell: shell, seen: seen, close: close)
+        case .report: ReportPanel(shell: shell, seen: seen, close: close)
         case .episodes:
             if let detail, let play = seen.play, play.hasEpisode {
                 EpisodesPanel(shell: shell, seen: seen, detail: detail, playing: play.episode) { resume in

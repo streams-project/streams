@@ -141,6 +141,7 @@ class HarmonyFileAccess implements FileAccess {
 export class RequestDownloads implements Downloads {
   private readonly files: KeptFiles;
   private readonly contextProvider: () => common.UIAbilityContext | null;
+  private readonly starting: Map<string, KeptOrder> = new Map();
   private readonly orders: Map<string, KeptOrder> = new Map();
   private readonly tasks: Map<string, request.agent.Task> = new Map();
   private readonly received: Map<string, number> = new Map();
@@ -170,21 +171,32 @@ export class RequestDownloads implements Downloads {
 
   start(key: string, file: TransferFile): void {
     const order = makeOrder(key, file);
+    this.starting.set(key, order);
     this.startAsync(order).catch(() => {
-      this.drop(key);
-      this.listener(key, 'failed');
+      if (this.starting.get(key) === order) {
+        this.drop(key);
+        this.listener(key, 'failed');
+      }
+    }).finally(() => {
+      if (this.starting.get(key) === order) {
+        this.starting.delete(key);
+      }
     });
   }
 
   pause(key: string): void {
+    this.starting.delete(key);
     const task = this.tasks.get(key);
     if (task !== undefined) {
       task.pause().catch(() => {});
+    } else {
+      this.drop(key);
     }
     this.waiting.delete(key);
   }
 
   remove(key: string): void {
+    this.starting.delete(key);
     const task = this.tasks.get(key);
     if (task !== undefined) {
       request.agent.remove(task.tid).catch(() => {});
@@ -217,7 +229,12 @@ export class RequestDownloads implements Downloads {
   }
 
   private async startAsync(order: KeptOrder): Promise<void> {
-    if (await this.files.renew(order)) {
+    const current = (): boolean => this.starting.get(order.key) === order;
+    const renewed = await this.files.renew(order, current);
+    if (!current()) {
+      return;
+    }
+    if (renewed) {
       this.drop(order.key);
       this.listener(order.key, 'done', order.bytes);
       return;
@@ -238,8 +255,11 @@ export class RequestDownloads implements Downloads {
       return;
     }
     if (existingTask !== undefined) {
-      await request.agent.remove(existingTask.tid).catch(() => {});
       this.drop(order.key);
+      await request.agent.remove(existingTask.tid).catch(() => {});
+      if (!current()) {
+        return;
+      }
     }
     const others: KeptOrder[] = [];
     this.orders.forEach((other: KeptOrder) => {
@@ -248,16 +268,19 @@ export class RequestDownloads implements Downloads {
       }
     });
     const refusal = await this.files.refusal(order, others);
+    if (!current()) {
+      return;
+    }
     if (refusal !== null) {
       this.drop(order.key);
       this.listener(order.key, refusal);
       return;
     }
     this.tries.set(order.key, 0);
-    await this.begin(order);
+    await this.begin(order, current);
   }
 
-  private async begin(order: KeptOrder): Promise<void> {
+  private async begin(order: KeptOrder, current: () => boolean = () => true): Promise<void> {
     const context = this.contextProvider();
     if (context === null) {
       this.drop(order.key);
@@ -282,7 +305,7 @@ export class RequestDownloads implements Downloads {
     this.statuses.delete(order.key);
 
     const task = await request.agent.create(context, config);
-    if (this.orders.get(order.key) !== order) {
+    if (!current() || this.orders.get(order.key) !== order) {
       request.agent.remove(task.tid).catch(() => {});
       return;
     }
@@ -351,7 +374,9 @@ export class RequestDownloads implements Downloads {
     });
 
     await task.start();
-    this.checkStanding(order.key);
+    if (current() && this.tasks.get(order.key) === task) {
+      this.checkStanding(order.key);
+    }
   }
 
   private async finishCompleted(
@@ -388,8 +413,10 @@ export class RequestDownloads implements Downloads {
     if (retryable && tried <= TRIES_MAX) {
       this.tries.set(key, tried);
       this.begin(order).catch(() => {
-        this.drop(key);
-        this.listener(key, state);
+        if (this.orders.get(key) === order) {
+          this.drop(key);
+          this.listener(key, state);
+        }
       });
       return;
     }

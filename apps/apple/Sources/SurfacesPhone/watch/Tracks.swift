@@ -4,7 +4,7 @@ import SurfacesShared
 import SwiftUI
 
 /// One sound or one language of words, with a tick before the one in use.
-private struct TrackLine: View {
+struct TrackLine: View {
     let title: String
     let chosen: Bool
     let chosenWord: String
@@ -27,7 +27,7 @@ private struct TrackLine: View {
     }
 }
 
-private struct TrackHead: View {
+struct TrackHead: View {
     let word: String
 
     var body: some View {
@@ -220,6 +220,8 @@ struct EpisodesPanel: View {
     @State private var season: UInt32
     @State private var episodes: [Episode]?
     @State private var refused = false
+    /// The server says whether this series' episodes may be kept here.
+    @State private var keeps = false
 
     init(shell: Shell, seen: Seen, detail: TitleDetail, playing: EpisodeRef, close: @escaping (Bool) -> Void) {
         self.shell = shell
@@ -257,13 +259,14 @@ struct EpisodesPanel: View {
                             }
                         }
                     }
-                    .frame(maxHeight: 250)
+                    .frame(maxHeight: 270)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.top, 18)
         }
         .task(id: season) { await read() }
+        .task(id: "\(detail.path) \(seen.active ?? "") \(seen.downloads == nil)") { keeps = await canSave(shell, seen, detail.title) }
     }
 
     private func chip(_ n: UInt32) -> some View {
@@ -297,7 +300,13 @@ struct EpisodesPanel: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Corner.card))
                     .overlay { if here { RoundedRectangle(cornerRadius: Corner.card).strokeBorder(.white, lineWidth: 2) } }
-                Text("\(number(episode.number)). \(episode.name)").brand(15, 700).foregroundStyle(.white).lineLimit(2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(number(episode.number)). \(episode.name)").brand(15, 700).foregroundStyle(.white).lineLimit(2)
+                    if episode.runtimeMin > 0 { Text(shortLength(seen.words, Int(episode.runtimeMin))).brand(13, 400).foregroundStyle(Muted) }
+                }
+                // Room for the arrow, which lies over the card as a control of its own.
+                .padding(.trailing, keeps ? 48 : 0)
+                .frame(minHeight: keeps ? 48 : 0, alignment: .top)
                 if !episode.overview.isEmpty { Text(episode.overview).brand(13, 400).foregroundStyle(quietInk).lineLimit(3) }
             }
             .multilineTextAlignment(.leading)
@@ -305,6 +314,9 @@ struct EpisodesPanel: View {
         }
         .buttonStyle(Pressed())
         .saysItsWords(on: here)
+        .overlay(alignment: .topTrailing) {
+            if keeps { SaveArrow(shell: shell, seen: seen, data: detail, season: season, episode: episode).padding(.top, 117 + 8) }
+        }
     }
 
     private func read() async {

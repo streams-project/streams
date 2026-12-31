@@ -26,13 +26,18 @@ final class Held {
     /// The last write of the settings still on its way. A later one waits for it, so the server
     /// keeps them in the order the viewer chose them.
     private var writing: Task<Void, Never>?
+    /// How many changes the viewer has made, so a read asked before one does not undo it.
+    private var changes = 0
 
     func readSettings(_ shell: Shell) async {
         if settings.value == nil { settings = .asking }
+        await writing?.value
+        let asked = changes
         guard let found = await shell.read("/v1/profiles/me/settings", as: ProfileSettings.self) else {
             if settings.value == nil { settings = .refused }
             return
         }
+        guard changes == asked else { return }
         settings = .here(found)
     }
 
@@ -78,6 +83,7 @@ final class Held {
         let old = next
         change(&next)
         guard next != old else { return }
+        changes += 1
         settings = .here(next)
         look(shell, next)
         let before = writing

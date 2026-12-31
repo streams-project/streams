@@ -11,14 +11,23 @@ private final class FakeNetwork: Network, @unchecked Sendable {
     private let lock = NSLock()
     var calls: [Call] = []
     var responder: (Call) -> Answer
+    private let hold: (Call, @escaping @Sendable (Answer) -> Void) -> Bool
 
-    init(responder: @escaping (Call) -> Answer) {
+    init(
+        hold: @escaping (Call, @escaping @Sendable (Answer) -> Void) -> Bool = { _, _ in false },
+        responder: @escaping (Call) -> Answer
+    ) {
+        self.hold = hold
         self.responder = responder
     }
 
     func send(_ call: Call, done: @escaping @Sendable (Answer) -> Void) {
         lock.lock()
         calls.append(call)
+        if hold(call, done) {
+            lock.unlock()
+            return
+        }
         let answer = responder(call)
         lock.unlock()
         DispatchQueue.global().async { done(answer) }
@@ -659,6 +668,73 @@ final class HostTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertTrue(player.commands.contains { if case .close = $0.op { return true }; return false })
+    }
+
+    @MainActor
+    func testLateGenreAnswerCannotReplaceTheGenreOnScreen() async throws {
+        let (hello, _) = try makeHelloFixture(accountsRequired: false)
+        let strings = try makeStringsBytes(["common.play": "Play"])
+        let home = try Screen.with { $0.name = .home; $0.ttlS = 60 }.serializedData()
+        func body(_ name: String) throws -> Data {
+            try Screen.with {
+                $0.name = .genre
+                $0.ttlS = 60
+                $0.sections = [Section.with { $0.id = name }]
+            }.serializedData()
+        }
+        let lock = NSLock()
+        var answers: [String: @Sendable (Answer) -> Void] = [:]
+        let drama = expectation(description: "Drama requested")
+        let comedy = expectation(description: "Comedy requested")
+        let network = FakeNetwork(hold: { call, done in
+            guard call.url.contains("/v1/screens/genre?genre="),
+                  let genre = call.url.components(separatedBy: "/v1/screens/genre?genre=").last,
+                  genre == "18" || genre == "35" else { return false }
+            lock.withLock { answers[genre] = done }
+            (genre == "18" ? drama : comedy).fulfill()
+            return true
+        }) { call in
+            if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, body: hello, etag: nil) }
+            if call.url.contains("/v1/strings/") { return .reply(status: 200, body: strings, etag: nil) }
+            if call.url.hasSuffix("/v1/nav") { return .reply(status: 200, body: Data(), etag: nil) }
+            if call.url.hasSuffix("/v1/screens/home") { return .reply(status: 200, body: home, etag: nil) }
+            return .reply(status: 404, body: Data(), etag: nil)
+        }
+        let host = Host(
+            network: network, secrets: MemorySecrets(), store: MemoryStore(),
+            player: RecordingPlayer(), reel: NullReel(), pictures: NullPictures(),
+            downloads: nil, deviceClass: .desktop, form: .desktop, version: "0.1.0",
+            os: ThisDevice.os, server: "http://127.0.0.1:8080"
+        )
+        defer { host.shutdown() }
+        func waitUntil(_ condition: () -> Bool) async throws {
+            for _ in 0..<80 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTFail("Expected the Mac host to apply the page change")
+        }
+        try await waitUntil { host.seen.screen?.name == .home }
+        host.go("/browse/genre/18")
+        await fulfillment(of: [drama], timeout: 2)
+        host.go("/browse/genre/35")
+        await fulfillment(of: [comedy], timeout: 2)
+        try await waitUntil { host.seen.route?.genre == "35" }
+        let beforeAnswer = host.seen.screen
+
+        let new = lock.withLock { answers.removeValue(forKey: "35") }
+        try XCTUnwrap(new)(.reply(status: 200, body: body("comedy"), etag: nil))
+        try await waitUntil { host.seen.screen?.sections.first?.id == "comedy" }
+        let old = lock.withLock { answers.removeValue(forKey: "18") }
+        try XCTUnwrap(old)(.reply(status: 200, body: body("drama"), etag: nil))
+        await withCheckedContinuation { done in
+            host.ask("/v1/strings/en") { _, _ in done.resume() }
+        }
+        await Task.yield()
+
+        XCTAssertEqual(host.seen.route?.genre, "35")
+        XCTAssertEqual(host.seen.screen?.sections.first?.id, "comedy", "late Drama rows replaced Comedy")
+        XCTAssertNil(beforeAnswer, "the old page stayed loaded while Comedy was waiting")
     }
 
     @MainActor

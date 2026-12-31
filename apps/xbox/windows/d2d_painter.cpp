@@ -441,10 +441,7 @@ HRESULT D2DPainter::uploadBitmap(const std::string &url, const std::uint8_t *byt
     if (FAILED(hr)) return hr;
 
     // Keep cache bounded well within Xbox's 1 GB foreground app memory ceiling.
-    if (bitmap_cache_.size() >= 192) {
-        bitmap_cache_.clear();
-    }
-    bitmap_cache_[url] = bitmap;
+    bitmap_cache_.put(url, std::move(bitmap));
     return S_OK;
 }
 
@@ -501,7 +498,8 @@ IDWriteTextFormat *D2DPainter::textFormat(float font_size, Weight weight) {
     return raw;
 }
 
-HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface) {
+HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface,
+                          ID3D11Texture2D *subtitle_surface) {
     if (!d2d_ctx_ || !swap_chain_) return E_UNEXPECTED;
 
     clip_is_layer_.clear();
@@ -515,24 +513,24 @@ HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface) {
 
     // When `MediaPlayer` is active in frame-server mode, draw the decoded video surface beneath
     // the Direct2D player overlay.
-    if (video_surface != nullptr) {
-        ComPtr<IDXGISurface> dxgi_surf;
-        if (SUCCEEDED(video_surface->QueryInterface(IID_PPV_ARGS(&dxgi_surf)))) {
-            const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-                D2D1_BITMAP_OPTIONS_NONE,
-                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            ComPtr<ID2D1Bitmap1> video_bmp;
-            if (SUCCEEDED(d2d_ctx_->CreateBitmapFromDxgiSurface(dxgi_surf.Get(), &props,
-                                                                &video_bmp))) {
-                d2d_ctx_->DrawBitmap(video_bmp.Get(), toRect(CanvasRect));
-            }
+    auto drawSurface = [&](ID3D11Texture2D *texture, D2D1_ALPHA_MODE alpha) {
+        if (!texture) return;
+        ComPtr<IDXGISurface> surface;
+        if (FAILED(texture->QueryInterface(IID_PPV_ARGS(&surface)))) return;
+        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, alpha));
+        ComPtr<ID2D1Bitmap1> bitmap;
+        if (SUCCEEDED(d2d_ctx_->CreateBitmapFromDxgiSurface(surface.Get(), &props, &bitmap))) {
+            d2d_ctx_->DrawBitmap(bitmap.Get(), toRect(CanvasRect));
         }
-    }
+    };
+    drawSurface(video_surface, D2D1_ALPHA_MODE_IGNORE);
+    drawSurface(subtitle_surface, D2D1_ALPHA_MODE_PREMULTIPLIED);
 
     for (const Command &c : frame.commands()) {
         switch (c.kind) {
         case Kind::FillRect:
-            drawFillRect(c);
+            if (!video_surface || c.role != Role::Background) drawFillRect(c);
             break;
         case Kind::StrokeRect:
             drawStrokeRect(c);
@@ -599,7 +597,7 @@ HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface) {
         if (SUCCEEDED(hr)) {
             hr = createWindowSizeResources(core_window_, width_, height_);
         }
-        return hr;
+        return SUCCEEDED(hr) ? S_FALSE : hr;
     }
     if (FAILED(hr)) return hr;
 
@@ -611,6 +609,7 @@ HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface) {
         if (SUCCEEDED(hr)) {
             hr = createWindowSizeResources(core_window_, width_, height_);
         }
+        return SUCCEEDED(hr) ? S_FALSE : hr;
     }
     return hr;
 }
@@ -663,13 +662,9 @@ void D2DPainter::drawLinearGradient(const Frame &frame, const Command &c) {
 }
 
 void D2DPainter::drawPicture(const Frame &frame, const Command &c) {
-    const std::string_view url = frame.view(c.span);
-    ID2D1Bitmap *bmp = nullptr;
-    if (!url.empty()) {
-        if (auto it = bitmap_cache_.find(std::string(url)); it != bitmap_cache_.end()) {
-            bmp = it->second.Get();
-        }
-    }
+    const auto url = streams::app::artworkUrl(frame.view(c.span), artwork_origin_);
+    const auto *cached = url.empty() ? nullptr : bitmap_cache_.use(url);
+    ID2D1Bitmap *bmp = cached ? cached->Get() : nullptr;
 
     if (!bmp) {
         if (c.role == Role::BrandMark) {

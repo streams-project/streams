@@ -23,11 +23,16 @@ import {
   Effect,
   Event,
   Form,
+  Nav,
+  NotificationCount,
   Profile,
+  Screen,
+  Strings,
+  TitleDetail,
   TransferState,
 } from '../contract/contract';
 import { abi, close, open, step } from './NativeCore';
-import { Answer, Call, Downloads, Network, Pictures, Player, Reel, Secrets, Seen, Sharing, Shell, Store } from '../ports/Ports';
+import { Answer, AnswerDecoder, Call, Downloads, Network, Pictures, Player, Reel, Secrets, Seen, Sharing, Shell, Store } from '../ports/Ports';
 // The seam. Everything ArkTS refuses about the generated contract lives there, in TypeScript.
 import {
   EffectHttp, EffectSecret, EffectStore, EffectTransfer,
@@ -105,6 +110,12 @@ export interface Machine {
    * when it is null, which is what this file did unconditionally while the call was unknown.
    */
   language(): string | null;
+  /** Version label read from the package manifest, if available to the platform wiring. */
+  appVersion?(): string;
+  /** Operating system version string reported by the platform wiring. */
+  softwareVersion?(): string;
+  /** Device model name reported by the platform wiring. */
+  deviceModel?(): string;
 }
 
 /** This address with every trailing slash taken off. */
@@ -115,6 +126,16 @@ function trimmedEnd(address: string): string {
     end--;
   }
   return address.substring(0, end);
+}
+
+interface BackHandlerEntry {
+  owner: string;
+  fn: () => boolean;
+}
+
+interface OfflineBook {
+  lang: string;
+  words: Record<string, string>;
 }
 
 export class Host implements Shell {
@@ -136,6 +157,11 @@ export class Host implements Shell {
   private localError: (() => void) | null = null;
   private lastTouch: number = 0;
   private stepping: boolean = false;
+  private screenDecodeSeq: number = 0;
+  private navDecodeSeq: number = 0;
+  private titleDecodeSeq: number = 0;
+  private notifDecodeSeq: number = 0;
+  private wordsDecodeSeq: number = 0;
 
   private readonly network: Network;
   private readonly secrets: Secrets;
@@ -150,10 +176,14 @@ export class Host implements Shell {
   // Carried for the screens in the same way.
   readonly sharing: Sharing;
   readonly downloads?: Downloads;
-  /** The page in view, asked first when the system's Back is used. */
-  private backUsed: (() => boolean) | null = null;
-  readonly holdBack = (used: (() => boolean) | null): void => {
-    this.backUsed = used;
+  private readonly decoder?: AnswerDecoder;
+  /** Scoped Back stack from oldest presenter to newest overlay. */
+  private backStack: BackHandlerEntry[] = [];
+  readonly holdBack = (used: (() => boolean) | null, owner: string = 'default'): void => {
+    this.backStack = this.backStack.filter((entry: BackHandlerEntry) => entry.owner !== owner);
+    if (used !== null) {
+      this.backStack.push({ owner, fn: used });
+    }
   };
   private readonly offlineWordsByLanguage: Record<string, Record<string, string>>;
   private readonly machine: Machine;
@@ -177,6 +207,7 @@ export class Host implements Shell {
     server: string,
     downloads?: Downloads,
     offlineWordsByLanguage?: Record<string, Record<string, string>>,
+    decoder?: AnswerDecoder,
   ) {
     this.network = network;
     this.secrets = secrets;
@@ -187,12 +218,21 @@ export class Host implements Shell {
     this.sharing = sharing;
     this.downloads = downloads;
     this.offlineWordsByLanguage = offlineWordsByLanguage ?? {};
+    this.decoder = decoder;
     this.machine = machine;
     this.deviceClass = deviceClass;
     this.form = form;
     this.version = version;
     this.server = server;
-    this.seen.offlineWords = this.pickOfflineWords(this.machine.language() ?? DEFAULT_LANGUAGE);
+    const bundleVersion = this.machine.appVersion !== undefined ? this.machine.appVersion() : '';
+    this.seen.appVersion = bundleVersion.length > 0 ? bundleVersion : version;
+    this.seen.softwareVersion = this.machine.softwareVersion !== undefined ? this.machine.softwareVersion() : '';
+    this.seen.deviceModel = this.machine.deviceModel !== undefined ? this.machine.deviceModel() : '';
+    const cold = this.pickOfflineEntry(this.machine.language() ?? DEFAULT_LANGUAGE);
+    this.seen.offlineLanguage = cold.lang;
+    this.seen.offlineWords = cold.words;
+    this.seen.rtl = cold.words['language.dir'] === 'rtl'
+      || cold.lang === 'ar' || cold.lang === 'fa' || cold.lang === 'he' || cold.lang === 'iw';
     this.network.watch((online: boolean) => {
       this.seen.offline = !online;
       this.changed();
@@ -262,6 +302,11 @@ export class Host implements Shell {
 
   retry(): void {
     this.stop();
+    this.screenDecodeSeq += 1;
+    this.navDecodeSeq += 1;
+    this.titleDecodeSeq += 1;
+    this.notifDecodeSeq += 1;
+    this.wordsDecodeSeq += 1;
     if (this.wake !== 0) {
       clearTimeout(this.wake);
       this.wake = 0;
@@ -337,8 +382,10 @@ export class Host implements Shell {
 
   /** Used by the native page Back action. A root page leaves Back to the system. */
   systemBack(): boolean {
-    if (this.backUsed !== null && this.backUsed()) {
-      return true;
+    for (let i = this.backStack.length - 1; i >= 0; i--) {
+      if (this.backStack[i].fn()) {
+        return true;
+      }
     }
     if (this.seen.route?.target === 'watch') {
       this.act(stopAction());
@@ -411,14 +458,29 @@ export class Host implements Shell {
       return;
     }
     const profile = this.seen.active;
+    const owner = this.handle;
+    const seq = ++this.notifDecodeSeq;
     this.ask('/v1/notifications/count', (status: number, body: ArrayBuffer) => {
-      if (this.seen.active === profile && status >= 200 && status <= 299) {
+      if (this.handle !== owner || this.seen.active !== profile || status < 200 || status > 299) {
+        return;
+      }
+      if (this.decoder === undefined) {
         const count = readNotificationCount(body);
-        if (count !== null) {
+        if (count !== null && seq === this.notifDecodeSeq) {
           this.seen.unreadNotifications = count.unread;
           this.changed();
         }
+        return;
       }
+      this.decoder.notificationCount(body).then(
+        (count: NotificationCount | null) => {
+          if (count !== null && seq === this.notifDecodeSeq && this.handle === owner && this.seen.active === profile) {
+            this.seen.unreadNotifications = count.unread;
+            this.changed();
+          }
+        },
+        () => {},
+      );
     });
   }
 
@@ -512,17 +574,17 @@ export class Host implements Shell {
     }, LOCAL_PLAYBACK_CHECK_MS);
   }
 
-  private pickOfflineWords(language: string): Record<string, string> {
+  private pickOfflineEntry(language: string): OfflineBook {
     const exact = this.offlineWordsByLanguage[language];
     if (exact !== undefined) {
-      return exact;
+      return { lang: language, words: exact };
     }
     const base = language.split('-')[0];
     const short = this.offlineWordsByLanguage[base];
     if (short !== undefined) {
-      return short;
+      return { lang: base, words: short };
     }
-    return this.offlineWordsByLanguage[DEFAULT_LANGUAGE] ?? {};
+    return { lang: DEFAULT_LANGUAGE, words: this.offlineWordsByLanguage[DEFAULT_LANGUAGE] ?? {} };
   }
 
   /**
@@ -650,7 +712,12 @@ export class Host implements Shell {
 
   /** The words of the interface, with the brand's name in them. */
   private readWords(language: string, brand: string): void {
+    const seq = ++this.wordsDecodeSeq;
+    const owner = this.handle;
     this.ask(`/v1/strings/${language}`, (status: number, body: ArrayBuffer) => {
+      if (seq !== this.wordsDecodeSeq || this.handle !== owner) {
+        return;
+      }
       const good = status >= 200 && status <= 299;
       // A language this server does not have falls back to English, so a screen always has words.
       if (!good && language !== DEFAULT_LANGUAGE) {
@@ -658,22 +725,47 @@ export class Host implements Shell {
         return;
       }
       if (good) {
-        const read = readStrings(body);
-        if (read === null) {
+        if (this.decoder === undefined) {
+          this.applyDecodedStrings(readStrings(body), brand, seq, owner, false);
           return;
         }
-        const words: Record<string, string> = {};
-        for (const key of Object.keys(read.texts)) {
-          // One place each, so `replace` taking the first occurrence alone is the whole of it.
-          words[key] = read.texts[key].replace('{brand}', brand);
-        }
-        this.seen.words = words;
-        this.seen.offlineWords = this.pickOfflineWords(read.lang);
-        this.seen.language = read.lang;
-        this.seen.rtl = read.dir === 'rtl';
-        this.changed();
+        this.decoder.strings(body, brand).then(
+          (read: Strings | null) => {
+            this.applyDecodedStrings(read, brand, seq, owner, true);
+          },
+          () => {},
+        );
       }
     });
+  }
+
+  private applyDecodedStrings(
+    read: Strings | null,
+    brand: string,
+    seq: number,
+    owner: number,
+    alreadyBranded: boolean,
+  ): void {
+    if (read === null || seq !== this.wordsDecodeSeq || this.handle !== owner) {
+      return;
+    }
+    let words: Record<string, string>;
+    if (alreadyBranded) {
+      words = read.texts;
+    } else {
+      words = {};
+      for (const key of Object.keys(read.texts)) {
+        // One place each, so `replace` taking the first occurrence alone is the whole of it.
+        words[key] = read.texts[key].replace('{brand}', brand);
+      }
+    }
+    const cold = this.pickOfflineEntry(read.lang);
+    this.seen.words = words;
+    this.seen.offlineLanguage = cold.lang;
+    this.seen.offlineWords = cold.words;
+    this.seen.language = read.lang;
+    this.seen.rtl = read.dir === 'rtl';
+    this.changed();
   }
 
   private perform(effect: Effect): void {
@@ -840,27 +932,91 @@ export class Host implements Shell {
 
   /** A body the core sent to the screen. The host keeps it; it reads nothing out of it. */
   private read(path: string, body: ArrayBuffer): void {
-    if (path.startsWith('/v1/nav')) {
-      const read = readNav(body);
-      if (read !== null) {
-        this.seen.nav = read.items;
+    const owner = this.handle;
+    const profile = this.seen.active;
+    const route = this.seen.route;
+    if (this.decoder === undefined) {
+      if (path.startsWith('/v1/nav')) {
+        const read = readNav(body);
+        if (read !== null) {
+          this.seen.nav = read.items;
+        }
+      } else if (path.startsWith('/v1/screens/')) {
+        const read = readScreen(body);
+        if (read !== null) {
+          this.seen.screen = read;
+        }
+      } else if (path.startsWith('/v1/notifications/count')) {
+        const read = readNotificationCount(body);
+        if (read !== null) {
+          this.seen.unreadNotifications = read.unread;
+        }
+      } else if (path.includes('/titles/') && !path.includes('/seasons/')) {
+        const read = readTitle(body);
+        if (read !== null) {
+          this.seen.detail = read;
+        }
       }
-    } else if (path.startsWith('/v1/screens/')) {
-      const read = readScreen(body);
-      if (read !== null) {
-        this.seen.screen = read;
-      }
-    } else if (path.startsWith('/v1/notifications/count')) {
-      const read = readNotificationCount(body);
-      if (read !== null) {
-        this.seen.unreadNotifications = read.unread;
-      }
-    } else if (path.includes('/titles/') && !path.includes('/seasons/')) {
-      const read = readTitle(body);
-      if (read !== null) {
-        this.seen.detail = read;
-      }
+      this.changed();
+      return;
     }
-    this.changed();
+
+    if (path.startsWith('/v1/nav')) {
+      const seq = ++this.navDecodeSeq;
+      this.decoder.nav(body).then(
+        (read: Nav | null) => {
+          if (read !== null && seq === this.navDecodeSeq && this.handle === owner && this.seen.active === profile) {
+            this.seen.nav = read.items;
+            this.changed();
+          }
+        },
+        () => {},
+      );
+    } else if (path.startsWith('/v1/screens/')) {
+      const seq = ++this.screenDecodeSeq;
+      this.decoder.screen(body).then(
+        (read: Screen | null) => {
+          if (
+            read !== null
+            && seq === this.screenDecodeSeq
+            && this.handle === owner
+            && this.seen.active === profile
+            && this.seen.route === route
+          ) {
+            this.seen.screen = read;
+            this.changed();
+          }
+        },
+        () => {},
+      );
+    } else if (path.startsWith('/v1/notifications/count')) {
+      const seq = ++this.notifDecodeSeq;
+      this.decoder.notificationCount(body).then(
+        (read: NotificationCount | null) => {
+          if (read !== null && seq === this.notifDecodeSeq && this.handle === owner && this.seen.active === profile) {
+            this.seen.unreadNotifications = read.unread;
+            this.changed();
+          }
+        },
+        () => {},
+      );
+    } else if (path.includes('/titles/') && !path.includes('/seasons/')) {
+      const seq = ++this.titleDecodeSeq;
+      this.decoder.title(body).then(
+        (read: TitleDetail | null) => {
+          if (
+            read !== null
+            && seq === this.titleDecodeSeq
+            && this.handle === owner
+            && this.seen.active === profile
+            && this.seen.route === route
+          ) {
+            this.seen.detail = read;
+            this.changed();
+          }
+        },
+        () => {},
+      );
+    }
   }
 }

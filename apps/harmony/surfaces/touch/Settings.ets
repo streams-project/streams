@@ -8,7 +8,7 @@ import { downloadsWifiOnlyAction, signOutAction } from '../../contract/effects';
 import { encodeConfirm, good, readAccount, readDeviceList } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { StorageBar } from './Downloads';
-import { READ_ANYWAY } from './Heard';
+import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
   ICON_CAST, ICON_DOWNLOAD, ICON_PERSON, ICON_QUESTION,
 } from './Icons';
@@ -38,6 +38,21 @@ export function canManageAccount(seen: Seen): boolean {
   }
   const active = seen.profiles.find((p) => p.id === seen.active);
   return active !== undefined && active.kids === false;
+}
+
+/** About/Device summary matching Android and iPhone without exposing language codes or server URLs. */
+export function deviceSummaryOf(seen: Seen): string {
+  const parts: string[] = [];
+  if (seen.appVersion.length > 0) {
+    parts.push(word(seen, 'help.app_version') + ': \u2068' + seen.appVersion + '\u2069');
+  }
+  if (seen.softwareVersion.length > 0) {
+    parts.push(word(seen, 'help.software') + ': \u2068' + seen.softwareVersion + '\u2069');
+  }
+  if (seen.deviceModel.length > 0) {
+    parts.push(word(seen, 'help.model') + ': \u2068' + seen.deviceModel + '\u2069');
+  }
+  return parts.join('\n');
 }
 
 const CONFIRM_NONE: number = 0;
@@ -80,10 +95,32 @@ export struct SettingsScreen {
 
   aboutToAppear(): void {
     this.stack = [this.initialPage];
+    this.shell.holdBack?.(() => this.handleSystemBack(), 'settings');
     this.loadInitial();
     if (this.initialPage === SETTINGS_PAGE_DEVICES && canManageAccount(this.seen)) {
       this.loadDevices();
     }
+  }
+
+  aboutToDisappear(): void {
+    this.shell.holdBack?.(null, 'settings');
+  }
+
+  private handleSystemBack(): boolean {
+    if (this.confirm !== CONFIRM_NONE) {
+      this.confirm = CONFIRM_NONE;
+      this.pendingDevice = null;
+      return true;
+    }
+    if (this.stepUp !== STEP_NONE) {
+      this.cancelStepUp();
+      return true;
+    }
+    if (this.stack.length > 1 || this.initialPage !== SETTINGS_PAGE_APP) {
+      this.popPage();
+      return true;
+    }
+    return false;
   }
 
   private currentPage(): number {
@@ -274,14 +311,7 @@ export struct SettingsScreen {
   }
 
   private deviceSummary(): string {
-    const parts: string[] = [];
-    if (this.seen.language.length > 0) {
-      parts.push(word(this.seen, 'help.language') + ': ' + this.seen.language);
-    }
-    if (this.seen.server.length > 0) {
-      parts.push(word(this.seen, 'help.server') + ': ' + this.seen.server);
-    }
-    return parts.join('\n');
+    return deviceSummaryOf(this.seen);
   }
 
   private emailSubtitle(): string {
@@ -361,6 +391,7 @@ export struct SettingsScreen {
       .width('100%')
       .height('100%')
       .padding({ top: LengthMetrics.vp(this.topInset) })
+      .accessibilityLevel(this.confirm === CONFIRM_NONE ? 'auto' : SKIP_ALL)
 
       if (this.confirm !== CONFIRM_NONE) {
         this.confirmOverlay()
@@ -398,7 +429,9 @@ export struct SettingsScreen {
     this.openCard(ICON_QUESTION, word(this.seen, 'help.title'), '', false, () => this.shell.go(ADDRESS.HELP))
 
     this.sectionTitle(word(this.seen, 'settings.about'))
-    this.infoCard(Mark.PHONE, word(this.seen, 'help.device'), this.deviceSummary())
+    if (this.deviceSummary().length > 0) {
+      this.infoCard(Mark.PHONE, word(this.seen, 'help.device'), this.deviceSummary())
+    }
     if (canManageAccount(this.seen)) {
       this.openCard(ICON_PERSON, word(this.seen, 'settings.account'), this.emailSubtitle(), false, () => this.pushPage(SETTINGS_PAGE_ACCOUNT))
     } else if (!this.signedIn()) {
@@ -467,7 +500,7 @@ export struct SettingsScreen {
     this.infoCard(
       ICON_PERSON,
       this.fullName().length > 0 ? this.fullName() : (this.account?.email ?? word(this.seen, 'settings.account')),
-      this.fullName().length > 0 ? (this.account?.email ?? '') : this.seen.server,
+      this.fullName().length > 0 ? (this.account?.email ?? '') : '',
     )
 
     if (canManageAccount(this.seen)) {
@@ -646,7 +679,7 @@ export struct SettingsScreen {
             .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
-            .fontColor(warn ? argb(JOIN, 0.85) : SECOND_INK)
+            .fontColor(warn ? JOIN : SECOND_INK)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
@@ -793,6 +826,7 @@ export struct SettingsScreen {
         .width('100%')
         .height('100%')
         .backgroundColor(argb(BLACK, 0.78))
+        .accessibilityLevel(SKIP_ALL)
         .onClick(() => {
           this.confirm = CONFIRM_NONE;
           this.pendingDevice = null;

@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Image, Tile, TitleDetail } from "../contract";
-import { HERO, headHigh, heroLogo, heroStack, shadeTop } from "../hero";
+import { HERO, HERO_ART, cornerRows, headHigh, heroLogo, heroStack, shadeTop } from "../hero";
 import {
   NEXT_ROW_NAME_Y,
   NEXT_ROW_TOP,
@@ -197,5 +197,27 @@ describe("the title's own lettering", () => {
   it("is nothing when neither carries one, and when no details have arrived yet", () => {
     expect(heroLogo(tile([{ role: "poster", url: "p.png" }]), null)).toBeNull();
     expect(heroLogo(tile(undefined), null)).toBeNull();
+  });
+});
+
+describe("the hero's picture", () => {
+  const drawn = readFileSync(join(ROOT, "apps/roku/src/screens/Hero.tsx"), "utf8");
+
+  it("hangs a 16:9 still from the top of the card, so the foot is what is lost", () => {
+    expect(HERO_ART.high).toBeGreaterThan(HERO.high);
+    expect(near(HERO_ART.high * 16, HERO_ART.wide * 9)).toBeLessThan(16);
+    expect(drawn).toContain("clippingRect={[0, 0, HERO.wide, HERO.high]}");
+    expect(drawn).toContain("height={HERO_ART.high}");
+  });
+
+  it("is rounded at its foot again, outside a quarter circle and nowhere else", () => {
+    const rows = cornerRows(36);
+    const covered = rows.reduce((sum, row) => sum + row.wide, 0);
+    expect(near(covered, 36 * 36 * (1 - Math.PI / 4))).toBeLessThan(12);
+    for (let at = 1; at < rows.length; at += 1) {
+      expect(rows[at]!.wide).toBeLessThan(rows[at - 1]!.wide + 1);
+      expect(rows[at]!.up).toBe(rows[at - 1]!.up + 1);
+    }
+    expect(drawn).toContain("cornerRows(ROUND.panel)");
   });
 });

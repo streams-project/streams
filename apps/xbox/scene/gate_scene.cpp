@@ -420,7 +420,7 @@ void drawEditStep(Frame &frame, const streams::gate::EditProfile &ed, const Cont
         break;
     }
     case EditStep::Language: {
-        drawPageHead(frame, word(ctx, "profile.edit"),
+        drawPageHead(frame, word(ctx, "profile.language"),
                      !ref.empty() ? ref : word(ctx, "profile.language.help"), ctx.rtl);
         const auto &picker = ed.languagePicker();
         std::vector<std::string_view> labels;

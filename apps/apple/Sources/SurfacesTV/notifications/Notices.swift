@@ -122,7 +122,7 @@ public struct Notices: View {
                 // slid up disappears under the head instead of drawing over it, and the stack
                 // inside it is what moves.
                 VStack(alignment: .leading, spacing: Spot.gap.ref) {
-                    ForEach(Array(spot.feed.items.enumerated()), id: \.element.id) { index, notice in
+                    ForEach(spot.built.map { (at: $0, notice: spot.feed.items[$0]) }, id: \.notice.id) { index, notice in
                         NoticeLine(
                             pictures: shell.pictures,
                             notice: notice,
@@ -131,7 +131,7 @@ public struct Notices: View {
                         )
                     }
                 }
-                .offset(y: -(CGFloat(spot.scrolled) * Spot.step).ref)
+                .offset(y: -(CGFloat(spot.scrolled - spot.built.lowerBound) * Spot.step).ref)
                 .animation(.easeOut(duration: 0.24), value: spot.at)
                 .frame(width: lineWide.ref, height: (pageHigh - Spot.first).ref, alignment: .topLeading)
                 .clipped()

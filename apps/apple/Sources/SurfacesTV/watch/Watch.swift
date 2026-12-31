@@ -15,7 +15,7 @@ private let wordsLow: Float = 0
 private let wordsHigh: Float = 0.2
 
 private enum Reach { case top, rate, bar, tracks }
-private enum Control { case back, restart, next }
+private enum Control { case back, restart, next, episodes, report }
 
 private let shade = LinearGradient(
     stops: [
@@ -63,6 +63,8 @@ private func controlWord(_ control: Control, _ seen: Seen) -> String {
     case .back: return seen.say("player.back")
     case .restart: return seen.say("player.restart")
     case .next: return seen.say("player.next")
+    case .episodes: return seen.say("title.episodes")
+    case .report: return seen.say(Trouble.heading)
     }
 }
 
@@ -81,6 +83,8 @@ private struct TopIcons: View {
                 case .back: "icon_back"
                 case .restart: "icon_restart"
                 case .next: "icon_next"
+                case .episodes: "icon_episodes"
+                case .report: "icon_report"
                 }
                 Circle()
                     .fill(on ? Color.white : .clear)
@@ -219,6 +223,10 @@ public struct Watch: View {
     @State private var track = 0
     @State private var aim: Int64?
     @State private var panel = TrackPanelState()
+    @State private var report = ReportState()
+    /// The episodes over the film, which waits for them.
+    @State private var browsing = false
+    @State private var waited = false
     @State private var kept: ProfileSettings?
 
     public init(shell: Shell, seen: Seen) {
@@ -241,6 +249,8 @@ public struct Watch: View {
         var controls: [Control] = [.back]
         if !live { controls.append(.restart) }
         if !live && next != nil { controls.append(.next) }
+        if !live && play?.hasEpisode == true && !(detail?.seasons ?? []).isEmpty { controls.append(.episodes) }
+        if Trouble.offered(seen) { controls.append(.report) }
 
         func toggle() { shell.act(paused ? .unpause(ActionUnpause()) : .pause(ActionPause())) }
 
@@ -258,6 +268,18 @@ public struct Watch: View {
         func leave() {
             shell.act(.stop(ActionStop()))
             shell.back()
+        }
+
+        func browse() {
+            waited = !paused
+            if waited { shell.act(.pause(ActionPause())) }
+            browsing = true
+        }
+
+        func stopBrowsing() {
+            browsing = false
+            if waited { shell.act(.unpause(ActionUnpause())) }
+            awake += 1
         }
 
         func chooseLine(_ line: Track?) {
@@ -281,7 +303,20 @@ public struct Watch: View {
             chooseLine(choice.text)
         }
 
+        func sendReport(_ trouble: Trouble, answered: @escaping (Bool) -> Void) {
+            guard let play, let body: Data = try? trouble.report(of: play, atMs: seen.positionMs).serializedBytes() else { return }
+            Task {
+                let (status, _) = await shell.sendStatus("POST", "/v1/reports", body)
+                answered((200..<300).contains(status))
+            }
+        }
+
         func press(_ word: Word) -> Bool {
+            if report.open {
+                report.press(word, send: sendReport)
+                if !report.open { awake += 1 }
+                return true
+            }
             if panel.open {
                 panel.press(word, shell, seen, sideTracks, chooseLine)
                 return true
@@ -374,6 +409,8 @@ public struct Watch: View {
                         case .back: leave()
                         case .restart: shell.act(.seek(ActionSeek(toMs: 0)))
                         case .next: goNext()
+                        case .episodes: browse()
+                        case .report: report.show()
                         }
                     }
                 default: break
@@ -394,6 +431,7 @@ public struct Watch: View {
                     seen.say(failedAt == .tryAgain ? "problem.retry" : "player.back")
                 )
             }
+            if report.open { return report.saying(seen) }
             if panel.open { return panel.saying(seen, sideTracks) }
             switch zone {
             case .top: return controls[safe: top].map { controlWord($0, seen) } ?? ""
@@ -434,7 +472,7 @@ public struct Watch: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if shown && !panel.open {
+            } else if shown && !panel.open && !report.open && !browsing {
                 shade
                 TopIcons(controls: controls, focus: zone == .top ? top : -1, seen: seen)
                 // What is playing: the title's name, and which episode under it. Read as one thing,
@@ -468,7 +506,7 @@ public struct Watch: View {
                     chosenWord: seen.say("say.chosen")
                 )
             }
-            if !failed {
+            if !failed && !report.open {
                 if let age { AgeCard(label: age, words: seen.words) }
                 let moment: String? = part?.kind == .intro ? seen.say("player.skip_intro")
                     : part != nil ? seen.say("player.skip_recap")
@@ -484,20 +522,35 @@ public struct Watch: View {
                 style: SubtitleStyleConfig(from: kept?.subtitleStyle)
             )
             if panel.open { TrackPanel(state: panel, seen: seen, files: sideTracks) }
+            // The report is words to read, so it follows the language though the film's controls do not.
+            if report.open { ReportPanel(state: report, seen: seen).environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight) }
             if asking { StillAsking(seen: seen, focus: stay) }
+            if browsing, let series = detail, let play {
+                let here = Address.watch + play.title.rawValue.replacingOccurrences(of: ":", with: "/")
+                    + "/\(play.episode.season)/\(play.episode.episode)"
+                Episodes(
+                    shell: shell, seen: seen, data: series, on: play.episode,
+                    // Choosing the one that is playing goes back to it rather than starting it again.
+                    open: { address in if address == here { stopBrowsing() } else { shell.swap(address) } },
+                    leave: stopBrowsing
+                )
+                // The page over the player reads as it does on the title page; only the film's controls stay left to right.
+                .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .remote(says: hereIs()) { press($0) }
+        .remote(on: !browsing, says: hereIs()) { press($0) }
         // Closing the panel counts as a press: the controls it was opened from come back.
-        .task(id: "\(awake) \(paused) \(panel.open)") {
+        .task(id: "\(awake) \(paused) \(panel.open) \(report.open) \(browsing)") {
             shown = true
-            guard !paused && !panel.open else { return }
+            guard !paused && !panel.open && !report.open && !browsing else { return }
             try? await Task.sleep(nanoseconds: UInt64(shownFor * 1e9))
             if Task.isCancelled { return }
             shown = false
             zone = .bar
         }
         .onChange(of: failed) { failedAt = .tryAgain }
+        .onChange(of: "\(play?.title.rawValue ?? "") \(play?.episode.season ?? 0)x\(play?.episode.episode ?? 0)") { browsing = false }
         .onChange(of: shown, initial: true) { _, now in shell.player.lift(now ? wordsHigh : wordsLow) }
         .task(id: play?.title) {
             guard let key = play?.title else { return }

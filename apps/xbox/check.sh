@@ -263,7 +263,8 @@ echo "== watch scene: player controls, skip marks, ratings, track panel, RTL"
 $cxx -std=c++20 -Wall -Wextra -I"$out" \
     apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
     apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
-    apps/xbox/surfaces/remote/watch.cpp apps/xbox/scene/icons.cpp \
+    apps/xbox/surfaces/remote/title.cpp apps/xbox/surfaces/remote/watch.cpp \
+    apps/xbox/scene/icons.cpp \
     apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
     apps/xbox/scene/watch_scene.cpp apps/xbox/scene/watch_scene_test.cpp \
     -o "$out/watch_scene"
@@ -308,6 +309,21 @@ echo
 echo "== procedural navigation sounds: duration, quiet level, zero endpoints, distinct waveforms"
 $cxx -std=c++20 -Wall -Wextra apps/xbox/app/sound.cpp apps/xbox/app/sound_test.cpp -o "$out/sound_test"
 "$out/sound_test"
+
+echo
+echo "== artwork residency, in-flight deduplication and retry"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/artwork_test.cpp -o "$out/artwork_test"
+"$out/artwork_test"
+
+echo
+echo "== playback attempt headers and range requests"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/media_request_test.cpp -o "$out/media_request_test"
+"$out/media_request_test"
+
+echo
+echo "== redraw scheduling while the screen is still"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/frame_schedule_test.cpp -o "$out/frame_schedule_test"
+"$out/frame_schedule_test"
 
 echo
 echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"

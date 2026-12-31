@@ -5,11 +5,12 @@
 // outline on still ONLY, `COLOUR.accent` watched progress bar, title + overview + runtime beside).
 // While fetching a season, the right column stays cleanly empty so stale episodes never flash.
 
+import type { FocusId } from "@roku-sdk/navigation";
 import { For, Show, createMemo, createSignal, onMount } from "@roku-sdk/solid";
 
 import { ROUTE, watchAddress } from "../api";
 import { logo, wide } from "../art";
-import type { Episode, SeasonSummary, TitleDetail } from "../contract";
+import type { Episode, EpisodeRef, SeasonSummary, TitleDetail } from "../contract";
 import { decodeSeason } from "../decode";
 import type { Word } from "../keys";
 import {
@@ -40,9 +41,13 @@ export function Episodes(props: {
   shell: Shell;
   data: TitleDetail;
   leave: () => void;
+  /** Over the player: the episode on screen, what choosing a card does, and a focus of its own. */
+  on?: EpisodeRef | undefined;
+  open?: ((season: number, episode: number) => void) | undefined;
+  focusId?: FocusId | undefined;
 }) {
   const seen = () => props.shell.seen();
-  const focus = new EpisodesFocus(props.data);
+  const focus = new EpisodesFocus(props.data, props.on);
   const [tick, setTick] = createSignal(0);
   const bump = (): void => {
     setTick((n) => n + 1);
@@ -83,7 +88,8 @@ export function Episodes(props: {
         loadSeason(did.season);
         return true;
       case "watch":
-        props.shell.go(`${watchAddress(props.data.title)}/${did.season}/${did.episode}`);
+        if (props.open !== undefined) props.open(did.season, did.episode);
+        else props.shell.go(`${watchAddress(props.data.title)}/${did.season}/${did.episode}`);
         return true;
       case "leave":
         props.leave();
@@ -94,6 +100,7 @@ export function Episodes(props: {
   }
 
   const { ref } = screenRemote({
+    ...(props.focusId !== undefined ? { focusId: props.focusId } : {}),
     read,
     rtl: () => seen().rtl,
     says: () => {

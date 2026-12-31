@@ -67,6 +67,8 @@ enum class Did : std::uint8_t {
     Rated,
     // The title went into My List or came out of it. `inList()`.
     Listed,
+    // The viewer asked to remove the title from Continue Watching (`Command::Hide`).
+    Hidden,
     // Something is to be played. `watching()` says what.
     Watch,
     // Another title's page opens. `opened()` says which.
@@ -201,10 +203,10 @@ struct Play {
 // Which of a title's three pages is showing. `TitlePage.kt:53`.
 enum class Page : std::uint8_t { Summary, Episodes, More };
 
-// A line of the summary's menu. `TitlePage.kt:54`. Which of the four a title has is decided by the
-// title: the Episodes line only for a series that has seasons, the More line only when the server
-// sent titles like this one.
-enum class Line : std::uint8_t { Play, Episodes, More, List };
+// A line of the summary's menu. `TitlePage.kt:54`. Which lines a title has is decided by the
+// title: Episodes for a series with seasons, More Like This when related titles exist, and Remove
+// from Continue Watching when the title carries resume progress.
+enum class Line : std::uint8_t { Play, Episodes, More, List, Remove };
 
 // Which part of the summary the remote is on. `TitlePage.kt:52`.
 enum class Part : std::uint8_t { Reactions, Menu };

@@ -9,18 +9,21 @@
 //
 import { accessibility } from '@kit.AccessibilityKit';
 import { LengthMetrics } from '@kit.ArkUI';
-import { Cue, Episode, PlayView, SeasonSummary, SubtitleLanguage, TimeWindow, TitleDetail, Track } from '../../contract/contract';
+import { Cue, DownloadView, Episode, PlayView, SeasonSummary, SubtitleLanguage, TimeWindow, TitleDetail, Track } from '../../contract/contract';
 import {
   nextSubtitleFileAction, pauseAction, playAction, seekAction, selectAudioAction,
   selectTextAction, setRateAction, stopAction, unpauseAction,
 } from '../../contract/effects';
-import { good, readSeason, readSubtitleBody, readTitle } from '../../contract/read';
+import { good, readDownloadOffer, readSeason, readSubtitleBody, readTitle } from '../../contract/read';
 import { Seen, Shell } from '../../ports/Ports';
 import {
   ICON_BACK, ICON_BACK_10, ICON_CHECK, ICON_EPISODES, ICON_FORWARD_10, ICON_LOCKED, ICON_NEXT, ICON_PAUSE,
-  ICON_PLAY, ICON_SUBTITLES,
+  ICON_PLAY, ICON_REPORT, ICON_SUBTITLES,
 } from './Icons';
+import { reportOffered } from './ReportRules';
+import { ReportSheet } from './ReportSheet';
 import { watchEpisodeAddress, wide } from './Pick';
+import { DownloadArrow, DownloadSheet } from './Downloads';
 import { Art } from './Pictures';
 import { fill, lead, number, word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
@@ -308,6 +311,10 @@ export struct Watch {
   @Local showTracks: boolean = false;
   @Local showSpeed: boolean = false;
   @Local showEpisodes: boolean = false;
+  /** The server says whether this series' episodes may be kept here. */
+  @Local keeps: boolean = false;
+  @Local downloadSheetItem: DownloadView | null = null;
+  @Local showReport: boolean = false;
   @Local detail: TitleDetail | null = null;
   @Local season: number = 0;
   @Local episodes: Episode[] = [];
@@ -333,6 +340,21 @@ export struct Watch {
   private hideTimer: number = 0;
 
   aboutToAppear(): void {
+    this.shell.holdBack?.(() => {
+      if (this.showReport) {
+        this.closeReport();
+        return true;
+      }
+      if (!this.showEpisodes) {
+        return false;
+      }
+      if (this.downloadSheetItem !== null) {
+        this.downloadSheetItem = null;
+        return true;
+      }
+      this.closeEpisodes(true);
+      return true;
+    });
     this.wasPlaying = this.seen.play?.state === 'playing';
     try {
       this.exploring = accessibility.isOpenTouchGuideSync();
@@ -346,6 +368,7 @@ export struct Watch {
   }
 
   aboutToDisappear(): void {
+    this.shell.holdBack?.(null);
     try {
       accessibility.off('touchGuideStateChange', this.touchGuideChanged);
     } catch {
@@ -390,7 +413,12 @@ export struct Watch {
   }
 
   private panelOpen(): boolean {
-    return this.showTracks || this.showSpeed || this.showEpisodes;
+    return this.showTracks || this.showSpeed || this.showEpisodes || this.showReport;
+  }
+
+  private closeReport(): void {
+    this.showReport = false;
+    this.wake();
   }
 
   private syncTitle(): void {
@@ -423,11 +451,13 @@ export struct Watch {
     }
     this.clearHide();
     this.readEpisodes(episode.season);
+    this.readKeeping();
   }
 
   private closeEpisodes(resume: boolean): void {
     this.seasonRequest += 1;
     this.showEpisodes = false;
+    this.downloadSheetItem = null;
     if (resume && this.resumeAfterEpisodes) {
       this.shell.act(unpauseAction());
     }
@@ -454,6 +484,19 @@ export struct Watch {
       this.episodes = found?.episodes ?? [];
       this.seasonRefused = found === null;
       this.seasonLoading = false;
+    });
+  }
+
+  private readKeeping(): void {
+    this.keeps = false;
+    const detail = this.detail;
+    if (detail === null || this.shell.downloads === undefined || this.seen.downloads === null) {
+      return;
+    }
+    const path = '/v1/titles/' + detail.title.replace(':', '/') + '/download';
+    this.shell.ask(path, (status: number, body: ArrayBuffer): void => {
+      const offer = good(status) ? readDownloadOffer(body) : null;
+      this.keeps = offer !== null && offer.total_bytes !== undefined;
     });
   }
 
@@ -593,6 +636,10 @@ export struct Watch {
     this.shell.swap(watchEpisodeAddress(play.title, play.next_episode.season, play.next_episode.episode));
   }
 
+  private leftMs(): number {
+    return this.seen.lengthMs > 0 ? this.seen.lengthMs - this.activePositionMs() : this.activePositionMs();
+  }
+
   private positionLabel(): string {
     if (isLiveStream(this.seen)) {
       return word(this.seen, 'player.live');
@@ -716,7 +763,32 @@ export struct Watch {
       }
 
       if (this.showEpisodes && this.detail !== null) {
-        this.episodesPanel(this.detail!)
+        // The player is left to right; what is read over it follows the language.
+        Stack() {
+          this.episodesPanel(this.detail!)
+          if (this.downloadSheetItem !== null) {
+            DownloadSheet({
+              shell: this.shell,
+              seen: this.seen,
+              item: this.downloadSheetItem,
+              play: () => {
+                if (this.downloadSheetItem !== null) {
+                  this.shell.openDownload(this.downloadSheetItem.key, () => {});
+                }
+              },
+              close: () => {
+                this.downloadSheetItem = null;
+              },
+            })
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
+      }
+
+      if (this.showReport && !this.locked) {
+        ReportSheet({ shell: this.shell, seen: this.seen, done: () => this.closeReport() })
       }
     }
     .width('100%')
@@ -724,7 +796,7 @@ export struct Watch {
     .backgroundColor(BLACK)
     .direction(Direction.Ltr)
     .onClick(() => {
-      if (!this.locked && !this.shown && !this.showTracks && !this.showSpeed && !this.stillAsking()) {
+      if (!this.locked && !this.shown && !this.showTracks && !this.showSpeed && !this.showReport && !this.stillAsking()) {
         this.wake();
       }
     })
@@ -769,6 +841,28 @@ export struct Watch {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+
+      if (reportOffered(this.seen.profiles.length, this.seen.words)) {
+        Stack() {
+          Image(ICON_REPORT)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+        .onClick(() => {
+          this.showTracks = false;
+          this.showSpeed = false;
+          this.showReport = true;
+          this.wake();
+        })
+        .accessibilityGroup(true)
+        .accessibilityLevel(READ_ANYWAY)
+        .accessibilityText(word(this.seen, 'report.problem'))
+      }
     }
     .width('100%')
     .padding({
@@ -1001,47 +1095,43 @@ export struct Watch {
           .backgroundColor(JOIN)
           .borderRadius(round(CORNER_BUTTON, WATCH_BAR_HIGH))
       } else {
-        Row() {
-          Text(clock(this.activePositionMs()))
+        Row({ space: WATCH_ACTION_PAD_HIGH }) {
+          Slider({
+            value: this.sliderValue(),
+            min: 0,
+            max: this.seen.lengthMs > 0 ? this.seen.lengthMs : 1,
+            style: SliderStyle.OutSet,
+          })
+            .layoutWeight(1)
+            .blockColor(ACCENT)
+            .trackColor(argb(INK, 0.33))
+            .selectedColor(ACCENT)
+            .trackThickness(WATCH_BAR_HIGH)
+            .enabled(canSeek(this.seen))
+            .onChange((value: number, mode: SliderChangeMode) => {
+              if (!canSeek(this.seen)) {
+                return;
+              }
+              const clamped = Math.max(0, Math.min(this.seen.lengthMs, Math.round(value)));
+              if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+                this.scrubbing = true;
+                this.scrubMs = clamped;
+                this.wake();
+              } else {
+                this.scrubbing = false;
+                this.seekTo(clamped);
+              }
+            })
+            .accessibilityText(this.positionLabel())
+
+          // What is left, and not how long it is: that is what is wanted here.
+          Text(clock(this.leftMs()))
             .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontColor(INK)
-          Blank()
-          Text(clock(this.seen.lengthMs))
-            .fontFamily(brandFont(this.seen))
-            .fontSize(WATCH_CLOCK_TYPE)
-            .fontColor(argb(INK, 0.78))
+            .maxLines(1)
         }
         .width('100%')
-        .margin({ bottom: WATCH_ACTION_PAD_HIGH })
-
-        Slider({
-          value: this.sliderValue(),
-          min: 0,
-          max: this.seen.lengthMs > 0 ? this.seen.lengthMs : 1,
-          style: SliderStyle.OutSet,
-        })
-          .width('100%')
-          .blockColor(ACCENT)
-          .trackColor(argb(INK, 0.33))
-          .selectedColor(ACCENT)
-          .trackThickness(WATCH_BAR_HIGH)
-          .enabled(canSeek(this.seen))
-          .onChange((value: number, mode: SliderChangeMode) => {
-            if (!canSeek(this.seen)) {
-              return;
-            }
-            const clamped = Math.max(0, Math.min(this.seen.lengthMs, Math.round(value)));
-            if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
-              this.scrubbing = true;
-              this.scrubMs = clamped;
-              this.wake();
-            } else {
-              this.scrubbing = false;
-              this.seekTo(clamped);
-            }
-          })
-          .accessibilityText(this.positionLabel())
       }
 
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceAround, alignItems: ItemAlign.Center }) {
@@ -1275,48 +1365,71 @@ export struct Watch {
 
   @Builder
   episodeCard(detail: TitleDetail, ep: Episode) {
-    Column({ space: WATCH_EPISODE_CONTENT_GAP }) {
-      Stack() {
-        Art({ url: wide(ep.images, this.getUIContext().vp2px(WATCH_EPISODE_CARD_WIDE)), wide: WATCH_EPISODE_CARD_WIDE, high: WATCH_EPISODE_CARD_HIGH, pictures: this.shell.pictures })
-          .accessibilityLevel(SKIP_ALL)
-        if (!this.isCurrentEpisode(ep)) {
-          Image(ICON_PLAY).width(WATCH_ACTION_ICON).height(WATCH_ACTION_ICON).fillColor(INK).accessibilityLevel(SKIP_ALL)
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Column({ space: WATCH_EPISODE_CONTENT_GAP }) {
+        Stack() {
+          Art({ url: wide(ep.images, this.getUIContext().vp2px(WATCH_EPISODE_CARD_WIDE)), wide: WATCH_EPISODE_CARD_WIDE, high: WATCH_EPISODE_CARD_HIGH, pictures: this.shell.pictures })
+            .accessibilityLevel(SKIP_ALL)
+          if (!this.isCurrentEpisode(ep)) {
+            Image(ICON_PLAY).width(WATCH_ACTION_ICON).height(WATCH_ACTION_ICON).fillColor(INK).accessibilityLevel(SKIP_ALL)
+          }
+        }
+        .width(WATCH_EPISODE_CARD_WIDE)
+        .height(WATCH_EPISODE_CARD_HIGH)
+        .borderRadius(CORNER_CARD)
+        .border({ width: this.isCurrentEpisode(ep) ? 2 : 0, color: INK })
+        .clip(true)
+        Text(number(ep.number) + '. ' + ep.name)
+          .textAlign(lead(this.seen, number(ep.number) + '. ' + ep.name))
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(WATCH_OPTION_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          // Room for the arrow, which lies over the card as a control of its own.
+          .padding({ end: LengthMetrics.vp(this.keeps ? BAR_BOX : 0) })
+        if (ep.runtime_min !== undefined && ep.runtime_min > 0) {
+          Text(fill(word(this.seen, 'title.length.minutes'), 'm', ep.runtime_min))
+            .fontFamily(brandFont(this.seen))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontColor(MUTED)
+        }
+        if ((ep.overview ?? '').length > 0) {
+          Text(ep.overview ?? '')
+            .textAlign(lead(this.seen, ep.overview ?? ''))
+            .fontFamily(brandFont(this.seen))
+            .fontSize(WATCH_CLOCK_TYPE)
+            .fontColor(MUTED)
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
       .width(WATCH_EPISODE_CARD_WIDE)
-      .height(WATCH_EPISODE_CARD_HIGH)
-      .borderRadius(CORNER_CARD)
-      .border({ width: this.isCurrentEpisode(ep) ? 2 : 0, color: INK })
-      .clip(true)
-      Text(number(ep.number) + '. ' + ep.name)
-        .textAlign(lead(this.seen, number(ep.number) + '. ' + ep.name))
-        .fontFamily(brandFont(this.seen, 700))
-        .fontSize(WATCH_OPTION_TYPE)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(INK)
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      if ((ep.overview ?? '').length > 0) {
-        Text(ep.overview ?? '')
-          .textAlign(lead(this.seen, ep.overview ?? ''))
-          .fontFamily(brandFont(this.seen))
-          .fontSize(WATCH_CLOCK_TYPE)
-          .fontColor(MUTED)
-          .maxLines(3)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .alignItems(HorizontalAlign.Start)
+      .onClick(() => {
+        const here = this.isCurrentEpisode(ep);
+        this.closeEpisodes(here);
+        if (!here) {
+          this.shell.swap(watchEpisodeAddress(detail.title, this.season, ep.number));
+        }
+      })
+      .accessibilityGroup(true)
+      .accessibilitySelected(this.isCurrentEpisode(ep))
+      if (this.keeps) {
+        DownloadArrow({
+          shell: this.shell,
+          seen: this.seen,
+          data: detail,
+          season: this.season,
+          episode: ep,
+          openSheet: (item: DownloadView) => {
+            this.downloadSheetItem = item;
+          },
+        })
+          .margin({ top: WATCH_EPISODE_CARD_HIGH + WATCH_EPISODE_CONTENT_GAP })
       }
     }
-    .width(WATCH_EPISODE_CARD_WIDE)
-    .alignItems(HorizontalAlign.Start)
-    .onClick(() => {
-      const here = this.isCurrentEpisode(ep);
-      this.closeEpisodes(here);
-      if (!here) {
-        this.shell.swap(watchEpisodeAddress(detail.title, this.season, ep.number));
-      }
-    })
-    .accessibilityGroup(true)
-    .accessibilitySelected(this.isCurrentEpisode(ep))
   }
 
   @Builder

@@ -65,6 +65,8 @@ function lineIcon(line: Line, saved: boolean, reminded: boolean): string {
       return icon(ICON.grid);
     case "list":
       return icon(saved ? ICON.check : ICON.plus);
+    case "remove":
+      return icon(ICON.erase);
     case "remind":
       return icon(reminded ? ICON.check : ICON.bell);
   }
@@ -141,6 +143,9 @@ function TitleSummary(props: {
           action: "command",
           command: { command: "list", in_list: at.saved, title: props.held.title },
         });
+        return true;
+      case "remove":
+        props.shell.act({ action: "command", command: { command: "hide", title: props.held.title } });
         return true;
       case "rate":
         props.shell.act({
@@ -370,7 +375,7 @@ function TitleSummary(props: {
             }}
           </For>
           {/* Vertical action menu: icons on every row, transparent unfocused, white pill focused (`side-title.jpg`). */}
-          <For each={linesOf(props.held, seen().tier, blocked())}>
+          <For each={linesOf(props.held, seen().tier, blocked(), (moved(), props.focus.removed))}>
             {(line: Line, index: () => number) => {
               const focused = (): boolean =>
                 (moved(), props.focus.part === "menu" && props.focus.line === index());
@@ -423,7 +428,10 @@ function TitleSummary(props: {
               text={why()}
               translation={[
                 across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
-                TITLE_MENU.y + linesOf(props.held, seen().tier, blocked()).length * (MENU_LINE.high + MENU_LINE.gap) + 12,
+                TITLE_MENU.y +
+                  linesOf(props.held, seen().tier, blocked(), (moved(), props.focus.removed)).length *
+                    (MENU_LINE.high + MENU_LINE.gap) +
+                  12,
               ]}
               width={TITLE_STORY.wide}
               horizAlign={lineStart(rtl())}

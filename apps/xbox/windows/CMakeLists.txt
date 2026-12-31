@@ -133,6 +133,7 @@ add_executable(streams_xbox WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/d2d_painter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/input.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ports.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/media_source.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/sound_xaudio.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
     "${GENERATED_MANIFEST}"

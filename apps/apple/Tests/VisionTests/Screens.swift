@@ -32,6 +32,20 @@ import Stand
 /// glass leaves the text readable against a real room, and that a bar drawn inline is the right
 /// answer where an ornament exists.
 
+/// A player that plays nothing and keeps what it was told.
+final class ToldPlayer: Player {
+    private(set) var told: [DriverCommand] = []
+    /// Every loudness asked for, in order.
+    var levels: [Int] { told.compactMap { if case .volume(let level) = $0.op { Int(level.percent) } else { nil } } }
+    func command(_ given: DriverCommand) { told.append(given) }
+    func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {}
+    func picture(_ context: Any) -> Any { UIView() }
+    func now() -> Int64 { 0 }
+    func lift(_ share: Float) {}
+    func wordsLook(size: Int, color: String, background: String) {}
+    func shutdown() {}
+}
+
 /// Answers the `Shell` port and records nothing. A screen reader never presses a control, so no
 /// test here needs an answer back; the two calls that would reply answer at once with nothing,
 /// because a stub that keeps its reply forever leaves a screen's `.task` suspended, and a screen
@@ -44,7 +58,8 @@ final class NoShell: Shell {
     /// real read of one would come to anyway.
     let shown = ToldPictures()
     var pictures: Pictures { shown }
-    var player: Player { fatalError("no screen under test plays") }
+    let played = ToldPlayer()
+    var player: Player { played }
     var reel: Reel { fatalError("no screen under test reels") }
     func retry() {}
     func go(_ address: String) {}
@@ -100,6 +115,8 @@ let visionWords: [String: String] = [
     "nav.series": "Series",
     "notification.new_season": "New Season",
     "notifications.title": "Notifications",
+    "player.audio": "Audio",
+    "player.audio_subtitles": "Audio & Subtitles",
     "player.back": "Back",
     "player.back_10": "Seek back 10 seconds",
     "player.down": "Not for me",
@@ -110,13 +127,16 @@ let visionWords: [String: String] = [
     "player.next_subtitle": "Try another subtitle",
     "player.restart": "Start Over",
     "player.speed": "Playback speed",
+    "player.unmute": "Unmute",
     "player.up": "I like this",
     "profile.edit": "Edit profile",
     "row.continue_watching": "Continue Watching",
     "row.my_list": "My List",
     "say.chosen": "Selected",
+    "say.close": "Close",
     "say.delete": "Delete",
     "say.loading": "Loading",
+    "say.more_options": "More options",
     "say.notifications_unread": "Notifications, {n} new",
     "say.pause": "Pause",
     "say.pin": "Enter your PIN",
@@ -374,13 +394,19 @@ func aTitleMenu(saved: Bool) -> TitleMenu {
     )
 }
 
-/// The player's controls over a film half an hour in.
+/// The player's slim glass ornament bar over a film half an hour in.
 @MainActor
-func aWatchPanel(_ shell: NoShell, playing: Bool = true) -> WatchPanel {
-    WatchPanel(
-        shell: shell, seen: shell.seen, page: aPage, name: "Harbour Light", at: shell.seen.positionMs, playing: playing,
-        leave: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, choose: { _ in }, full: {}
+func aWatchBar(_ shell: NoShell, playing: Bool = true, page: Page = aPage) -> WatchBar {
+    WatchBar(
+        seen: shell.seen, page: page, at: shell.seen.positionMs, playing: playing,
+        restart: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, tracks: {}, choose: { _ in }, full: {}
     )
+}
+
+/// The player's top Close and Volume controls.
+@MainActor
+func aWatchTop(_ shell: NoShell, page: Page = aPage, level: Int = 80) -> WatchTop {
+    WatchTop(words: shell.seen.words, page: page, level: level, leave: {}, toggleMute: {}, setVolume: { _, _ in })
 }
 
 /// A shell with a film playing, for the player's own screen.

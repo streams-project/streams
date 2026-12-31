@@ -139,6 +139,28 @@ final class SavedPageTests: XCTestCase {
         }
     }
 
+    /// The episodes over the player say how long each runs and can keep one here, as the title page does.
+    func testTheEpisodesOverThePlayerSayTheirLengthAndCanBeKept() throws {
+        for offered in [true, false] {
+            let (shell, seen) = made([])
+            shell.answers["/v1/titles/tv/9/seasons/1"] = try Season.with {
+                $0.episodes = [Episode(name: "Part", number: 1), Episode(name: "Whole", number: 2)]
+                $0.episodes[0].runtimeMin = 43
+                $0.episodes[1].runtimeMin = 42
+            }.serializedData()
+            if offered { shell.answers["/v1/titles/tv/9/download"] = try DownloadOffer.with { $0.totalBytes = 9 }.serializedData() }
+            var data = TitleDetail(name: "Harbour", title: try TitleKey("tv:9"))
+            data.seasons = [SeasonSummary.with { $0.number = 1; $0.episodeCount = 2 }]
+            let panel = EpisodesPanel(shell: shell, seen: seen, detail: data, playing: EpisodeRef(episode: 1, season: 1)) { _ in }
+            let found = heard(panel.environment(Place()), size: CGSize(width: 852, height: 393), settle: 0.6)
+            let said = words(found).map(plain)
+            for length in ["43m", "42m"] {
+                XCTAssertTrue(said.contains { $0.contains(length) }, "\(said)")
+            }
+            XCTAssertEqual(said.contains { $0.contains("S1:E2") }, offered, "\(said)")
+        }
+    }
+
     func testOnlyTheServerSaysWhatMayBeKept() async throws {
         let (shell, seen) = made([])
         var may = await canSave(shell, seen, film)
@@ -269,6 +291,13 @@ private final class Answers: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private final class HeldDownload: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+}
+
 /// The line of transfers against a server that answers what the test says.
 final class BackgroundDownloadsTests: XCTestCase {
     private var folder: URL!
@@ -340,6 +369,39 @@ final class BackgroundDownloadsTests: XCTestCase {
     func testWhatAFileWaitsForIsSaid() {
         XCTAssertEqual(run([(200, bytes)], file(wifiOnly: true), key: "k1", reach: .metered, until: [.waitingWifi]).0, [.waitingWifi])
         XCTAssertEqual(run([(200, bytes)], file(), key: "k2", reach: .none, until: [.waitingConnection]).0, [.waitingConnection])
+    }
+
+    func testResumeSurvivesDelayedPauseCancellation() async {
+        nonisolated(unsafe) var finishPause: (@Sendable (Data?) -> Void)?
+        let port = BackgroundDownloads(
+            files: KeptFiles(folder: folder, now: { 1_000 }, room: { (10 << 30, 64 << 30) }),
+            cancel: { task, done in
+                task.cancel()
+                finishPause = done
+            }
+        ) { _ in
+            let made = URLSessionConfiguration.ephemeral
+            made.protocolClasses = [HeldDownload.self]
+            return made
+        }
+        let started = expectation(description: "initial transfer awaits Wi-Fi")
+        let resumed = expectation(description: "replacement sees the connection change")
+        port.reached(.metered)
+        port.listen { _, state, _ in
+            if state == .waitingWifi { started.fulfill() }
+            if state == .waitingConnection { resumed.fulfill() }
+        }
+        port.start("k", file(wifiOnly: true))
+        await fulfillment(of: [started], timeout: 2)
+        port.pause("k")
+        port.reached(.free)
+        port.start("k", file(wifiOnly: true))
+        _ = await port.ready("k")
+        XCTAssertNotNil(finishPause)
+        finishPause?(nil)
+        port.reached(.none)
+        await fulfillment(of: [resumed], timeout: 2)
+        port.remove("k")
     }
 }
 #endif

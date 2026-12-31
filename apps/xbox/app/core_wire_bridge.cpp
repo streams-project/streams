@@ -44,6 +44,12 @@ Node buildCommand(const CoreCommandMsg &cmd) {
         c.put("rate", std::move(arm));
         break;
     }
+    case CoreCommandMsg::Kind::Hide: {
+        Node arm = Node::makeMessage();
+        arm.put("title", Node::makeText(cmd.title));
+        c.put("hide", std::move(arm));
+        break;
+    }
     case CoreCommandMsg::Kind::ClearHistory:
         c.put("clear_history", Node::makeMessage());
         break;
@@ -564,6 +570,17 @@ std::string CoreWireBridge::encodeConfirm(const std::string &password) {
     Node n = Node::makeMessage();
     if (!password.empty()) n.put("password", Node::makeText(password));
     return streams::wire::encode("contract.v1.Confirm", n);
+}
+
+std::string CoreWireBridge::encodeReport(const std::string &code, const std::string &build,
+                                         const std::optional<std::string> &detail) {
+    Node n = Node::makeMessage();
+    n.put("code", Node::makeText(code));
+    n.put("build", Node::makeText(build));
+    if (detail.has_value() && !detail->empty()) {
+        n.put("detail", Node::makeText(*detail));
+    }
+    return streams::wire::encode("contract.v1.Report", n);
 }
 
 // ------------------------------------------------------------------------------- REST Decoders

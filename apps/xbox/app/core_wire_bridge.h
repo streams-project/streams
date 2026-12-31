@@ -27,6 +27,8 @@ public:
     std::string encodePinSet(const std::optional<std::string> &pin) override;
     std::string encodeProfileEnter(const std::string &pin) override;
     std::string encodeConfirm(const std::string &password) override;
+    std::string encodeReport(const std::string &code, const std::string &build,
+                             const std::optional<std::string> &detail) override;
 
     // REST response decoders (`application/x-protobuf` -> `Contract.hpp` via `proto_reader`).
     std::optional<contract::Screen> decodeScreen(const std::string &bytes) override;

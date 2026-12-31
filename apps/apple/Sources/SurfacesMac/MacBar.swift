@@ -142,17 +142,20 @@ struct MacShellScaffold<Content: SwiftUI.View>: SwiftUI.View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, bleeds ? 0 : macChromeRoom)
                     .onPreferenceChange(MacScrolled.self) { [$scrolled] now in $scrolled.wrappedValue = now }
+                    .accessibilityHidden(menuOpen)
 
                 VStack(spacing: 6) {
                     bar(margin: margin, wide: geo.size.width)
                     if seen.offline { MacOfflineLine(shell: shell, seen: seen) }
                 }
+                .accessibilityHidden(menuOpen)
 
                 if menuOpen {
                     // A press anywhere else shuts it.
                     Color.clear.contentShape(Rectangle()).onTapGesture { menuOpen = false }
                         .accessibilityHidden(true)
                     menu
+                        .accessibilityAddTraits(.isModal)
                         .padding(.top, (macChromeHeight + Self.chip.height) / 2 + 8)
                         .padding(.trailing, margin)
                         .frame(maxWidth: .infinity, alignment: .trailing)

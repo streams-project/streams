@@ -18,11 +18,9 @@ struct GateLimits {
     }
 }
 
-/// Who is watching: the profiles in a column at the leading side, and a title picked for one of
-/// them filling the rest, as on the television.
-///
-/// The television shows the title of the profile the remote is on. Nothing here knows which face
-/// is looked at, so it is the title of who watched last.
+/// Who is watching: large profile pictures in one centred row, names underneath, and "Choose a
+/// Profile" above with nothing competing. More than five profiles scroll smoothly; edit and add
+/// stay one pinch away.
 struct Gate: SwiftUI.View {
     private enum Step: Equatable { case choose, add, pin(Profile, edit: Bool), edit(Profile) }
 
@@ -30,6 +28,7 @@ struct Gate: SwiftUI.View {
     let seen: Seen
     @State private var hello: Hello?
     @State private var step = Step.choose
+    @State private var editing = false
 
     var body: some SwiftUI.View {
         let limits = GateLimits(hello)
@@ -54,128 +53,152 @@ struct Gate: SwiftUI.View {
     }
 
     private func choose(_ page: Page, _ limits: GateLimits) -> some SwiftUI.View {
-        ZStack(alignment: .topLeading) {
-            if !page.narrow, let who = personHere(seen) { GateFeature(shell: shell, id: who.id, page: page) }
+        let size = ProfileTile.size(for: page)
+        return ZStack(alignment: .topLeading) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 16) {
-                        if seen.active != nil { RoundButton(icon: "icon_back", says: seen.say("common.back"), act: shell.back) }
-                        Mark(page.of(68))
-                    }
-                    Text(seen.say("profiles.choose")).brand(page.of(44), 700).foregroundStyle(Ink)
+                VStack(spacing: page.of(40)) {
+                    Spacer(minLength: 48)
+                    Text(seen.say("profiles.choose"))
+                        .brand(page.of(52), 700)
+                        .foregroundStyle(Ink)
+                        .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
-                        .padding(.bottom, 6)
-                    ForEach(seen.profiles, id: \.id) { person in
-                        GateRow(pictures: shell.pictures, person: person, server: seen.server, words: seen.words, page: page) {
-                            if person.hasPin_p { step = .pin(person, edit: false) } else { enter(person) }
-                        } edit: {
-                            step = person.hasPin_p ? .pin(person, edit: true) : .edit(person)
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: page.of(32)) {
+                            ForEach(seen.profiles, id: \.id) { person in
+                                ProfileTile(
+                                    pictures: shell.pictures, person: person, server: seen.server,
+                                    words: seen.words, page: page, size: size, editing: editing
+                                ) {
+                                    if editing {
+                                        step = person.hasPin_p ? .pin(person, edit: true) : .edit(person)
+                                    } else if person.hasPin_p {
+                                        step = .pin(person, edit: false)
+                                    } else {
+                                        enter(person)
+                                    }
+                                }
+                            }
+                            if seen.profiles.count < limits.profiles {
+                                AddProfileTile(word: seen.say("profile.add"), page: page, size: size) {
+                                    editing = false
+                                    step = .add
+                                }
+                            }
+                        }
+                        .frame(minWidth: page.inner)
+                        .padding(.horizontal, page.edge)
+                        .padding(.vertical, 8)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollClipDisabled()
+                    if !seen.profiles.isEmpty {
+                        Pill(word: seen.say(editing ? "common.done" : "profiles.manage"), first: editing, compact: true, page: page) {
+                            editing.toggle()
                         }
                     }
-                    if seen.profiles.count < limits.profiles {
-                        GateAdd(word: seen.say("profile.add"), page: page) { step = .add }
-                    }
+                    Spacer(minLength: 36)
                 }
-                .frame(width: page.narrow ? nil : page.of(600), alignment: .leading)
-                .padding(.leading, page.edge)
-                .padding(.vertical, 28)
+                .frame(minHeight: page.height)
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
+            if seen.active != nil {
+                RoundButton(icon: "icon_back", says: seen.say("common.back"), act: shell.back)
+                    .padding(.leading, page.edge)
+                    .padding(.top, 24)
+            }
         }
     }
 }
 
-private let face: CGFloat = 92
-
-/// One profile: the face and the name open it, the pencil beside them changes it.
-struct GateRow: SwiftUI.View {
+/// One profile portrait with its name centred underneath.
+struct ProfileTile: SwiftUI.View {
     let pictures: Pictures
     let person: Profile
     let server: String
     let words: [String: String]
     let page: Page
+    let size: CGFloat
+    var editing = false
     let act: () -> Void
-    let edit: () -> Void
+
+    static func size(for page: Page) -> CGFloat {
+        min(max(page.of(240), 132), 188)
+    }
 
     var body: some SwiftUI.View {
-        HStack(spacing: 8) {
-            Button(action: act) {
-                HStack(spacing: 18) {
-                    ProfileAvatar(pictures: pictures, profile: person, server: server, size: face, cornerRadius: Round.face(face))
-                        .overlay(alignment: .bottomTrailing) {
-                            if person.kids {
-                                Text((words["profile.badge.kids"] ?? "").uppercased()).brand(11, 800).foregroundStyle(Ink)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Color.black.opacity(0.72), in: shapeOf(Round.chip))
-                                    .padding(5)
-                            }
-                        }
-                    Text(person.name).brand(page.of(40), 700).foregroundStyle(Ink).lineLimit(2).multilineTextAlignment(.leading)
-                    if person.hasPin_p { Icon("icon_locked", 20, tint: Muted) }
-                    Spacer(minLength: 0)
-                }
-                .padding(6)
-            }
-            .buttonStyle(.plain)
-            .reachable(
-                says: person.hasPin_p ? (words["say.profile_locked"] ?? "").fill("name", person.name) : person.name,
-                corner: Round.face(face) + 6
-            )
-            RoundButton(icon: "icon_pencil", says: (words["profile.edit"] ?? "") + "\n" + person.name, quiet: false, act: edit)
+        let spoken: String = if editing {
+            (words["profile.edit"] ?? "") + "\n" + person.name
+        } else if person.hasPin_p {
+            (words["say.profile_locked"] ?? "").fill("name", person.name)
+        } else {
+            person.name
         }
+        Button(action: act) {
+            VStack(spacing: 12) {
+                ProfileAvatar(pictures: pictures, profile: person, server: server, size: size, cornerRadius: Round.face(size))
+                    .overlay(alignment: .bottomTrailing) {
+                        if person.kids {
+                            Text((words["profile.badge.kids"] ?? "").uppercased()).brand(11, 800).foregroundStyle(Ink)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.black.opacity(0.72), in: shapeOf(Round.chip))
+                                .padding(8)
+                        }
+                    }
+                    .overlay {
+                        if editing {
+                            shapeOf(Round.face(size)).fill(Back.opacity(0.5))
+                                .overlay {
+                                    Icon("icon_pencil", 30, tint: Ink)
+                                        .frame(width: 56, height: 56)
+                                        .background(Back.opacity(0.68), in: Circle())
+                                }
+                        }
+                    }
+                HStack(spacing: 6) {
+                    Text(person.name)
+                        .brand(page.of(28), 600)
+                        .foregroundStyle(InkSoft)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if person.hasPin_p { Icon("icon_locked", 16, tint: Muted) }
+                }
+                // A width and not a most: a tile asked for its size with no width offered would
+                // promise the name one line, and a name of two would push its face up the row.
+                .frame(width: size)
+            }
+            .padding(4)
+        }
+        .buttonStyle(.plain)
+        .reachable(says: spoken, corner: Round.face(size))
     }
 }
 
-struct GateAdd: SwiftUI.View {
+struct AddProfileTile: SwiftUI.View {
     let word: String
     let page: Page
+    let size: CGFloat
     let act: () -> Void
 
     var body: some SwiftUI.View {
         Button(action: act) {
-            HStack(spacing: 18) {
-                shapeOf(Round.face(face)).fill(Raised).frame(width: face, height: face).overlay(Icon("icon_plus", 32, tint: Ink))
-                Text(word).brand(page.of(40), 700).foregroundStyle(Ink)
-                Spacer(minLength: 0)
+            VStack(spacing: 12) {
+                shapeOf(Round.face(size)).fill(Raised)
+                    .frame(width: size, height: size)
+                    .overlay(Icon("icon_plus", 36, tint: Ink))
+                Text(word)
+                    .brand(page.of(28), 600)
+                    .foregroundStyle(Muted)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: size)
             }
-            .padding(6)
+            .padding(4)
         }
         .buttonStyle(.plain)
-        .reachable(says: word, corner: Round.face(face) + 6)
-    }
-}
-
-/// A title the server picked for a profile, large on the trailing side.
-struct GateFeature: SwiftUI.View {
-    let shell: Shell
-    let id: String
-    let page: Page
-    @State private var shown: Tile?
-
-    var body: some SwiftUI.View {
-        let box = CGSize(width: page.width * 0.72, height: page.height)
-        ZStack(alignment: .bottomTrailing) {
-            if let shown {
-                Art(shell.pictures, images: shown.images, box: box)
-                    .frame(width: box.width, height: box.height)
-                    .overlay(LinearGradient(stops: [.init(color: .clear, location: 0.6), .init(color: .black.opacity(0.7), location: 1)], startPoint: .top, endPoint: .bottom))
-                    // Last, so the picture has no edge where it meets the ground under the pencils.
-                    .overlay(LinearGradient(stops: [.init(color: Back, location: 0.12), .init(color: Back.opacity(0), location: 0.55)], startPoint: .leading, endPoint: .trailing)
-                        .flipsForRightToLeftLayoutDirection(true))
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text(shown.name).brand(page.of(56), 800).foregroundStyle(Ink).lineLimit(2)
-                    Text(shown.tags.joined(separator: " · ")).brand(page.of(28)).foregroundStyle(InkSoft)
-                }
-                .multilineTextAlignment(.trailing)
-                .padding(page.of(56))
-            }
-        }
-        .frame(width: page.width, height: page.height, alignment: .bottomTrailing)
-        .transition(.opacity)
-        .decoration()
-        .task(id: id) {
-            let got = await shell.read("/v1/profiles/\(id)/feature").flatMap { try? Tile(serializedBytes: $0) }
-            if !Task.isCancelled { withAnimation(.linear(duration: 0.5)) { shown = got } }
-        }
+        .reachable(says: word, corner: Round.face(size))
     }
 }

@@ -57,6 +57,27 @@ export const HERO = {
 };
 
 /**
+ * The still inside it. The card is wider than a 16:9 still, so some of the still is lost: it is
+ * drawn whole and cut at the card's foot, where the words lie over it, and never at the top, where
+ * a person's head is.
+ */
+export const HERO_ART = { wide: HERO.wide, high: Math.round((HERO.wide * 9) / 16) };
+
+/**
+ * A cut rectangle leaves the still square at the card's two feet. These are the rows of page colour
+ * that round one of them again, counted up from the foot: each `wide` enough to reach the curve.
+ */
+export function cornerRows(radius: number): { up: number; wide: number }[] {
+  const rows: { up: number; wide: number }[] = [];
+  for (let up = 0; up < radius; up += 1) {
+    const rise = radius - up - 0.5;
+    const wide = Math.round(radius - Math.sqrt(radius * radius - rise * rise));
+    if (wide > 0) rows.push({ up, wide });
+  }
+  return rows;
+}
+
+/**
  * The shade up the card: where it starts, as a share of the card's height, and how black it ends,
  * in hundredths. (`HeroView.java:85-86`)
  *

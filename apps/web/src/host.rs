@@ -1,13 +1,13 @@
 //! The host: it steps the core and performs each effect with what a browser has.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use contract::Body;
 use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
-    Action, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody,
-    HttpMethod, SessionState, SessionView, View,
+    Action, BodyTarget, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event,
+    EventBody, HttpMethod, SessionState, SessionView, Target, View,
 };
 use contract::screen::ScreenName;
 use contract::version::WireDate;
@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::adapters::{address, language, network, player, secrets, timers};
-use crate::state::Shared;
+use crate::state::{CloseAction, Shared, TitleTrail};
 
 /// A form's answer: the status, then the body.
 type Reply = Box<dyn FnOnce(u32, Vec<u8>)>;
@@ -38,11 +38,13 @@ pub struct Host {
     pub timers: HashMap<String, timers::Timeout>,
     wake: Option<timers::Timeout>,
     replies: HashMap<String, Reply>,
+    title_retries: HashSet<String>,
     next_ask: u64,
     last_touch_ms: Option<u64>,
     /// The profile language this run has already asked for, so a view that arrives again does not
     /// ask for the same words a second time. The phone's `matched` (`Host.kt:334-338`).
     matched: Option<String>,
+    title_trail: TitleTrail,
 }
 
 thread_local! {
@@ -148,9 +150,11 @@ pub fn start(shared: Shared) {
             timers: HashMap::new(),
             wake: None,
             replies: HashMap::new(),
+            title_retries: HashSet::new(),
             next_ask: 0,
             last_touch_ms: None,
             matched: None,
+            title_trail: TitleTrail::default(),
         });
     });
     let back = Closure::<dyn FnMut()>::new(go_silently);
@@ -160,6 +164,11 @@ pub fn start(shared: Shared) {
     // Pass the opening address in the first step so a synchronously restored session settles on it
     // once instead of fetching `/v1/screens/home` twice (once on default `/` and once on `go`).
     let opened_at = address::current();
+    let initial_depth = address::title_depth();
+    with_host(|host| {
+        host.title_trail
+            .restore(initial_depth, address::is_title_path(&opened_at));
+    });
     sync_path(shared);
     address::leave_ops(&opened_at);
     step(vec![event(EventBody::Address { address: opened_at })]);
@@ -306,9 +315,18 @@ fn go_silently() {
     if let Some(shared) = shared() {
         sync_path(shared);
     }
-    step(vec![event(EventBody::Address {
-        address: address::current(),
-    })]);
+    let current = address::current();
+    let restored = address::title_depth();
+    with_host(|host| {
+        host.title_trail
+            .restore(restored, address::is_title_path(&current));
+    });
+    step(vec![event(EventBody::Address { address: current })]);
+}
+
+/// How closing the title pop-up should return to the browse page behind it.
+pub fn title_close_action() -> CloseAction {
+    with_host(|host| host.title_trail.close_action()).unwrap_or(CloseAction::Home)
 }
 
 /// What the page can tell the core about its own life. Without these the core never hears that the
@@ -487,13 +505,21 @@ fn show(view: View, shared: Shared) {
             .session
             .with_untracked(|prev| active_profile(prev.as_ref()) != active_profile(Some(next)))
     });
+    let scope_changed = view.session.as_ref().is_some_and(|next| {
+        shared.session.with_untracked(|prev| {
+            prev.as_ref().and_then(|session| session.scope.as_ref()) != next.scope.as_ref()
+        })
+    });
     let signed_out =
         view.session.as_ref().is_some() && was_signed_in && !is_signed_in(view.session.as_ref());
     if profile_changed || signed_out {
         shared.unread.set(0);
     }
-    if signed_out {
+    if scope_changed || profile_changed || signed_out {
+        shared.title_request.set(None);
         shared.detail.set(None);
+    }
+    if signed_out {
         shared.screen.set(None);
         shared.play.set(None);
         shared.audio.set(Vec::new());
@@ -524,7 +550,10 @@ fn show(view: View, shared: Shared) {
         if route.screen == Some(ScreenName::Search) {
             shared.screen.set(None);
         }
-        if route.target != contract::core_msg::Target::Title {
+        if route.target != Target::Title
+            || prev_route.as_ref().and_then(|prev| prev.title) != route.title
+        {
+            shared.title_request.set(None);
             shared.detail.set(None);
         }
         let watch_changed = route.target != contract::core_msg::Target::Watch
@@ -599,16 +628,25 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
             body,
             deadline_ms,
             to,
+            scope,
             ..
-        } => spawn_local(network::perform(
-            id,
-            method,
-            path,
-            headers,
-            body,
-            deadline_ms,
-            to,
-        )),
+        } => {
+            if to == BodyTarget::Screen && title_path(&path).is_some() {
+                let retry = with_host(|host| host.title_retries.remove(&id)).unwrap_or_default();
+                if !retry && let Some(shared) = shared() {
+                    expect_title(shared, &id, &path, scope.as_deref());
+                }
+            }
+            spawn_local(network::perform(
+                id,
+                method,
+                path,
+                headers,
+                body,
+                deadline_ms,
+                to,
+            ));
+        }
         EffectBody::Secret { op, name, value } => {
             results.push(answer(id, secrets::perform(op, &name, value)));
         }
@@ -620,7 +658,9 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
             }
         }
         EffectBody::Open { target } => {
-            address::write(&target);
+            address::write(&target, |pushed| {
+                with_host(|host| host.title_trail.enter(target.target, pushed)).flatten()
+            });
             if let Some(shared) = shared() {
                 sync_path(shared);
             }
@@ -641,16 +681,65 @@ pub fn hand_reply(id: &str, status: u32, text: Vec<u8>) {
     }
 }
 
-pub fn keep_page(path: &str, text: &[u8]) {
+pub fn title_path(path: &str) -> Option<&str> {
+    path.strip_prefix("/v1/titles/")
+        .or_else(|| path.strip_prefix("/v1/public/titles/"))
+}
+
+fn routed_title(shared: Shared) -> Option<contract::TitleKey> {
+    shared.route.with_untracked(|route| {
+        route
+            .as_ref()
+            .filter(|route| route.target == Target::Title)?
+            .title
+    })
+}
+
+fn expect_title(shared: Shared, id: &str, path: &str, scope: Option<&str>) {
+    let same_scope = shared
+        .session
+        .with_untracked(|session| session.as_ref().and_then(|s| s.scope.as_deref()) == scope);
+    if same_scope
+        && let Some(title) = routed_title(shared)
+        && title_path(path) == Some(&format!("{}/{}", title.kind().word(), title.id()))
+    {
+        shared.title_request.set(Some(id.to_owned()));
+    }
+}
+
+pub fn current_title_request(id: &str) -> bool {
+    shared().is_some_and(|shared| {
+        shared
+            .title_request
+            .with_untracked(|now| now.as_deref() == Some(id))
+    })
+}
+
+pub fn retry_title_request(id: &str) {
+    with_host(|host| host.title_retries.insert(id.to_owned()));
+}
+
+pub fn keep_page(id: &str, path: &str, text: &[u8]) {
     let Some(shared) = shared() else { return };
+    keep_page_for(shared, id, path, text);
+}
+
+fn keep_page_for(shared: Shared, id: &str, path: &str, text: &[u8]) {
     if path.starts_with("/v1/nav") {
         if let Some(nav) = read::<contract::screen::Nav>(text) {
             shared.nav.set(nav.items);
         }
     } else if path.starts_with("/v1/screens/") {
         shared.screen.set(read(text));
-    } else if path.contains("/titles/") {
-        shared.detail.set(read(text));
+    } else if title_path(path).is_some()
+        && shared
+            .title_request
+            .with_untracked(|now| now.as_deref() == Some(id))
+    {
+        let detail = read::<contract::screen::TitleDetail>(text);
+        shared
+            .detail
+            .set(detail.filter(|detail| routed_title(shared) == Some(detail.title)));
     }
 }
 
@@ -659,6 +748,81 @@ mod tests {
     use contract::core_msg::{SessionState, SessionView};
 
     use super::{form_of, hex_bytes, should_count_notices};
+
+    #[test]
+    fn a_title_response_cannot_replace_another_titles_details() {
+        use contract::core_msg::{RouteTarget, Target, View};
+        use contract::screen::TitleDetail;
+        use leptos::prelude::*;
+
+        let owner = Owner::new();
+        owner.with(|| {
+            let shared = crate::state::Shared::new();
+            let detail = |title| {
+                serde_json::from_value::<TitleDetail>(
+                    serde_json::json!({ "title": title, "name": title }),
+                )
+                .unwrap()
+            };
+            let change = |title: &TitleDetail| {
+                super::show(
+                    View {
+                        route: Some(RouteTarget {
+                            target: Target::Title,
+                            title: Some(title.title),
+                            screen: None,
+                            genre: None,
+                            episode: None,
+                            next: None,
+                            code: None,
+                        }),
+                        ..View::default()
+                    },
+                    shared,
+                );
+            };
+            let request = |id: &str, title: &TitleDetail| {
+                let path = format!("/v1/titles/movie/{}", title.title.id());
+                super::expect_title(shared, id, &path, None);
+            };
+            let receive = |id: &str, title: &TitleDetail| {
+                let path = format!("/v1/titles/movie/{}", title.title.id());
+                let body = super::write(title).unwrap();
+                super::keep_page_for(shared, id, &path, body.as_bytes());
+            };
+
+            let first = detail("movie:1");
+            let second = detail("movie:2");
+            let third = detail("movie:3");
+            change(&first);
+            request("first", &first);
+            receive("first", &first);
+            assert_eq!(shared.detail.get_untracked().unwrap().title, first.title);
+            change(&second);
+            request("second", &second);
+            let pending = shared.detail.get_untracked();
+            change(&third);
+            request("third", &third);
+            receive("third", &third);
+            receive("second", &second);
+            assert_eq!(
+                shared.detail.get_untracked().unwrap().title,
+                third.title,
+                "the late response for the second title replaced the third"
+            );
+            assert!(
+                pending.is_none(),
+                "the first title stayed active during loading"
+            );
+
+            change(&first);
+            request("first-again", &first);
+            receive("first", &first);
+            assert!(shared.detail.get_untracked().is_none());
+            receive("first-again", &first);
+            assert_eq!(shared.detail.get_untracked().unwrap().title, first.title);
+        });
+    }
 
     fn session(state: SessionState, profile: Option<&str>) -> SessionView {
         SessionView {

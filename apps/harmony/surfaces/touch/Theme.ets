@@ -24,13 +24,16 @@ export const BRAND_FONT_800: string = 'inter-800';
 export const BRAND_FONT: string = BRAND_FONT_400;
 
 let judgedWords: Record<string, string> | null = null;
+let judgedOfflineWords: Record<string, string> | null = null;
 let judgedRtl: boolean = false;
 let judged: boolean = true;
 
 /** Whether our own type has every letter these words use. Judged once per set of words, not per line drawn. */
 function typeHolds(seen: Seen): boolean {
-  if (judgedWords !== seen.words || judgedRtl !== seen.rtl) {
+  const offline = seen.offlineWords ?? {};
+  if (judgedWords !== seen.words || judgedOfflineWords !== offline || judgedRtl !== seen.rtl) {
     judgedWords = seen.words;
+    judgedOfflineWords = offline;
     judgedRtl = seen.rtl;
     judged = lettersHeld(seen);
   }
@@ -38,12 +41,13 @@ function typeHolds(seen: Seen): boolean {
 }
 
 function lettersHeld(seen: Seen): boolean {
-  const keys = Object.keys(seen.words);
+  const book = Object.keys(seen.words).length > 0 ? seen.words : (seen.offlineWords ?? {});
+  const keys = Object.keys(book);
   if (keys.length === 0) {
     return !seen.rtl;
   }
   for (const key of keys) {
-    const value = seen.words[key];
+    const value = book[key];
     for (let i = 0; i < value.length; i++) {
       const code = value.charCodeAt(i);
       if (code > 0xFF && (code < 0x2000 || code > 0x206F)) {

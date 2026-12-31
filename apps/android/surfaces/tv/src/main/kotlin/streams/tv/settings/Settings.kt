@@ -48,6 +48,7 @@ import streams.ports.Shell
 import streams.shared.Back
 import streams.shared.ref
 import streams.shared.refType
+import streams.shared.sendStatus
 
 private const val MOVE_MS = 240
 private const val SCREEN = 1080
@@ -86,13 +87,16 @@ fun Settings(shell: Shell, seen: Seen) {
             .orEmpty()
     }
 
+    // What the viewer has set here: an answer read before that is older than it.
+    val edited = remember(seen.active) { mutableSetOf<SettingKey>() }
+
     LaunchedEffect(seen.active) {
         shell.read("/v1/profiles/me/settings", ProfileSettings::parseFrom)?.let { loaded ->
-            if (loaded.hasAutoplayNext()) autoplayNext = loaded.autoplayNext
-            if (loaded.hasAutoplayPreviews()) autoplayPreviews = loaded.autoplayPreviews
-            audioLanguage = loaded.audioLanguage.takeIf { loaded.hasAudioLanguage() }
-            subtitleLanguage = loaded.subtitleLanguage.takeIf { loaded.hasSubtitleLanguage() }
-            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() }?.let { style ->
+            if (loaded.hasAutoplayNext() && SettingKey.SETTING_KEY_AUTOPLAY_NEXT !in edited) autoplayNext = loaded.autoplayNext
+            if (loaded.hasAutoplayPreviews() && SettingKey.SETTING_KEY_AUTOPLAY_PREVIEWS !in edited) autoplayPreviews = loaded.autoplayPreviews
+            if (SettingKey.SETTING_KEY_AUDIO_LANGUAGE !in edited) audioLanguage = loaded.audioLanguage.takeIf { loaded.hasAudioLanguage() }
+            if (SettingKey.SETTING_KEY_SUBTITLE_LANGUAGE !in edited) subtitleLanguage = loaded.subtitleLanguage.takeIf { loaded.hasSubtitleLanguage() }
+            loaded.subtitleStyleMap.takeIf { it.isNotEmpty() && SettingKey.SETTING_KEY_SUBTITLE_STYLE !in edited }?.let { style ->
                 subSize = style["size"] ?: "1"
                 subColor = style["color"] ?: "#ffffff"
                 subBg = style["background"] ?: "none"
@@ -114,9 +118,12 @@ fun Settings(shell: Shell, seen: Seen) {
     var line by memory.line
     var langPicker by remember { mutableStateOf<LanguageTarget?>(null) }
     var pendingConfirm by remember { mutableStateOf<SettingsAction?>(null) }
+    // The removal that waits for the password.
+    var proving by remember { mutableStateOf<SettingsAction?>(null) }
     var confirmAt by remember { mutableIntStateOf(1) }
 
     fun sendSetting(key: SettingKey, value: String) {
+        edited += key
         shell.act(ActionCommand(command = CommandSetting(key = key, value = value)))
     }
 
@@ -187,6 +194,18 @@ fun Settings(shell: Shell, seen: Seen) {
         line = rows.lastIndex
     }
 
+    fun remove(path: String, asked: SettingsAction) {
+        scope.launch {
+            val reply = shell.sendStatus("DELETE", path)
+            if (wantsPassword(reply)) {
+                proving = asked
+                return@launch
+            }
+            if (reply.status !in 200..299) refused = words[pinRefusal(reply.status, "error.try_again")]
+            refreshDevices()
+        }
+    }
+
     fun executeConfirmed(action: SettingsAction) {
         pendingConfirm = null
         refused = null
@@ -195,25 +214,21 @@ fun Settings(shell: Shell, seen: Seen) {
                 historyCleared = true
                 shell.act(ActionCommand(command = CommandClearHistory))
             }
-            is AskRemoveDevice -> {
-                scope.launch {
-                    val done = shell.write("DELETE", "/v1/devices?id=${action.id}", byteArrayOf())
-                    if (done == null) refused = words["error.no_server"]
-                    refreshDevices()
-                }
-            }
-            AskRemoveOtherDevices -> {
-                scope.launch {
-                    val done = shell.write("DELETE", "/v1/devices", byteArrayOf())
-                    if (done == null) refused = words["error.no_server"]
-                    refreshDevices()
-                }
-            }
+            is AskRemoveDevice -> remove("/v1/devices?id=${action.id}", action)
+            AskRemoveOtherDevices -> remove("/v1/devices", action)
             AskSignOutEverywhere -> {
                 shell.act(ActionSignOut(everywhere = true))
             }
             else -> Unit
         }
+    }
+
+    proving?.let { asked ->
+        ConfirmPassword(shell, seen) { proved ->
+            proving = null
+            if (proved) executeConfirmed(asked)
+        }
+        return
     }
 
     fun activateRow(action: SettingsAction?) {

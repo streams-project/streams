@@ -117,6 +117,7 @@ export const ROUTE = {
 
   /** `api.rs:345`. Step-up identity confirmation for sensitive account changes. */
   accountConfirm: () => "/v1/auth/confirm",
+  reports: () => "/v1/reports",
 
   /** `api.rs:700`. Paginated notifications feed for the active profile. */
   notifications: (cursor?: string | null) =>

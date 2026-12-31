@@ -176,6 +176,7 @@ fn foot(surface: &Surface, scene: &mut Scene, top: f64) {
 fn speaking(surface: &Surface, scene: &mut Scene, foot: f64, end: f64) {
     let (row, pad, wide) = (36.0, 5.0, 186.0);
     let languages = &surface.held.languages;
+    scene.trap_modal();
     let whole = Rect::new(0.0, 0.0, scene.window.wide, scene.window.high);
     scene.add(pressed(
         Part::plate(whole, Ink::Background, Corner::Square).opacity(0.0),
@@ -1792,5 +1793,43 @@ pub(super) mod tests {
             }
         }
         assert!(named > 30, "the labels are no longer read: {named}");
+    }
+
+    #[test]
+    fn door_language_menu_traps_focus() {
+        let book = english();
+        let mut surface = Surface::new();
+        see(
+            &mut surface,
+            View {
+                route: Some(serde_json::from_str(r#"{"target":"start"}"#).expect("start route")),
+                ..View::default()
+            },
+        );
+        surface.held.languages = vec![
+            contract::hello::Language {
+                code: "en".to_owned(),
+                name: "English".to_owned(),
+                dir: contract::hello::TextDirection::Ltr,
+            },
+            contract::hello::Language {
+                code: "ar".to_owned(),
+                name: "العربية".to_owned(),
+                dir: contract::hello::TextDirection::Rtl,
+            },
+        ];
+        surface.door_languages_open = true;
+        let scene = surface.draw(LAPTOP);
+        let reachable: Vec<&str> = scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !reachable.contains(&book["door.sign_in"].as_str())
+                && !reachable.contains(&book["door.join"].as_str()),
+            "open door language menu must trap focus away from page controls: {reachable:?}"
+        );
     }
 }

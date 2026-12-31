@@ -130,6 +130,7 @@ public:
 
     // Inspection accessors for tests, hosts, and diagnostics.
     ActiveScreen activeScreen() const;
+    bool animating(std::int64_t mono_ms) const;
     bool isRtl() const { return rtl_; }
     const std::string &language() const { return language_; }
     const std::string &brand() const { return brand_; }
@@ -152,6 +153,9 @@ public:
     bool profileMenuOpen() const { return profile_menu_open_; }
     const streams::gate::ProfileMenu &profileMenu() const { return profile_menu_; }
     bool videoActive() const { return activeScreen() == ActiveScreen::Watch; }
+    bool watchOverlayOpen() const {
+        return watch_.panel().open() || watch_episodes_open_ || watch_.report().open();
+    }
 
     // Media manners (plain C++20 policy queried by the thin host):
     //  * `keepScreenAwake()` is true ONLY while Watch is actively playing (never while paused,
@@ -164,12 +168,24 @@ public:
     MediaControlState mediaControlState() const;
 
 private:
-    using AskReply = std::function<void(int status, const std::string &body)>;
+    struct ReplyTime {
+        std::int64_t wall;
+        std::int64_t mono;
+    };
+    using AskReply = std::function<void(int status, const std::string &body, ReplyTime time)>;
+    static AskReply whileCurrent(const std::uint64_t &generation, AskReply reply);
 
     struct InFlightHttp {
         std::string path;
         bool to_screen = false;
         bool carried_token = false;
+        std::uint64_t session = 0;
+        std::uint64_t route = 0;
+    };
+
+    struct ScreenAnswer {
+        contract::Screen page;
+        std::int64_t loaded_wall_ms = 0;
     };
 
     struct BrowsePageState {
@@ -178,6 +194,7 @@ private:
         std::string from_cursor;
         std::string next_cursor;
         bool page_busy = false;
+        std::uint64_t pagination_generation = 0;
         std::vector<contract::Section> extra_sections;
         std::map<std::string, std::vector<contract::Tile>> row_extra_tiles;
         std::map<std::string, std::string> row_cursor;
@@ -211,6 +228,8 @@ private:
     void applyOut(const CoreOutMsg &out, std::int64_t now_ms, std::int64_t mono_ms);
     void applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono_ms);
     void performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int64_t mono_ms);
+    bool wantsScreenReply(const std::string &id, const InFlightHttp &info) const;
+    void clearProfileData();
     void keepScreenBody(const std::string &path, const std::string &body, std::int64_t now_ms,
                         std::int64_t mono_ms);
 
@@ -242,6 +261,7 @@ private:
     void scheduleBrowseDetail(std::int64_t now_ms, std::int64_t mono_ms);
     void fetchBrowseDetailNow(std::int64_t now_ms, std::int64_t mono_ms);
     void syncTitlePage(std::int64_t now_ms, std::int64_t mono_ms);
+    void hideFromContinueWatching(const std::string &title_key);
     void fetchSeasonIfNeeded(TitlePageState &state, std::int64_t now_ms, std::int64_t mono_ms);
     void syncGateState(std::int64_t now_ms, std::int64_t mono_ms);
     void fetchGateFeature(const std::string &profile_id, std::int64_t now_ms, std::int64_t mono_ms);
@@ -252,6 +272,11 @@ private:
     void enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms);
     void enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms);
     void fetchWatchSubtitlesIfNeeded(std::int64_t now_ms, std::int64_t mono_ms);
+    void fetchWatchEpisodeSeasonIfNeeded(std::int64_t now_ms, std::int64_t mono_ms);
+    void closeWatchEpisodes(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms);
+    bool canReportNow() const;
+    std::string watchReportDetail() const;
+    void closeWatchReport(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms);
     void syncWatchControlsTimers(std::int64_t now_ms, std::int64_t mono_ms);
     void openProfileMenu();
     void closeProfileMenu();
@@ -298,7 +323,6 @@ private:
     bool sound_enabled_ = true;
     streams::remote::InputSource input_source_ = streams::remote::InputSource::Remote;
     std::int64_t suspended_at_wall_ms_ = 0;
-    std::int64_t last_screen_loaded_wall_ms_ = 0;
 
     // Core session & view state (`Seen`).
     std::string server_;
@@ -316,12 +340,25 @@ private:
     std::optional<CoreRoute> route_;
     std::optional<CoreDeviceSignIn> device_sign_in_;
     std::optional<contract::PlayView> play_view_;
-    std::optional<contract::Screen> screen_;
+    std::map<std::string, ScreenAnswer> screen_answers_;
+    const ScreenAnswer *screen_answer_ = nullptr;
     std::optional<contract::TitleDetail> detail_;
     std::vector<contract::NavItem> nav_;
     std::vector<contract::Profile> profiles_;
     std::optional<std::string> active_profile_;
     std::optional<std::string> session_scope_;
+    std::string session_user_;
+    std::uint64_t session_generation_ = 0;
+    std::uint64_t route_generation_ = 0;
+    std::uint64_t language_generation_ = 0;
+    std::uint64_t notification_count_generation_ = 0;
+    std::uint64_t notification_feed_generation_ = 0;
+    std::uint64_t help_reading_generation_ = 0;
+    std::uint64_t help_check_generation_ = 0;
+    std::uint64_t subtitle_file_generation_ = 0;
+    std::uint64_t first_episode_generation_ = 0;
+    std::uint64_t watch_episodes_generation_ = 0;
+    std::uint64_t watch_report_generation_ = 0;
     std::map<std::string, std::string> words_;
     std::map<std::string, std::string> offline_words_;
     std::string notice_;
@@ -339,6 +376,7 @@ private:
     std::uint64_t ask_seq_ = 0;
     std::map<std::string, AskReply> waiting_;
     std::map<std::string, InFlightHttp> in_flight_http_;
+    std::map<std::string, std::string> latest_screen_request_;
     std::set<std::string> retrying_;
     std::map<std::uint64_t, std::string> core_effect_timers_;
     std::uint64_t next_core_timer_id_ = kTimerCoreEffectBase;
@@ -362,7 +400,8 @@ private:
     std::string gate_feature_profile_;
     std::set<std::string> gate_feature_busy_;
     bool gate_meta_loaded_ = false;
-    std::string gate_pin_profile_id_;
+    std::uint64_t gate_step_generation_ = 0;
+    std::uint64_t gate_edit_generation_ = 0;
 
     std::map<std::string, BrowsePageState> browse_pages_;
     std::string active_browse_key_;
@@ -413,6 +452,12 @@ private:
     bool watch_seek_pending_ = false;
     bool watch_last_shown_ = true;
     std::uint32_t watch_generation_ = 0;
+    streams::title::Detail watch_detail_;
+    std::optional<streams::title::Episodes> watch_episodes_;
+    std::map<std::int64_t, std::vector<streams::title::Episode>> watch_episodes_seasons_;
+    bool watch_episodes_open_ = false;
+    bool watch_episodes_resume_ = false;
+    bool watch_report_resume_ = false;
 
     streams::help::Problem problem_{streams::help::ProblemKind::Offline};
 
