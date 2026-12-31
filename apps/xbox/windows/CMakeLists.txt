@@ -1,0 +1,104 @@
+# UWP x64 project for the Xbox app (Direct2D 1.1 + DirectWrite + WIC + C++/WinRT).
+#
+# NOTE: This project has NOT been compiled on macOS (no MSVC / Windows SDK here).
+# Build on Windows 10/11 with Visual Studio 2022 (C++ UWP workload, Windows SDK 10.0.19041+):
+#   1. Produce `target/x86_64-pc-windows-msvc/native/bridge_c.lib` via cargo:
+#        cargo build --locked --profile native -p bridge-c --target x86_64-pc-windows-msvc
+#   2. Configure & build x64 UWP:
+#        cmake -S apps/xbox/windows -B build-xbox -G "Visual Studio 17 2022" -A x64 \
+#              -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=10.0
+#        cmake --build build-xbox --config Release
+cmake_minimum_required(VERSION 3.24)
+project(streams_xbox LANGUAGES CXX)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "apps/xbox/windows requires Windows with MSVC and the Windows SDK.")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
+set(XBOX_ROOT "${REPO_ROOT}/apps/xbox")
+set(CONTRACT_INC "${REPO_ROOT}/platform/contract/generated/types")
+set(BRIDGE_INC "${REPO_ROOT}/platform/bridges/c")
+set(BRIDGE_LIB "${REPO_ROOT}/target/x86_64-pc-windows-msvc/native/bridge_c.lib"
+    CACHE FILEPATH "Path to the x64 static library built from platform/bridges/c")
+
+# Generate brand_shape.h from brand.json into the build directory.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(BRAND_SHAPE_H "${CMAKE_CURRENT_BINARY_DIR}/brand_shape.h")
+add_custom_command(
+    OUTPUT "${BRAND_SHAPE_H}"
+    COMMAND "${Python3_EXECUTABLE}" "${XBOX_ROOT}/shape.py" "${REPO_ROOT}/brand.json"
+            > "${BRAND_SHAPE_H}"
+    DEPENDS "${XBOX_ROOT}/shape.py" "${REPO_ROOT}/brand.json"
+    COMMENT "Generating brand_shape.h from brand.json"
+)
+
+add_executable(streams_xbox WIN32
+    "${BRAND_SHAPE_H}"
+    # Core C boundary
+    "${XBOX_ROOT}/host/core_host.cpp"
+    # Protobuf wire reader
+    "${XBOX_ROOT}/wire/proto_reader.cpp"
+    # Remote input grammar, tokens, state machines, and contract reading
+    "${XBOX_ROOT}/surfaces/remote/remote.cpp"
+    "${XBOX_ROOT}/surfaces/remote/paint.cpp"
+    "${XBOX_ROOT}/surfaces/remote/place.cpp"
+    "${XBOX_ROOT}/surfaces/remote/keys.cpp"
+    "${XBOX_ROOT}/surfaces/remote/days.cpp"
+    "${XBOX_ROOT}/surfaces/remote/door.cpp"
+    "${XBOX_ROOT}/surfaces/remote/gate.cpp"
+    "${XBOX_ROOT}/surfaces/remote/title.cpp"
+    "${XBOX_ROOT}/surfaces/remote/search.cpp"
+    "${XBOX_ROOT}/surfaces/remote/notifications.cpp"
+    "${XBOX_ROOT}/surfaces/remote/settings.cpp"
+    "${XBOX_ROOT}/surfaces/remote/help.cpp"
+    "${XBOX_ROOT}/surfaces/remote/watch.cpp"
+    "${XBOX_ROOT}/surfaces/remote/reading.cpp"
+    # Platform-free scene command layer
+    "${XBOX_ROOT}/scene/icons.cpp"
+    "${XBOX_ROOT}/scene/scene.cpp"
+    "${XBOX_ROOT}/scene/parts.cpp"
+    "${XBOX_ROOT}/scene/door_scene.cpp"
+    "${XBOX_ROOT}/scene/gate_scene.cpp"
+    "${XBOX_ROOT}/scene/browse_scene.cpp"
+    "${XBOX_ROOT}/scene/title_scene.cpp"
+    "${XBOX_ROOT}/scene/episodes_scene.cpp"
+    "${XBOX_ROOT}/scene/search_scene.cpp"
+    "${XBOX_ROOT}/scene/notifications_scene.cpp"
+    "${XBOX_ROOT}/scene/settings_scene.cpp"
+    "${XBOX_ROOT}/scene/help_scene.cpp"
+    "${XBOX_ROOT}/scene/watch_scene.cpp"
+    "${XBOX_ROOT}/scene/status_scene.cpp"
+    # Windows UWP painter, input, ports, and entry point
+    "${CMAKE_CURRENT_SOURCE_DIR}/d2d_painter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/input.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ports.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest"
+)
+
+target_include_directories(streams_xbox PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}"
+    "${BRIDGE_INC}"
+    "${CONTRACT_INC}"
+    "${XBOX_ROOT}/wire"
+)
+
+target_compile_options(streams_xbox PRIVATE /W4 /await /bigobj)
+
+target_link_libraries(streams_xbox PRIVATE
+    "${BRIDGE_LIB}"
+    d3d11.lib
+    d2d1.lib
+    dwrite.lib
+    dxgi.lib
+    windowscodecs.lib
+    windowsapp.lib
+    bcrypt.lib
+    userenv.lib
+    ws2_32.lib
+)

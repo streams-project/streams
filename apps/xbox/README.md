@@ -6,13 +6,17 @@ television: this is a **remote** surface. The core is native code here.
 Every measured figure below comes from the Netflix reference folder in the project's notes, which
 sits outside this repository; paths like `netflix-reference/tv/...` are inside that folder.
 
-Status: `host/` (the C++ side of the core boundary, with a test that drives it), `surfaces/remote/`
-(the input grammar, the drawing numbers, the reading of the contract into pages, notifications,
-search, help, settings, gate, and the player, and all ten key maps -- each with a test), and
-`scene/` (the platform-free C++20 draw-command layer and shared TV parts) and `preview/` (a
+Status: `host/` (the C++ side of the core boundary, with a test that drives it), `wire/` (the
+protobuf reader), `surfaces/remote/` (the input grammar, the drawing numbers, the reading of the
+contract into pages, notifications, search, help, settings, gate, and the player, and all ten key
+maps -- each with a test), `scene/` (the platform-free C++20 draw-command layer, shared TV parts,
+and every screen from door to player and offline/problem states -- each with a test), `preview/` (a
 macOS-only CoreGraphics/CoreText PNG renderer and side-by-side comparison sheet composer for visual
-inspection against Android TV captures). Every test that does not
-need Windows runs on a developer's own machine with `./apps/xbox/check.sh`.
+inspection against Android TV captures), and `windows/` (the thin UWP Direct2D 1.1 + DirectWrite +
+WIC painter, DXGI swap chain, gamepad/remote input bridge, WinRT network/storage/secrets/timer/video
+ports, `Package.appxmanifest`, and `CMakeLists.txt`). **Important:** `apps/xbox/windows/` has **not
+been compiled or run on Windows or an Xbox here** because no Windows SDK or MSVC toolchain exists on
+this Mac; every test that does not need Windows runs locally with `./apps/xbox/check.sh`.
 
 The C++ contract that earlier versions of this file called the blocker is not one any more.
 `platform/contract/generated/types/Contract.hpp` is generated and this surface reads it directly, so
@@ -366,9 +370,11 @@ done as of 2026-11-13 and the largest piece left is the drawing, which cannot st
 | Folder | State |
 |---|---|
 | `host/` | written. The core boundary and its test |
-| `surfaces/remote/` | the input grammar, the drawing numbers, the reading of the contract, and the key maps of all ten screens and shared parts -- a page of rows, a title, notifications, search with letter grid, the profile gate with editor/adder, get help and help centre, settings, the door, the player, and the QWERTY keyboard -- all written and tested. **No screens**: what is missing is the drawing, which needs a Windows machine. Note 223 settles its shape -- a UWP C++/WinRT app, one swap chain, Win2D over Direct2D |
-| `ports/` | not written. The five ports every family names: network, secrets, store, player, reel |
-| `adapters/` | not written. What each port does on Xbox, through WinRT |
+| `wire/` | written. Protobuf wire reader held against Rust `.pb` fixtures |
+| `surfaces/remote/` | written and tested. The input grammar, the drawing numbers, the reading of the contract, and the key maps of all ten screens and shared parts |
+| `scene/` | written and tested. Platform-free C++20 draw-command layer and every screen (door, profile gate with editor/adder, browse + billboard + open row + profile menu, title page + more like this + reminder, episodes, search, notifications, settings, help, player, waiting/empty/problem/lost), verified visually against Android TV captures |
+| `preview/` | written and tested (macOS only). CoreGraphics/CoreText/ImageIO painter and side-by-side Android TV comparison sheet generator |
+| `windows/` | written against Microsoft's UWP/Direct2D/DirectWrite/WIC/C++/WinRT documentation (**not compiled or tested on Windows/Xbox here**): `d2d_painter.{h,cpp}`, `input.{h,cpp}`, `ports.{h,cpp}`, `app.cpp`, `Package.appxmanifest`, `CMakeLists.txt` |
 
 The empty two are listed and absent on purpose: a folder here would claim work nothing has released.
 `platform/tools/check_rings.py` has no `xbox` family, so nothing yet holds this folder to its ports;
