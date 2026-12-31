@@ -238,6 +238,17 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
     -o "$out/notifications_scene"
 "$out/notifications_scene"
 
+echo
+echo "== settings scene: 7 sections, boxless right pane, subtitle preview, language grid, confirm"
+$cxx -std=c++20 -Wall -Wextra -I"$out" \
+    apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
+    apps/xbox/surfaces/remote/place.cpp apps/xbox/surfaces/remote/keys.cpp \
+    apps/xbox/surfaces/remote/days.cpp apps/xbox/surfaces/remote/settings.cpp \
+    apps/xbox/scene/icons.cpp apps/xbox/scene/scene.cpp apps/xbox/scene/parts.cpp \
+    apps/xbox/scene/settings_scene.cpp apps/xbox/scene/settings_scene_test.cpp \
+    -o "$out/settings_scene"
+"$out/settings_scene"
+
 if [ "$(uname -s)" = "Darwin" ]; then
 echo
 echo "== the macOS CoreGraphics/CoreText preview painter and comparison sheet composer"

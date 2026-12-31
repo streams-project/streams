@@ -15,6 +15,7 @@
 #include "../scene/parts.h"
 #include "../scene/scene.h"
 #include "../scene/search_scene.h"
+#include "../scene/settings_scene.h"
 #include "../scene/title_scene.h"
 #include "mac_painter.h"
 
@@ -378,6 +379,19 @@ int main(int argc, char **argv) {
         buildNotificationsScene(frame, {&spot}, ctx);
         renderAndSheet(frame, out_dir, ref_dir, "08b-notifications-list", "",
                        "08b · Notifications (Populated)");
+    }
+
+    // 10. Settings (Subtitles + Live Preview)
+    {
+        streams::settings::Settings st("en");
+        st.setLanguages({{"en", "English", false}, {"ar", "العربية", true}, {"fr", "Français", false}});
+        st.press(streams::remote::Word::Down, words); // Languages
+        st.press(streams::remote::Word::Down, words); // Subtitles
+        st.press(streams::remote::Word::Right, words);
+        frame.reset();
+        buildSettingsScene(frame, {&st}, ctx);
+        renderAndSheet(frame, out_dir, ref_dir, "09-settings-subtitles", "tv-settings-1920x1080.png",
+                       "09 · Settings — Subtitles & Preview");
     }
 
     return 0;
