@@ -1500,10 +1500,11 @@ impl Pages {
         None
     }
 
-    /// The titles over the profile chooser for an account whose most open tier is `tier`, each with
-    /// its line. One choice per set, tier and day, kept for an hour.
+    /// The titles over the profile chooser that this viewer may see, each with its line. One choice
+    /// per set, tier and day, kept for an hour, and less what the viewer blocked.
     #[must_use]
-    pub fn gate(&self, data: &DataSet, tier: Tier, now_ms: u64) -> SafeProfileGate {
+    pub fn gate(&self, data: &DataSet, viewer: &Viewer, now_ms: u64) -> SafeProfileGate {
+        let tier = viewer.tier();
         let today = server_catalog::fresh::days_of_ms(now_ms);
         let kept = format!("{}|{}|{today}", data.data_hash, tier.as_str());
         let picks = kept_when_whole(&self.gates, data, kept, || {
@@ -1513,7 +1514,6 @@ impl Pages {
             );
             Arc::new(crate::gate::gate_picks(data, tier, today, &starts))
         });
-        let viewer = Viewer::visitor(tier);
         let titles = picks
             .iter()
             .filter_map(|pick| {
@@ -1870,7 +1870,7 @@ mod tests {
         let now_ms = 1_700_000_100_000;
         let viewer = Viewer::visitor(Tier::Adult);
         let answers = |pages: &Pages| {
-            let gate = pages.gate(&set, Tier::Adult, now_ms);
+            let gate = pages.gate(&set, &viewer, now_ms);
             let found = pages.suggest(&set, &viewer, "invented");
             (format!("{gate:?}"), format!("{found:?}"))
         };

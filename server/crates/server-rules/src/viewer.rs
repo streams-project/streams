@@ -86,6 +86,13 @@ impl Viewer {
         }
     }
 
+    /// This viewer, seeing nothing above `tier` either.
+    #[must_use]
+    pub fn at_most(mut self, tier: Tier) -> Self {
+        self.tier = self.tier.min(tier);
+        self
+    }
+
     /// The tier of this viewer.
     #[must_use]
     pub const fn tier(&self) -> Tier {

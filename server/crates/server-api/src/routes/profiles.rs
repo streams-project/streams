@@ -105,15 +105,13 @@ pub async fn feature(
     // The viewer is made from the whole row, as for the profile's own pages: the saved age limit
     // wins over the older level, a Kids profile never rises above PG, a limit that cannot be read
     // answers 503 rather than Adult, and a blocked title is not shown here either.
-    let mut limits = row;
+    let kids = inside_kids(&member, &rows);
     let mut blocked = row.blocked_names.clone();
-    if let Some(kids) = inside_kids(&member, &rows) {
-        if Tier::of_profile(kids)? < Tier::of_profile(row)? {
-            limits = kids;
-        }
-        blocked.extend_from_slice(&kids.blocked_names);
+    blocked.extend(kids.iter().flat_map(|kids| kids.blocked_names.clone()));
+    let mut viewer = Viewer::of_parts(&row.age_limit, &row.maturity, row.kind, &blocked)?;
+    if let Some(kids) = kids {
+        viewer = viewer.at_most(Tier::of_profile(kids)?);
     }
-    let viewer = Viewer::of_parts(&limits.age_limit, &limits.maturity, limits.kind, &blocked)?;
     let set = data(&state)?;
     let tile = state
         .pages
@@ -124,20 +122,27 @@ pub async fn feature(
 
 /// `GET /v1/profiles/gate`: up to three titles over the chooser, each with its line. The chooser
 /// shows to the whole account, so the titles keep to the most open tier among its grown up
-/// profiles, or among its Kids profiles when it has no other. Over a Kids profile in use it keeps
-/// to that profile's own.
+/// profiles, or among its Kids profiles when it has no other. Over a Kids profile in use it is
+/// what that profile may see, blocked names included.
 pub async fn gate(
     State(state): State<Shared>,
     Caller(member): Caller,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let rows = deadline::store(door(&state)?.profiles(&member)).await?;
-    let mut tier = Tier::of_account(&rows).ok_or_else(|| ApiError::off("gate"))?;
-    if let Some(kids) = inside_kids(&member, &rows) {
-        tier = tier.min(Tier::of_profile(kids)?);
-    }
+    let tier = Tier::of_account(&rows).ok_or_else(|| ApiError::off("gate"))?;
+    let viewer = match inside_kids(&member, &rows) {
+        Some(kids) => Viewer::of_parts(
+            &kids.age_limit,
+            &kids.maturity,
+            kids.kind,
+            &kids.blocked_names,
+        )?
+        .at_most(tier),
+        None => Viewer::visitor(tier),
+    };
     let set = data(&state)?;
-    let answer = state.pages.gate(&set, tier, state.clock.now_ms());
+    let answer = state.pages.gate(&set, &viewer, state.clock.now_ms());
     send_cleared(&headers, &answer, Keep::Never)
 }
 
