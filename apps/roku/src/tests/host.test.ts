@@ -35,6 +35,7 @@ import {
   SignedInSchema,
 } from "../../wire/contract/v1/account_pb";
 import { CommandBatchSchema } from "../../wire/contract/v1/command_pb";
+import { ErrorBodySchema } from "../../wire/contract/v1/error_pb";
 import { HelloSchema, StringsSchema } from "../../wire/contract/v1/hello_pb";
 import {
   MarksSchema,
@@ -99,11 +100,12 @@ const ANSWERS: [string, DescMessage][] = [
 ];
 
 /**
- * An answer's body: the JSON text said as protobuf for the route's message. An empty text is an
+ * An answer's body: the JSON text said as protobuf for the route's message, or for the error
+ * message when the server answered no. An empty text is an
  * empty body (an error status has nothing the host reads). A text that is not JSON is sent as the
  * bytes it is: the corrupt answer, which no protobuf reader should take for a page.
  */
-function bodyOf(address: string, text: string): Uint8Array {
+function bodyOf(address: string, status: number, text: string): Uint8Array {
   if (text === "") return new Uint8Array(0);
   let json: unknown;
   try {
@@ -111,6 +113,7 @@ function bodyOf(address: string, text: string): Uint8Array {
   } catch {
     return Uint8Array.from(Array.from(text, (one) => one.charCodeAt(0)));
   }
+  if (status >= 400) return encode(ErrorBodySchema, json);
   const route = ANSWERS.find(([part]) => address.indexOf(part) >= 0);
   if (route === undefined) throw new Error(`no message is known for ${address}`);
   return encode(route[1], json);
@@ -137,7 +140,7 @@ class FakeNetwork implements Network {
     for (const one of this.asked) {
       if (one.call.url.endsWith(ending) && !answered.has(one)) {
         answered.add(one);
-        one.done({ kind: "reply", status, body: bodyOf(one.call.url, text) });
+        one.done({ kind: "reply", status, body: bodyOf(one.call.url, status, text) });
         return true;
       }
     }
@@ -611,6 +614,39 @@ describe("when the server cannot be reached", () => {
     });
     expect(got).toBe(0);
     expect(all.network.asked).toHaveLength(0);
+  });
+});
+
+describe("a page the server answers no to", () => {
+  const TITLE = "/v1/titles/tv/101";
+  const refused = (code: string) => JSON.stringify({ build: "b1", code, label: `error.${code}` });
+
+  function atTitle(status: number, body: string): Made {
+    const all = running();
+    all.host.go("/title/tv-101");
+    expect(all.network.answer(TITLE, status, body)).toBe(true);
+    return all;
+  }
+
+  it("is not found when the title is not there, and says nothing about the connection", () => {
+    for (const body of ["", refused("not_found"), refused("no_longer_available")]) {
+      const all = atTitle(404, body);
+      expect(all.seen().route?.target).toBe("not_found");
+      expect(all.seen().lost).toBe(false);
+      expect(all.seen().reading).toBe(false);
+    }
+    expect(atTitle(410, refused("no_longer_available")).seen().route?.target).toBe("not_found");
+  });
+
+  it("goes to the profiles when one has to be chosen, and home when this one may not open it", () => {
+    expect(atTitle(403, refused("profile_required")).seen().route?.target).toBe("profiles");
+    expect(atTitle(403, refused("refused")).seen().route?.target).toBe("home");
+  });
+
+  it("is still a lost connection when the server failed", () => {
+    const all = atTitle(500, "");
+    expect(all.seen().lost).toBe(true);
+    expect(all.seen().route?.target).toBe("title");
   });
 });
 

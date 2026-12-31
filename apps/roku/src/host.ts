@@ -535,6 +535,15 @@ export class Host implements Shell {
         this.swap(next !== null ? `${ADDRESS.SIGN_IN}?next=${encodeURIComponent(next)}` : ADDRESS.START);
         return;
       }
+      const elsewhere = this.elsewhereFor(status, body);
+      if (elsewhere !== null) {
+        this.waiting?.stop();
+        this.waiting = null;
+        this.change({ reading: this.reading > 0, lost: false });
+        if (elsewhere === "not_found") this.change({ route: { target: "not_found" } });
+        else this.swap(elsewhere);
+        return;
+      }
       if (status < 200 || status > 299) {
         this.change({ reading: this.reading > 0, lost: true });
         return;
@@ -549,6 +558,26 @@ export class Host implements Shell {
       this.waiting = null;
       this.change({ reading: this.reading > 0, lost: false });
     });
+  }
+
+  /**
+   * Where a page the server answered no to goes instead of saying the connection is lost: one that
+   * is not there to Page Not Found, one that needs a profile to the profiles, one this profile may
+   * not open to its home. (`platform/core/src/lib.rs`, `refused`)
+   */
+  private elsewhereFor(status: number, body: Uint8Array): string | null {
+    if (status < 400 || status > 499) return null;
+    let code = "";
+    try {
+      if (body.length > 0) code = decodeErrorBody(body).code;
+    } catch {
+      // The status still says enough.
+    }
+    if (code === "profile_required") return ADDRESS.PROFILES;
+    const home = this.profileHome === "kids_home" ? ADDRESS.KIDS : ADDRESS.HOME;
+    if (code === "refused" && this.here !== home) return home;
+    if (status === 404 || code === "not_found" || code === "no_longer_available") return "not_found";
+    return null;
   }
 
   private wait(): void {
