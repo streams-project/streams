@@ -91,6 +91,12 @@ public:
                 handleHttpDone(ev, out);
             } else if (ev.kind == CoreEventMsg::Kind::Driver) {
                 driver_events.push_back(ev.driver_event);
+            } else if (ev.kind == CoreEventMsg::Kind::Activity && profile_on_activity) {
+                CoreActionMsg enter;
+                enter.kind = CoreActionMsg::Kind::EnterProfile;
+                enter.profile = *profile_on_activity;
+                profile_on_activity.reset();
+                handleAction("", enter, out);
             } else if (ev.kind == CoreEventMsg::Kind::Activity && signed_out_on_activity) {
                 signed_out_on_activity = false;
                 if (!out.view.has_value()) out.view.emplace();
@@ -290,6 +296,8 @@ public:
 
     bool respond_to_start = false;
     std::vector<contract::Profile> starting_profiles;
+    std::optional<std::string> profile_on_activity;
+    bool enter_my_list = false;
 
 private:
     int seq_ = 0;
@@ -334,6 +342,12 @@ private:
             out.view->route = r;
             emitScreenFetch("/v1/nav", out);
             emitScreenFetch("/v1/screens/home", out);
+        } else if (addr == "/browse/my-list") {
+            CoreRoute r;
+            r.target = "screen";
+            r.screen = "my-list";
+            out.view->route = r;
+            emitScreenFetch("/v1/screens/my-list", out);
         } else if (addr == "/search") {
             CoreRoute r;
             r.target = "screen";
@@ -403,6 +417,10 @@ private:
             s.profile = a.profile;
             s.scope = "u1:" + a.profile;
             out.view->session = s;
+            if (enter_my_list) {
+                handleAddress("/browse/my-list", out);
+                return;
+            }
             CoreRoute r;
             r.target = "home";
             out.view->route = r;
@@ -516,6 +534,58 @@ int main() {
     cfg.brand_name = "Demo";
     cfg.offline_words["error.no_server"] = "No server";
     cfg.offline_words["problem.retry"] = "Try Again";
+
+    {
+        auto review = std::make_unique<FakeBridge>();
+        auto *core = review.get();
+        core->respond_to_start = true;
+        core->enter_my_list = true;
+        App list_app(std::move(review));
+        std::int64_t tick = 100;
+        auto wall = [&] { return 1700000000000LL + tick; };
+        list_app.start(cfg, wall(), tick);
+        pumpHttp(list_app, {{"/v1/strings/en", sampleStringsJson()}}, tick);
+        auto resumeAs = [&](const char *profile) {
+            core->profile_on_activity = profile;
+            list_app.onResume(wall(), tick);
+        };
+        auto requestId = [&] {
+            for (const auto &req : list_app.outbox().http) {
+                if (req.path == "/v1/screens/my-list") return req.id;
+            }
+            return std::string();
+        };
+        auto listBody = [](const char *name) {
+            return std::string(R"({"name":"my-list","ttl_s":300,"refresh_on":[],"sections":[
+                {"id":"saved","kind":"row","tiles":[{"title":"movie:1","name":")") +
+                name + R"(","images":[]}]}]})";
+        };
+        resumeAs("p1");
+        const auto first = requestId();
+        list_app.clearOutbox();
+        list_app.onHttpDone(first, 200, {}, listBody("Alex's film"), wall(), tick);
+        ok(!first.empty() && list_app.activeScreen() == ActiveScreen::Browse,
+           "first profile's My List displays its saved film");
+        list_app.clearOutbox();
+
+        list_app.onSuspend(wall(), tick);
+        tick += App::kResumeStaleMs + 1;
+        list_app.onResume(wall(), tick);
+        const auto old = requestId();
+        list_app.clearOutbox();
+        resumeAs("p2");
+        const auto current = requestId();
+        list_app.clearOutbox();
+        ok(list_app.activeProfile() == std::optional<std::string>("p2") &&
+               list_app.activeScreen() == ActiveScreen::Waiting && list_app.currentBrowsePlace() == nullptr,
+           "switching profiles hides the first My List while the new list loads");
+        list_app.onHttpDone(current, 200, {}, listBody("Chris's film"), wall(), tick);
+        list_app.onHttpDone(old, 200, {}, listBody("Alex's film"), wall(), tick);
+        const auto *place = list_app.currentBrowsePlace();
+        ok(!old.empty() && !current.empty() && place && !place->feed().rows.empty() &&
+               place->feed().rows.front().cards.front().name == "Chris's film",
+           "a late My List refresh cannot replace the current profile's list");
+    }
 
     {
         using streams::gate::Step;

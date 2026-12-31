@@ -255,6 +255,8 @@ void App::applyOut(const CoreOutMsg &out, std::int64_t now_ms, std::int64_t mono
 void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono_ms) {
     const auto prev_route = route_;
     const auto prev_active = active_profile_;
+    const auto prev_scope = session_scope_;
+    const auto prev_user = session_user_;
     const auto prev_play = play_view_;
 
     // Hello: brand, limits, features, initial strings fetch (`Host.kt:384-386`).
@@ -291,21 +293,10 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         if (signed_out) {
             active_profile_.reset();
             session_scope_.reset();
+            session_user_.clear();
             inside_ = false;
             profile_menu_open_ = false;
             trail_.clear();
-            if (!retrying_.empty()) {
-                auto expired = std::move(retrying_);
-                retrying_.clear();
-                for (const auto &id : expired) {
-                    auto it = waiting_.find(id);
-                    if (it != waiting_.end()) {
-                        auto fn = std::move(it->second);
-                        waiting_.erase(it);
-                        if (fn) fn(401, std::string());
-                    }
-                }
-            }
         } else {
             if (view.session->profile.has_value()) {
                 active_profile_ = *view.session->profile;
@@ -313,7 +304,26 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
             if (view.session->scope.has_value()) {
                 session_scope_ = *view.session->scope;
             }
+            if (!view.session->user_id.empty()) session_user_ = view.session->user_id;
         }
+    }
+    const bool account_changed = session_user_ != prev_user;
+    const bool profile_changed =
+        account_changed || active_profile_ != prev_active || session_scope_ != prev_scope;
+    if (profile_changed) {
+        clearProfileData();
+        if (account_changed) {
+            profiles_.clear();
+            gate_ = streams::gate::Gate({}, profiles_max_, pin_digits_, inside_, profile_name_max_,
+                                        language_);
+        }
+    }
+    if (view.session.has_value() && view.session->state == "signed_out") {
+        for (const auto &id : retrying_) {
+            waiting_.erase(id);
+            in_flight_http_.erase(id);
+        }
+        retrying_.clear();
     }
 
     if (view.profiles.has_value()) {
@@ -404,11 +414,11 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
 
     matchProfileLanguage(now_ms, mono_ms);
 
-    if (active_profile_.has_value() && active_profile_ != prev_active) {
+    if (active_profile_.has_value() && profile_changed) {
         refreshNotifications(now_ms, mono_ms);
     }
 
-    if (route_ != prev_route || active_profile_ != prev_active) {
+    if (route_ != prev_route || profile_changed) {
         onRouteChanged(now_ms, mono_ms);
     } else if (route_.has_value() &&
                (route_->target == "home" || route_->target == "kids_home" ||
@@ -418,6 +428,33 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
     }
 
     outbox_.needs_redraw = true;
+}
+
+void App::clearProfileData() {
+    ++session_generation_;
+    latest_screen_request_.clear();
+    screen_answer_ = nullptr;
+    screen_answers_.clear();
+    active_browse_ptr_ = nullptr;
+    active_browse_story_ = nullptr;
+    browse_pages_.clear();
+    browse_detail_cache_.clear();
+    active_story_key_.clear();
+    pending_browse_detail_key_.clear();
+    active_title_ptr_ = nullptr;
+    title_pages_.clear();
+    detail_.reset();
+    nav_.clear();
+    unread_notifications_ = 0;
+    notifications_ = streams::notifications::Spot();
+    notifications_busy_ = false;
+    search_ = streams::search::Search();
+    search_offered_loaded_ = false;
+    settings_loaded_ = false;
+    gate_feature_busy_.clear();
+    gate_features_.clear();
+    gate_meta_loaded_ = false;
+    matched_language_.clear();
 }
 
 void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int64_t mono_ms) {
@@ -432,7 +469,11 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
                 break;
             }
         }
-        in_flight_http_[effect.id] = InFlightHttp{req.path, req.to_screen, carried_token};
+        auto [entry, created] = in_flight_http_.try_emplace(
+            effect.id, InFlightHttp{req.path, req.to_screen, carried_token, session_generation_,
+                                    route_generation_});
+        entry->second.carried_token = carried_token;
+        if (created && req.to_screen) latest_screen_request_[req.path] = effect.id;
         outbox_.http.push_back(std::move(req));
         break;
     }
@@ -498,7 +539,7 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
     }
     case CoreEffect::Kind::ViewBody: {
         auto it = in_flight_http_.find(effect.body_request_id);
-        if (it != in_flight_http_.end()) {
+        if (it != in_flight_http_.end() && wantsScreenReply(it->first, it->second)) {
             keepScreenBody(it->second.path, effect.body_bytes, now_ms, mono_ms);
         }
         break;
@@ -523,6 +564,13 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
     }
 }
 
+bool App::wantsScreenReply(const std::string &id, const InFlightHttp &info) const {
+    if (!info.to_screen || info.session != session_generation_) return false;
+    const auto latest = latest_screen_request_.find(info.path);
+    return latest != latest_screen_request_.end() && latest->second == id &&
+           (info.route == route_generation_ || info.path == "/v1/nav");
+}
+
 void App::keepScreenBody(const std::string &path, const std::string &body, std::int64_t now_ms,
                          std::int64_t mono_ms) {
     if (!bridge_) return;
@@ -536,14 +584,14 @@ void App::keepScreenBody(const std::string &path, const std::string &body, std::
             outbox_.needs_redraw = true;
         }
     } else if (path.rfind("/v1/screens/", 0) == 0) {
-        if (auto scr = bridge_->decodeScreen(body)) {
-            screen_ = std::move(*scr);
-            last_screen_loaded_wall_ms_ = now_ms;
+        if (auto scr = bridge_->decodeScreen(body); scr && scr->name.value == currentBrowseScreenName()) {
+            screen_answer_ = &screen_answers_.insert_or_assign(
+                currentBrowsePageKey(), ScreenAnswer{std::move(*scr), now_ms}).first->second;
             if (offline_timer_active_) {
                 const std::string current = currentBrowseScreenName();
                 if (streams::help::screenHere(route_ ? route_->target : "",
                                               route_ ? route_->screen : std::nullopt,
-                                              screen_->name.value)) {
+                                              screen_answer_->page.name.value)) {
                     offline_timer_active_ = false;
                     cancelTimer(kTimerOffline);
                     problem_.resetWait(true);
@@ -578,20 +626,21 @@ void App::onHttpDone(const std::string &id, int status,
                      const std::map<std::string, std::string> &headers, const std::string &body,
                      std::int64_t now_ms, std::int64_t mono_ms) {
     updateTodayFromNowMs(now_ms);
-    InFlightHttp info;
-    if (auto it = in_flight_http_.find(id); it != in_flight_http_.end()) {
-        info = std::move(it->second);
-        in_flight_http_.erase(it);
-    }
+    const auto it = in_flight_http_.find(id);
+    if (it == in_flight_http_.end()) return;
+    const InFlightHttp info = it->second;
+    const bool stale_screen = info.to_screen && !wantsScreenReply(id, info);
 
     const bool good = (status >= 200 && status <= 299);
     const bool to_screen = info.to_screen && good;
-    if (to_screen) {
+    if (to_screen && !stale_screen) {
         keepScreenBody(info.path, body, now_ms, mono_ms);
     }
 
     AskReply callback;
-    if (status == 401 && info.carried_token && retrying_.insert(id).second) {
+    const bool retry = !stale_screen && status == 401 && info.carried_token &&
+                       retrying_.insert(id).second;
+    if (retry) {
         // Core answers 401 on a token-carrying request by refreshing and re-emitting the same id.
     } else {
         retrying_.erase(id);
@@ -603,7 +652,7 @@ void App::onHttpDone(const std::string &id, int status,
 
     CoreEventMsg ev;
     ev.id = id;
-    ev.kind = CoreEventMsg::Kind::HttpDone;
+    ev.kind = stale_screen ? CoreEventMsg::Kind::Cancelled : CoreEventMsg::Kind::HttpDone;
     ev.status = static_cast<std::uint32_t>(std::max(0, status));
     for (const auto &[k, v] : headers) {
         if (equalsIgnoreCase(k, "etag")) {
@@ -614,6 +663,7 @@ void App::onHttpDone(const std::string &id, int status,
         ev.body = body;
     }
     deliverOne(std::move(ev), now_ms, mono_ms);
+    if (!retry) in_flight_http_.erase(id);
 
     if (callback) {
         callback(status, body);
@@ -622,7 +672,10 @@ void App::onHttpDone(const std::string &id, int status,
 
 void App::onHttpFailed(const std::string &id, const std::string &reason, std::int64_t now_ms,
                        std::int64_t mono_ms) {
-    in_flight_http_.erase(id);
+    const auto it = in_flight_http_.find(id);
+    if (it == in_flight_http_.end()) return;
+    const bool stale_screen = it->second.to_screen && !wantsScreenReply(id, it->second);
+    in_flight_http_.erase(it);
     retrying_.erase(id);
     AskReply callback;
     if (auto wit = waiting_.find(id); wit != waiting_.end()) {
@@ -632,7 +685,7 @@ void App::onHttpFailed(const std::string &id, const std::string &reason, std::in
 
     CoreEventMsg ev;
     ev.id = id;
-    ev.kind = CoreEventMsg::Kind::HttpFailed;
+    ev.kind = stale_screen ? CoreEventMsg::Kind::Cancelled : CoreEventMsg::Kind::HttpFailed;
     ev.fail_reason = reason.empty() ? "offline" : reason;
     deliverOne(std::move(ev), now_ms, mono_ms);
 
@@ -785,13 +838,14 @@ void App::onResume(std::int64_t now_ms, std::int64_t mono_ms) {
 
     // Determine staleness against the active screen's server TTL (bounded by `kResumeStaleMs`).
     std::int64_t stale_ms = kResumeStaleMs;
-    if (screen_.has_value() && screen_->ttl_s > 0) {
+    if (screen_answer_ != nullptr && screen_answer_->page.ttl_s > 0) {
         stale_ms = std::min<std::int64_t>(kResumeStaleMs,
-                                          static_cast<std::int64_t>(screen_->ttl_s) * 1000LL);
+                                          static_cast<std::int64_t>(screen_answer_->page.ttl_s) * 1000LL);
     }
+    const auto loaded_wall_ms = screen_answer_ ? screen_answer_->loaded_wall_ms : 0;
     const std::int64_t age_ms =
-        (last_screen_loaded_wall_ms_ > 0 && now_ms > last_screen_loaded_wall_ms_)
-            ? (now_ms - last_screen_loaded_wall_ms_)
+        (loaded_wall_ms > 0 && now_ms > loaded_wall_ms)
+            ? (now_ms - loaded_wall_ms)
             : away_ms;
 
     const ActiveScreen scr = activeScreen();
@@ -930,9 +984,9 @@ void App::onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono
     if (timer_id == kTimerOffline) {
         offline_timer_active_ = false;
         const bool has_matching =
-            screen_.has_value() &&
+            screen_answer_ != nullptr &&
             streams::help::screenHere(route_ ? route_->target : "",
-                                      route_ ? route_->screen : std::nullopt, screen_->name.value);
+                                      route_ ? route_->screen : std::nullopt, screen_answer_->page.name.value);
         problem_.tick(kOfflineWaitMs, has_matching);
         outbox_.needs_redraw = true;
         return;
@@ -1036,7 +1090,7 @@ void App::sendRequest(const std::string &method, const std::string &path,
                       std::int64_t mono_ms) {
     ask_seq_ += 1;
     std::string id = "ask-" + std::to_string(ask_seq_);
-    waiting_[id] = std::move(reply);
+    if (reply) waiting_[id] = whileCurrent(session_generation_, std::move(reply));
 
     CoreEventMsg ev;
     ev.id = id;
@@ -1147,7 +1201,7 @@ ActiveScreen App::activeScreen() const {
             return ActiveScreen::Problem;
         }
         const BrowsePageState *bs = activeBrowseState();
-        if (!screen_.has_value() || bs == nullptr) {
+        if (bs == nullptr) {
             return ActiveScreen::Waiting;
         }
         if (bs->feed.rows.empty() && !bs->feed.has_hero) {
@@ -1159,7 +1213,12 @@ ActiveScreen App::activeScreen() const {
 }
 
 void App::onRouteChanged(std::int64_t now_ms, std::int64_t mono_ms) {
+    ++route_generation_;
     ++gate_step_generation_;
+    screen_answer_ = nullptr;
+    if (auto answer = screen_answers_.find(currentBrowsePageKey()); answer != screen_answers_.end()) {
+        screen_answer_ = &answer->second;
+    }
     profile_menu_open_ = false;
     cancelTimer(kTimerBrowseDetail);
     cancelTimer(kTimerOffline);
@@ -1232,9 +1291,9 @@ void App::onRouteChanged(std::int64_t now_ms, std::int64_t mono_ms) {
     } else if (t == "screen" && route_->screen.has_value() && *route_->screen == "help") {
         enterHelpScreen(now_ms, mono_ms);
     } else if (t == "home" || t == "kids_home" || t == "screen") {
-        const bool matched =
-            screen_.has_value() &&
-            streams::help::screenHere(t, route_->screen, screen_->name.value);
+        const bool matched = streams::help::screenHere(
+            t, route_->screen,
+            screen_answer_ ? std::optional<std::string>(screen_answer_->page.name.value) : std::nullopt);
         problem_ = streams::help::Problem(streams::help::ProblemKind::Offline);
         problem_.resetWait(matched);
         if (!matched) {
@@ -1298,7 +1357,7 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
             return;
         }
     }
-    if (!screen_.has_value()) {
+    if (!screen_answer_ && current != "games") {
         active_browse_ptr_ = nullptr;
         return;
     }
@@ -1312,8 +1371,10 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
     st.current_genre = route_->genre.value_or(std::string());
 
     const auto asked = route_->screen;
-    const bool mine = streams::reading::answerIsThisPage(current, asked, screen_->name.value);
-    const std::string cursor = screen_->cursor.value_or(std::string());
+    const contract::Screen empty;
+    const auto &answer = screen_answer_ ? screen_answer_->page : empty;
+    const bool mine = streams::reading::answerIsThisPage(current, asked, answer.name.value);
+    const std::string cursor = answer.cursor.value_or(std::string());
     if (mine && st.from_cursor != cursor) {
         st.from_cursor = cursor;
         st.next_cursor = cursor;
@@ -1324,7 +1385,7 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
         st.row_busy.clear();
     }
 
-    auto rows = streams::reading::rowsOn(current, asked, screen_->name.value, screen_->sections,
+    auto rows = streams::reading::rowsOn(current, asked, answer.name.value, answer.sections,
                                          st.extra_sections);
     if (!st.row_extra_tiles.empty()) {
         for (auto &sec : rows) {
@@ -1335,7 +1396,7 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
             }
         }
     }
-    const auto lead = streams::reading::heroOn(current, screen_->sections);
+    const auto lead = streams::reading::heroOn(current, answer.sections);
     std::string empty_text;
     if (rows.empty() && !lead.has_value()) {
         const std::string empty_key = (current == "games") ? "games.soon" : "mine.empty";
@@ -1361,10 +1422,10 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
 
 void App::maybeFetchBrowsePagination(std::int64_t now_ms, std::int64_t mono_ms) {
     BrowsePageState *st = activeBrowseState();
-    if (!st || !screen_.has_value()) return;
+    if (!st || screen_answer_ == nullptr) return;
     const std::string &current = st->current_screen;
     if (!streams::reading::answerIsThisPage(current, route_ ? route_->screen : std::nullopt,
-                                            screen_->name.value)) {
+                                            screen_answer_->page.name.value)) {
         return;
     }
 

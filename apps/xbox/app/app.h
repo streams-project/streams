@@ -171,6 +171,13 @@ private:
         std::string path;
         bool to_screen = false;
         bool carried_token = false;
+        std::uint64_t session = 0;
+        std::uint64_t route = 0;
+    };
+
+    struct ScreenAnswer {
+        contract::Screen page;
+        std::int64_t loaded_wall_ms = 0;
     };
 
     struct BrowsePageState {
@@ -212,6 +219,8 @@ private:
     void applyOut(const CoreOutMsg &out, std::int64_t now_ms, std::int64_t mono_ms);
     void applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono_ms);
     void performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int64_t mono_ms);
+    bool wantsScreenReply(const std::string &id, const InFlightHttp &info) const;
+    void clearProfileData();
     void keepScreenBody(const std::string &path, const std::string &body, std::int64_t now_ms,
                         std::int64_t mono_ms);
 
@@ -299,7 +308,6 @@ private:
     bool sound_enabled_ = true;
     streams::remote::InputSource input_source_ = streams::remote::InputSource::Remote;
     std::int64_t suspended_at_wall_ms_ = 0;
-    std::int64_t last_screen_loaded_wall_ms_ = 0;
 
     // Core session & view state (`Seen`).
     std::string server_;
@@ -317,12 +325,16 @@ private:
     std::optional<CoreRoute> route_;
     std::optional<CoreDeviceSignIn> device_sign_in_;
     std::optional<contract::PlayView> play_view_;
-    std::optional<contract::Screen> screen_;
+    std::map<std::string, ScreenAnswer> screen_answers_;
+    const ScreenAnswer *screen_answer_ = nullptr;
     std::optional<contract::TitleDetail> detail_;
     std::vector<contract::NavItem> nav_;
     std::vector<contract::Profile> profiles_;
     std::optional<std::string> active_profile_;
     std::optional<std::string> session_scope_;
+    std::string session_user_;
+    std::uint64_t session_generation_ = 0;
+    std::uint64_t route_generation_ = 0;
     std::map<std::string, std::string> words_;
     std::map<std::string, std::string> offline_words_;
     std::string notice_;
@@ -340,6 +352,7 @@ private:
     std::uint64_t ask_seq_ = 0;
     std::map<std::string, AskReply> waiting_;
     std::map<std::string, InFlightHttp> in_flight_http_;
+    std::map<std::string, std::string> latest_screen_request_;
     std::set<std::string> retrying_;
     std::map<std::uint64_t, std::string> core_effect_timers_;
     std::uint64_t next_core_timer_id_ = kTimerCoreEffectBase;
