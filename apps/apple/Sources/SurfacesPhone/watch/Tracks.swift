@@ -4,7 +4,7 @@ import SurfacesShared
 import SwiftUI
 
 /// One sound or one language of words, with a tick before the one in use.
-private struct TrackLine: View {
+struct TrackLine: View {
     let title: String
     let chosen: Bool
     let chosenWord: String
@@ -27,7 +27,7 @@ private struct TrackLine: View {
     }
 }
 
-private struct TrackHead: View {
+struct TrackHead: View {
     let word: String
 
     var body: some View {
