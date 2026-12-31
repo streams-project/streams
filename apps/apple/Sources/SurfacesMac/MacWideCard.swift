@@ -3,7 +3,7 @@ import Ports
 import SurfacesShared
 import SwiftUI
 
-/// The `.card-told` geometry shared by the Streams website and desktop apps.
+/// The `.card-told` geometry shared with the website and the desktop app.
 struct MacWideCardLayout {
     static let inset: CGFloat = 0.05
     static let badgeInset: CGFloat = 36
