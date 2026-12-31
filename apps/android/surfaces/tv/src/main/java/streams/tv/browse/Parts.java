@@ -113,7 +113,12 @@ final class Parts {
                 continue;
             }
             TextView chip = Type.line(context, 22, Type.BOLD, Color.WHITE);
-            chip.setText(said[at]);
+            chip.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            chip.setTextDirection(rtl ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+            // Prepend RLM (\u200f) in RTL so neutral-plus-digit badges like "#{rank}" ("#١") resolve
+            // right-to-left ("١#") even under FIRST_STRONG or when android:supportsRtl is absent.
+            String label = rtl && !said[at].startsWith("\u200f") ? "\u200f" + said[at] : said[at];
+            chip.setText(label);
             chip.setBackground(Round.plate(context, Round.CHIP, Ink.black(72)));
             chip.setPadding(Ref.px(context, 12), Ref.px(context, 4), Ref.px(context, 12),
                     Ref.px(context, 4));
