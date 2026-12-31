@@ -539,3 +539,40 @@ async fn a_season_of_a_title_outside_the_catalogue_answers_no_longer_available()
         assert_eq!(answer.code(), "no_longer_available", "{path}");
     }
 }
+
+/// A page made while the catalogue file could not be read lacks its story, cast or seasons. It is
+/// answered, and nobody keeps it: not this server, and not whatever stands before it.
+#[tokio::test]
+async fn a_visitors_page_made_without_the_catalogue_file_is_kept_by_nobody() {
+    // A name of its own, because title pages are kept for every server of this process.
+    let server = harness(&[
+        ("ACCOUNTS_REQUIRED", "false"),
+        ("VISITOR_TIER", "15"),
+        ("BRAND_NAME", "Without a file"),
+    ]);
+    let file = server.dir.join("catalog.db");
+    let away = server.dir.join("catalog.away");
+    let paths = [
+        "/v1/titles/movie/100",
+        "/v1/public/titles/movie/100",
+        "/v1/public/trending",
+    ];
+    std::fs::rename(&file, &away).unwrap();
+    let faults = || server.state.data.as_ref().unwrap().load().faults();
+    let mut lacking = Vec::new();
+    for path in paths {
+        let before = faults();
+        let answer = get(path).on(&server.state).await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}: {}", answer.body);
+        assert!(faults() > before, "{path} read nothing");
+        assert_eq!(answer.headers["cache-control"], "no-store", "{path}");
+        lacking.push(answer.body);
+    }
+    std::fs::rename(&away, &file).unwrap();
+    for (path, lacking) in paths.into_iter().zip(lacking) {
+        let answer = get(path).on(&server.state).await;
+        assert_ne!(answer.body, lacking, "{path}");
+        let kept = answer.headers["cache-control"].to_str().unwrap();
+        assert!(kept.starts_with("public"), "{path}: {kept}");
+    }
+}

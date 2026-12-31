@@ -1,6 +1,7 @@
 //! Title routes. `/v1/titles` answers for any row of the catalogue, and every answer goes through
 //! the rules, so a refused title and a title the catalogue lacks are told apart by code alone.
 
+use std::hash::Hash;
 use std::sync::OnceLock;
 
 use axum::extract::{Path, State};
@@ -90,8 +91,24 @@ fn public_trending_cache() -> &'static Cache<PublicTrendingKey, PreEncodedRespon
     })
 }
 
+/// Keep a visitor's page, unless the catalogue file could not be read while it was made: it may
+/// lack something then. That one is sent as nobody's to keep, here or on the way.
+fn keep_whole<K: Hash + Eq + Send + Sync + 'static>(
+    whole: bool,
+    cache: &Cache<K, PreEncodedResponse>,
+    key: K,
+    slice: &PreEncodedResponse,
+    keep: Keep,
+) -> Keep {
+    if !whole {
+        return Keep::Never;
+    }
+    cache.insert(key, slice.clone());
+    keep
+}
+
 fn site_signature(state: &AppState) -> u64 {
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     state.config.image_base.hash(&mut h);
     state.config.image_base_art.hash(&mut h);
@@ -340,9 +357,12 @@ async fn visitor_title_page(
             page.without_cards()
         })
     };
+    let faults = set.faults();
     // A page that counts down to a day is not kept past it.
     if let Some(day) = coming_day(state, set, key) {
-        return send_cleared(headers, &page()?.coming(Some(day)), keep);
+        let page = page()?.coming(Some(day));
+        let whole = set.faults() == faults;
+        return send_cleared(headers, &page, if whole { keep } else { Keep::Never });
     }
     let cache_key = TitleSliceKey {
         kind: key.kind(),
@@ -360,7 +380,7 @@ async fn visitor_title_page(
         return Ok(send_cached_slice(headers, &slice, keep));
     }
     let slice = encode_cleared_precompressed(&page()?)?;
-    cache.insert(cache_key, slice.clone());
+    let keep = keep_whole(set.faults() == faults, cache, cache_key, &slice, keep);
     Ok(send_cached_slice(headers, &slice, keep))
 }
 
@@ -407,6 +427,7 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
             Keep::Public(PUBLIC_TTL_S),
         ));
     }
+    let faults = set.faults();
     let titles = server_pages::new_popular::public_trending(&set, tier, today, PUBLIC_TRENDING)
         .into_iter()
         .filter_map(|item| {
@@ -433,12 +454,9 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
         })
         .collect();
     let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles))?;
-    cache.insert(key, slice.clone());
-    Ok(send_cached_slice(
-        &headers,
-        &slice,
-        Keep::Public(PUBLIC_TTL_S),
-    ))
+    let (whole, keep) = (set.faults() == faults, Keep::Public(PUBLIC_TTL_S));
+    let keep = keep_whole(whole, cache, key, &slice, keep);
+    Ok(send_cached_slice(&headers, &slice, keep))
 }
 
 /// `GET /v1/public/titles/{kind}/{id}`: under the visitor tier, with no profile. Off when the
@@ -486,15 +504,13 @@ async fn public_title_page(
             },
         ));
     }
+    let faults = set.faults();
     let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?.without_cards();
     let slice = encode_cleared_precompressed(&page)?;
-    cache.insert(cache_key, slice.clone());
-    Ok(send_cached_slice(
-        &headers,
-        &slice,
-        Keep::PublicSwr {
-            max_age: PUBLIC_TTL_S,
-            swr: PUBLIC_SWR_WINDOW_S,
-        },
-    ))
+    let keep = Keep::PublicSwr {
+        max_age: PUBLIC_TTL_S,
+        swr: PUBLIC_SWR_WINDOW_S,
+    };
+    let keep = keep_whole(set.faults() == faults, cache, cache_key, &slice, keep);
+    Ok(send_cached_slice(&headers, &slice, keep))
 }
