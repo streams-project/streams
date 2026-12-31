@@ -732,6 +732,7 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
                     .fitted(role == ImageRole::Poster)
                     .saying(tile.name.clone()),
             );
+            super::browse::draw_wide_card_overlay(scene, rect, tile);
         } else {
             let words = Rect::new(x + 8.0, y, wide - 16.0, high);
             scene.add(Part::words(words, Ink::Text, tile.name.clone(), 15.0, 600).middle());

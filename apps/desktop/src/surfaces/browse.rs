@@ -1076,6 +1076,89 @@ pub(super) fn title_address(tile: &Tile) -> String {
     )
 }
 
+/// Inset and typography for titles drawn over wide cards at rest, matching the hover card (`peek.rs`).
+const CARD_TITLE_IN: f64 = 16.0;
+const CARD_TITLE_UP: f64 = 14.0;
+const CARD_LOGO_MAX_WIDE_SHARE: f64 = 0.60;
+const CARD_LOGO_MAX_HIGH_SHARE: f64 = 0.34;
+const CARD_TITLE_SIZE: f64 = 15.0;
+const CARD_TITLE_LINE: f64 = 18.0;
+const CARD_TITLE_SHADE: f64 = 0.80;
+
+/// What a wide card at rest draws over its artwork.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum WideCardOverlay {
+    /// Bottom shade + title logo (falls back to `tile.name` if the logo fails to load).
+    Logo(String),
+    /// Bottom shade + `tile.name` text (at most two lines, then truncated).
+    Name,
+}
+
+/// Choose the overlay for a wide card at rest (steps 2 and 3 of `card-titles.md`).
+/// Step 1 (`ImageRole::Card`) will short-circuit before this once merged from `feat/card-titles`.
+#[must_use]
+pub(super) fn wide_card_overlay(tile: &Tile, logo_px: u32) -> WideCardOverlay {
+    if let Some((url, _)) = image_for_width(&tile.images, &[ImageRole::Logo], logo_px) {
+        WideCardOverlay::Logo(url)
+    } else {
+        WideCardOverlay::Name
+    }
+}
+
+/// Draw the hover-card bottom shade and either the title's `Logo` (up to 60% wide x 34% high) or
+/// `tile.name` (at most two lines, then cut) in the bottom-leading corner of a wide card at rest.
+pub(super) fn draw_wide_card_overlay(scene: &mut Scene, rect: Rect, tile: &Tile) {
+    let half = rect.high / 2.0;
+    scene.add(Part::scrim(
+        Rect::new(rect.x, rect.y + half, rect.wide, half),
+        Ink::Surface,
+        Corner::Card,
+        ScrimDir::BottomToTop,
+        CARD_TITLE_SHADE,
+        0.0,
+    ));
+    let avail_w = (rect.wide - 2.0 * CARD_TITLE_IN).max(20.0);
+    let logo_w = (rect.wide * CARD_LOGO_MAX_WIDE_SHARE).min(avail_w);
+    let logo_h = (rect.high * CARD_LOGO_MAX_HIGH_SHARE).min((rect.high - CARD_TITLE_UP).max(16.0));
+    match wide_card_overlay(tile, scene.window.drawn_px(logo_w)) {
+        WideCardOverlay::Logo(url) => {
+            let logo_rect = Rect::new(
+                rect.x + CARD_TITLE_IN,
+                rect.bottom() - CARD_TITLE_UP - logo_h,
+                logo_w,
+                logo_h,
+            );
+            scene.add(
+                Part::lettering(logo_rect, url, tile.name.clone()).named_as(
+                    CARD_TITLE_SIZE,
+                    700,
+                    CARD_TITLE_LINE,
+                ),
+            );
+        }
+        WideCardOverlay::Name => {
+            let rows = lines_of(&tile.name, CARD_TITLE_SIZE, 700, avail_w, 2).clamp(1, 2);
+            let high = rows as f64 * CARD_TITLE_LINE;
+            let text_rect = Rect::new(
+                rect.x + CARD_TITLE_IN,
+                rect.bottom() - CARD_TITLE_UP - high,
+                avail_w,
+                high,
+            );
+            scene.add(
+                Part::words(
+                    text_rect,
+                    Ink::Text,
+                    tile.name.clone(),
+                    CARD_TITLE_SIZE,
+                    700,
+                )
+                .leading(CARD_TITLE_LINE),
+            );
+        }
+    }
+}
+
 /// The pictures a tile may wear, best first.
 pub(super) const TILE_ART: [ImageRole; 3] =
     [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
@@ -1193,6 +1276,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
                 .fitted(role == ImageRole::Poster)
                 .saying(tile.name.clone()),
         );
+        draw_wide_card_overlay(scene, rect, tile);
     } else {
         // A title without a picture says its name in the middle of its tile.
         let size = (scene.window.wide * 0.0135).clamp(12.0, 15.0);
@@ -3206,5 +3290,135 @@ mod tests {
         let tile_w = sizes::tile(1440.0);
         assert_eq!(Window::new(1440.0, 900.0).with_scale(1.0).drawn_px(tile_w), 263);
         assert_eq!(Window::new(1440.0, 900.0).with_scale(2.0).drawn_px(tile_w), 525);
+    }
+
+    #[test]
+    fn wide_cards_draw_logo_or_two_line_name_with_shade_while_top_ten_stays_unchanged() {
+        use super::{
+            CARD_LOGO_MAX_HIGH_SHARE, CARD_LOGO_MAX_WIDE_SHARE, CARD_TITLE_IN, CARD_TITLE_LINE,
+            CARD_TITLE_SHADE, CARD_TITLE_SIZE, CARD_TITLE_UP, WideCardOverlay, wide_card_overlay,
+        };
+        use crate::surfaces::scene::{Mark, Rect, Scene, ScrimDir};
+        use contract::screen::{BadgeKind, ImageRole, SectionKind, Tile};
+
+        let tile_with_logo = Tile {
+            title: contract::TitleKey::parse("movie:10").unwrap(),
+            name: String::from("Harbor Signal"),
+            images: vec![
+                contract::screen::Image {
+                    role: ImageRole::Backdrop,
+                    url: String::from("https://img.example/w500/10.jpg"),
+                    width: Some(500),
+                },
+                contract::screen::Image {
+                    role: ImageRole::Logo,
+                    url: String::from("https://img.example/logo/10.png"),
+                    width: Some(320),
+                },
+            ],
+            tags: Vec::new(),
+            badges: Vec::new(),
+            percent: None,
+            episode: None,
+        };
+        let tile_without_logo = Tile {
+            title: contract::TitleKey::parse("movie:11").unwrap(),
+            name: String::from("A Very Long Cinema Title That Wraps Across Two Lines And Cuts Cleanly"),
+            images: vec![contract::screen::Image {
+                role: ImageRole::Backdrop,
+                url: String::from("https://img.example/w500/11.jpg"),
+                width: Some(500),
+            }],
+            tags: Vec::new(),
+            badges: Vec::new(),
+            percent: None,
+            episode: None,
+        };
+        let ranked_tile = Tile {
+            title: contract::TitleKey::parse("movie:12").unwrap(),
+            name: String::from("Top One"),
+            images: vec![
+                contract::screen::Image {
+                    role: ImageRole::Poster,
+                    url: String::from("https://img.example/poster/12.jpg"),
+                    width: Some(342),
+                },
+                contract::screen::Image {
+                    role: ImageRole::Logo,
+                    url: String::from("https://img.example/logo/12.png"),
+                    width: Some(320),
+                },
+            ],
+            tags: Vec::new(),
+            badges: vec![contract::screen::Badge {
+                kind: BadgeKind::Ranked,
+                rank: Some(1),
+            }],
+            percent: None,
+            episode: None,
+        };
+
+        // Pure rule checks (steps 2 & 3).
+        assert_eq!(
+            wide_card_overlay(&tile_with_logo, 320),
+            WideCardOverlay::Logo(String::from("https://img.example/logo/10.png"))
+        );
+        assert_eq!(wide_card_overlay(&tile_without_logo, 320), WideCardOverlay::Name);
+
+        let window = Window::new(1440.0, 900.0);
+        let surface = Surface::new();
+        let rect = Rect::new(48.0, 200.0, 262.0, 147.0);
+
+        // Step 2: backdrop + hover-card bottom shade + logo box <= 60% wide x 34% high, empty says.
+        let mut s_logo = Scene::new(crate::surfaces::Face::Browse, window);
+        super::tile_at(&surface, &mut s_logo, rect, &tile_with_logo, SectionKind::Row);
+        assert!(s_logo.parts.iter().any(|p| matches!(
+            p.mark,
+            Mark::Scrim { dir: ScrimDir::BottomToTop, from_alpha, .. } if (from_alpha - CARD_TITLE_SHADE).abs() < 0.01
+        )));
+        let logo_part = s_logo
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Lettering { .. }))
+            .expect("logo lettering part");
+        assert!(logo_part.says.is_empty(), "logo must be decorative (no spoken name)");
+        assert!(logo_part.rect.wide <= rect.wide * CARD_LOGO_MAX_WIDE_SHARE + 0.01);
+        assert!(logo_part.rect.high <= rect.high * CARD_LOGO_MAX_HIGH_SHARE + 0.01);
+        assert!((logo_part.rect.x - (rect.x + CARD_TITLE_IN)).abs() < 0.01);
+        assert!((logo_part.rect.bottom() - (rect.bottom() - CARD_TITLE_UP)).abs() < 0.01);
+        if let Mark::Lettering { name, else_as, .. } = &logo_part.mark {
+            assert_eq!(name, "Harbor Signal");
+            assert_eq!(else_as, &(CARD_TITLE_SIZE, 700, CARD_TITLE_LINE));
+        }
+
+        // Step 3: backdrop + bottom shade + 2-line title text in the same place.
+        let mut s_text = Scene::new(crate::surfaces::Face::Browse, window);
+        super::tile_at(
+            &surface,
+            &mut s_text,
+            rect,
+            &tile_without_logo,
+            SectionKind::Continue,
+        );
+        assert!(s_text.parts.iter().any(|p| matches!(
+            p.mark,
+            Mark::Scrim { dir: ScrimDir::BottomToTop, .. }
+        )));
+        let words_part = s_text
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Words { .. }))
+            .expect("title text fallback part");
+        assert!((words_part.rect.x - (rect.x + CARD_TITLE_IN)).abs() < 0.01);
+        assert!((words_part.rect.bottom() - (rect.bottom() - CARD_TITLE_UP)).abs() < 0.01);
+        assert!(words_part.rect.high <= CARD_TITLE_LINE * 2.0 + 0.01);
+
+        // Top 10 stays unchanged: numeral + poster, NO lettering or bottom shade.
+        let mut s_ranked = Scene::new(crate::surfaces::Face::Browse, window);
+        super::tile_at(&surface, &mut s_ranked, rect, &ranked_tile, SectionKind::Ranked);
+        assert!(
+            !s_ranked.parts.iter().any(|p| matches!(p.mark, Mark::Lettering { .. } | Mark::Scrim { .. })),
+            "Top 10 tile must keep numeral + poster without card title overlay"
+        );
     }
 }
