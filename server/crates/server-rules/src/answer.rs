@@ -359,6 +359,8 @@ pub struct Images {
     other: Option<Place>,
     /// Where a tile's backdrop is narrower than the full one.
     narrower: Vec<Place>,
+    /// Raster logo sizes supported by the image host.
+    card_logos: Vec<Place>,
 }
 
 impl Images {
@@ -397,6 +399,10 @@ impl Images {
             logo: under(&sizes.logo),
             avatar: under(&sizes.avatar),
             other: under("w780"),
+            card_logos: ["w45", "w92", "w154", "w185", "w300", "w500"]
+                .iter()
+                .filter_map(|size| under(size))
+                .collect(),
             narrower: sizes
                 .tile
                 .iter()
@@ -447,6 +453,31 @@ impl Images {
         .into_iter()
         .flatten()
         .collect()
+    }
+
+    fn card(&self, item: &CatalogItem) -> Option<Box<contract::screen::CardArt>> {
+        let choice = item.card_art.as_deref()?;
+        let backdrop = self.backdrop.as_ref()?;
+        let images = std::iter::once(backdrop)
+            .chain(&self.narrower)
+            .map(|place| Image {
+                width: place.width,
+                ..place.image(ImageRole::Backdrop, &choice.picture)
+            })
+            .chain(self.card_logos.iter().map(|place| Image {
+                width: place.width,
+                ..place.image(ImageRole::Logo, &choice.logo)
+            }))
+            .collect();
+        let [left, top, wide, high] = choice.at;
+        Some(Box::new(contract::screen::CardArt {
+            images,
+            left,
+            top,
+            wide,
+            high,
+            white: choice.white.then_some(true),
+        }))
     }
 
     /// The pictures of a tile. A tile is drawn at many sizes, so its backdrop is offered in
@@ -503,6 +534,7 @@ impl SafeTile {
             tags: extras.tags,
             episode: extras.episode,
             percent: extras.percent,
+            card: images.card(item),
         }))
     }
 

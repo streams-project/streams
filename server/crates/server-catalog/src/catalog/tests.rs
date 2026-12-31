@@ -199,6 +199,39 @@ fn packed_ranges_match_full_view_and_use_primary_key() {
 }
 
 #[test]
+fn old_catalogues_and_invalid_card_choices_keep_the_title() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE catalog (id INTEGER PRIMARY KEY, media_type TEXT, title TEXT, release_year TEXT,
+            genres TEXT, overview TEXT, poster_path TEXT, backdrop_path TEXT, vote_average REAL,
+            popularity REAL, is_anime INTEGER, director TEXT);
+         INSERT INTO catalog VALUES (1, 'movie', 'Pilot', '', '', '', NULL, NULL, 0, 0, 0, '');",
+    ).unwrap();
+    let read = || {
+        let (sql, _) = super::load::catalog_sql(&c).unwrap();
+        super::load::read_catalog(&c, &sql, None)
+            .unwrap()
+            .pop()
+            .unwrap()
+    };
+    assert!(read().card_art.is_none());
+    c.execute_batch("ALTER TABLE catalog ADD COLUMN card_art TEXT")
+        .unwrap();
+    let put = |value| {
+        c.execute("UPDATE catalog SET card_art = ?1", [value])
+            .unwrap()
+    };
+    put(r#"{"picture":"/clean.jpg","logo":"/logo.png","at":[900,0,300,150]}"#);
+    assert!(read().card_art.is_none());
+    put(r#"{"picture":"//elsewhere/clean.jpg","logo":"/logo.png","at":[0,0,300,150]}"#);
+    assert!(read().card_art.is_none());
+    put(r#"{"picture":"/clean.jpg","logo":"/logo.png","at":[400,50,300,150],"white":true}"#);
+    let choice = read().card_art.unwrap();
+    assert_eq!(choice.at, [400, 50, 300, 150]);
+    assert!(choice.white);
+}
+
+#[test]
 fn unusual_packed_ids_fall_back_to_full_query() {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch("CREATE TABLE catalog (id INTEGER PRIMARY KEY, title_id INTEGER); INSERT INTO catalog VALUES (-1, 1);").unwrap();
