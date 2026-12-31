@@ -143,6 +143,9 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             drainCompletedAsync(now_ms, mono_ms);
 
             input_.poll(mono_ms, words_this_frame);
+            if (!words_this_frame.empty()) {
+                app_->setInputSource(input_.lastSource());
+            }
             for (streams::remote::Word w : words_this_frame) {
                 app_->press(w, now_ms, mono_ms);
             }

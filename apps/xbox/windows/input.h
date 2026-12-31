@@ -36,12 +36,16 @@ public:
     // queued key/back events into `out_words` for this frame (`now_ms` monotonic milliseconds).
     void poll(std::int64_t now_ms, std::vector<streams::remote::Word> &out_words);
 
+    // Most recent input device (`Controller` vs `Remote`), driving the subtle `Y` search hint.
+    streams::remote::InputSource lastSource() const { return last_source_; }
+
     // Converts WinRT `GamepadButtons` into `streams::remote::pad::*` bits.
     static std::uint16_t toPadMask(winrt::Windows::Gaming::Input::GamepadButtons buttons);
 
 private:
     streams::remote::Pad pad_;
     std::vector<streams::remote::Word> queued_;
+    streams::remote::InputSource last_source_ = streams::remote::InputSource::Remote;
     BackHandler on_back_;
     winrt::event_token key_down_token_{};
     winrt::event_token back_token_{};

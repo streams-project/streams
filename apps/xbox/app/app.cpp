@@ -2048,6 +2048,19 @@ void App::closeProfileMenu() {
 
 // ------------------------------------------------------------------------------- Input Dispatch
 
+void App::setInputSource(streams::remote::InputSource source) {
+    if (input_source_ != source) {
+        input_source_ = source;
+        outbox_.needs_redraw = true;
+    }
+}
+
+void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms,
+                streams::remote::InputSource source) {
+    setInputSource(source);
+    press(word, now_ms, mono_ms);
+}
+
 void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     outbox_.back_unhandled = false;
     outbox_.sound = SoundCue::None;
@@ -3252,6 +3265,7 @@ const streams::scene::Frame &App::render(std::int64_t /*now_ms*/, std::int64_t m
     ctx_.today = today_;
     ctx_.rtl = (scr == ActiveScreen::Watch) ? false : rtl_;
     ctx_.time_ms = mono_ms;
+    ctx_.show_controller_hints = (input_source_ == streams::remote::InputSource::Controller);
 
     switch (scr) {
     case ActiveScreen::Waiting:

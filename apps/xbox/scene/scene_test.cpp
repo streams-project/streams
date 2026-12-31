@@ -187,7 +187,48 @@ static void testTopBarLayoutAndNoOverlap() {
         }
     }
     assert(face_right && mark_left);
-    std::cout << "  TopBar LTR/RTL layout and non-overlap ok\n";
+
+    // Controller Y hint beside Search: absent when `show_controller_hints` is false, icon-only
+    // `"Y"` beside Search with clear gap and zero overlap in both LTR and RTL when true.
+    for (bool rtl : {false, true}) {
+        ctx.rtl = rtl;
+        ctx.show_controller_hints = false;
+        frame.reset();
+        drawTopBar(frame, feed, 0, ctx);
+        bool saw_y_off = false;
+        for (const auto &c : frame.commands()) {
+            if (c.kind == Kind::Text && frame.view(c.span) == "Y") saw_y_off = true;
+        }
+        assert(!saw_y_off);
+
+        ctx.show_controller_hints = true;
+        frame.reset();
+        drawTopBar(frame, feed, streams::place::Feed::SEARCH_TAB, ctx);
+        bool saw_y_on = false;
+        Rect y_rect{};
+        Rect search_rect{};
+        Rect face_rect{};
+        for (const auto &c : frame.commands()) {
+            if (c.kind == Kind::Text && frame.view(c.span) == "Y" &&
+                c.role == Role::Badge && c.index == streams::place::Feed::SEARCH_TAB) {
+                saw_y_on = true;
+                y_rect = c.rect;
+            } else if (c.role == Role::TopBarItem && c.index == streams::place::Feed::SEARCH_TAB &&
+                       c.kind == Kind::FillRect) {
+                search_rect = c.rect;
+            } else if (c.role == Role::TopBarItem && c.index == streams::place::Feed::WHO_TAB &&
+                       c.kind == Kind::FillRect) {
+                face_rect = c.rect;
+            }
+        }
+        assert(saw_y_on);
+        assert(!y_rect.intersects(search_rect) && !y_rect.intersects(face_rect));
+        const float gap = rtl ? (y_rect.x - search_rect.right()) : (search_rect.x - y_rect.right());
+        assert(gap >= 11.5f && gap <= 12.5f);
+    }
+    ctx.rtl = false;
+    ctx.show_controller_hints = false;
+    std::cout << "  TopBar LTR/RTL layout, Y controller hint, and non-overlap ok\n";
 }
 
 static void testKeyboardRaggedFocusAndZeroAlloc() {
@@ -249,12 +290,54 @@ static void testKeyboardRaggedFocusAndZeroAlloc() {
     std::cout << "  zero-allocation frame reuse and ragged keyboard highlight ok\n";
 }
 
+// Owner decision (2026-12-31): Top 10 rank numerals always stay ASCII 0-9 ("1".."10") in every
+// language including Arabic, with "10" reading '1' then '0' (`rtl = false`), while the Top 10 row
+// itself runs right-to-left.
+static void testTop10RankNumeralsStayAsciiInArabic() {
+    Frame frame;
+    for (int rank = 1; rank <= 10; ++rank) {
+        Span s = frame.internInt(rank);
+        std::string_view sv = frame.view(s);
+        assert(!sv.empty());
+        for (char ch : sv) {
+            assert(ch >= '0' && ch <= '9');
+        }
+        if (rank == 10) {
+            assert(sv == "10" && sv[0] == '1' && sv[1] == '0');
+        }
+        frame.textSpan({0.0f, 0.0f, static_cast<float>(paint::Top10::RANK_WIDE),
+                        static_cast<float>(paint::Top10::RANK_HIGH)},
+                       s, 200.0f, Weight::ExtraBold, paint::Ink::white(48), 1, Align::Center,
+                       VAlign::Center, false, false, Role::RankNumeral, rank);
+    }
+    int count = 0;
+    for (const auto &c : frame.commands()) {
+        if (c.role == Role::RankNumeral) {
+            assert(!c.rtl); // "10" stays LTR ('1' then '0') even on an Arabic RTL page
+            count += 1;
+        }
+    }
+    assert(count == 10);
+    // And verify the RTL Top 10 row geometry itself still runs right-to-left (rank 1 to the right
+    // of rank 2).
+    auto rtl_places = paint::Rtl::rowPlaces(10, 0, true, true, true);
+    float rank1_x = -1.0f;
+    float rank2_x = -1.0f;
+    for (const auto &tp : rtl_places) {
+        if (tp.rank == 1) rank1_x = static_cast<float>(tp.rank_x);
+        if (tp.rank == 2) rank2_x = static_cast<float>(tp.rank_x);
+    }
+    assert(rank1_x > rank2_x && rank2_x >= 0.0f);
+    std::cout << "  Top 10 rank numerals stay ASCII 1..10 (LTR '10') on Arabic RTL row ok\n";
+}
+
 int main() {
     testPrimitivesAndBalance();
     testIconsComplete();
     testRtlMirroring();
     testTopBarLayoutAndNoOverlap();
     testKeyboardRaggedFocusAndZeroAlloc();
+    testTop10RankNumeralsStayAsciiInArabic();
     std::cout << "scene_test passed\n";
     return 0;
 }

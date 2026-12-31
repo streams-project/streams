@@ -81,6 +81,13 @@ public:
 
     // Inputs from the host.
     void press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms);
+    void press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms,
+               streams::remote::InputSource source);
+    void setInputSource(streams::remote::InputSource source);
+    streams::remote::InputSource inputSource() const { return input_source_; }
+    bool controllerHintsVisible() const {
+        return input_source_ == streams::remote::InputSource::Controller;
+    }
     void onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono_ms);
     void onHttpDone(const std::string &id, int status,
                     const std::map<std::string, std::string> &headers, const std::string &body,
@@ -289,6 +296,7 @@ private:
     bool suspended_ = false;
     bool watch_hdr_ = false;
     bool sound_enabled_ = true;
+    streams::remote::InputSource input_source_ = streams::remote::InputSource::Remote;
     std::int64_t suspended_at_wall_ms_ = 0;
     std::int64_t last_screen_loaded_wall_ms_ = 0;
 

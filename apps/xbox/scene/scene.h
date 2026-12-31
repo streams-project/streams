@@ -186,6 +186,8 @@ struct Context {
     std::string_view today;
     bool rtl = false;
     std::int64_t time_ms = 0;
+    // True ONLY while the last press came from a controller (hidden on media remote input).
+    bool show_controller_hints = false;
 };
 
 // Zero-allocation lookup into `ctx.words`.

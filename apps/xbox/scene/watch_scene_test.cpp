@@ -223,12 +223,39 @@ int main() {
     }
     assert(saw_skip && saw_clock && saw_rate);
 
-    // Open full TrackPanel -> 3 columns (Audio, Subtitles, Playback speed) with active focus.
+    // Open full TrackPanel -> 3 columns (Audio, Subtitles, Playback speed) with active focus,
+    // and verify the chosen sound/subtitle/speed rows are marked in white (never blue accent,
+    // matching Android TV `TrackPanel.kt` `bf8b549c`).
     w.panel().show(audio, text, {});
     frame.reset();
     buildWatchScene(frame, view, ctx);
     assert(clipsAndOpacityBalanced(frame));
     assert(countFocused(frame, Role::MenuItem) == 1);
+    {
+        auto isBlueAccent = [](std::uint32_t argb) {
+            const int r = static_cast<int>((argb >> 16) & 0xFFu);
+            const int b = static_cast<int>(argb & 0xFFu);
+            const int a = static_cast<int>((argb >> 24) & 0xFFu);
+            return a > 0 && (b - r) > 24;
+        };
+        bool found_panel = false;
+        bool saw_white_kept_row = false;
+        bool saw_white_check = false;
+        for (const auto &c : frame.commands()) {
+            if (c.role == Role::Dialog) found_panel = true;
+            if (!found_panel) continue;
+            // Inside TrackPanel (from Dialog onward), zero blue accent fills, strokes, or icons.
+            assert(!isBlueAccent(c.color));
+            if (c.role == Role::MenuItem && !c.focused && c.kind == Kind::FillRect &&
+                c.color == streams::paint::Ink::white(14)) {
+                saw_white_kept_row = true;
+            }
+            if (c.kind == Kind::Icon && c.icon == IconId::Check && c.color == kWhite) {
+                saw_white_check = true;
+            }
+        }
+        assert(found_panel && saw_white_kept_row && saw_white_check);
+    }
 
     // Still watching modal.
     w.panel().close();

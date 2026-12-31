@@ -1032,6 +1032,26 @@ int main() {
         ok(focused_before >= 0 && focused_after >= 0 && focused_after != focused_before,
            "focus moves in the exact same frame as the press (zero frame lag)");
 
+        // Controller Y hint toggle (Point 7): hidden by default / on remote input, shown beside
+        // Search only while last press came from a controller, hidden again on remote press.
+        auto hasYHint = [](const streams::scene::Frame &fr) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && c.role == streams::scene::Role::Badge &&
+                    c.index == streams::place::Feed::SEARCH_TAB && fr.view(c.span) == "Y") {
+                    return true;
+                }
+            }
+            return false;
+        };
+        ok(!app.controllerHintsVisible() && !hasYHint(app.render(1700000000000LL + t, t)),
+           "Y controller hint is hidden by default before controller input");
+        app.press(Word::Right, 1700000000000LL + t, t, streams::remote::InputSource::Controller);
+        ok(app.controllerHintsVisible() && hasYHint(app.render(1700000000000LL + t, t)),
+           "controller press shows icon-only Y hint beside Search");
+        app.press(Word::Left, 1700000000000LL + t, t, streams::remote::InputSource::Remote);
+        ok(!app.controllerHintsVisible() && !hasYHint(app.render(1700000000000LL + t, t)),
+           "remote press hides Y hint again");
+
         // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
         app.onSuspend(1700000000000LL + t, t);
         app.clearOutbox();

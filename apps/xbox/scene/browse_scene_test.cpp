@@ -204,7 +204,42 @@ static void testHeroOpenRowCullingAndZeroAlloc() {
         if (c.role == Role::Dialog && c.rect.x > 1200.0f) menu_on_right = true;
     }
     assert(menu_on_right);
-    std::cout << "  browse hero, open row culling, zero-alloc, top10, progress, profile menu, RTL ok\n";
+
+    // 7. Arabic RTL Top 10 row: row runs right-to-left while rank numerals stay ASCII 1..10
+    // with `rtl == false` so "10" always reads '1' then '0' (owner decision 2026-12-31).
+    view.profile_menu = nullptr;
+    view.menu_person = nullptr;
+    ctx.language = "ar";
+    ctx.rtl = true;
+    // Focus card 0 (rank 1) first -> check rank 1 > rank 2 horizontally and ASCII digits.
+    frame.reset();
+    buildBrowseScene(frame, view, ctx);
+    float r1_x = -1.0f;
+    float r2_x = -1.0f;
+    for (const auto &c : frame.commands()) {
+        if (c.role == Role::RankNumeral) {
+            assert(!c.rtl);
+            auto sv = frame.view(c.span);
+            assert(!sv.empty());
+            for (char ch : sv) assert(ch >= '0' && ch <= '9');
+            if (sv == "1") r1_x = c.rect.x;
+            if (sv == "2") r2_x = c.rect.x;
+        }
+    }
+    assert(r1_x > r2_x && r2_x >= 0.0f);
+    // Walk to card 9 (rank 10) -> verify "10" reads '1' then '0' with `rtl == false`.
+    for (int i = 0; i < 9; ++i) place.press(streams::remote::Word::Right);
+    frame.reset();
+    buildBrowseScene(frame, view, ctx);
+    bool saw_ten = false;
+    for (const auto &c : frame.commands()) {
+        if (c.role == Role::RankNumeral && frame.view(c.span) == "10") {
+            assert(!c.rtl);
+            saw_ten = true;
+        }
+    }
+    assert(saw_ten);
+    std::cout << "  browse hero, open row culling, zero-alloc, top10 (LTR+Arabic), progress, profile menu, RTL ok\n";
 }
 
 int main() {

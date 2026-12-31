@@ -17,12 +17,12 @@ namespace W = paint::Watch;
 void drawTrackColumn(Frame &frame, Rect col_r, std::string_view head,
                      const std::vector<std::string> &lines, int focus, int kept, bool active,
                      bool rtl) {
-    // Column heading + accent underline (`TrackPanel.kt:219-256`).
+    // Column heading + quiet white underline (`TrackPanel.kt`, matching `bf8b549c`).
     frame.text({col_r.x + 24.0f, col_r.y + 4.0f, col_r.w - 48.0f, 44.0f}, head, 34.0f, Weight::Bold,
                active ? kWhite : paint::Ink::white(68), 1, Align::Start, VAlign::Center, true, rtl,
                Role::Heading);
     frame.fillRect({col_r.x, col_r.y + 62.0f, col_r.w, 3.0f}, 1.5f,
-                   active ? paint::Ink::ACCENT : paint::Ink::white(14));
+                   active ? kWhite : paint::Ink::white(14));
 
     float list_top = col_r.y + 79.0f;
     float list_h = col_r.bottom() - list_top;
@@ -45,14 +45,12 @@ void drawTrackColumn(Frame &frame, Rect col_r, std::string_view head,
         if (on) {
             frame.fillRect(pill, row_h * 0.5f, kWhite, Role::MenuItem, i, true);
         } else if (is_kept) {
-            frame.fillRect(pill, row_h * 0.5f, paint::Ink::dim(paint::Ink::ACCENT, 22),
-                           Role::MenuItem, i, false);
-            frame.strokeRect(pill, row_h * 0.5f, paint::Ink::dim(paint::Ink::ACCENT, 55), 2.0f);
+            frame.fillRect(pill, row_h * 0.5f, paint::Ink::white(14), Role::MenuItem, i, false);
         }
 
         if (is_kept) {
             frame.icon({col_r.x + 26.0f, ry + (row_h - 24.0f) * 0.5f, 24.0f, 24.0f}, IconId::Check,
-                       on ? paint::Ink::BACK : paint::Ink::ACCENT, false, Role::Icon, i);
+                       on ? paint::Ink::BACK : kWhite, false, Role::Icon, i);
         }
         frame.text({col_r.x + 66.0f, ry, col_r.w - 90.0f, row_h}, lines[static_cast<std::size_t>(i)],
                    28.0f, (on || is_kept) ? Weight::Bold : Weight::Normal,

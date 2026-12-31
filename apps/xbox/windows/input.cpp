@@ -20,69 +20,99 @@ void InputBridge::attach(const CoreWindow &window, BackHandler on_back) {
     // Xbox media remote and keyboard arrive as VirtualKey events per Microsoft's mapping table:
     // arrows -> D-pad, Enter/Space -> Select/A, Escape -> Back/B.
     key_down_token_ = window.KeyDown([this](const CoreWindow &, const KeyEventArgs &args) {
+        using streams::remote::InputSource;
         using streams::remote::Word;
         switch (args.VirtualKey()) {
         case VirtualKey::Up:
         case VirtualKey::NavigationUp:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::Up);
             args.Handled(true);
             break;
         case VirtualKey::Down:
         case VirtualKey::NavigationDown:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::Down);
             args.Handled(true);
             break;
         case VirtualKey::Left:
         case VirtualKey::NavigationLeft:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::Left);
             args.Handled(true);
             break;
         case VirtualKey::Right:
         case VirtualKey::NavigationRight:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::Right);
             args.Handled(true);
             break;
         case VirtualKey::Enter:
         case VirtualKey::Space:
         case VirtualKey::NavigationAccept:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::Ok);
             args.Handled(true);
             break;
         case VirtualKey::Escape:
         case VirtualKey::NavigationCancel:
         case VirtualKey::GoBack:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::Back);
             args.Handled(true);
             break;
         case VirtualKey::NavigationView:
+            last_source_ = InputSource::Remote;
+            queued_.push_back(Word::TopBar);
+            args.Handled(true);
+            break;
         case VirtualKey::GamepadView:
+            last_source_ = InputSource::Controller;
             queued_.push_back(Word::TopBar);
             args.Handled(true);
             break;
         case VirtualKey::NavigationMenu:
+            last_source_ = InputSource::Remote;
+            queued_.push_back(Word::Options);
+            args.Handled(true);
+            break;
         case VirtualKey::GamepadMenu:
+            last_source_ = InputSource::Controller;
             queued_.push_back(Word::Options);
             args.Handled(true);
             break;
         case VirtualKey::GamepadY:
+            last_source_ = InputSource::Controller;
             queued_.push_back(Word::Search);
             args.Handled(true);
             break;
         case VirtualKey::GamepadLeftShoulder:
+            last_source_ = InputSource::Controller;
             queued_.push_back(Word::PageLeft);
             args.Handled(true);
             break;
         case VirtualKey::GamepadRightShoulder:
+            last_source_ = InputSource::Controller;
             queued_.push_back(Word::PageRight);
             args.Handled(true);
             break;
         case VirtualKey::GamepadLeftTrigger:
+            last_source_ = InputSource::Controller;
+            queued_.push_back(Word::PageUp);
+            args.Handled(true);
+            break;
         case VirtualKey::PageUp:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::PageUp);
             args.Handled(true);
             break;
         case VirtualKey::GamepadRightTrigger:
+            last_source_ = InputSource::Controller;
+            queued_.push_back(Word::PageDown);
+            args.Handled(true);
+            break;
         case VirtualKey::PageDown:
+            last_source_ = InputSource::Remote;
             queued_.push_back(Word::PageDown);
             args.Handled(true);
             break;
@@ -158,6 +188,9 @@ void InputBridge::poll(std::int64_t now_ms, std::vector<streams::remote::Word> &
     const streams::remote::Heard heard =
         pad_.frame(mask, toAxis(reading.LeftThumbstickX), toAxis(reading.LeftThumbstickY),
                    toTrigger(reading.LeftTrigger), toTrigger(reading.RightTrigger), now_ms);
+    if (heard.count() > 0) {
+        last_source_ = streams::remote::InputSource::Controller;
+    }
     for (int i = 0; i < heard.count(); ++i) {
         out_words.push_back(heard.at(i));
     }

@@ -23,6 +23,14 @@
 
 namespace streams::remote {
 
+// Which input device produced the most recent press: an Xbox media remote / keyboard (`Remote`)
+// or an Xbox controller (`Controller`). Used purely to decide whether the subtle `Y` icon hint
+// beside Search is shown; every screen stays fully usable with either device.
+enum class InputSource : std::uint8_t {
+    Remote = 0,
+    Controller,
+};
+
 // What a remote or controller can say. The first six (`Up`..`Back`) match `Remote.kt:26` and are
 // the whole required grammar: every screen is reachable with nothing more than the D-pad, A and B.
 // The remaining seven (`Search`..`Options`) are optional Xbox shortcuts per Microsoft's Gamepad &
