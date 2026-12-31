@@ -310,6 +310,60 @@ void drawEpisodesPanel(Frame &frame, const WatchSceneView &view, const Context &
     frame.popClip();
 }
 
+void drawReportPanel(Frame &frame, const WatchSceneView &view, const Context &ctx) {
+    using Stands = streams::watch::ReportPanel::Stands;
+    using Trouble = streams::watch::Trouble;
+    const auto &report = view.watch->report();
+
+    // Full-screen 82% black scrim + centered neutral dark card matching TV overlays (zero blue).
+    frame.fillRect(CanvasRect, 0.0f, paint::Ink::black(82), Role::Scrim);
+    constexpr float card_w = 720.0f;
+    constexpr float pad_x = 44.0f;
+    constexpr float pad_y = 40.0f;
+    const bool sent = (report.stands() == Stands::Sent);
+    const bool failed = (report.stands() == Stands::Failed);
+    const float card_h = sent ? 316.0f : (failed ? 560.0f : 504.0f);
+    const float x = (static_cast<float>(paint::Ref::W) - card_w) * 0.5f;
+    const float y = (static_cast<float>(paint::Ref::H) - card_h) * 0.5f;
+    const Rect box{x, y, card_w, card_h};
+    const float panel_r = static_cast<float>(paint::Corner::panel());
+    frame.fillRect(box, panel_r, paint::Ink::dim(paint::Ink::PLATE, 96), Role::Dialog);
+    frame.strokeRect(box, panel_r, paint::Ink::white(14), 2.0f);
+
+    const float ix = x + pad_x;
+    const float iw = card_w - pad_x * 2.0f;
+    float cy = y + pad_y;
+    frame.text({ix, cy, iw, 48.0f}, word(ctx, "report.problem"), 36.0f, Weight::Bold, kWhite, 1,
+               Align::Start, VAlign::Center, true, false, Role::Heading);
+    cy += 64.0f;
+
+    if (sent) {
+        frame.text({ix, cy, iw, 84.0f}, word(ctx, "report.sent"), 28.0f, Weight::Normal,
+                   paint::Ink::white(82), 2, Align::Start, VAlign::Top, true, false, Role::Body);
+        cy += 100.0f;
+        drawPill(frame, ix, cy, word(ctx, "common.done"), true, IconId::None, false, Role::Button,
+                 0);
+        return;
+    }
+
+    if (failed) {
+        frame.text({ix, cy, iw, 44.0f}, word(ctx, "error.try_again"), 24.0f, Weight::Normal,
+                   paint::Ink::MUTED, 1, Align::Start, VAlign::Center, true, false, Role::Body);
+        cy += 56.0f;
+    }
+
+    static constexpr Trouble kTroubles[streams::watch::TroubleCount] = {
+        Trouble::Playback, Trouble::Sound, Trouble::Subtitles, Trouble::Other};
+    std::array<MenuItem, streams::watch::TroubleCount + 1> items{};
+    for (int i = 0; i < streams::watch::TroubleCount; ++i) {
+        items[static_cast<std::size_t>(i)] = {word(ctx, streams::watch::troubleKey(kTroubles[i])),
+                                              IconId::None};
+    }
+    items[streams::watch::TroubleCount] = {word(ctx, "common.cancel"), IconId::None};
+    const int focus = (report.stands() == Stands::Sending) ? -1 : report.line();
+    drawMenu(frame, ix, cy, iw, items.data(), items.size(), focus, -1, false);
+}
+
 } // namespace
 
 void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ctx) {
@@ -327,23 +381,37 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
     const auto &w = *view.watch;
     const auto &play = w.play();
 
-    // 1. Failed playback overlay (`Watch.kt:563-578`).
+    // 1. Failed playback overlay (`Watch.kt:563-578`), plus optional Report a problem pill.
     if (w.failed()) {
         std::string_view err =
             !play.notice.empty() ? std::string_view(play.notice) : word(ctx, "error.no_source");
         frame.text({410.0f, 440.0f, 1100.0f, 96.0f}, err, 40.0f, Weight::Bold, kWhite, 2,
                    Align::Center, VAlign::Center, true, ctx.rtl, Role::Heading);
         std::string_view back_lbl = word(ctx, "player.back");
-        if (!back_lbl.empty()) {
+        std::string_view rep_lbl = w.canReport() ? word(ctx, "report.problem") : std::string_view{};
+        if (!back_lbl.empty() && !rep_lbl.empty()) {
+            const float bw = measurePillWidth(back_lbl);
+            const float rw = measurePillWidth(rep_lbl, IconId::Report);
+            const float total = bw + 24.0f + rw;
+            const float sx = (static_cast<float>(paint::Ref::W) - total) * 0.5f;
+            drawPill(frame, sx, 576.0f, back_lbl, w.failedFocus() == 0, IconId::None, false,
+                     Role::Button, 0);
+            drawPill(frame, sx + bw + 24.0f, 576.0f, rep_lbl, w.failedFocus() == 1, IconId::Report,
+                     false, Role::Button, 1);
+        } else if (!back_lbl.empty()) {
             float pw = measurePillWidth(back_lbl);
             drawPill(frame, (static_cast<float>(paint::Ref::W) - pw) * 0.5f, 576.0f, back_lbl, true,
                      IconId::None, false, Role::Button, 0);
+        }
+        if (w.report().open()) {
+            drawReportPanel(frame, view, ctx);
         }
         return;
     }
 
     const bool episodes_open = (view.episodes != nullptr && view.episodes_detail != nullptr);
-    const bool overlay_open = w.panel().open() || episodes_open;
+    const bool report_open = w.report().open();
+    const bool overlay_open = w.panel().open() || episodes_open || report_open;
 
     // 2. Controls overlay when shown and no panel is open (`Watch.kt:579-620`).
     if (w.shown() && !overlay_open) {
@@ -371,6 +439,7 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
             if (ctrls[static_cast<std::size_t>(i)] == Control::Restart) ic = IconId::Restart;
             else if (ctrls[static_cast<std::size_t>(i)] == Control::Next) ic = IconId::Next;
             else if (ctrls[static_cast<std::size_t>(i)] == Control::Episodes) ic = IconId::Episodes;
+            else if (ctrls[static_cast<std::size_t>(i)] == Control::Report) ic = IconId::Report;
             frame.icon({x + (W::TOP_SIZE - 46.0f) * 0.5f,
                         static_cast<float>(W::TOP_Y) + (W::TOP_SIZE - 46.0f) * 0.5f, 46.0f, 46.0f},
                        ic, on ? paint::Ink::BACK : kWhite, false,
@@ -581,11 +650,13 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
         }
     }
 
-    // 4. Full three-column TrackPanel (`TrackPanel.kt`) or in-player Episodes panel.
+    // 4. Full three-column TrackPanel (`TrackPanel.kt`), in-player Episodes, or Report panel.
     if (w.panel().open()) {
         drawTrackPanel(frame, view, ctx);
     } else if (episodes_open) {
         drawEpisodesPanel(frame, view, ctx);
+    } else if (report_open) {
+        drawReportPanel(frame, view, ctx);
     }
 
     // 5. "Are you still watching?" modal (`Moments.kt:71-81`).

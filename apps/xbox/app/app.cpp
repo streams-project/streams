@@ -401,10 +401,12 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
             watch_loaded_subtitle_file_.clear();
             watch_ = streams::watch::Watch(watch_play_);
             watch_.setHasEpisodes(!watch_detail_.seasons.empty());
+            watch_.setCanReport(canReportNow());
             watch_last_shown_ = watch_.shown();
         } else {
             watch_.arrived(watch_play_);
             watch_.setHasEpisodes(!watch_detail_.seasons.empty());
+            watch_.setCanReport(canReportNow());
         }
         fetchWatchSubtitlesIfNeeded(now_ms, mono_ms);
         syncWatchControlsTimers(now_ms, mono_ms);
@@ -1154,6 +1156,7 @@ void App::applyStrings(const contract::Strings &strings, const std::string &bran
     }
     settings_.setUiLanguage(language_);
     gate_.setUiLanguage(language_);
+    watch_.setCanReport(canReportNow());
 }
 
 void App::matchProfileLanguage(std::int64_t now_ms, std::int64_t mono_ms) {
@@ -2079,12 +2082,16 @@ void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
     watch_hdr_ = false;
     watch_.settleSeek();
     watch_.setHasEpisodes(false);
+    watch_.setCanReport(canReportNow());
+    watch_.report().close();
     watch_detail_ = {};
     watch_episodes_.reset();
     watch_episodes_seasons_.clear();
     watch_episodes_open_ = false;
     watch_episodes_resume_ = false;
+    watch_report_resume_ = false;
     ++watch_episodes_generation_;
+    ++watch_report_generation_;
     if (session_scope_.has_value()) {
         ask("/v1/profiles/me/settings",
             whileCurrent(route_generation_,
@@ -2216,6 +2223,49 @@ void App::closeWatchEpisodes(bool resume_playback, std::int64_t now_ms, std::int
     watch_episodes_open_ = false;
     watch_episodes_resume_ = false;
     ++watch_episodes_generation_;
+    if (should_resume && watch_.paused()) {
+        CoreActionMsg a;
+        a.kind = CoreActionMsg::Kind::Unpause;
+        act(std::move(a), now_ms, mono_ms);
+    }
+    syncWatchControlsTimers(now_ms, mono_ms);
+    outbox_.needs_redraw = true;
+}
+
+bool App::canReportNow() const {
+    return inside_ && words_.find("report.problem") != words_.end() &&
+           words_.find("report.sent") != words_.end();
+}
+
+std::string App::watchReportDetail() const {
+    const auto &play = watch_.play();
+    const char *state = "resolving";
+    switch (play.state) {
+    case streams::watch::State::Resolving: state = "resolving"; break;
+    case streams::watch::State::Starting: state = "starting"; break;
+    case streams::watch::State::Playing: state = "playing"; break;
+    case streams::watch::State::Paused: state = "paused"; break;
+    case streams::watch::State::Stalled: state = "stalled"; break;
+    case streams::watch::State::Switching: state = "switching"; break;
+    case streams::watch::State::Ended: state = "ended"; break;
+    case streams::watch::State::Failed: state = "failed"; break;
+    }
+    std::string out = "title=" + play.title;
+    if (play.has_episode) {
+        out += " episode=" + std::to_string(play.episode.season) + "x" +
+               std::to_string(play.episode.episode);
+    }
+    out += " at_ms=" + std::to_string(std::max<std::int64_t>(0, watch_.positionMs()));
+    out += " state=";
+    out += state;
+    return out;
+}
+
+void App::closeWatchReport(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms) {
+    const bool should_resume = resume_playback && watch_report_resume_;
+    watch_.report().close();
+    watch_report_resume_ = false;
+    ++watch_report_generation_;
     if (should_resume && watch_.paused()) {
         CoreActionMsg a;
         a.kind = CoreActionMsg::Kind::Unpause;
@@ -3391,6 +3441,40 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
 }
 
 void App::pressWatch(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (watch_.report().open()) {
+        using RD = streams::watch::ReportPanel::Did;
+        switch (watch_.report().press(word)) {
+        case RD::Moved:
+            outbox_.needs_redraw = true;
+            break;
+        case RD::Closed:
+            closeWatchReport(true, now_ms, mono_ms);
+            break;
+        case RD::Send:
+            if (bridge_) {
+                const std::string code = streams::watch::troubleCode(watch_.report().chosen());
+                std::string build = "xbox " + config_.version;
+                if (build.size() > 80) build.resize(80);
+                const std::string body =
+                    bridge_->encodeReport(code, build, watchReportDetail());
+                ++watch_report_generation_;
+                sendRequest("POST", "/v1/reports", body,
+                            whileCurrent(watch_report_generation_,
+                                         [this](int status, const std::string &, ReplyTime) {
+                                             watch_.report().answered(status >= 200 &&
+                                                                      status <= 299);
+                                             outbox_.needs_redraw = true;
+                                         }),
+                            now_ms, mono_ms);
+                outbox_.needs_redraw = true;
+            }
+            break;
+        case RD::Nothing:
+            break;
+        }
+        return;
+    }
+
     if (watch_episodes_open_ && watch_episodes_.has_value()) {
         const auto ep_did = watch_episodes_->press(word);
         switch (ep_did) {
@@ -3529,6 +3613,20 @@ void App::pressWatch(streams::remote::Word word, std::int64_t now_ms, std::int64
         watch_episodes_open_ = true;
         ++watch_episodes_generation_;
         fetchWatchEpisodeSeasonIfNeeded(now_ms, mono_ms);
+        syncWatchControlsTimers(now_ms, mono_ms);
+        outbox_.needs_redraw = true;
+        break;
+    }
+    case streams::watch::Did::Report: {
+        if (!canReportNow()) break;
+        watch_report_resume_ = !watch_.paused() && !watch_.failed();
+        if (watch_report_resume_) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Pause;
+            act(std::move(a), now_ms, mono_ms);
+        }
+        watch_.report().show();
+        ++watch_report_generation_;
         syncWatchControlsTimers(now_ms, mono_ms);
         outbox_.needs_redraw = true;
         break;

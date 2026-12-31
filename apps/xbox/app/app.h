@@ -153,7 +153,9 @@ public:
     bool profileMenuOpen() const { return profile_menu_open_; }
     const streams::gate::ProfileMenu &profileMenu() const { return profile_menu_; }
     bool videoActive() const { return activeScreen() == ActiveScreen::Watch; }
-    bool watchOverlayOpen() const { return watch_.panel().open() || watch_episodes_open_; }
+    bool watchOverlayOpen() const {
+        return watch_.panel().open() || watch_episodes_open_ || watch_.report().open();
+    }
 
     // Media manners (plain C++20 policy queried by the thin host):
     //  * `keepScreenAwake()` is true ONLY while Watch is actively playing (never while paused,
@@ -272,6 +274,9 @@ private:
     void fetchWatchSubtitlesIfNeeded(std::int64_t now_ms, std::int64_t mono_ms);
     void fetchWatchEpisodeSeasonIfNeeded(std::int64_t now_ms, std::int64_t mono_ms);
     void closeWatchEpisodes(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms);
+    bool canReportNow() const;
+    std::string watchReportDetail() const;
+    void closeWatchReport(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms);
     void syncWatchControlsTimers(std::int64_t now_ms, std::int64_t mono_ms);
     void openProfileMenu();
     void closeProfileMenu();
@@ -353,6 +358,7 @@ private:
     std::uint64_t subtitle_file_generation_ = 0;
     std::uint64_t first_episode_generation_ = 0;
     std::uint64_t watch_episodes_generation_ = 0;
+    std::uint64_t watch_report_generation_ = 0;
     std::map<std::string, std::string> words_;
     std::map<std::string, std::string> offline_words_;
     std::string notice_;
@@ -451,6 +457,7 @@ private:
     std::map<std::int64_t, std::vector<streams::title::Episode>> watch_episodes_seasons_;
     bool watch_episodes_open_ = false;
     bool watch_episodes_resume_ = false;
+    bool watch_report_resume_ = false;
 
     streams::help::Problem problem_{streams::help::ProblemKind::Offline};
 

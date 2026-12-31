@@ -572,6 +572,17 @@ std::string CoreWireBridge::encodeConfirm(const std::string &password) {
     return streams::wire::encode("contract.v1.Confirm", n);
 }
 
+std::string CoreWireBridge::encodeReport(const std::string &code, const std::string &build,
+                                         const std::optional<std::string> &detail) {
+    Node n = Node::makeMessage();
+    n.put("code", Node::makeText(code));
+    n.put("build", Node::makeText(build));
+    if (detail.has_value() && !detail->empty()) {
+        n.put("detail", Node::makeText(*detail));
+    }
+    return streams::wire::encode("contract.v1.Report", n);
+}
+
 // ------------------------------------------------------------------------------- REST Decoders
 
 std::optional<contract::Screen> CoreWireBridge::decodeScreen(const std::string &bytes) {

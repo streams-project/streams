@@ -38,6 +38,7 @@ enum class IconId : std::uint8_t {
     Play,
     Plus,
     Question,
+    Report,
     Restart,
     Search,
     Shift,

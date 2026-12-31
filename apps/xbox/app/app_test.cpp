@@ -125,6 +125,10 @@ public:
     }
     std::string encodeProfileEnter(const std::string &pin) override { return pin; }
     std::string encodeConfirm(const std::string &pw) override { return pw; }
+    std::string encodeReport(const std::string &code, const std::string &build,
+                             const std::optional<std::string> &detail) override {
+        return code + "|" + build + "|" + detail.value_or("");
+    }
 
     std::optional<contract::Screen> decodeScreen(const std::string &bytes) override {
         try {
@@ -490,7 +494,10 @@ std::string sampleStringsJson(bool rtl = false) {
            "\"door.help\":\"Get Help\",\"signin.phone\":\"Use Phone\","
            "\"signin.remote\":\"Use Remote\",\"signin.email\":\"Email\","
            "\"signin.password\":\"Password\",\"common.back\":\"Back\","
-           "\"common.next\":\"Next\",\"common.play\":\"Play\","
+           "\"common.next\":\"Next\",\"common.play\":\"Play\",\"common.cancel\":\"Cancel\","
+           "\"common.done\":\"Done\",\"error.try_again\":\"Busy right now. Try again in a moment.\","
+           "\"player.audio\":\"Audio\",\"player.subtitles\":\"Subtitles\",\"player.other\":\"Other…\","
+           "\"report.problem\":\"Report a problem\",\"report.sent\":\"Thanks — your report has been sent.\","
            "\"title.episodes\":\"Episodes\",\"title.episodes_more\":\"Episodes & More\","
            "\"title.more_like\":\"More Like This\",\"title.resume\":\"Resume\","
            "\"row.continue.remove\":\"Remove from row\","
@@ -1402,6 +1409,140 @@ int main() {
             }
         }
         ok(!still_in_cw, "removed title disappears from Continue Watching on Home immediately");
+    }
+
+    // ------------------------------------------------------------------ Gap 16: In-player Report a problem
+    {
+        auto rep_bridge = std::make_unique<FakeBridge>();
+        auto *rep_core = rep_bridge.get();
+        rep_core->respond_to_start = true;
+        contract::Profile p1;
+        p1.id = "p1";
+        p1.name = "Alex";
+        p1.kids = false;
+        p1.main = true;
+        p1.has_pin = false;
+        p1.language = "en";
+        rep_core->starting_profiles = {p1};
+        App rep_app(std::move(rep_bridge));
+        std::int64_t rt = 3000;
+        std::map<std::string, std::string> rep_routes{
+            {"/v1/strings/en", sampleStringsJson(false)},
+            {"/v1/nav", sampleNavJson()},
+            {"/v1/screens/home", sampleHomeJson()},
+            {"/v1/titles/tv/20", sampleSeriesDetailJson()},
+            {"/v1/titles/tv/20/seasons/1", sampleSeasonJson()},
+            {"/v1/profiles/me/settings", "{\"autoplay_next\":true,\"autoplay_previews\":true}"},
+            {"/v1/notifications/count", "{\"unread\":0}"},
+        };
+        rep_app.start(cfg, 1700000000000LL + rt, rt);
+        pumpHttp(rep_app, rep_routes, rt);
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // enter profile p1 -> Home
+        pumpHttp(rep_app, rep_routes, rt);
+        // Open tv:20 (row 1) -> Play -> Watch S1:E1.
+        rep_app.press(Word::Down, 1700000000000LL + rt, rt); // Hero -> Row 0
+        rep_app.press(Word::Down, 1700000000000LL + rt, rt); // Row 0 -> Row 1 (tv:20)
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);   // Title
+        pumpHttp(rep_app, rep_routes, rt);
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);   // Play -> Season 1 -> Watch
+        pumpHttp(rep_app, rep_routes, rt);
+        ok(rep_app.activeScreen() == ActiveScreen::Watch, "report test enters Watch");
+
+        PlayerEvent pos_ev;
+        pos_ev.kind = PlayerEvent::Kind::Position;
+        pos_ev.time_ms = 45000;
+        pos_ev.has_duration = true;
+        pos_ev.duration_ms = 600000;
+        rep_app.onPlayerEvent(1, pos_ev, 1700000000000LL + rt, rt);
+
+        auto hasText = [](const streams::scene::Frame &fr, std::string_view needle) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && fr.view(c.span) == needle) return true;
+            }
+            return false;
+        };
+
+        // Navigate Up to Top controls and step right to Report a problem.
+        rep_app.press(Word::Up, 1700000000000LL + rt, rt);
+        bool saw_report_ctrl = false;
+        for (int step = 0; step < 6; ++step) {
+            if (hasText(rep_app.render(1700000000000LL + rt, rt), "Report a problem")) {
+                saw_report_ctrl = true;
+                break;
+            }
+            rep_app.press(Word::Right, 1700000000000LL + rt, rt);
+        }
+        ok(saw_report_ctrl, "Watch offers Report a problem when signed in with report words");
+
+        // Open Report dialog -> pauses playback and lists the four trouble kinds.
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        const auto &rep_open = rep_app.render(1700000000000LL + rt, rt);
+        ok(rep_app.watch().paused() && hasText(rep_open, "Report a problem") &&
+               hasText(rep_open, "Playback") && hasText(rep_open, "Audio") &&
+               hasText(rep_open, "Subtitles"),
+           "opening Report a problem pauses playback and shows the four trouble kinds");
+
+        // Pick Audio (Down once) and press OK -> POST /v1/reports once (duplicate ignored).
+        rep_app.clearOutbox();
+        rep_app.press(Word::Down, 1700000000000LL + rt, rt);
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        std::string report_req_id;
+        std::string report_body;
+        int report_posts = 0;
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") {
+                report_req_id = req.id;
+                report_body = req.body;
+                ++report_posts;
+            }
+        }
+        rep_app.clearOutbox();
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // ignored while sending
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") ++report_posts;
+        }
+        ok(report_posts == 1 && report_body.find("viewer_audio") != std::string::npos &&
+               report_body.find("title=tv:20 episode=1x1 at_ms=45000") != std::string::npos &&
+               report_body.find("p1") == std::string::npos &&
+               report_body.find("u1") == std::string::npos,
+           "Report posts once to /v1/reports with viewer_audio, playback moment, and no profile/account");
+
+        // Server 500 -> shows error.try_again and allows retry.
+        rep_app.onHttpDone(report_req_id, 500, {}, "", 1700000000000LL + rt, rt);
+        const auto &rep_fail = rep_app.render(1700000000000LL + rt, rt);
+        ok(hasText(rep_fail, "Busy right now. Try again in a moment."),
+           "a failed report shows error.try_again");
+
+        // Retry -> HTTP 200 -> shows report.sent, OK closes and resumes playback.
+        rep_app.clearOutbox();
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        std::string retry_req_id;
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") retry_req_id = req.id;
+        }
+        rep_app.onHttpDone(retry_req_id, 200, {}, "", 1700000000000LL + rt, rt);
+        const auto &rep_sent = rep_app.render(1700000000000LL + rt, rt);
+        ok(!retry_req_id.empty() && hasText(rep_sent, "Thanks — your report has been sent.") &&
+               hasText(rep_sent, "Done"),
+           "a succeeded report shows confirmation and Done");
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        ok(rep_app.activeScreen() == ActiveScreen::Watch && !rep_app.watch().paused(),
+           "OK on Done closes the Report card and resumes playback");
+
+        // Closing the Report card while a submission is in-flight discards the late reply.
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // re-open Report card
+        rep_app.clearOutbox();
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // submit Playback
+        std::string late_id;
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") late_id = req.id;
+        }
+        rep_app.press(Word::Back, 1700000000000LL + rt, rt); // close card while in flight
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);   // open a fresh Report card
+        rep_app.onHttpDone(late_id, 200, {}, "", 1700000000000LL + rt, rt);
+        ok(!late_id.empty() &&
+               rep_app.watch().report().stands() == streams::watch::ReportPanel::Stands::Asking,
+           "a late report reply after closing the card cannot mark a new card Sent");
     }
 
     if (g_failures > 0) {

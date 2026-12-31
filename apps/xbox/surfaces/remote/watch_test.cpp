@@ -609,6 +609,36 @@ int main(int argc, char **argv) {
         player.tick(45000, 0);
         ok(player.controls().size() == 1 && player.controls()[0] == Control::Back,
            "live stream still omits Episodes from top controls");
+
+        // In-player Report a problem control + dialog state machine.
+        using streams::watch::ReportPanel;
+        using streams::watch::Trouble;
+        player.setCanReport(true);
+        ok(player.controls().size() == 2 && player.controls()[1] == Control::Report,
+           "Report a problem control appears on top controls (even on live streams) when enabled");
+        player.report().show();
+        ok(player.report().open() && player.report().line() == 0 &&
+               player.report().stands() == ReportPanel::Stands::Asking,
+           "ReportPanel opens on Playback in Asking state");
+        ok(player.report().press(Word::Down) == ReportPanel::Did::Moved &&
+               player.report().line() == 1,
+           "Down moves to Audio trouble");
+        ok(player.report().press(Word::Ok) == ReportPanel::Did::Send &&
+               player.report().chosen() == Trouble::Sound &&
+               player.report().stands() == ReportPanel::Stands::Sending,
+           "OK submits viewer_audio and enters Sending state");
+        ok(player.report().press(Word::Ok) == ReportPanel::Did::Nothing,
+           "duplicate OK while Sending is ignored");
+        player.report().answered(false);
+        ok(player.report().stands() == ReportPanel::Stands::Failed,
+           "failed answer moves ReportPanel to Failed");
+        ok(player.report().press(Word::Ok) == ReportPanel::Did::Send,
+           "OK on Failed retries sending");
+        player.report().answered(true);
+        ok(player.report().stands() == ReportPanel::Stands::Sent &&
+               player.report().press(Word::Ok) == ReportPanel::Did::Closed &&
+               !player.report().open(),
+           "succeeded answer moves to Sent and OK closes ReportPanel");
     }
 
     if (failures > 0) {

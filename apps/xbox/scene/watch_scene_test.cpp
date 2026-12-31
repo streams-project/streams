@@ -160,6 +160,12 @@ int main() {
         {"title.episode", "Episode {n}"},
         {"title.length.minutes.one", "{n} minute"},
         {"title.length.minutes.many", "{n} minutes"},
+        {"report.problem", "Report a problem"},
+        {"report.sent", "Thanks — your report has been sent."},
+        {"settings.playback", "Playback"},
+        {"common.cancel", "Cancel"},
+        {"common.done", "Done"},
+        {"error.try_again", "Busy right now. Try again in a moment."},
         {"error.no_source", "Cannot play right now"},
     };
     Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
@@ -306,6 +312,54 @@ int main() {
             }
         }
         assert(found_dialog && saw_pilot && saw_orbit && saw_runtime && saw_focus_ring);
+    }
+
+    // In-player Report a problem dialog (Asking -> Sent, zero blue accent).
+    {
+        w.setCanReport(true);
+        w.report().show();
+        frame.reset();
+        buildWatchScene(frame, view, ctx);
+        assert(clipsAndOpacityBalanced(frame));
+        auto isBlueAccent = [](std::uint32_t argb) {
+            const int r = static_cast<int>((argb >> 16) & 0xFFu);
+            const int b = static_cast<int>(argb & 0xFFu);
+            const int a = static_cast<int>((argb >> 24) & 0xFFu);
+            return a > 0 && (b - r) > 24;
+        };
+        bool found_dialog = false;
+        bool saw_head = false;
+        bool saw_playback = false;
+        bool saw_cancel = false;
+        for (const auto &c : frame.commands()) {
+            if (c.role == Role::Dialog) found_dialog = true;
+            if (found_dialog) assert(!isBlueAccent(c.color));
+            if (c.kind == Kind::Text) {
+                auto txt = frame.view(c.span);
+                if (txt == "Report a problem") saw_head = true;
+                if (txt == "Playback") saw_playback = true;
+                if (txt == "Cancel") saw_cancel = true;
+            }
+        }
+        assert(found_dialog && saw_head && saw_playback && saw_cancel);
+
+        w.report().press(streams::remote::Word::Ok);
+        w.report().answered(true);
+        frame.reset();
+        buildWatchScene(frame, view, ctx);
+        assert(clipsAndOpacityBalanced(frame));
+        bool saw_sent = false;
+        bool saw_done = false;
+        for (const auto &c : frame.commands()) {
+            if (c.kind == Kind::Text) {
+                auto txt = frame.view(c.span);
+                if (txt == "Thanks — your report has been sent.") saw_sent = true;
+                if (txt == "Done") saw_done = true;
+            }
+        }
+        assert(saw_sent && saw_done);
+        w.report().close();
+        w.setCanReport(false);
     }
 
     // Still watching modal.
