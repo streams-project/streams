@@ -164,7 +164,8 @@ export struct TileCard {
 
 /**
  * Top 10 row item: a large outlined rank numeral beside the tile, with the poster over it.
- * `browse/Rows.kt:245-308`. Digits follow the language.
+ * `browse/Rows.kt:245-308`. The numeral is the same drawing in every language, 1 to 10; what the tile
+ * says of its place is in the language's own digits.
  *
  * The numeral is one glyph drawn twice over itself, filled and then stroked. ArkUI's `Text` has no
  * stroke, so it is drawn on a `Canvas`. ASSUMED: `fillText`, `strokeText`, `font`, `lineWidth`,
@@ -212,7 +213,7 @@ export struct RankedTileCard {
   }
 
   private paint(): void {
-    const shown = number(this.rank);
+    const shown = this.rank.toString();
     this.painter.font = RANK_NUMERAL_TYPE.toString() + 'vp sans-serif';
     this.painter.fillStyle = RANK_FILL;
     this.painter.fillText(shown, 0, RANK_NUMERAL_HIGH * 0.8);

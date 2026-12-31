@@ -155,6 +155,18 @@ def suite_choices() -> None:
        "ICON_CHECK" in row and "ACCENT" not in row)
 
 
+def suite_places() -> None:
+    print("== the numeral of a Top 10 row")
+    code = no_comments((TOUCH / "Tiles.ets").read_text(encoding="utf-8"))
+    card = code[code.index("export struct RankedTileCard") :]
+    paint = card[card.index("private paint(): void") :]
+    paint = paint[: paint.index("\n  }")]
+    ok("is drawn in the same figures in every language",
+       "const shown = this.rank.toString();" in paint and "number(" not in paint)
+    ok("and the place is still said in the language's own digits",
+       "word(this.seen, 'say.ranked'), 'rank', number(this.rank))" in card)
+
+
 def strip_types_for_node(ts_code: str) -> str:
     """Extracts the pure functions from Watch.ets and Words.ets as plain JS for node."""
     code = no_comments(ts_code)
@@ -376,6 +388,7 @@ console.log(JSON.stringify(results));
 def main() -> int:
     suite_wiring()
     suite_choices()
+    suite_places()
     suite_runtime()
     print()
     print(f"{held - len(failed)} of {held} held")
