@@ -51,7 +51,8 @@ public:
 
     // Renders an optional video frame underneath the UI (from `MediaPlayer` frame-server mode),
     // then replays every draw command in `frame` and presents the swap chain.
-    HRESULT paint(const streams::scene::Frame &frame, ID3D11Texture2D *video_surface = nullptr);
+    HRESULT paint(const streams::scene::Frame &frame, ID3D11Texture2D *video_surface = nullptr,
+                  ID3D11Texture2D *subtitle_surface = nullptr);
 
     // Mandatory UWP / Xbox suspend trim (`IDXGIDevice3::Trim` after `ClearState`):
     // https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgidevice3-trim

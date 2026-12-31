@@ -146,6 +146,11 @@ public:
 
     void open(const streams::app::PlayerOp &op);
     void serviceOpen();
+    std::optional<streams::app::PlayerEvent> pollTracks();
+    void selectAudio(const std::optional<std::string> &id);
+    void selectText(const std::optional<std::string> &id);
+    void setSubtitleLift(float share);
+    ID3D11Texture2D *subtitleSurface(bool show);
     void play();
     void pause();
     void seekMs(std::int64_t position_ms);
@@ -167,6 +172,18 @@ private:
         pending_source_{nullptr};
     bool play_when_ready_ = false;
     winrt::Windows::Media::Playback::MediaPlayer player_{nullptr};
+    winrt::Windows::Media::Playback::MediaPlaybackItem item_{nullptr};
+    winrt::event_token audio_tracks_token_{};
+    winrt::event_token text_tracks_token_{};
+    winrt::event_token subtitle_token_{};
+    std::atomic<bool> tracks_dirty_{false};
+    std::atomic<bool> subtitles_dirty_{false};
+    float subtitle_lift_ = 0.0f;
+    bool embedded_text_ = false;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> subtitle_texture_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> subtitle_target_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> video_context_;
+    winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface subtitle_surface_{nullptr};
     winrt::Windows::Media::SystemMediaTransportControls smtc_{nullptr};
     Microsoft::WRL::ComPtr<ID3D11Texture2D> frame_texture_;
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface frame_surface_{nullptr};

@@ -188,6 +188,9 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
                 app_->onPlayerEvent(video_.generation(), pos, now_ms, mono_ms);
             }
 
+            if (auto tracks = video_.pollTracks()) {
+                app_->onPlayerEvent(video_.generation(), *tracks, now_ms, mono_ms);
+            }
             drainOutbox();
             if (closed_) break;
 
@@ -197,7 +200,9 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
 
             const auto &frame = app_->render(now_ms, mono_ms);
             requestMissingPictures(frame, mono_ms);
-            painter_.paint(frame, app_->videoActive() ? video_.currentFrameSurface() : nullptr);
+            const bool watch = app_->videoActive();
+            painter_.paint(frame, watch ? video_.currentFrameSurface() : nullptr,
+                           video_.subtitleSurface(watch && !app_->watch().panel().open()));
         }
     }
 
@@ -480,8 +485,14 @@ private:
                 video_.stop();
                 break;
             case streams::app::PlayerOp::Kind::SelectAudio:
+                video_.selectAudio(p.track);
+                break;
             case streams::app::PlayerOp::Kind::SelectText:
+                video_.selectText(p.track);
+                break;
             case streams::app::PlayerOp::Kind::SetSubtitleLift:
+                video_.setSubtitleLift(p.lift_share);
+                break;
             case streams::app::PlayerOp::Kind::SetSubtitleLook:
                 break;
             }

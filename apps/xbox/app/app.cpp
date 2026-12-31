@@ -526,6 +526,8 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
             watch_.tick(0, 0);
             if (effect.player.kind == PlayerOp::Kind::Open) {
                 watch_generation_ = effect.player.generation;
+            } else {
+                watch_generation_ = 0;
             }
         }
         outbox_.player.push_back(effect.player);
@@ -733,6 +735,7 @@ void App::onSecretDone(const std::string &id, const std::optional<std::string> &
 
 void App::onPlayerEvent(std::uint32_t generation, const PlayerEvent &event, std::int64_t now_ms,
                         std::int64_t mono_ms) {
+    if (generation != watch_generation_ || activeScreen() != ActiveScreen::Watch) return;
     if (event.has_video_width) {
         watch_hdr_ = (event.video_width >= 3840);
     }

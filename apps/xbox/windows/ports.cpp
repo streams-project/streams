@@ -4,6 +4,7 @@
 #include "ports.h"
 
 #include "media_source.h"
+#include "../app/media_tracks.h"
 
 #include <algorithm>
 #include <chrono>
@@ -312,6 +313,19 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
     frame_surface_ =
         inspectable.as<winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface>();
 
+    hr = d3d_device->CreateTexture2D(&desc, nullptr, &subtitle_texture_);
+    if (FAILED(hr)) return hr;
+    hr = d3d_device->CreateRenderTargetView(subtitle_texture_.Get(), nullptr, &subtitle_target_);
+    if (FAILED(hr)) return hr;
+    d3d_device->GetImmediateContext(&video_context_);
+    hr = subtitle_texture_.As(&dxgi_surface);
+    if (FAILED(hr)) return hr;
+    inspectable = nullptr;
+    hr = CreateDirect3D11SurfaceFromDXGISurface(dxgi_surface.Get(), inspectable.put());
+    if (FAILED(hr)) return hr;
+    subtitle_surface_ =
+        inspectable.as<winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface>();
+
     player_ = MediaPlayer();
     player_.IsVideoFrameServerEnabled(true);
     // Disable MediaPlayer's auto command manager so SMTC buttons from the Xbox media remote and
@@ -362,8 +376,11 @@ HRESULT VideoPort::initialize(ID3D11Device *d3d_device, std::uint32_t width,
                 if (callbacks_.on_first_frame) callbacks_.on_first_frame(generation_);
             }
         });
+    subtitle_token_ = player_.SubtitleFrameChanged(
+        [this](const auto &, const auto &) { subtitles_dirty_.store(true); });
     opened_token_ = player_.MediaOpened(
         [this](const MediaPlayer &sender, const winrt::Windows::Foundation::IInspectable &) {
+            tracks_dirty_.store(true);
             if (pending_start_at_ms_ > 0) {
                 sender.PlaybackSession().Position(std::chrono::milliseconds(pending_start_at_ms_));
                 pending_start_at_ms_ = 0;
@@ -390,6 +407,7 @@ void VideoPort::shutdown() {
         if (player_) {
             player_.VideoFrameAvailable(frame_token_);
             player_.MediaOpened(opened_token_);
+            player_.SubtitleFrameChanged(subtitle_token_);
             player_.MediaEnded(ended_token_);
             player_.MediaFailed(failed_token_);
             player_.Close();
@@ -400,6 +418,10 @@ void VideoPort::shutdown() {
     player_ = nullptr;
     frame_surface_ = nullptr;
     frame_texture_.Reset();
+    subtitle_surface_ = nullptr;
+    subtitle_target_.Reset();
+    subtitle_texture_.Reset();
+    video_context_.Reset();
 }
 
 void VideoPort::open(const streams::app::PlayerOp &op) {
@@ -431,8 +453,88 @@ void VideoPort::serviceOpen() {
 }
 
 void VideoPort::setSource(const MediaSource &source) {
-    player_.Source(source);
+    item_ = winrt::Windows::Media::Playback::MediaPlaybackItem(source);
+    audio_tracks_token_ = item_.AudioTracksChanged(
+        [this](const auto &, const auto &) { tracks_dirty_.store(true); });
+    text_tracks_token_ = item_.TimedMetadataTracksChanged(
+        [this](const auto &, const auto &) { tracks_dirty_.store(true); });
+    player_.Source(item_);
     active_ = true;
+    tracks_dirty_.store(true);
+}
+
+namespace {
+bool subtitleTrack(const winrt::Windows::Media::Core::TimedMetadataTrack &track) {
+    using Kind = winrt::Windows::Media::Core::TimedMetadataKind;
+    return track.TimedMetadataKind() == Kind::Subtitle || track.TimedMetadataKind() == Kind::Caption;
+}
+}
+
+std::optional<streams::app::PlayerEvent> VideoPort::pollTracks() {
+    using Mode = winrt::Windows::Media::Playback::TimedMetadataTrackPresentationMode;
+    if (!item_ || !tracks_dirty_.exchange(false)) return std::nullopt;
+    streams::app::PlayerEvent out;
+    out.kind = streams::app::PlayerEvent::Kind::Tracks;
+    const auto audio = item_.AudioTracks();
+    for (std::uint32_t i = 0; i < audio.Size(); ++i) {
+        const auto track = audio.GetAt(i);
+        streams::app::addMediaTrack(out.audio, i, toUtf8(track.Label()), toUtf8(track.Language()),
+                                    audio.SelectedIndex() == static_cast<int>(i));
+    }
+    const auto text = item_.TimedMetadataTracks();
+    embedded_text_ = false;
+    for (std::uint32_t i = 0; i < text.Size(); ++i) {
+        const auto track = text.GetAt(i);
+        if (!subtitleTrack(track)) continue;
+        const auto mode = text.GetPresentationMode(i);
+        const bool playing = mode == Mode::PlatformPresented;
+        embedded_text_ |= playing;
+        streams::app::addMediaTrack(out.text, i, toUtf8(track.Label()), toUtf8(track.Language()), playing);
+    }
+    return out;
+}
+
+void VideoPort::selectAudio(const std::optional<std::string> &id) {
+    if (!item_) return;
+    const auto audio = item_.AudioTracks();
+    if (const auto selected = streams::app::mediaTrackIndex(id, audio.Size())) {
+        audio.SelectedIndex(static_cast<int>(*selected));
+        tracks_dirty_.store(true);
+    }
+}
+
+void VideoPort::selectText(const std::optional<std::string> &id) {
+    using Mode = winrt::Windows::Media::Playback::TimedMetadataTrackPresentationMode;
+    if (!item_) return;
+    const auto tracks = item_.TimedMetadataTracks();
+    const auto selected = streams::app::mediaTrackIndex(id, tracks.Size());
+    if (id && (!selected || !subtitleTrack(tracks.GetAt(*selected)))) return;
+    for (std::uint32_t i = 0; i < tracks.Size(); ++i) {
+        if (!subtitleTrack(tracks.GetAt(i))) continue;
+        const auto desired = selected && *selected == i ? Mode::PlatformPresented : Mode::Disabled;
+        if (tracks.GetPresentationMode(i) != desired) tracks.SetPresentationMode(i, desired);
+    }
+    embedded_text_ = selected.has_value();
+    subtitles_dirty_.store(true);
+    tracks_dirty_.store(true);
+}
+
+void VideoPort::setSubtitleLift(float share) {
+    subtitle_lift_ = std::clamp(share, 0.0f, 0.5f);
+    subtitles_dirty_.store(true);
+}
+
+ID3D11Texture2D *VideoPort::subtitleSurface(bool show) {
+    if (!show || !embedded_text_ || !subtitle_surface_) return nullptr;
+    if (subtitles_dirty_.exchange(false)) {
+        constexpr float clear[4]{};
+        video_context_->ClearRenderTargetView(subtitle_target_.Get(), clear);
+        D3D11_TEXTURE2D_DESC size{};
+        subtitle_texture_->GetDesc(&size);
+        player_.RenderSubtitlesToSurface(subtitle_surface_, {0.0f, 0.0f,
+            static_cast<float>(size.Width), static_cast<float>(size.Height) * (1.0f - subtitle_lift_)});
+    }
+    return subtitle_texture_.Get();
 }
 
 void VideoPort::play() {
@@ -466,6 +568,13 @@ void VideoPort::stop() {
     }
     play_when_ready_ = false;
     pending_start_at_ms_ = 0;
+    if (item_) {
+        item_.AudioTracksChanged(audio_tracks_token_);
+        item_.TimedMetadataTracksChanged(text_tracks_token_);
+        item_ = nullptr;
+    }
+    embedded_text_ = false;
+    subtitles_dirty_.store(true);
     if (player_) {
         player_.Pause();
         player_.Source(nullptr);

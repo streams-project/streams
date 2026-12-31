@@ -498,7 +498,8 @@ IDWriteTextFormat *D2DPainter::textFormat(float font_size, Weight weight) {
     return raw;
 }
 
-HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface) {
+HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface,
+                          ID3D11Texture2D *subtitle_surface) {
     if (!d2d_ctx_ || !swap_chain_) return E_UNEXPECTED;
 
     clip_is_layer_.clear();
@@ -512,24 +513,24 @@ HRESULT D2DPainter::paint(const Frame &frame, ID3D11Texture2D *video_surface) {
 
     // When `MediaPlayer` is active in frame-server mode, draw the decoded video surface beneath
     // the Direct2D player overlay.
-    if (video_surface != nullptr) {
-        ComPtr<IDXGISurface> dxgi_surf;
-        if (SUCCEEDED(video_surface->QueryInterface(IID_PPV_ARGS(&dxgi_surf)))) {
-            const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-                D2D1_BITMAP_OPTIONS_NONE,
-                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-            ComPtr<ID2D1Bitmap1> video_bmp;
-            if (SUCCEEDED(d2d_ctx_->CreateBitmapFromDxgiSurface(dxgi_surf.Get(), &props,
-                                                                &video_bmp))) {
-                d2d_ctx_->DrawBitmap(video_bmp.Get(), toRect(CanvasRect));
-            }
+    auto drawSurface = [&](ID3D11Texture2D *texture, D2D1_ALPHA_MODE alpha) {
+        if (!texture) return;
+        ComPtr<IDXGISurface> surface;
+        if (FAILED(texture->QueryInterface(IID_PPV_ARGS(&surface)))) return;
+        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, alpha));
+        ComPtr<ID2D1Bitmap1> bitmap;
+        if (SUCCEEDED(d2d_ctx_->CreateBitmapFromDxgiSurface(surface.Get(), &props, &bitmap))) {
+            d2d_ctx_->DrawBitmap(bitmap.Get(), toRect(CanvasRect));
         }
-    }
+    };
+    drawSurface(video_surface, D2D1_ALPHA_MODE_IGNORE);
+    drawSurface(subtitle_surface, D2D1_ALPHA_MODE_PREMULTIPLIED);
 
     for (const Command &c : frame.commands()) {
         switch (c.kind) {
         case Kind::FillRect:
-            drawFillRect(c);
+            if (!video_surface || c.role != Role::Background) drawFillRect(c);
             break;
         case Kind::StrokeRect:
             drawStrokeRect(c);

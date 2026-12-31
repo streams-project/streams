@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "app.h"
+#include "media_tracks.h"
 
 namespace {
 
@@ -383,6 +384,11 @@ private:
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"playing\",\"title\":\"tv:20\","
                 "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+            CoreEffect open;
+            open.kind = CoreEffect::Kind::Player;
+            open.player.kind = PlayerOp::Kind::Open;
+            open.player.generation = 1;
+            out.effects.push_back(open);
         }
     }
 
@@ -792,6 +798,21 @@ int main() {
     app.press(Word::Ok, 1700000000000LL + t, t);
     pumpHttp(app, routes, t);
     ok(app.activeScreen() == ActiveScreen::Watch, "OK on episode opens Watch");
+    PlayerEvent embedded;
+    embedded.kind = PlayerEvent::Kind::Tracks;
+    embedded.audio = {{"0", "English", "en", true, false}, {"1", "French", "fr", false, false}};
+    embedded.text = {{"0", "French", "fr", false, false}};
+    const auto track_events = fb->driver_events.size();
+    app.onPlayerEvent(14, embedded, 1700000000000LL + t, t);
+    ok(fb->driver_events.size() == track_events,
+       "a track event from another playback generation cannot change the current item");
+    app.onPlayerEvent(1, embedded, 1700000000000LL + t, t);
+    ok(fb->driver_events.size() > track_events && fb->driver_events.back().audio[1].lang == "fr",
+       "the active track report keeps the embedded choices and selection");
+    ok(mediaTrackIndex(embedded.audio[1].id, 2) == std::optional<std::uint32_t>(1) &&
+           !mediaTrackIndex("2", 2) && !mediaTrackIndex("1x", 2) &&
+           !mediaTrackIndex(std::nullopt, 2),
+       "native selection IDs identify in-range tracks and Off has no index");
 
     // Pause in Watch
     app.press(Word::Ok, 1700000000000LL + t, t);
