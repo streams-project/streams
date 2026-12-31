@@ -21,7 +21,7 @@ import {
 import { RANK_BESIDE, RANK_BOX_HIGH, RANK_BOX_WIDE, RANK_FIGURES, RANK_LINE } from './RankFigures';
 import { ICON_INFO, ICON_MORE, ICON_PLAY, ICON_SHARE } from './Icons';
 import {
-  BADGE_EDGE, BADGE_NEW_CORNER, BADGE_NEW_PAD_SIDE, BADGE_NEW_TYPE, BADGE_PAD_SIDE, BADGE_PAD_TOP,
+  BADGE_EDGE, BADGE_NEW_CORNER, BADGE_NEW_HIGH, BADGE_NEW_PAD_SIDE, BADGE_NEW_TYPE, BADGE_PAD_SIDE, BADGE_PAD_TOP,
   BADGE_TYPE, CONTINUE_DIVIDER_HIGH, CONTINUE_DIVIDER_WIDE, CONTINUE_HIGH, CONTINUE_ICON_INFO,
   CONTINUE_ICON_MORE, CONTINUE_PLAY_DISC, CONTINUE_PLAY_ICON, CONTINUE_PROGRESS_PAD_TOP,
   CONTINUE_PROGRESS_PAD_X, CONTINUE_STRIP_HIGH, EPISODE_RING_EDGE, LIKED_SHARE_GAP,
@@ -132,16 +132,25 @@ export struct TileCard {
           .margin(BADGE_EDGE);
       }
 
-      if (isNew(this.tile)) {
-        Text(word(this.seen, 'badge.new'))
-          .fontFamily(brandFont(this.seen, 700))
-          .fontSize(BADGE_NEW_TYPE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(INK)
+      if (isNew(this.tile) && word(this.seen, 'badge.new').length > 0) {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Row() {
+            Text(word(this.seen, 'badge.new'))
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(BADGE_NEW_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .maxLines(1)
+          }
+          .height(BADGE_NEW_HIGH)
+          .alignItems(VerticalAlign.Center)
           .backgroundColor(ACCENT)
-          .borderRadius(BADGE_NEW_CORNER)
-          .padding({ left: BADGE_NEW_PAD_SIDE, right: BADGE_NEW_PAD_SIDE, top: BADGE_PAD_TOP, bottom: BADGE_PAD_TOP })
-          .margin(BADGE_EDGE);
+          .borderRadius({ topLeft: BADGE_NEW_CORNER, topRight: BADGE_NEW_CORNER, bottomLeft: 0, bottomRight: 0 })
+          .padding({ left: BADGE_NEW_PAD_SIDE, right: BADGE_NEW_PAD_SIDE })
+        }
+        .width('100%')
+        .height('100%')
+        .hitTestBehavior(HitTestMode.None);
       }
 
       if (this.percent >= 0) {

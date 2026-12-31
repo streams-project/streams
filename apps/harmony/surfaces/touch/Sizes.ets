@@ -332,13 +332,14 @@ export const GRID_TITLE_TYPE: number = 20;
 /** Tiles past which a row offers the whole of itself as a page. `browse/Rows.kt:122`. */
 export const ROW_OPENS_PAST: number = 10;
 
-/** A tile's badges. `browse/Rows.kt:456-458,467-471`. */
+/** A tile's badges. `browse/Rows.kt:580-611`. */
 export const BADGE_EDGE: number = 6;
 export const BADGE_TYPE: number = 12;
-export const BADGE_NEW_TYPE: number = 10;
+export const BADGE_NEW_TYPE: number = 11;
+export const BADGE_NEW_HIGH: number = 18;
 export const BADGE_PAD_SIDE: number = 6;
 export const BADGE_PAD_TOP: number = 2;
-export const BADGE_NEW_PAD_SIDE: number = 5;
+export const BADGE_NEW_PAD_SIDE: number = 8;
 
 /** The progress bar under a tile. `browse/Rows.kt:352,358`. */
 export const PROGRESS_HIGH: number = 3;

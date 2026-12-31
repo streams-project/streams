@@ -173,6 +173,11 @@ def suite_places() -> None:
        "vp2px(1)" in paint and "pen.scale(scale, scale)" in paint)
     ok("and the place is still said in the language's own digits",
        "word(this.seen, 'say.ranked'), 'rank', number(this.rank))" in card)
+    tile_card = code[code.index("export struct TileCard") : code.index("export struct RankedTileCard")]
+    ok("the New mark sits at the bottom centre of a tile, as on iPhone",
+       "Alignment.Bottom" in tile_card
+       and "topLeft: BADGE_NEW_CORNER, topRight: BADGE_NEW_CORNER, bottomLeft: 0, bottomRight: 0" in tile_card
+       and ".height(BADGE_NEW_HIGH)" in tile_card)
 
 
 def suite_sides() -> None:
