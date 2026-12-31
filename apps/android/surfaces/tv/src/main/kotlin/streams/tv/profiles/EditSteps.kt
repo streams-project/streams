@@ -229,13 +229,14 @@ fun EditIcon(
     }
 }
 
-/** Every language this server has words for. */
+/** Every language this server has words for. The heading is the line that opened the page. */
 @Composable
 fun EditLanguage(
     words: Map<String, String>,
     list: List<Language>,
     current: String?,
     refused: String? = null,
+    heading: String = words.say("profile.language"),
     finish: (String?) -> Unit,
 ) {
     val ticked = list.indexOfFirst { it.code == current }.coerceAtLeast(0)
@@ -263,7 +264,7 @@ fun EditLanguage(
             true
         },
     ) {
-        PageHead(words.say("profile.edit"), refused ?: words.say("profile.language.help"))
+        PageHead(heading, refused ?: words.say("profile.language.help"))
         TickGrid(list.map { it.name }, ticked, at)
         LowPill(words.say("common.cancel"), at == cancelAt, 900)
     }

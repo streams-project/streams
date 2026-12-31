@@ -194,6 +194,30 @@ class RefusedTest {
         assertTrue("it is still said after a digit was turned", !shown(book.getValue("error.no_server")))
     }
 
+    @Test fun `the language page is headed Language`() {
+        edit()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(shown(book.getValue("profile.language")))
+        assertTrue("the page is still headed Edit profile", !shown(book.getValue("profile.edit")))
+    }
+
+    @Test fun `the language pages of Settings are headed by the line that opened them`() {
+        val shell = Watching(seen)
+        compose.setContent { Settings(shell, seen) }
+        compose.waitForIdle()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(shown(book.getValue("settings.audio_language")))
+        assertTrue(!shown(book.getValue("profile.edit")))
+        press(KeyEvent.KEYCODE_BACK)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(shown(book.getValue("settings.subtitle_language")))
+        assertTrue(!shown(book.getValue("profile.edit")))
+    }
+
     @Test fun `yellow is yellow however another app wrote it`() {
         for (yellow in listOf("#ffff00", "#FFD54F", "yellow")) assertTrue(yellow, isYellow(yellow))
         assertTrue(!isYellow("#ffffff"))
