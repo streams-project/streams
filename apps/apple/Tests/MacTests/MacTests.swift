@@ -1886,6 +1886,111 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testMacHelpPolicyDateWatchSubtitlesLabelAndProfileAgeKeys() async throws {
+        NSApplication.shared.accessibilitySetValue(
+            true,
+            forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+        func callAX(_ obj: NSObject, _ selectorName: String) -> Any? {
+            let sel = Selector(selectorName)
+            guard obj.responds(to: sel) else { return nil }
+            return obj.perform(sel)?.takeUnretainedValue()
+        }
+        func gatherAX(_ root: NSObject) -> [NSObject] {
+            var visited = Set<ObjectIdentifier>()
+            var out: [NSObject] = []
+            func walk(_ obj: NSObject) {
+                guard visited.insert(ObjectIdentifier(obj)).inserted else { return }
+                out.append(obj)
+                if let kids = callAX(obj, "accessibilityChildren") as? [NSObject] {
+                    for kid in kids { walk(kid) }
+                }
+            }
+            walk(root)
+            return out
+        }
+
+        let enWords = try Self.loadStrings("en")
+        let arWords = try Self.loadStrings("ar")
+
+        // Proof that AP5's claim about MacProfileSettings (profile.age.kids / profile.age.18) is FALSE:
+        // those keys exist in both strings/en.json and strings/ar.json (while profile.age.all does not).
+        for key in ["profile.age.18", "profile.age.18.help", "profile.age.kids", "profile.age.kids.help", "profile.age.limit", "profile.age.limit.help"] {
+            XCTAssertNotNil(enWords[key], "en missing \(key)")
+            XCTAssertNotNil(arWords[key], "ar missing \(key)")
+        }
+        XCTAssertNil(enWords["profile.age.all"])
+
+        // AP6: MacHelpView must format HelpPolicy.updated instead of rendering raw ISO "2026-12-01".
+        Speaking.code = "en"
+        Speaking.digits = "latn"
+        let shell = MacFakeShell()
+        shell.seen.words = enWords
+        shell.seen.language = "en"
+        shell.replies["/v1/help?lang=en"] = try HelpHome.with {
+            $0.policies = [Contract.HelpPolicyLink.with { $0.id = "privacy"; $0.title = "Privacy Policy" }]
+        }.serializedData()
+        shell.replies["/v1/help/policies/privacy?lang=en"] = try HelpPolicy.with {
+            $0.id = "privacy"
+            $0.title = "Privacy Policy"
+            $0.updated = "2026-12-01"
+        }.serializedData()
+
+        let size = CGSize(width: 1000, height: 700)
+        let host = NSHostingView(rootView: MacHelpView(shell: shell, seen: shell.seen).frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+        let loadedHome = try await until {
+            gatherAX(host).contains { (callAX($0, "accessibilityLabel") as? String) == "Privacy Policy" }
+        }
+        XCTAssertTrue(loadedHome, "HelpHome policy row must load")
+        let policyBtn = try XCTUnwrap(
+            gatherAX(host).first { (callAX($0, "accessibilityLabel") as? String) == "Privacy Policy" }
+        )
+        _ = policyBtn.perform(Selector(("accessibilityPerformPress")))
+        let loadedPolicy = try await until {
+            let texts = gatherAX(host).compactMap {
+                (callAX($0, "accessibilityValue") as? String) ?? (callAX($0, "accessibilityLabel") as? String)
+            }
+            return shell.askedPaths.contains("/v1/help/policies/privacy?lang=en")
+                && texts.contains("Privacy Policy")
+                && !texts.contains("Loading")
+        }
+        XCTAssertTrue(loadedPolicy)
+        let policyTexts = gatherAX(host).compactMap {
+            (callAX($0, "accessibilityValue") as? String) ?? (callAX($0, "accessibilityLabel") as? String)
+        }
+        XCTAssertTrue(policyTexts.contains("1 December 2026"), "Help policy must format updated date readably (got \(policyTexts))")
+        XCTAssertFalse(policyTexts.contains("2026-12-01"), "Help policy must never draw raw ISO date")
+
+        // AP4: MacWatch subtitles button uses player.audio_subtitles.
+        let watchShell = MacFakeShell()
+        watchShell.seen.words = arWords
+        watchShell.seen.language = "ar"
+        watchShell.seen.rtl = true
+        watchShell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 101)
+            $0.state = .playing
+        }
+        let wHost = NSHostingView(rootView: MacWatchView(shell: watchShell, seen: watchShell.seen).frame(width: 1200, height: 700))
+        wHost.frame = NSRect(origin: .zero, size: CGSize(width: 1200, height: 700))
+        let wWin = NSWindow(contentRect: NSRect(origin: .zero, size: CGSize(width: 1200, height: 700)), styleMask: [.borderless], backing: .buffered, defer: false)
+        wWin.contentView = wHost
+        wWin.orderBack(nil)
+        defer { wWin.orderOut(nil) }
+        wWin.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let subBtn = try XCTUnwrap(
+            gatherAX(wHost).first { (callAX($0, "accessibilityIdentifier") as? String) == "watch.subtitles" }
+        )
+        XCTAssertEqual(callAX(subBtn, "accessibilityLabel") as? String, arWords["player.audio_subtitles"])
+    }
+
+    @MainActor
     func testRowAndPageLoadMoreThresholdsAndDeduplication() async throws {
         // Two-window prefetch rule for vertical page scroll.
         XCTAssertFalse(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 0, viewportHeight: 900))

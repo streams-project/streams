@@ -932,13 +932,7 @@ fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
     if let Some(detail) = detail {
         said.extend(detail.year.map(|year| surface.in_digits(&year.to_string())));
         if !detail.seasons.is_empty() {
-            let many = detail.seasons.len();
-            let key = if many == 1 {
-                "title.season.one"
-            } else {
-                "title.season.many"
-            };
-            said.extend(surface.filled(key, "n", &surface.in_digits(&many.to_string())));
+            said.extend(surface.seasons(detail.seasons.len()));
         } else if let Some(minutes) = detail.runtime_min {
             said.push(length(surface, minutes));
         }
@@ -1235,7 +1229,11 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             )
             .saying(
                 surface
-                    .filled("say.watched_percent", "percent", &raw_percent.to_string())
+                    .filled(
+                        "say.watched_percent",
+                        "percent",
+                        &surface.in_digits(&raw_percent.to_string()),
+                    )
                     .unwrap_or_default(),
             ),
         );

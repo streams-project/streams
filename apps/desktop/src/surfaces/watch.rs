@@ -1133,13 +1133,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     bx += 36.0 + icon_gap;
 
     if is_live {
-        let live_w = 70.0;
+        let live_word = surface.text("player.live");
+        let live_w = (letters::wide_of(&live_word, 12.5, 700) + 39.0).max(70.0);
         let live_rect = Rect::new(bx, bottom_y + 7.0, live_w, 30.0);
         scene.add(
             Part::plate(live_rect, Ink::Join, Corner::Chip)
                 .opacity(0.24)
                 .border(Ink::Join, 0.85, 1.2)
-                .saying("LIVE"),
+                .saying(live_word.clone()),
         );
         scene.add(Part::glyph(
             Rect::new(live_rect.x + 12.0, live_rect.y + 10.0, 10.0, 10.0),
@@ -1149,7 +1150,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         scene.add(Part::words(
             Rect::new(live_rect.x + 27.0, live_rect.y, live_w - 31.0, 30.0),
             Ink::Text,
-            "LIVE",
+            live_word,
             12.5,
             700,
         ));
@@ -1247,11 +1248,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let seg_w = slider_w / steps.len() as f64;
         for (idx, level) in steps.iter().enumerate() {
             let hit = Rect::new(slider_x + seg_w * idx as f64, icon_y, seg_w, 36.0);
+            let digits = surface.in_digits(&level.to_string());
             scene.add(
                 Part::plate(hit, Ink::Surface, Corner::Square)
                     .opacity(0.01)
                     .touched(Touch::Does(Ask::Local(LocalMove::SoundAt(*level))))
-                    .saying(format!("{} {level}%", surface.text("player.audio"))),
+                    .saying(format!("{} {digits}%", surface.text("player.audio"))),
             );
         }
         bx = slider_x + slider_w + icon_gap;
@@ -1303,11 +1305,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     if has_tracks && right_edge - 36.0 >= bx + 12.0 {
         let sx = right_edge - 36.0;
-        let sub_label = format!(
-            "{} & {}",
-            surface.text("player.audio"),
-            surface.text("player.subtitles")
-        );
+        let sub_label = surface.text("player.audio_subtitles");
         cinema_icon_button(
             scene,
             Rect::new(sx, icon_y, 36.0, 36.0),
@@ -1915,6 +1913,7 @@ mod tests {
             "common.play",
             "error.no_source",
             "player.audio",
+            "player.audio_subtitles",
             "player.back",
             "player.back_10",
             "player.download",
@@ -1922,6 +1921,7 @@ mod tests {
             "player.downloaded",
             "player.downloading",
             "player.forward_10",
+            "player.live",
             "player.next",
             "player.next_subtitle",
             "player.paused",
@@ -2646,5 +2646,69 @@ mod tests {
         );
         let _ = surface.click(window, 10.0, 10.0);
         assert!(!surface.tracks_panel_open, "clicking outside must close tracks panel");
+    }
+
+    #[test]
+    fn live_badge_audio_subtitles_and_volume_use_localized_strings_and_digits() {
+        use contract::play::{SubtitleFile, SubtitleLanguage, SubtitleList};
+
+        let ar_book: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&crate::surfaces::reading::source("strings/ar.json")).expect("ar");
+        let en_book = english();
+        let window = Window::new(1440.0, 900.0);
+
+        let mut play = sample_play();
+        play.subtitles = Some(SubtitleList {
+            languages: vec![SubtitleLanguage {
+                lang: "ar".to_owned(),
+                label: "العربية".to_owned(),
+                files: vec![SubtitleFile {
+                    id: "sub-ar".to_owned(),
+                    hearing_impaired: false,
+                }],
+            }],
+        });
+
+        let mut surface = watching(play);
+        surface.clock(25_000, 0);
+        surface.lang = String::from("ar");
+        surface.rtl = true;
+        surface.digits = String::from("arab");
+        surface.words = ar_book.clone();
+
+        let ar_scene = surface.draw(window);
+        assert!(
+            ar_scene.says(&ar_book["player.live"]),
+            "Arabic live badge must use player.live ({}), got {:?}",
+            ar_book["player.live"],
+            ar_scene.words()
+        );
+        assert!(
+            !ar_scene.says("LIVE"),
+            "Arabic live badge must not hardcode English LIVE"
+        );
+        assert!(
+            ar_scene.parts.iter().any(|p| p.says == ar_book["player.audio_subtitles"]),
+            "Arabic subtitles button must use player.audio_subtitles ({})",
+            ar_book["player.audio_subtitles"]
+        );
+        assert!(
+            !ar_scene.parts.iter().any(|p| p.says.contains('&')),
+            "Arabic subtitles button must not hardcode English &"
+        );
+        assert!(
+            ar_scene.parts.iter().any(|p| p.says.contains("٢٠")),
+            "Arabic volume zones must use Arabic-Indic digits"
+        );
+
+        // English keeps exact existing labels ("LIVE", "Audio & Subtitles", "Audio 20%").
+        surface.lang = String::from("en");
+        surface.rtl = false;
+        surface.digits = String::from("latn");
+        surface.words = en_book;
+        let en_scene = surface.draw(window);
+        assert!(en_scene.says("LIVE"));
+        assert!(en_scene.parts.iter().any(|p| p.says == "Audio & Subtitles"));
+        assert!(en_scene.parts.iter().any(|p| p.says == "Audio 20%"));
     }
 }

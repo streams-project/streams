@@ -527,12 +527,7 @@ impl Surface {
 
     /// How many seasons there are, in words.
     pub(super) fn seasons(&self, many: usize) -> Option<String> {
-        let key = if many == 1 {
-            "title.season.one"
-        } else {
-            "title.season.many"
-        };
-        self.filled(key, "n", &self.in_digits(&many.to_string()))
+        self.counted("title.season", u32::try_from(many).unwrap_or(u32::MAX))
     }
 
     fn season_open(&self, detail: &TitleDetail) -> u32 {
@@ -1087,5 +1082,107 @@ mod tests {
             layouts, 5,
             "5 scroll steps (wheel + draw) must lay out the title page once per step, got {layouts}"
         );
+    }
+
+    #[test]
+    fn season_counts_follow_cldr_plurals_and_continue_percent_uses_arabic_digits() {
+        use contract::core_msg::{RouteTarget, ScreenBody, Target, View};
+        use contract::screen::{Screen, ScreenName, SeasonSummary, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        let ar_book: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&crate::surfaces::reading::source("strings/ar.json")).expect("ar");
+        let en_book = crate::surfaces::reading::english();
+
+        let mut surface = Surface::new();
+        surface.lang = String::from("ar");
+        surface.rtl = true;
+        surface.digits = String::from("arab");
+        surface.words = ar_book.clone();
+
+        // Arabic CLDR plural categories: one / two / few (3..10) / many (11..99) / other (100).
+        let strip_isolates = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(surface.seasons(1).map(&strip_isolates).as_deref(), Some("موسم واحد"));
+        assert_eq!(surface.seasons(2).map(&strip_isolates).as_deref(), Some("موسمان"));
+        assert_eq!(surface.seasons(4).map(&strip_isolates).as_deref(), Some("٤ مواسم"));
+        assert_eq!(surface.seasons(11).map(&strip_isolates).as_deref(), Some("١١ موسمًا"));
+        assert_eq!(surface.seasons(100).map(&strip_isolates).as_deref(), Some("١٠٠ موسم"));
+
+        // Hero facts and Continue Watching bar on Arabic Browse.
+        let hero_key = TitleKey::new(TitleKind::Tv, 7).expect("tv:7");
+        surface.facts.insert(
+            hero_key,
+            TitleDetail {
+                title: hero_key,
+                name: String::from("Harbor"),
+                year: Some(2026),
+                overview: None,
+                age: None,
+                genres: vec![String::from("Drama")],
+                cast: Vec::new(),
+                made_by: Vec::new(),
+                images: Vec::new(),
+                seasons: vec![
+                    SeasonSummary { number: 1, episode_count: 8 },
+                    SeasonSummary { number: 2, episode_count: 8 },
+                ],
+                runtime_min: None,
+                in_list: false,
+                available_from: None,
+                reminder_set: false,
+                rating: None,
+                resume: None,
+                more_like_this: Vec::new(),
+            },
+        );
+        let mut turn = crate::host::Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("page"),
+            body: crate::surfaces::reading::on_the_wire::<Screen>(
+                r#"{"name":"home","ttl_s":60,"sections":[
+                    {"id":"hero","kind":"hero","tiles":[{"title":"tv:7","name":"Harbor","images":[]}]},
+                    {"id":"keep","kind":"continue","title":"Continue","tiles":[{"title":"movie:9","name":"Film","images":[],"percent":45}]}
+                ]}"#,
+            )
+            .into(),
+            stale: false,
+        });
+        surface.apply(&turn);
+        let scene = surface.draw(super::super::Window::new(1440.0, 900.0));
+        assert!(
+            scene.says("موسمان"),
+            "Arabic hero facts for 2 seasons must say موسمان, got {:?}",
+            scene.words()
+        );
+        let watched = scene
+            .parts
+            .iter()
+            .find(|p| p.says.contains('٪'))
+            .map(|p| p.says.as_str())
+            .unwrap_or("");
+        assert!(
+            watched.contains("٤٥") && !watched.contains("45"),
+            "Arabic watched_percent must use Arabic-Indic digits: got {watched:?}"
+        );
+
+        // English stays completely unchanged ("1 Season", "2 Seasons").
+        surface.lang = String::from("en");
+        surface.rtl = false;
+        surface.digits = String::from("latn");
+        surface.words = en_book;
+        assert_eq!(surface.seasons(1).map(&strip_isolates).as_deref(), Some("1 Season"));
+        assert_eq!(surface.seasons(2).map(&strip_isolates).as_deref(), Some("2 Seasons"));
     }
 }

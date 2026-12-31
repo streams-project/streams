@@ -84,7 +84,16 @@ fn disk_size(surface: &Surface, bytes: u64) -> Option<String> {
     } else {
         format!("{left:.0}")
     };
-    Some(format!("{} {name}", surface.in_digits(&said)))
+    let digits = surface.in_digits(&said);
+    let key = match name {
+        "MB" => Some("size.mb"),
+        "GB" => Some("size.gb"),
+        _ => None,
+    };
+    if let Some(template) = key.and_then(|k| surface.maybe_text(k)) {
+        return Some(template.replace("{n}", &digits));
+    }
+    Some(format!("{digits} {name}"))
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
@@ -538,8 +547,45 @@ mod tests {
             "player.delete_download",
             "player.downloaded",
             "player.open_download",
+            "size.gb",
+            "size.mb",
         ] {
             assert!(book.contains_key(key), "missing {key} in strings/en.json");
         }
+    }
+
+    #[test]
+    fn download_sizes_use_localized_mb_and_gb_strings() {
+        let ar_book: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&crate::surfaces::reading::source("strings/ar.json")).expect("ar");
+        let en_book = english();
+        let strip_isolates = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
+
+        let mut surface = Surface::new();
+        surface.lang = String::from("ar");
+        surface.rtl = true;
+        surface.digits = String::from("arab");
+        surface.words = ar_book;
+        assert_eq!(
+            super::disk_size(&surface, 1_200_000_000).map(&strip_isolates).as_deref(),
+            Some("١.٢ غ.ب")
+        );
+        assert_eq!(
+            super::disk_size(&surface, 318_000_000).map(&strip_isolates).as_deref(),
+            Some("٣١٨ م.ب")
+        );
+
+        surface.lang = String::from("en");
+        surface.rtl = false;
+        surface.digits = String::from("latn");
+        surface.words = en_book;
+        assert_eq!(
+            super::disk_size(&surface, 1_200_000_000).map(&strip_isolates).as_deref(),
+            Some("1.2 GB")
+        );
+        assert_eq!(
+            super::disk_size(&surface, 318_000_000).map(&strip_isolates).as_deref(),
+            Some("318 MB")
+        );
     }
 }

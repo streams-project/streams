@@ -978,7 +978,7 @@ struct MacWatchView: SwiftUI.View {
                             size: 23,
                             id: "watch.subtitles",
                             tint: showTracks ? Accent : .white,
-                            label: sayBoth(macFallbackWord(seen, "player.audio", "Audio"), macFallbackWord(seen, "player.subtitles", "Subtitles"))
+                            label: macFallbackWord(seen, "player.audio_subtitles", "Audio & Subtitles")
                         ) {
                             wake()
                             showTracks.toggle()

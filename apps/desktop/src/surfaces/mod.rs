@@ -3175,6 +3175,70 @@ impl Surface {
         self.profiles.iter().any(|p| p.id == profile_id && !p.kids)
     }
 
+    /// The CLDR plural category a count takes in a language, matching `apps/web/src/surfaces/words.rs`
+    /// and `Theme.kt`.
+    #[must_use]
+    pub(super) fn plural_of(n: u32, lang: &str) -> &'static str {
+        let lang = lang.split('-').next().unwrap_or(lang);
+        match lang {
+            "ar" => match n {
+                0 => "zero",
+                1 => "one",
+                2 => "two",
+                _ if (3..=10).contains(&(n % 100)) => "few",
+                _ if (11..=99).contains(&(n % 100)) => "many",
+                _ => "other",
+            },
+            "ru" | "uk" => match (n % 10, n % 100) {
+                (1, hundred) if hundred != 11 => "one",
+                (2..=4, hundred) if !(12..=14).contains(&hundred) => "few",
+                _ => "many",
+            },
+            "pl" => match (n, n % 10, n % 100) {
+                (1, _, _) => "one",
+                (_, 2..=4, hundred) if !(12..=14).contains(&hundred) => "few",
+                _ => "many",
+            },
+            "he" | "iw" => match n {
+                1 => "one",
+                2 => "two",
+                _ => "other",
+            },
+            "ja" | "ko" | "zh" => "other",
+            "fa" => {
+                if n == 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+            "fr" | "pt" | "hi" => {
+                if n <= 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+            _ => {
+                if n == 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+        }
+    }
+
+    /// A counted string: `{base}.{form}` for the language's plural category, falling back through
+    /// `other`, `many`, and `one`, with `{n}` filled in the active digit family.
+    pub(super) fn counted(&self, base: &str, n: u32) -> Option<String> {
+        let form = Self::plural_of(n, &self.lang);
+        let digits = self.in_digits(&n.to_string());
+        [form, "other", "many", "one"]
+            .into_iter()
+            .find_map(|kind| self.filled(&format!("{base}.{kind}"), "n", &digits))
+    }
+
     /// Format plain ASCII digits using the active locale's digit family (`latn`, `arab`, `arabext`).
     #[must_use]
     pub(super) fn in_digits(&self, plain: &str) -> String {
