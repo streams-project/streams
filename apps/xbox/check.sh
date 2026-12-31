@@ -301,6 +301,10 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
 "$out/screen_rules_test"
 
 echo
+echo "== console package logos and splash screens generated from brand.json"
+python3 apps/xbox/make_assets.py brand.json "$out/assets" --check
+
+echo
 echo "== procedural navigation sounds: duration, quiet level, zero endpoints, distinct waveforms"
 $cxx -std=c++20 -Wall -Wextra apps/xbox/app/sound.cpp apps/xbox/app/sound_test.cpp -o "$out/sound_test"
 "$out/sound_test"

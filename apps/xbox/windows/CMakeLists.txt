@@ -27,9 +27,10 @@ set(BRIDGE_LIB "${REPO_ROOT}/target/x86_64-pc-windows-msvc/native/bridge_c.lib"
     CACHE FILEPATH "Path to the x64 static library built from platform/bridges/c")
 set(XBOX_BOUND_SERVER "" CACHE STRING "Bound server URL compiled into the Xbox package")
 
-# Read brand display name from brand.json and generate Package.appxmanifest into the build dir.
+# Read brand display name & background colour from brand.json and generate Package.appxmanifest.
 file(READ "${REPO_ROOT}/brand.json" XBOX_BRAND_JSON)
 string(JSON XBOX_BRAND_NAME GET "${XBOX_BRAND_JSON}" "name")
+string(JSON XBOX_BRAND_BG GET "${XBOX_BRAND_JSON}" "colors" "background")
 set(GENERATED_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/Package.appxmanifest")
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest.in"
@@ -37,7 +38,7 @@ configure_file(
     @ONLY
 )
 
-# Generate brand_shape.h from brand.json into the build directory.
+# Generate brand_shape.h and all UWP/Xbox package logos + splash screens from brand.json.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(BRAND_SHAPE_H "${CMAKE_CURRENT_BINARY_DIR}/brand_shape.h")
 add_custom_command(
@@ -46,6 +47,45 @@ add_custom_command(
             > "${BRAND_SHAPE_H}"
     DEPENDS "${XBOX_ROOT}/shape.py" "${REPO_ROOT}/brand.json"
     COMMENT "Generating brand_shape.h from brand.json"
+)
+
+set(ASSETS_OUT "${CMAKE_CURRENT_BINARY_DIR}/Assets")
+set(XBOX_PACKAGE_ASSETS
+    "${ASSETS_OUT}/StoreLogo.scale-100.png"
+    "${ASSETS_OUT}/StoreLogo.scale-125.png"
+    "${ASSETS_OUT}/StoreLogo.scale-150.png"
+    "${ASSETS_OUT}/StoreLogo.scale-200.png"
+    "${ASSETS_OUT}/StoreLogo.scale-400.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-100.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-125.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-150.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-200.png"
+    "${ASSETS_OUT}/Square44x44Logo.scale-400.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-100.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-125.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-150.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-200.png"
+    "${ASSETS_OUT}/Square150x150Logo.scale-400.png"
+    "${ASSETS_OUT}/Square310x310Logo.scale-100.png"
+    "${ASSETS_OUT}/Square310x310Logo.scale-200.png"
+    "${ASSETS_OUT}/Square310x310Logo.scale-400.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-100.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-125.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-150.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-200.png"
+    "${ASSETS_OUT}/Wide310x150Logo.scale-400.png"
+    "${ASSETS_OUT}/SplashScreen.scale-100.png"
+    "${ASSETS_OUT}/SplashScreen.scale-125.png"
+    "${ASSETS_OUT}/SplashScreen.scale-150.png"
+    "${ASSETS_OUT}/SplashScreen.scale-200.png"
+    "${ASSETS_OUT}/SplashScreen.scale-400.png"
+)
+add_custom_command(
+    OUTPUT ${XBOX_PACKAGE_ASSETS}
+    COMMAND "${Python3_EXECUTABLE}" "${XBOX_ROOT}/make_assets.py"
+            "${REPO_ROOT}/brand.json" "${ASSETS_OUT}" --check
+    DEPENDS "${XBOX_ROOT}/make_assets.py" "${XBOX_ROOT}/shape.py" "${REPO_ROOT}/brand.json"
+    COMMENT "Generating UWP/Xbox package logos and splash screens from brand.json"
 )
 
 add_executable(streams_xbox WIN32
@@ -97,9 +137,10 @@ add_executable(streams_xbox WIN32
     "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
     "${GENERATED_MANIFEST}"
     "${XBOX_ROOT}/assets/inter.ttf"
+    ${XBOX_PACKAGE_ASSETS}
 )
 
-set_source_files_properties("${XBOX_ROOT}/assets/inter.ttf" PROPERTIES
+set_source_files_properties("${XBOX_ROOT}/assets/inter.ttf" ${XBOX_PACKAGE_ASSETS} PROPERTIES
     VS_DEPLOYMENT_CONTENT 1
     VS_DEPLOYMENT_LOCATION "Assets"
 )
