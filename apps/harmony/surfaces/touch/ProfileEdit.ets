@@ -1,23 +1,24 @@
 // Add Profile and Edit Profile screens for touch devices, ported from
 // `apps/android/surfaces/phone/src/main/kotlin/streams/phone/profiles/{AddProfile,EditProfile}.kt`
-// with capture `161811` rounded row cards holding the person's settings (Kids restriction, Profile
+// with capture `161811` rounded row cards holding the person's settings (age rating, Profile
 // Lock, Display Language, and for the active profile: Audio & Subtitles, Subtitle appearance,
 // Autoplay next episode, Autoplay previews, Viewing History, and Clear viewing history).
 import { LengthMetrics } from '@kit.ArkUI';
 import {
-  ADDRESS, AvatarPicture, AvatarSet, Language, Profile, ProfileSettings, SettingKey,
+  ADDRESS, AvatarPicture, AvatarSet, Language, Profile, ProfileLimits, ProfileSettings, SettingKey,
 } from '../../contract/contract';
 import { clearHistoryCommand, commandAction, settingCommand } from '../../contract/effects';
 import {
-  encodeConfirm, encodePinSet, encodeProfileCreate, good, readAvatarSets,
-  readHello, readLanguageList, readProfile, readProfileList, readProfileSettings,
+  encodeConfirm, encodePinSet, encodeProfileCreate, encodeProfileLimits, good, readAvatarSets,
+  readHello, readLanguageList, readProfile, readProfileLimits, readProfileList, readProfileSettings,
 } from '../../contract/read';
 import { Pictures, Seen, Shell } from '../../ports/Ports';
+import { AgeLimit, ageLevels, AgeView, ageWording, Limits } from './AgeRatings';
 import { Face } from './Face';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
   ICON_CHECK, ICON_EPISODES, ICON_FACE, ICON_INFO, ICON_LANGUAGE, ICON_LOCKED, ICON_LOCK_OPEN,
-  ICON_NEXT, ICON_PENCIL, ICON_PLAY, ICON_RESTART, ICON_SUBTITLES,
+  ICON_NEXT, ICON_PENCIL, ICON_PLAY, ICON_REPORT, ICON_RESTART, ICON_SUBTITLES,
 } from './Icons';
 import { refusal } from './Page';
 import { LineArrow, PageBar, PageSwitch, SECOND_INK } from './Parts';
@@ -25,7 +26,7 @@ import { Art } from './Pictures';
 import {
   DEFAULT_PROFILE_NAME_MAX, ProfileEditHost, ProfileEditSaver, ProfileEditView, ProfileSnapshot,
 } from './ProfileEditSave';
-import { fill, lead, word } from './Words';
+import { fill, lead, number, word } from './Words';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD,
   CORNER_PANEL, INK, JOIN, MUTED, PLATE, RAISED, round, SUBTITLE_YELLOW,
@@ -419,10 +420,15 @@ export struct EditProfileScreen {
   @Local lockSecondPin: string = '';
   @Local lockError: string = '';
   @Local lockBusy: boolean = false;
+  @Local ages: AgeView = { rating: '', failed: '', asking: false, busy: false, refused: '' };
+  @Local showAges: boolean = false;
+  @Local agePassword: string = '';
 
   private nameMax: number = DEFAULT_PROFILE_NAME_MAX;
   private pinDigits: number = DEFAULT_PIN_DIGITS;
   private saver: ProfileEditSaver | null = null;
+  private age: AgeLimit | null = null;
+  private keptKids: boolean = false;
   private readonly editedSettings: Set<SettingKey> = new Set<SettingKey>();
 
   private isActiveProfile(): boolean {
@@ -451,6 +457,14 @@ export struct EditProfileScreen {
   }
 
   private handleBack(): boolean {
+    if (this.ages.asking) {
+      this.age?.dismiss();
+      return true;
+    }
+    if (this.showAges) {
+      this.showAges = false;
+      return true;
+    }
     if (this.showSubtitleLook) {
       this.showSubtitleLook = false;
       return true;
@@ -494,6 +508,11 @@ export struct EditProfileScreen {
           if (updated !== null) {
             this.shell.keep(updated);
             done(snapshotOf(updated, this.seen.language), '');
+            // A change of Kids may move the level the server keeps.
+            if (updated.kids !== this.keptKids) {
+              this.keptKids = updated.kids;
+              this.readLimits();
+            }
           } else {
             done(null, refusal(this.seen, replyBody));
           }
@@ -512,6 +531,24 @@ export struct EditProfileScreen {
     );
     this.saver = new ProfileEditSaver(initial, this.isActiveProfile(), host);
     this.applyView(this.saver.view());
+    this.keptKids = this.start.kids;
+    this.age = new AgeLimit({
+      put: (next: Limits, done: (status: number) => void): void => {
+        const limits: ProfileLimits = { age_rating: next.age_rating, blocked_titles: next.blocked_titles };
+        this.shell.send('PUT', '/v1/profiles/' + encodeURIComponent(this.start.id) + '/limits', encodeProfileLimits(limits), (status: number, _body: ArrayBuffer): void => {
+          done(status);
+        });
+      },
+      confirm: (password: string, done: (status: number) => void): void => {
+        this.shell.send('POST', '/v1/auth/confirm', encodeConfirm(password), (status: number, _body: ArrayBuffer): void => {
+          done(status);
+        });
+      },
+      onView: (view: AgeView): void => {
+        this.ages = view;
+      },
+    });
+    this.readLimits();
 
     this.shell.holdBack?.(() => this.handleBack());
 
@@ -691,6 +728,34 @@ export struct EditProfileScreen {
     this.lockSecondPin = '';
     this.lockError = '';
     this.lockBusy = false;
+  }
+
+  private readLimits(): void {
+    this.shell.ask('/v1/profiles/' + encodeURIComponent(this.start.id) + '/limits', (status: number, body: ArrayBuffer): void => {
+      const limits = good(status) ? readProfileLimits(body) : null;
+      if (limits !== null) {
+        this.age?.hold({ age_rating: limits.age_rating, blocked_titles: limits.blocked_titles });
+      }
+    });
+  }
+
+  private ageName(rating: string, kids: boolean): string {
+    const said = ageWording(rating, kids);
+    return fill(word(this.seen, said.name), 'age', number(said.age));
+  }
+
+  private ageHelp(rating: string, kids: boolean): string {
+    return word(this.seen, ageWording(rating, kids).help);
+  }
+
+  private ageCard(): string[] {
+    return this.ages.rating.length > 0 ? [this.ageName(this.ages.rating, this.kids)] : [];
+  }
+
+  private sendAgePassword(): void {
+    const typed = this.agePassword;
+    this.agePassword = '';
+    this.age?.password(typed);
   }
 
   private confirmLockPassword(): void {
@@ -878,17 +943,17 @@ export struct EditProfileScreen {
               .padding({ bottom: LengthMetrics.vp(ROW_GAP) })
               .alignItems(HorizontalAlign.Center)
 
-              // Kids switch card (non-main only).
-              if (!this.start.main) {
-                this.switchCard(
-                  ICON_FACE,
-                  word(this.seen, 'profile.age.kids'),
-                  word(this.seen, 'profile.age.kids.help'),
-                  word(this.seen, 'profile.add.kids'),
-                  this.kids,
-                  (isOn: boolean) => { this.saver?.saveKids(isOn); },
+              // Age rating card, once the server has said what it keeps. A builder keeps the
+              // words it was first handed, so the card is made again when they change.
+              ForEach(this.ageCard(), (name: string) => {
+                this.optionCard(
+                  ICON_REPORT,
+                  INK,
+                  name,
+                  this.ageHelp(this.ages.rating, this.kids),
+                  () => { this.showAges = true; },
                 )
-              }
+              }, (name: string) => name)
 
               // Profile Lock card (capture 161811).
               this.optionCard(
@@ -1088,6 +1153,14 @@ export struct EditProfileScreen {
 
         if (this.lockStage !== LockStage.None) {
           this.lockOverlay()
+        }
+
+        if (this.showAges) {
+          this.agePageOverlay()
+        }
+
+        if (this.ages.asking) {
+          this.agePasswordOverlay()
         }
       }
       .width('100%')
@@ -1616,6 +1689,182 @@ export struct EditProfileScreen {
     .height('100%')
     .padding({ top: LengthMetrics.vp(this.topInset) })
     .backgroundColor(BACK)
+  }
+
+  // The levels this profile may watch up to, and for anyone but the main profile, the Kids switch.
+  @Builder
+  agePageOverlay() {
+    Column() {
+      PageBar({
+        seen: this.seen,
+        name: this.start.name,
+        back: () => { this.showAges = false; },
+      })
+
+      Scroll() {
+        Column({ space: TILE_GAP }) {
+          Text(this.ageHelp(this.ages.rating, this.kids))
+            .textAlign(lead(this.seen, this.ageHelp(this.ages.rating, this.kids)))
+            .fontFamily(brandFont(this.seen, 400))
+            .fontSize(TITLE_FACTS_TYPE)
+            .fontColor(SECOND_INK)
+            .width('100%')
+
+          if (this.ages.failed.length > 0) {
+            Text(word(this.seen, this.ages.failed))
+              .textAlign(lead(this.seen, word(this.seen, this.ages.failed)))
+              .fontFamily(brandFont(this.seen, 500))
+              .fontSize(NOTICE_DATE_TYPE)
+              .fontColor(JOIN)
+              .width('100%')
+          }
+
+          ForEach(ageLevels(this.kids), (rating: string) => {
+            Row() {
+              Text(this.ageName(rating, false))
+                .textAlign(lead(this.seen, this.ageName(rating, false)))
+                .fontFamily(brandFont(this.seen, this.ages.rating === rating ? 700 : 400))
+                .fontSize(NOTICE_NAME_TYPE)
+                .fontWeight(this.ages.rating === rating ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(INK)
+                .layoutWeight(1)
+              if (this.ages.rating === rating) {
+                Image(ICON_CHECK)
+                  .width(CHIP_CARET)
+                  .height(CHIP_CARET)
+                  .fillColor(INK)
+                  .accessibilityLevel(SKIP_ALL)
+              }
+            }
+            .width('100%')
+            .constraintSize({ minHeight: WIDE_BUTTON_HIGH })
+            .padding({
+              start: LengthMetrics.vp(CARD_PAD),
+              end: LengthMetrics.vp(CARD_PAD),
+              top: LengthMetrics.vp(NOTICE_PAD_HIGH),
+              bottom: LengthMetrics.vp(NOTICE_PAD_HIGH),
+            })
+            .backgroundColor(PLATE)
+            .borderRadius(CORNER_CARD)
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => this.age?.pick(rating))
+            .focusable(true)
+            .accessibilityGroup(true)
+            .accessibilitySelected(this.ages.rating === rating)
+          }, (rating: string) => rating)
+
+          // The main profile is a grown-up's, and stays one.
+          if (!this.start.main) {
+            this.switchCard(
+              ICON_FACE,
+              word(this.seen, 'profile.age.kids'),
+              word(this.seen, 'profile.age.kids.help'),
+              word(this.seen, 'profile.add.kids'),
+              this.kids,
+              (isOn: boolean) => { this.saver?.saveKids(isOn); },
+            )
+          }
+
+          if (this.saveError.length > 0) {
+            Text(this.saveError)
+              .textAlign(lead(this.seen, this.saveError))
+              .fontFamily(brandFont(this.seen, 500))
+              .fontSize(NOTICE_DATE_TYPE)
+              .fontColor(JOIN)
+              .width('100%')
+          }
+        }
+        .width('100%')
+        .padding({
+          start: LengthMetrics.vp(NOTICE_PAD_SIDE),
+          end: LengthMetrics.vp(NOTICE_PAD_SIDE),
+          top: LengthMetrics.vp(NOTICE_LIST_PAD),
+          bottom: LengthMetrics.vp(CARD_PAD + this.bottomInset),
+        })
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.TopStart)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ top: LengthMetrics.vp(this.topInset) })
+    .backgroundColor(BACK)
+  }
+
+  // Asks for the account's password before a change the server will not make without it.
+  @Builder
+  agePasswordOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      Stack()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(argb(BLACK, 0.78))
+        .onClick(() => this.age?.dismiss())
+
+      Column({ space: ROW_GAP }) {
+        Text(word(this.seen, 'signin.password'))
+          .textAlign(lead(this.seen, word(this.seen, 'signin.password')))
+          .fontFamily(brandFont(this.seen, 700))
+          .fontSize(ROW_NAME_TYPE)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(INK)
+          .width('100%')
+        TextInput({ text: this.agePassword, placeholder: word(this.seen, 'signin.password') })
+          .fontFamily(brandFont(this.seen))
+          .type(InputType.Password)
+          .width('100%')
+          .height(WIDE_BUTTON_HIGH)
+          .backgroundColor(RAISED)
+          .fontColor(INK)
+          .borderRadius(CORNER_FIELD)
+          .enabled(!this.ages.busy)
+          .onChange((value: string) => {
+            this.agePassword = value;
+          })
+          .onSubmit(() => this.sendAgePassword())
+          .accessibilityText(word(this.seen, 'signin.password'))
+
+        if (this.ages.refused.length > 0) {
+          Text(word(this.seen, this.ages.refused))
+            .textAlign(lead(this.seen, word(this.seen, this.ages.refused)))
+            .fontFamily(brandFont(this.seen, 500))
+            .fontSize(FACE_NAME_TYPE)
+            .fontColor(JOIN)
+            .width('100%')
+        }
+
+        Row({ space: ROW_GAP }) {
+          Button(word(this.seen, 'common.cancel'))
+            .fontFamily(brandFont(this.seen))
+            .layoutWeight(1)
+            .height(WIDE_BUTTON_HIGH)
+            .backgroundColor(RAISED)
+            .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+            .fontColor(INK)
+            .onClick(() => this.age?.dismiss())
+          Button(word(this.seen, 'common.next'))
+            .fontFamily(brandFont(this.seen))
+            .layoutWeight(1)
+            .height(WIDE_BUTTON_HIGH)
+            .backgroundColor(ACCENT)
+            .borderRadius(round(CORNER_BUTTON, WIDE_BUTTON_HIGH))
+            .fontColor(INK)
+            .enabled(!this.ages.busy)
+            .onClick(() => this.sendAgePassword())
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(CARD_PAD)
+      .margin({ start: LengthMetrics.vp(NOTICE_PAD_SIDE), end: LengthMetrics.vp(NOTICE_PAD_SIDE) })
+      .backgroundColor(PLATE)
+      .border({ width: HAIRLINE, color: argb(INK, 0.14) })
+      .borderRadius(CORNER_PANEL)
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder

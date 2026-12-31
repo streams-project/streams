@@ -6,7 +6,7 @@
 import {
   Account, AvatarSets, DeviceDecision, DeviceList, DownloadOffer, ErrorBody, Hello, HelpArticle,
   HelpHome, HelpPolicy, HelpResults, LanguageList, More, Nav, NotificationCount, Notifications, PinSet, Profile,
-  ProfileCreate, ProfileGate, ProfileList, ProfileSettings, ProfileUpdate, PublicTitles, RecoveryFinish,
+  ProfileCreate, ProfileGate, ProfileLimits, ProfileList, ProfileSettings, ProfileUpdate, PublicTitles, RecoveryFinish,
   RecoveryStart, Screen, Season, SignUp, Strings, SubtitleBody, SubtitleList, Suggestions,
   TitleDetail,
 } from './contract';
@@ -76,6 +76,14 @@ export function readProfileGate(body: ArrayBuffer): ProfileGate | null {
 
 export function readProfile(body: ArrayBuffer): Profile | null {
   return read<Profile>('contract.v1.Profile', body);
+}
+
+export function readProfileLimits(body: ArrayBuffer): ProfileLimits | null {
+  return read<ProfileLimits>('contract.v1.ProfileLimits', body);
+}
+
+export function encodeProfileLimits(limits: ProfileLimits): ArrayBuffer {
+  return encode('contract.v1.ProfileLimits', limits);
 }
 
 export function readProfileList(body: ArrayBuffer): ProfileList | null {
