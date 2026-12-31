@@ -2,8 +2,10 @@ import Contract
 import Ports
 import SwiftUI
 
+// The words' side is the page's own colour and stays dense past where the longest line ends, so a bright
+// picture does not show through them.
 private let side = LinearGradient(
-    stops: [.init(color: .black.opacity(0.82), location: 0), .init(color: .black.opacity(0.12), location: 0.62)],
+    stops: [.init(color: Back.opacity(0.96), location: 0), .init(color: Back.opacity(0.77), location: 0.52), .init(color: Back.opacity(0.25), location: 1)],
     startPoint: .leading, endPoint: .trailing
 )
 private let foot = LinearGradient(
@@ -30,10 +32,19 @@ struct TitleBackdrop: View {
     var body: some View {
         ZStack {
             Art(pictures, wide(data.images), box: CGSize(width: pageWide, height: pageHigh))
+            TitleShade()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The shade over the picture: from the side the words start at, and up from the foot.
+struct TitleShade: View {
+    var body: some View {
+        ZStack {
             side
             foot
         }
-        .accessibilityHidden(true)
     }
 }
 
