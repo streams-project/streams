@@ -1100,16 +1100,12 @@ pub(super) fn chosen_card(
     let card = tile.card.as_ref()?;
     let share = f64::from(card.wide) / 1000.0;
     let urls = |wide| {
-        let (picture, _) = image_for_width(
-            &card.images,
-            &[ImageRole::Backdrop],
-            scene.window.drawn_px(wide),
-        )?;
-        let (logo, _) = image_for_width(
-            &card.images,
-            &[ImageRole::Logo],
-            scene.window.drawn_px(wide * share),
-        )?;
+        let select = |role, pixels| {
+            card.compact_url(role, pixels)
+                .or_else(|| image_for_width(&card.images, &[role], pixels).map(|(url, _)| url))
+        };
+        let picture = select(ImageRole::Backdrop, scene.window.drawn_px(wide))?;
+        let logo = select(ImageRole::Logo, scene.window.drawn_px(wide * share))?;
         Some((picture, logo))
     };
     let (picture, logo) = urls(rect.wide)?;
@@ -3427,6 +3423,10 @@ mod tests {
             wide: 300,
             high: 190,
             white: Some(true),
+            picture: None,
+            logo: None,
+            picture_widths: Vec::new(),
+            logo_widths: Vec::new(),
         }));
         assert!(says_its_name(ImageRole::Poster));
         assert!(!says_its_name(ImageRole::Backdrop));
@@ -3475,6 +3475,59 @@ mod tests {
                 fallback: None,
                 at: [470, 720, 300, 190],
                 white: true,
+            }
+        );
+
+        // Compact template CardArt selects the narrowest standard/custom widths and keeps hover fallback.
+        let mut compact_tile = tile_with_logo.clone();
+        compact_tile.card = Some(Box::new(contract::screen::CardArt {
+            images: Vec::new(),
+            picture: Some("/w{width}/clean.jpg".into()),
+            logo: Some("/w{width}/chosen.png".into()),
+            picture_widths: Vec::new(),
+            logo_widths: vec![154, 300],
+            left: 470,
+            top: 720,
+            wide: 300,
+            high: 190,
+            white: None,
+        }));
+        let expanded = Rect::new(48.0, 200.0, 420.0, 236.0);
+        let compact_pair = super::chosen_card(
+            &s_logo,
+            expanded,
+            &compact_tile,
+            crate::surfaces::Corner::Card,
+            Some(rect.wide),
+        )
+        .expect("compact chosen card");
+        assert_eq!(
+            compact_pair.mark,
+            Mark::CardArt {
+                picture: "/w500/clean.jpg".into(),
+                logo: "/w154/chosen.png".into(),
+                fallback: None,
+                at: [470, 720, 300, 190],
+                white: false,
+            }
+        );
+        let retina_scene = Scene::new(crate::surfaces::Face::Browse, window.with_scale(2.0));
+        let retina_pair = super::chosen_card(
+            &retina_scene,
+            expanded,
+            &compact_tile,
+            crate::surfaces::Corner::Card,
+            Some(rect.wide),
+        )
+        .expect("retina compact chosen card");
+        assert_eq!(
+            retina_pair.mark,
+            Mark::CardArt {
+                picture: "/w1280/clean.jpg".into(),
+                logo: "/w300/chosen.png".into(),
+                fallback: Some(("/w780/clean.jpg".into(), "/w300/chosen.png".into())),
+                at: [470, 720, 300, 190],
+                white: false,
             }
         );
         let badge = s_logo.parts.iter().find(|p| p.ink == Ink::Join).unwrap();

@@ -20,7 +20,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::core_msg::{Action, Event, EventBody};
 use contract::screen::AgeTone;
-use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Rect, Scene, ScrimDir, Ticket, Touch};
+use desktop::surfaces::scene::{
+    Align, Corner, Glyph, Ink, Mark, Rect, Scene, ScrimDir, Ticket, Touch,
+};
 use desktop::{
     Ask, DownloadItem, FileDownloads, Host, HostWaker, SavedDownload, Settings, Surface, Turn,
     Window, server_from_deployment,
@@ -503,7 +505,9 @@ var imageCacheTotalBytes = 0
 var imageCacheTick: UInt64 = 0
 var imageGeneration: UInt64 = 0
 var imageFailed: [String: Date] = [:]
-var imageInFlight: Set<String> = []
+var imageInFlight: [String: URLSessionDataTask] = [:]
+var lastCardAnchor: (String, Double)? = nil
+var scrollDown = true
 var redrawScheduled = false
 weak var redrawTarget: NSView?
 
@@ -706,13 +710,16 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
         }
     }
     let flightKey = "\(urlStr)|\(targetBucket)"
-    if !imageInFlight.contains(flightKey) {
-        imageInFlight.insert(flightKey)
+    if let existing = imageInFlight[flightKey] {
+        if !ahead && existing.priority < URLSessionTask.defaultPriority {
+            existing.priority = URLSessionTask.defaultPriority
+        }
+    } else {
         let task = URLSession.shared.dataTask(with: req) { data, resp, _ in
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let data = data else {
                 DispatchQueue.main.async {
-                    imageInFlight.remove(flightKey)
+                    imageInFlight.removeValue(forKey: flightKey)
                     failedImage(urlStr)
                     scheduleCoalescedRedraw(canvas)
                 }
@@ -721,7 +728,7 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
             imageDecodeQueue.async {
                 let decoded = decodePictureData(data, url: url, targetBucket: targetBucket)
                 DispatchQueue.main.async {
-                    imageInFlight.remove(flightKey)
+                    imageInFlight.removeValue(forKey: flightKey)
                     if let pic = decoded {
                         storeCachedPicture(urlStr, requestedBucket: targetBucket, pic: pic)
                         imageGeneration &+= 1
@@ -733,6 +740,7 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
             }
         }
         if ahead { task.priority = URLSessionTask.lowPriority }
+        imageInFlight[flightKey] = task
         task.resume()
     }
     return drawPic
@@ -740,7 +748,7 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
 
 func isImageLoading(_ urlStr: String, maxPx: CGFloat) -> Bool {
     let b = bucketForPixels(maxPx)
-    return imageInFlight.contains("\(urlStr)|\(b)") || imageInFlight.contains("\(urlStr)|0")
+    return imageInFlight["\(urlStr)|\(b)"] != nil || imageInFlight["\(urlStr)|0"] != nil
 }
 
 /// Pre-fetch and decode all visible pictures concurrently before synchronous PNG rendering.
@@ -2447,18 +2455,33 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         }
     }
     if !synchronousImages && upTo == nil && over == nil && within == nil {
-        // Ask for the next row only after all visible artwork has been offered to the loader.
-        let next = frame.parts.filter {
-            $0.card != nil && $0.y >= whole.maxY && $0.y <= whole.maxY + 260
-                && $0.x < whole.maxX && $0.x + $0.w > 0
+        // Track vertical scroll direction from a card present in both frames, then prefetch
+        // up to one viewport in the direction of travel at low priority after visible requests.
+        if let anchor = lastCardAnchor,
+           let moved = frame.parts.first(where: { $0.card != nil && $0.url == anchor.0 }) {
+            let delta = moved.y - anchor.1
+            if abs(delta) > 1 { scrollDown = delta < 0 }
         }
-        if let top = next.map(\.y).min() {
-            for part in next where abs(part.y - top) < 1 {
-                guard let url = part.url, let card = part.card else { continue }
-                _ = loadPicture(url, maxPx: part.w * px, synchronous: false, canvas: canvas, ahead: true)
-                _ = loadPicture(card.logo, maxPx: part.w * card.at[2] * px / 1000,
-                                synchronous: false, canvas: canvas, ahead: true)
-            }
+        if let first = frame.parts.first(where: { $0.card != nil && $0.url != nil }) {
+            lastCardAnchor = (first.url!, first.y)
+        }
+        let ahead: [PartDTO]
+        if scrollDown {
+            ahead = frame.parts.filter {
+                $0.card != nil && $0.y >= whole.maxY && $0.y < whole.maxY + whole.height
+                    && $0.x < whole.maxX && $0.x + $0.w > 0
+            }.sorted { $0.y < $1.y }
+        } else {
+            ahead = frame.parts.filter {
+                $0.card != nil && $0.y + $0.h <= whole.minY && $0.y > whole.minY - whole.height
+                    && $0.x < whole.maxX && $0.x + $0.w > 0
+            }.sorted { $0.y > $1.y }
+        }
+        for part in ahead.prefix(24) {
+            guard let url = part.url, let card = part.card else { continue }
+            _ = loadPicture(url, maxPx: part.w * px, synchronous: false, canvas: canvas, ahead: true)
+            _ = loadPicture(card.logo, maxPx: part.w * card.at[2] * px / 1000,
+                            synchronous: false, canvas: canvas, ahead: true)
         }
     }
 }
@@ -3786,8 +3809,8 @@ fn scene_to_painter_json(
 #[cfg(target_os = "macos")]
 fn ensure_macos_painter(cache_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(cache_dir)?;
-    let src_path = cache_dir.join("desktop_macos_painter_v23.swift");
-    let bin_path = cache_dir.join("desktop_macos_painter_v23");
+    let src_path = cache_dir.join("desktop_macos_painter_v24.swift");
+    let bin_path = cache_dir.join("desktop_macos_painter_v24");
     let font_path = cache_dir.join("inter.ttf");
     if std::fs::metadata(&font_path).map_or(0, |file| file.len()) != BRAND_FONT.len() as u64 {
         std::fs::write(&font_path, BRAND_FONT)?;
