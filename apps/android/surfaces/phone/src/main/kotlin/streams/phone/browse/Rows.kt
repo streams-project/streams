@@ -40,7 +40,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -579,6 +581,7 @@ internal fun TileCard(
         Art(tall(tile.imagesList, with(LocalDensity.current) { TileWide.roundToPx() }), Modifier.fillMaxSize(), TileWide, TileHigh, fallbackTitle = tile.name)
 
         if (rank != null) {
+            val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
             Text(
                 words["badge.ranked"].orEmpty().fill("rank", rank),
                 Modifier
@@ -588,6 +591,7 @@ internal fun TileCard(
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
+                style = LocalTextStyle.current.copy(textDirection = dir),
             )
         }
         if (tile.badgesList.orEmpty().any { it.kind == BadgeKind.BADGE_KIND_NEW }) {

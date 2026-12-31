@@ -40,7 +40,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -706,6 +708,7 @@ private fun RecommendedSearchRow(
                 )
                 val rank = tile.badgesList.orEmpty().firstOrNull { it.hasRank() }?.rank
                 if (rank != null) {
+                    val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr
                     Text(
                         words["badge.ranked"].orEmpty().fill("rank", rank),
                         Modifier
@@ -716,6 +719,7 @@ private fun RecommendedSearchRow(
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
+                        style = LocalTextStyle.current.copy(textDirection = dir),
                     )
                 } else if (tile.badgesList.orEmpty().any { it.kind == BadgeKind.BADGE_KIND_NEW }) {
                     Text(
