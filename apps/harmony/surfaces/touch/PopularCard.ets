@@ -19,7 +19,7 @@ import {
   NEW_STORY_LINE, NEW_STORY_LINES, NEW_STORY_TYPE, NEW_WAIT_HIGH, TITLE_ART_RATIO,
 } from './Sizes';
 import { argb, BACK, brandFont, CORNER_BUTTON, CORNER_PANEL, INK, PLATE, RAISED, round } from './Theme';
-import { dayWords, fill, word } from './Words';
+import { dayWords, fill, lead, word } from './Words';
 
 /**
  * A wide picture with its age, the title's name, the day it comes or its place today, what it is
@@ -154,6 +154,7 @@ export struct PopularCard {
             .height(NEW_LOGO_HIGH)
         } else {
           Text(this.tile.name)
+            .textAlign(lead(this.seen, this.tile.name))
             .fontFamily(brandFont(this.seen, 800))
             .fontSize(NEW_NAME_TYPE)
             .lineHeight(NEW_NAME_LINE)
@@ -165,6 +166,7 @@ export struct PopularCard {
         }
         if (this.line().length > 0) {
           Text(this.line())
+            .textAlign(lead(this.seen, this.line()))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(NEW_DAY_TYPE)
             .fontWeight(FontWeight.Bold)
@@ -173,6 +175,7 @@ export struct PopularCard {
         }
         if (this.detail?.overview !== undefined && this.detail.overview.length > 0) {
           Text(this.detail.overview)
+            .textAlign(lead(this.seen, this.detail.overview))
             .fontFamily(brandFont(this.seen))
             .fontSize(NEW_STORY_TYPE)
             .lineHeight(NEW_STORY_LINE)

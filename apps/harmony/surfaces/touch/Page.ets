@@ -8,7 +8,7 @@ import { Seen } from '../../ports/Ports';
 import { SKIP_ALL } from './Heard';
 import { ICON_BACK } from './Icons';
 import { Drawing, Drawn } from './Drawn';
-import { sized, word, wordFor } from './Words';
+import { lead, sized, word, wordFor } from './Words';
 import {
   argb, BACK, brandFont, CORNER_BUTTON, CORNER_CARD, INK, JOIN, MUTED, round,
 } from './Theme';
@@ -73,7 +73,7 @@ export struct Say {
       .fontColor(this.ink)
       .lineHeight(lineOf(sized(this.seen, this.type)) + this.gap)
       .margin({ top: -this.gap / 2, bottom: -this.gap / 2 })
-      .textAlign(this.sits)
+      .textAlign(this.sits === TextAlign.Start ? lead(this.seen, this.words) : this.sits)
       .maxLines(this.most)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
   }

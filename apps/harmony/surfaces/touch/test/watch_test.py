@@ -175,6 +175,25 @@ def suite_places() -> None:
        "word(this.seen, 'say.ranked'), 'rank', number(this.rank))" in card)
 
 
+def suite_sides() -> None:
+    print("== a line of words begins on the page's side, whatever letters it is in")
+    bare = []
+    for path in sorted(TOUCH.glob("*.ets")):
+        lines = path.read_text(encoding="utf-8").split("\n")
+        for at, line in enumerate(lines):
+            if not re.match(r"\s*Text\(", line):
+                continue
+            inset = len(line) - len(line.lstrip())
+            end = at + 1
+            while end < len(lines) and lines[end].strip() and len(lines[end]) - len(lines[end].lstrip()) > inset:
+                end += 1
+            said = "\n".join(lines[at:end])
+            fills = "layoutWeight" in said or ".width('100%')" in said or ("maxLines" in said and "maxLines(1)" not in said)
+            if fills and "Span(" not in said and "textAlign" not in said:
+                bare.append(f"{path.name}:{at + 1}")
+    ok(f"every text that fills its line says which side: {bare[:6]}", not bare)
+
+
 def strip_types_for_node(ts_code: str) -> str:
     """Extracts the pure functions from Watch.ets and Words.ets as plain JS for node."""
     code = no_comments(ts_code)
@@ -256,6 +275,14 @@ check('clock writes Arabic-Indic digits when language.digits is arab', clock(650
 Speaking.digits = 'arabext';
 check('clock writes Eastern Arabic-Indic digits when language.digits is arabext', clock(65000) === '۱:۰۵');
 Speaking.digits = 'latn';
+
+const TextAlign = { Start: 'start', End: 'end' };
+const arabic = { rtl: true }, english = { rtl: false };
+check('a Latin name on an Arabic page begins on the right', lead(arabic, 'Northern Harbour') === 'end' && lead(arabic, '1. Pilot') === 'end');
+check('Arabic words on an Arabic page begin on the right', lead(arabic, '\u0645\u0633\u0644\u0633\u0644') === 'start');
+check('an Arabic name on an English page begins on the left', lead(english, '\u0645\u0633\u0644\u0633\u0644') === 'end' && lead(english, 'Home') === 'start');
+check('a name inside a sentence does not turn the sentence', lead(arabic, '\u2068Nadia\u2069 \u0645\u0633\u0644\u0633\u0644') === 'start');
+check('a number alone begins where the page does', lead(arabic, '2026') === 'start');
 
 check('skipWindow is null when nothing is playing', skipWindow({ play: null, positionMs: 10000 }) === null);
 check('skipWindow is null when PlayView has no windows', skipWindow({ play: { state: 'playing', title: 'tv:1' }, positionMs: 10000 }) === null);
@@ -397,6 +424,7 @@ def main() -> int:
     suite_wiring()
     suite_choices()
     suite_places()
+    suite_sides()
     suite_runtime()
     print()
     print(f"{held - len(failed)} of {held} held")

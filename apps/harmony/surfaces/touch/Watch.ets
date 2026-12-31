@@ -22,7 +22,7 @@ import {
 } from './Icons';
 import { watchEpisodeAddress, wide } from './Pick';
 import { Art } from './Pictures';
-import { fill, number, word } from './Words';
+import { fill, lead, number, word } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import {
   brandFont, ACCENT, argb, BLACK, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD, CORNER_PANEL, INK, JOIN, MUTED,
@@ -1200,6 +1200,7 @@ export struct Watch {
         .onClick(() => this.closeEpisodes(true))
         .accessibilityText(word(this.seen, 'say.close'))
         Text(detail.name)
+          .textAlign(lead(this.seen, detail.name))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(WATCH_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -1288,6 +1289,7 @@ export struct Watch {
       .border({ width: this.isCurrentEpisode(ep) ? 2 : 0, color: INK })
       .clip(true)
       Text(number(ep.number) + '. ' + ep.name)
+        .textAlign(lead(this.seen, number(ep.number) + '. ' + ep.name))
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(WATCH_OPTION_TYPE)
         .fontWeight(FontWeight.Bold)
@@ -1296,6 +1298,7 @@ export struct Watch {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       if ((ep.overview ?? '').length > 0) {
         Text(ep.overview ?? '')
+          .textAlign(lead(this.seen, ep.overview ?? ''))
           .fontFamily(brandFont(this.seen))
           .fontSize(WATCH_CLOCK_TYPE)
           .fontColor(MUTED)
@@ -1439,6 +1442,7 @@ export struct Watch {
   trackOptionRow(label: string, chosen: boolean, pick: () => void) {
     Row() {
       Text(label)
+        .textAlign(lead(this.seen, label))
         .fontFamily(brandFont(this.seen, chosen ? 700 : 400))
         .fontSize(WATCH_OPTION_TYPE)
         .fontWeight(chosen ? FontWeight.Bold : FontWeight.Normal)

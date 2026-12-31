@@ -19,7 +19,7 @@ import { ContinueCard, LikedTileCard, RankedTileCard, rankOf, TileCard } from '.
 import { Art } from './Pictures';
 import { tall } from './Pick';
 import { warm } from './Pictures';
-import { fill, word } from './Words';
+import { fill, lead, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import { BACK, brandFont, CORNER_CARD, INK, RAISED } from './Theme';
 import { ICON_BACK, ICON_ONWARD } from './Icons';
@@ -105,6 +105,7 @@ export struct SectionRow {
       Stack({ alignContent: Alignment.Start }) {
         Row() {
           Text(this.section.title ?? '')
+            .textAlign(lead(this.seen, this.section.title ?? ''))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(ROW_NAME_TYPE)
             .fontWeight(FontWeight.Bold)
@@ -315,6 +316,7 @@ export struct RowGrid {
         Stack().width(GRID_BAR_GAP)
 
         Text(this.section.title ?? '')
+          .textAlign(lead(this.seen, this.section.title ?? ''))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(GRID_TITLE_TYPE)
           .fontWeight(FontWeight.Bold)
