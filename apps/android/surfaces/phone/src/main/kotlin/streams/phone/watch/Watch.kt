@@ -117,6 +117,8 @@ import streams.shared.Corner
 import streams.shared.Join
 import streams.shared.Muted
 import streams.shared.Plate
+import streams.shared.REPORT_HEADING
+import streams.shared.reportOffered
 import streams.shared.R
 import streams.shared.decoration
 import streams.shared.fill
@@ -308,7 +310,8 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var showSpeed by remember { mutableStateOf(false) }
     var showEpisodes by remember(play?.title, play?.episode) { mutableStateOf(false) }
     var resumeAfterEpisodes by remember(play?.title, play?.episode) { mutableStateOf(false) }
-    val panelOpen = showTracks || showSpeed || showEpisodes
+    var showReport by remember { mutableStateOf(false) }
+    val panelOpen = showTracks || showSpeed || showEpisodes || showReport
     var sidecarCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
     var activeCueText by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
@@ -484,8 +487,11 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     val latestLengthMs by rememberUpdatedState(seen.lengthMs)
     val latestGesturesAllowed by rememberUpdatedState(!tv && !locked && !failed && !panelOpen && !stillAsking)
 
-    BackHandler(enabled = showTracks || showSpeed || locked) {
-        if (showSpeed) {
+    BackHandler(enabled = showReport || showTracks || showSpeed || locked) {
+        if (showReport) {
+            showReport = false
+            woke += 1
+        } else if (showSpeed) {
             showSpeed = false
             woke += 1
         } else if (showTracks) {
@@ -861,6 +867,21 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                             fontSize = 13.sp,
                             maxLines = 1,
                         )
+                    }
+                }
+                if (reportOffered(seen.profiles.size, words)) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                showReport = true
+                                woke += 1
+                            }
+                            .says(words[REPORT_HEADING].orEmpty()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(R.drawable.icon_report), null, Modifier.size(24.dp), tint = Color.White)
                     }
                 }
             }
@@ -1397,6 +1418,13 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
                     woke += 1
                 },
             )
+        }
+
+        if (showReport && !locked) {
+            ReportSheet(shell, seen) {
+                showReport = false
+                woke += 1
+            }
         }
 
         // Playback speed picker modal sheet
