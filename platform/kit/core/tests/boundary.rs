@@ -100,7 +100,13 @@ use serde_json::{Value, json};
 /// 2026-12-31: from 543_067, for 128 bytes: a pause while a film is still starting now clears the
 /// start deadline and playing again sets it anew, and a client that only keeps downloads starts
 /// ready. Both are faults a viewer met, so the bytes stay.
-const SIZE_CEILING: u64 = 543_195;
+///
+/// 2026-12-31: from 543_195, for 2_082 bytes: a switch of profile waits until the server has
+/// answered the commands of the profile being left, a batch made during a switch waits for its
+/// end, and what the profile before asked for is not kept for the next one. Without it a grown up's
+/// queued commands could be written to a Kids profile. It first measured 2_845; three loops over
+/// the held requests became one, and one walk over the answers on their way serves sign out too.
+const SIZE_CEILING: u64 = 545_277;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -127,7 +133,8 @@ const SIZE_CEILING: u64 = 543_195;
 /// 2026-12-31: from 156_980, for 4 bytes from the `contract-proto` layout and validator line-number
 /// shift written above `SIZE_CEILING`; no `CardArt` code or data reaches `core.wasm`.
 /// 2026-12-31: from 156_984, for the two fixes written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 157_020;
+/// 2026-12-31: from 157_020, for 880 bytes, for the switch of profile written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 157_900;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
