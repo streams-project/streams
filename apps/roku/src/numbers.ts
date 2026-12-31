@@ -63,7 +63,10 @@ export const RANKED_STEP = TILE_WIDE + RANKED_GUTTER;
 export const RANKED_LEAD = 199;
 export const RANK_HIGH = 219;
 export const RANK_GAP = 8;
-export const RANK_ROOM = RANKED_LEAD - RANK_GAP;
+/** The gutter, less the gap before the tile: the most a figure is wide. */
+export const RANK_ROOM = RANKED_GUTTER - RANK_GAP;
+/** How wide each figure's picture is, 1 to 10: its ink and nothing beside it. */
+export const RANK_WIDE = [74, 112, 116, 124, 114, 117, 109, 118, 117, 138];
 export const RANK_TOP = 204;
 
 /** The open card's corner, at 1920. Where the row's posters sit. (`tv/browse/Rows.kt:87`) */
@@ -370,6 +373,12 @@ export function openRowPlaces(
     story: across(lead, STORY_WIDE, rtl),
     factsX: lead,
   };
+}
+
+/** Where a figure's picture starts in its room: it ends at the side its tile stands on. */
+export function rankPicture(rank: number, room: number, rtl: boolean): { x: number; wide: number } {
+  const wide = RANK_WIDE[Math.trunc(rank) - 1] ?? RANK_ROOM;
+  return { x: rtl ? room : room + RANK_ROOM - wide, wide };
 }
 
 /** The dim row under the open one: the kept tile first, the one before it at the edge. (`Rows.kt:158-178`) */

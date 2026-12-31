@@ -7,7 +7,7 @@
 
 // Four levels up from `src/tests/`, not three: `apps/roku/src/tests` -> `apps/roku/src` ->
 // `apps/roku` -> `apps` -> the repository root, which is where `brand.json` is.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import brand from "../../../../brand.json";
@@ -30,7 +30,10 @@ import {
   PAGE_EDGE,
   POSTER_AHEAD_X,
   RANK_GAP,
+  RANK_HIGH,
   RANK_ROOM,
+  RANK_WIDE,
+  rankPicture,
   RANKED_GUTTER,
   RANKED_LEAD,
   RANKED_STEP,
@@ -57,7 +60,9 @@ describe("a row's rhythm", () => {
   it("widens a ranked row by the rank gutter and leaves room for the outlined numeral", () => {
     expect(RANKED_STEP - TILE_WIDE).toBe(RANKED_GUTTER);
     expect(RANKED_STEP).toBeGreaterThan(STEP);
-    expect(RANK_ROOM + RANK_GAP).toBe(RANKED_LEAD);
+    expect(RANK_ROOM + RANK_GAP).toBe(RANKED_GUTTER);
+    // The first figure stands on the screen as the others do in their gutter.
+    expect(RANKED_LEAD - RANK_GAP - RANK_ROOM).toBeGreaterThan(0);
   });
 
   it("scales the open card logo box proportionally from the hero logo box", () => {
@@ -74,6 +79,19 @@ describe("a row's rhythm", () => {
     // Ten drawings and no others: a second set for a language's own digits must not come back.
     const drawn = readdirSync(join(__dirname, "..", "..", "pkg", "images", "ranks")).sort();
     expect(drawn).toEqual(Array.from({ length: 10 }, (_, i) => `${i + 1}.png`).sort());
+  });
+
+  it("draws every figure whole, inside its gutter and up against its tile", () => {
+    for (let rank = 1; rank <= 10; rank++) {
+      const file = readFileSync(join(__dirname, "..", "..", "pkg", "images", "ranks", `${rank}.png`));
+      // The size a PNG states of itself.
+      const says = (at: number): number => file[at + 2]! * 256 + file[at + 3]!;
+      expect([rank, says(16), says(20)]).toEqual([rank, RANK_WIDE[rank - 1], RANK_HIGH]);
+      expect(RANK_WIDE[rank - 1]!).toBeLessThanOrEqual(RANK_ROOM);
+      const plain = rankPicture(rank, 500, false);
+      expect(plain.x + plain.wide).toBe(500 + RANK_ROOM);
+      expect(rankPicture(rank, 500, true).x).toBe(500);
+    }
   });
 
   it("keeps the open card and a closed tile the same shape within a twentieth", () => {

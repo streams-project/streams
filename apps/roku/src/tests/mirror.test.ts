@@ -174,7 +174,7 @@ describe("the ranked (Top 10) row, left to right and right to left", () => {
     const ltr = openRowPlaces(10, 2, false, true);
     const rtl = openRowPlaces(10, 2, true, true);
     expect(ltr.card).toBe(RANKED_LEAD);
-    expect(ltr.cardRankX).toBe(0);
+    expect(ltr.cardRankX).toBe(RANKED_LEAD - RANK_GAP - RANK_ROOM);
     expect(ltr.card - (ltr.cardRankX! + RANK_ROOM)).toBe(RANK_GAP);
     expect(ltr.ahead[0]!.x).toBe(RANKED_LEAD + CARD_WIDE + RANKED_GUTTER);
     expect(ltr.ahead[1]!.x - ltr.ahead[0]!.x).toBe(RANKED_STEP);
@@ -196,9 +196,9 @@ describe("the ranked (Top 10) row, left to right and right to left", () => {
     const ltr = nextRowPlaces(10, 0, NEXT_POSTERS, false, true);
     const rtl = nextRowPlaces(10, 0, NEXT_POSTERS, true, true);
     expect(ltr.tiles[0]!.x).toBe(RANKED_LEAD);
-    expect(ltr.tiles[0]!.rankX).toBe(0);
+    expect(ltr.tiles[0]!.rankX).toBe(RANKED_LEAD - RANK_GAP - RANK_ROOM);
     expect(ltr.tiles[1]!.x - ltr.tiles[0]!.x).toBe(RANKED_STEP);
     expect(rtl.tiles[0]!.x).toBe(SCREEN_WIDE - RANKED_LEAD - TILE_WIDE);
-    expect(rtl.tiles[0]!.rankX).toBe(SCREEN_WIDE - RANK_ROOM);
+    expect(rtl.tiles[0]!.rankX).toBe(SCREEN_WIDE - RANKED_LEAD + RANK_GAP);
   });
 });

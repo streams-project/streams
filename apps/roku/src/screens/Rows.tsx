@@ -31,7 +31,7 @@ import {
   PROGRESS_HIGH,
   PROGRESS_INSET,
   RANK_HIGH,
-  RANK_ROOM,
+  rankPicture,
   RANK_TOP,
   ROUND,
   ROW_NAME_SIZE,
@@ -98,17 +98,18 @@ function RankNumeral(props: {
   rank: number;
   x: number;
   y: number;
+  rtl: boolean;
   blend?: string;
 }) {
   const uri = (): string | null => rankMark(props.rank);
+  const placed = () => rankPicture(props.rank, props.x, props.rtl);
   return (
     <Show when={uri()} keyed>
       {(src: string) => (
         <poster
-          width={RANK_ROOM}
+          width={placed().wide}
           height={RANK_HIGH}
-          translation={[props.x, props.y]}
-          loadDisplayMode="scaleToFit"
+          translation={[placed().x, props.y]}
           blendColor={props.blend ?? COLOUR.text}
           uri={src}
         />
@@ -343,6 +344,7 @@ export function OpenRow(props: {
             <Show when={placed().rankX !== undefined}>
               <RankNumeral
                 rank={rankOf(tiles()[placed().index]!, placed().index)}
+                rtl={props.rtl}
                 x={placed().rankX!}
                 y={RANK_TOP}
                 blend={PASSED}
@@ -369,6 +371,7 @@ export function OpenRow(props: {
               <Show when={one().rankX !== undefined}>
                 <RankNumeral
                   rank={rankOf(aheadTile, one().index)}
+                  rtl={props.rtl}
                   x={one().rankX!}
                   y={RANK_TOP}
                 />
@@ -388,6 +391,7 @@ export function OpenRow(props: {
       <Show when={places().cardRankX !== null}>
         <RankNumeral
           rank={rankOf(tile(), openIndex())}
+          rtl={props.rtl}
           x={places().cardRankX!}
           y={RANK_TOP}
         />
@@ -480,6 +484,7 @@ export function NextRow(props: {
             <Show when={placed().rankX !== undefined}>
               <RankNumeral
                 rank={rankOf(tiles()[placed().index]!, placed().index)}
+                rtl={props.rtl}
                 x={placed().rankX!}
                 y={top() + (RANK_TOP - POSTER_Y)}
                 blend={BELOW}
@@ -505,6 +510,7 @@ export function NextRow(props: {
               <Show when={one().rankX !== undefined}>
                 <RankNumeral
                   rank={rankOf(rowTile, one().index)}
+                  rtl={props.rtl}
                   x={one().rankX!}
                   y={top() + (RANK_TOP - POSTER_Y)}
                   blend={BELOW}
