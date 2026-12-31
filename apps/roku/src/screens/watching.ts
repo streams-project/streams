@@ -42,6 +42,52 @@ export class Waiting {
   }
 }
 
+/**
+ * What a viewer says went wrong: the website's four kinds, its words for them, the codes the server
+ * keeps and its line of detail. (`apps/web/src/surfaces/report.rs`)
+ */
+export const REPORT_KINDS = [
+  { code: "viewer_playback", key: "settings.playback" },
+  { code: "viewer_audio", key: "player.audio" },
+  { code: "viewer_subtitles", key: "player.subtitles" },
+  { code: "viewer_other", key: "player.other" },
+] as const;
+
+/** What the player knows at that moment. It names no profile and no account. */
+export function reportDetail(title: string, episode: EpisodeRef | undefined, atMs: number, state: string): string {
+  const of = episode === undefined ? "" : ` episode=${episode.season}x${episode.episode}`;
+  return `title=${title}${of} at_ms=${Math.max(0, Math.round(atMs))} state=${state}`;
+}
+
+/** The server keeps reports from members only, and the flag waits for its own words. */
+export function reportOffered(profiles: number, words: Readonly<Record<string, string>>): boolean {
+  return profiles > 0 && !!words["report.problem"] && !!words["report.sent"];
+}
+
+/** This build as a report names it: the channel's version in `roku-config.ts`. */
+export const BUILD = "roku 1.0.1";
+
+export interface ReportPanel {
+  /** The kind the remote is on. */
+  at: number;
+  stands: "choosing" | "sending" | "sent" | "failed";
+}
+
+export function reportOpened(): ReportPanel {
+  return { at: 0, stands: "choosing" };
+}
+
+/** One press with the report open: what stands after it, and the code to send, if any. */
+export function reportPress(panel: ReportPanel, word: string): { panel: ReportPanel | null; send?: string } {
+  if (word === "back") return { panel: null };
+  if (panel.stands === "sent") return { panel: word === "ok" ? null : panel };
+  if (panel.stands === "sending") return { panel };
+  if (word === "up") return { panel: { ...panel, at: Math.max(0, panel.at - 1) } };
+  if (word === "down") return { panel: { ...panel, at: Math.min(REPORT_KINDS.length - 1, panel.at + 1) } };
+  if (word === "ok") return { panel: { ...panel, stands: "sending" }, send: REPORT_KINDS[panel.at]!.code };
+  return { panel };
+}
+
 /** What Yes does when the app asks if anybody is still watching: the question comes between two episodes. */
 export function stillYes(play: { next_episode?: EpisodeRef } | null | undefined): "next" | "unpause" {
   return play?.next_episode !== undefined ? "next" : "unpause";
@@ -68,6 +114,7 @@ export const PLAYER = {
   bar: { x: 476, y: 910, wide: 1052, high: 6, knob: 20 },
   live: { x: 356, y: 888, high: 48, barX: 492, barWide: 1036 },
   strip: { x: 476, y: 958, high: 54, inset: 24, tick: 26, tickGap: 10, beside: 14, size: 24 },
+  report: { wide: 760, pad: 44, head: 72, step: 72, high: 64, size: 30 },
   moment: { right: 124, raised: 230, resting: 96, high: 72, inset: 40 },
   age: { x: 96, y: 260, line: 6, gap: 22, high: 84, size: 38 },
   cue: { wide: 1500, line: 50, across: 20, down: 8, raised: 220, resting: 70 },

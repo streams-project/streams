@@ -31,12 +31,14 @@ import {
   MarksRequestSchema,
   PlayEventsSchema,
   PlayRequestSchema,
+  ReportSchema,
 } from "../wire/contract/v1/play_pb";
 import type {
   CodeSend,
   CodeSignIn,
   Command,
   Confirm,
+  Report,
   DeviceCodeRequest,
   DeviceTokenRequest,
   MarksRequest,
@@ -181,6 +183,8 @@ export const encodePlayEvents = (req: PlayEvents): Uint8Array =>
   encode(PlayEventsSchema, req);
 export const encodeNotificationRead = (req: NotificationRead): Uint8Array =>
   encode(NotificationReadSchema, req);
+export const encodeReport = (req: Report): Uint8Array =>
+  encode(ReportSchema, req);
 export const encodeConfirm = (req: Confirm): Uint8Array =>
   encode(ConfirmSchema, req);
 export const encodeProfileCreate = (req: ProfileCreate): Uint8Array =>

@@ -89,6 +89,7 @@ export type {
   PublicTitles,
   Rating,
   RefreshRequest,
+  Report,
   Resume,
   RouteTarget,
   Screen,
