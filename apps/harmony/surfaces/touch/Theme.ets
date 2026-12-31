@@ -150,9 +150,6 @@ export const BAR_IDLE_INK: string = '#c0c0c0';
 export const TILE_GREY: string = '#333333';
 /** The band behind the gate before a picture has been read. `profiles/GateTint.kt:34,55`. */
 export const GATE_NEUTRAL_BAND: string = '#1a1a1a';
-/** A Top 10 numeral: filled this, stroked that. `browse/Rows.kt:282,292`. */
-export const RANK_FILL: string = '#1e1e1e';
-export const RANK_STROKE_INK: string = '#9e9e9e';
 /** Before the billboard's colours are read, the page wears our blue, darkened. `browse/Home.kt:79-80`. */
 export const FIRST_TINT: string = '#1a2a55';
 

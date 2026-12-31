@@ -162,7 +162,15 @@ def suite_places() -> None:
     paint = card[card.index("private paint(): void") :]
     paint = paint[: paint.index("\n  }")]
     ok("is drawn in the same figures in every language",
-       "const shown = this.rank.toString();" in paint and "number(" not in paint)
+       "RANK_FIGURES[this.rank - 1]" in paint and "number(" not in paint)
+    figures = (TOUCH / "RankFigures.ets").read_text(encoding="utf-8")
+    box = float(re.search(r"RANK_BOX_WIDE: number = ([\d.]+)", figures).group(1))
+    wide = [float(w) for w in re.findall(r"new RankFigure\(([\d.]+),", figures)]
+    ok("there are ten, each whole inside its box", len(wide) == 10 and max(wide) <= box + 0.05)
+    ok("and each stands at the side its tile is on",
+       "pen.translate(this.seen.rtl ? 0 : RANK_BOX_WIDE - figure.wide, 0);" in paint)
+    ok("and scales the Path2D coordinates from px to vp",
+       "vp2px(1)" in paint and "pen.scale(scale, scale)" in paint)
     ok("and the place is still said in the language's own digits",
        "word(this.seen, 'say.ranked'), 'rank', number(this.rank))" in card)
 

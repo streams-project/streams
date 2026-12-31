@@ -16,18 +16,16 @@ import { tall } from './Pick';
 import { fill, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
-  ACCENT, argb, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, INK, PLATE, RAISED, RANK_FILL,
-  RANK_STROKE_INK, round,
+  ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, INK, PLATE, RAISED, round,
 } from './Theme';
+import { RANK_BESIDE, RANK_BOX_HIGH, RANK_BOX_WIDE, RANK_FIGURES, RANK_LINE } from './RankFigures';
 import { ICON_INFO, ICON_MORE, ICON_PLAY, ICON_SHARE } from './Icons';
 import {
   BADGE_EDGE, BADGE_NEW_CORNER, BADGE_NEW_PAD_SIDE, BADGE_NEW_TYPE, BADGE_PAD_SIDE, BADGE_PAD_TOP,
   BADGE_TYPE, CONTINUE_DIVIDER_HIGH, CONTINUE_DIVIDER_WIDE, CONTINUE_HIGH, CONTINUE_ICON_INFO,
   CONTINUE_ICON_MORE, CONTINUE_PLAY_DISC, CONTINUE_PLAY_ICON, CONTINUE_PROGRESS_PAD_TOP,
   CONTINUE_PROGRESS_PAD_X, CONTINUE_STRIP_HIGH, EPISODE_RING_EDGE, LIKED_SHARE_GAP,
-  LIKED_SHARE_HIGH, LIKED_SHARE_ICON, LIKED_SHARE_TYPE, PROGRESS_HIGH, RANK_EXTRA, RANK_EXTRA_TWO,
-  RANK_NUMERAL_HIGH, RANK_NUMERAL_TYPE, RANK_NUMERAL_WIDE, RANK_NUMERAL_WIDE_TWO, RANK_STROKE,
-  TILE_HIGH, TILE_WIDE,
+  LIKED_SHARE_HIGH, LIKED_SHARE_ICON, LIKED_SHARE_TYPE, PROGRESS_HIGH, TILE_HIGH, TILE_WIDE,
 } from './Sizes';
 
 /** The rank a tile carries, or zero. `browse/Rows.kt:198,219`. */
@@ -191,8 +189,8 @@ export struct RankedTileCard {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Stack({ alignContent: Alignment.BottomStart }) {
         Canvas(this.painter)
-          .width(this.rank >= 10 ? RANK_NUMERAL_WIDE_TWO : RANK_NUMERAL_WIDE)
-          .height(RANK_NUMERAL_HIGH)
+          .width(RANK_BOX_WIDE)
+          .height(RANK_BOX_HIGH)
           .onReady(() => this.paint())
       }
       .width('100%')
@@ -208,18 +206,34 @@ export struct RankedTileCard {
         open: () => this.open(),
       })
     }
-    .width(TILE_WIDE + (this.rank >= 10 ? RANK_EXTRA_TWO : RANK_EXTRA))
+    .width(TILE_WIDE + RANK_BESIDE)
     .height(TILE_HIGH)
   }
 
+  /** The place, dark inside, ending at the side its tile stands on. */
   private paint(): void {
-    const shown = this.rank.toString();
-    this.painter.font = RANK_NUMERAL_TYPE.toString() + 'vp sans-serif';
-    this.painter.fillStyle = RANK_FILL;
-    this.painter.fillText(shown, 0, RANK_NUMERAL_HIGH * 0.8);
-    this.painter.lineWidth = RANK_STROKE;
-    this.painter.strokeStyle = RANK_STROKE_INK;
-    this.painter.strokeText(shown, 0, RANK_NUMERAL_HIGH * 0.8);
+    const figure = RANK_FIGURES[this.rank - 1];
+    if (figure === undefined) {
+      return;
+    }
+    const pen = this.painter;
+    const edge = new Path2D(figure.edge);
+    // ArkUI's `Path2D(svg)` parses coordinates in px while the canvas context works in vp.
+    const density = this.getUIContext().vp2px(1);
+    const scale = density > 0 ? density : 1;
+    pen.clearRect(0, 0, RANK_BOX_WIDE, RANK_BOX_HIGH);
+    pen.save();
+    pen.translate(this.seen.rtl ? 0 : RANK_BOX_WIDE - figure.wide, 0);
+    pen.scale(scale, scale);
+    // The face builds a 4 out of parts that lie over one another. The dark inside is laid over the
+    // line, so only the outer half of it is seen.
+    pen.lineJoin = 'round';
+    pen.lineWidth = (RANK_LINE * 2) / scale;
+    pen.strokeStyle = argb(INK, 0.55);
+    pen.stroke(edge);
+    pen.fillStyle = BACK;
+    pen.fill(edge);
+    pen.restore();
   }
 }
 

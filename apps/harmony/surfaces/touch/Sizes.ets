@@ -343,16 +343,6 @@ export const BADGE_NEW_PAD_SIDE: number = 5;
 /** The progress bar under a tile. `browse/Rows.kt:352,358`. */
 export const PROGRESS_HIGH: number = 3;
 
-/** A Top 10 numeral: 92 high, 48 or 68 wide, drawn at 90 with a 3 stroke. `browse/Rows.kt:258-261,277,280,290`. */
-export const RANK_NUMERAL_HIGH: number = 92;
-export const RANK_NUMERAL_WIDE: number = 48;
-export const RANK_NUMERAL_WIDE_TWO: number = 68;
-export const RANK_NUMERAL_TYPE: number = 90;
-export const RANK_STROKE: number = 3;
-/** How much wider a ranked item is than the tile inside it. `browse/Rows.kt:258-259`. */
-export const RANK_EXTRA: number = 26;
-export const RANK_EXTRA_TWO: number = 34;
-
 /**
  * How long search waits after a keystroke before asking. `apps/android/surfaces/tv/src/main/kotlin/
  * streams/tv/search/Search.kt:31`, which is the only surface in this project that has a search
