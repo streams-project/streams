@@ -785,7 +785,8 @@ struct MacRow: SwiftUI.View {
         return Button {
             shell.go(macTitleAddress(tile.title))
         } label: {
-            MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width, poster: rank != nil)
+            MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width,
+                        poster: ranked, hasBadge: isNew)
                 .overlay(alignment: .bottom) {
                     if isNew { newMark.padding(.bottom, 8) }
                 }
@@ -826,7 +827,8 @@ struct MacRow: SwiftUI.View {
             }
         }
         .onHover(perform: moved)
-        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box, remove: section.kind == .continue ? { remove(tile) } : nil))
+        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box,
+                           remove: section.kind == .continue ? { remove(tile) } : nil, titled: !ranked))
         .says(tile.name)
         // The numeral goes on under the poster.
         .background(alignment: .topLeading) {
@@ -949,19 +951,25 @@ struct MacTileFace: SwiftUI.View {
     let box: CGSize
     let page: CGFloat
     var poster = false
+    var hasBadge = false
 
     var body: some SwiftUI.View {
-        let kind: PictureKind = poster ? .tall : .wide
-        let art = Art(pictures, images: tile.images, box: box, kind: kind, fit: !poster && macPosterOnly(tile) != nil)
-        ZStack {
-            Raised
-            Text(tile.name)
-                .line(size, 600, high: size * 1.25)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
-                .opacity(art.url == nil ? 1 : 0)
-            art
+        Group {
+            if poster {
+                let art = Art(pictures, images: tile.images, box: box, kind: .tall)
+                ZStack {
+                    Raised
+                    Text(tile.name)
+                        .line(size, 600, high: size * 1.25)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                        .opacity(art.url == nil ? 1 : 0)
+                    art
+                }
+            } else {
+                MacWideCard(pictures: pictures, tile: tile, box: box, page: page, hasBadge: hasBadge)
+            }
         }
         .frame(width: box.width, height: box.height)
         .clipShape(macCardShape(Corner.card, poster: poster))

@@ -31,17 +31,18 @@ public func tall(_ images: [Contract.Image]?, pixels: Int = .max) -> String? {
 }
 
 /// The title's own logo, when the catalogue has one.
-public func logo(_ images: [Contract.Image]?) -> String? {
-    bestImage(images ?? [], needs: .max, role: .logo)?.url
+public func logo(_ images: [Contract.Image]?, pixels: Int = .max) -> String? {
+    bestImage(images ?? [], needs: pixels, role: .logo)?.url
 }
 
 /// The existing artwork preferences for wide cards, posters and the profile gate.
 public enum PictureKind: Equatable, Sendable {
-    case wide, tall, gate
+    case wide, titledCard, tall, gate
 
     private var roles: [ImageRole] {
         switch self {
         case .wide: [.backdrop, .still, .poster]
+        case .titledCard: [.card, .backdrop, .still, .poster]
         case .tall: [.poster, .backdrop, .still]
         case .gate: [.art, .poster, .backdrop, .still]
         }
@@ -549,6 +550,7 @@ public struct TitleWordmark: SwiftUI.View {
     let lines: Int
     /// Where a treatment smaller than its box stands in it.
     let stand: Alignment
+    let fallback: Want?
 
     @State private var shown: SwiftUI.Image?
     @State private var shownFor: String?
@@ -563,9 +565,11 @@ public struct TitleWordmark: SwiftUI.View {
         line: CGFloat? = nil,
         weight: Int = 800,
         lines: Int = 2,
-        stand: Alignment = .leading
+        stand: Alignment = .leading,
+        fallback: Want? = nil
     ) {
         self.stand = stand
+        self.fallback = fallback
         self.line = line
         self.weight = weight
         self.lines = lines
@@ -582,7 +586,7 @@ public struct TitleWordmark: SwiftUI.View {
     }
 
     public var body: some SwiftUI.View {
-        let resolved = (shownFor == logoURL ? shown : nil) ?? inHand()
+        let resolved = (shownFor == logoURL ? shown : nil) ?? inHand() ?? fallback.flatMap { drawn(pictures.kept($0)) }
         Group {
             if let resolved {
                 resolved
@@ -610,6 +614,7 @@ public struct TitleWordmark: SwiftUI.View {
                 return
             }
             let answer = await pictures.picture(wanted(logoURL, box, scale))
+            guard !Task.isCancelled else { return }
             if let img = drawn(answer) {
                 shown = img
                 shownFor = logoURL

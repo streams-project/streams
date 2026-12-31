@@ -1,0 +1,120 @@
+import AppKit
+import Contract
+import Ports
+import Stand
+import SurfacesShared
+import SwiftUI
+import XCTest
+@testable import SurfacesMac
+
+private final class WideCardPictures: Pictures, @unchecked Sendable {
+    private let lock = NSLock()
+    private var reads: [Want] = []
+    var wants: [Want] { lock.withLock { reads } }
+
+    func kept(_ want: Want) -> Ports.Picture? { nil }
+    func warm(_ want: Want, done: @escaping () -> Void) { done() }
+    func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
+        lock.withLock { reads.append(want) }
+        DispatchQueue.main.async { done(.unpainted(reason: "fixture")) }
+        return Stop {}
+    }
+}
+
+final class MacWideCards: XCTestCase {
+    func testCardWidthAndRoleOrderKeepOtherArtworkChoicesClean() throws {
+        let images = [
+            Contract.Image(role: .poster, url: "poster"),
+            Contract.Image(role: .still, url: "still"),
+            Contract.Image(role: .backdrop, url: "backdrop", width: 1280),
+            Contract.Image(role: .card, url: "card780", width: 780),
+            Contract.Image(role: .card, url: "card500", width: 500),
+        ]
+        let box = CGSize(width: 263, height: 263 * 9 / 16)
+        XCTAssertEqual(PictureKind.titledCard.request(in: images, box: box, scale: 1)?.url, "card500")
+        XCTAssertEqual(PictureKind.titledCard.request(in: images, box: box, scale: 2)?.url, "card780")
+        XCTAssertEqual(PictureKind.titledCard.url(in: images, pixels: 2000), "card780")
+        XCTAssertEqual(PictureKind.titledCard.url(in: Array(images.prefix(3))), "backdrop")
+        XCTAssertEqual(PictureKind.titledCard.url(in: Array(images.prefix(2))), "still")
+        XCTAssertEqual(PictureKind.titledCard.url(in: Array(images.prefix(1))), "poster")
+        XCTAssertEqual(wide(images), "backdrop")
+        XCTAssertEqual(tall(images), "poster")
+        XCTAssertEqual(ImageRole(word: "card"), .card)
+        XCTAssertEqual(ImageRole.card.rawValue, 7)
+
+        let future = Contract.Image(role: .UNRECOGNIZED(99), url: "future")
+        let decoded = try Contract.Image(serializedBytes: future.serializedData())
+        XCTAssertEqual(decoded.role, .UNRECOGNIZED(99))
+        XCTAssertEqual(wide([decoded, images[2]]), "backdrop")
+        XCTAssertEqual(wide([Contract.Image(role: .UNRECOGNIZED(7), url: "legacy-unknown"), images[2]]), "backdrop")
+    }
+
+    @MainActor
+    func testCardAndPosterSkipTheOverlayAndFailedLogoKeepsTheName() async throws {
+        let backdrop = Contract.Image(role: .backdrop, url: "backdrop")
+        let logo = Contract.Image(role: .logo, url: "logo")
+        let card = Contract.Image(role: .card, url: "card")
+        let poster = Contract.Image(role: .poster, url: "poster")
+        let box = CGSize(width: 256, height: 144)
+        for (images, wanted, name) in [
+            ([card, backdrop, logo], Set(["card"]), false),
+            ([poster, logo], Set(["poster"]), false),
+            ([backdrop, logo], Set(["backdrop", "logo"]), true),
+            ([backdrop], Set(["backdrop"]), true),
+        ] {
+            XCTAssertEqual(MacWideCard.needsName(images), name)
+            let pictures = WideCardPictures()
+            let tile = Tile(images: images, name: "Bright Title", title: TitleKey(kind: .movie, id: 12))
+            let view = NSHostingView(rootView: MacWideCard(pictures: pictures, tile: tile, box: box, page: 1440))
+            let bounds = CGRect(origin: .zero, size: box)
+            let window = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            window.orderBack(nil)
+            window.display()
+            defer { window.orderOut(nil) }
+            for _ in 0..<40 {
+                if Set(pictures.wants.map(\.url)) == wanted { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await Task.sleep(for: .milliseconds(80))
+            XCTAssertEqual(Set(pictures.wants.map(\.url)), wanted)
+            XCTAssertEqual(pictures.wants.count, wanted.count)
+            let frame = try XCTUnwrap(CGWindowListCreateImage(.null, .optionIncludingWindow,
+                                                              CGWindowID(window.windowNumber), .boundsIgnoreFraming))
+            let bitmap = NSBitmapImageRep(cgImage: frame)
+            let bright = (0..<bitmap.pixelsHigh).contains { y in
+                (0..<bitmap.pixelsWide / 2).contains { x in
+                    (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0) > 0.75
+                }
+            }
+            XCTAssertEqual(bright, name, "lettering after the picture port answers for \(wanted)")
+        }
+    }
+
+    func testWideCardGeometryMatchesTheWebsiteStylesheet() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let css = try String(contentsOf: root.appendingPathComponent("apps/web/style.css"), encoding: .utf8)
+        let start = try XCTUnwrap(css.range(of: ".card-told {")).lowerBound
+        let end = try XCTUnwrap(css.range(of: ".hero-img {")).lowerBound
+        let card = css[start..<end]
+        let layout = MacWideCardLayout(box: CGSize(width: 200, height: 112.5), page: 1440, hasBadge: false)
+        XCTAssertEqual(layout.side, 10)
+        XCTAssertEqual(layout.foot, 10)
+        XCTAssertEqual(layout.logo.width, 108)
+        XCTAssertEqual(layout.logo.height, 34.85, accuracy: 0.001)
+        XCTAssertEqual(layout.font, 15.84, accuracy: 0.001)
+        XCTAssertEqual(layout.line, 19.008, accuracy: 0.001)
+        let percentages = (Int(MacWideCardLayout.logoWidth * 100), Int(MacWideCardLayout.logoHeight * 100))
+        let inset = Int(MacWideCardLayout.inset * 100)
+        XCTAssertTrue(card.contains("padding: 0 \(inset)% \(inset)%"))
+        XCTAssertTrue(card.contains("max-width: \(percentages.0)%; max-height: \(percentages.1)%"))
+        XCTAssertTrue(card.contains("padding-bottom: \(Int(MacWideCardLayout.badgeInset))px"))
+        let vw = String(format: "%.1f", MacWideCardLayout.fontShare * 100)
+        XCTAssertTrue(card.contains("font-size: clamp(\(Int(MacWideCardLayout.minimumFont))px, \(vw)vw, \(Int(MacWideCardLayout.maximumFont))px); font-weight: \(MacWideCardLayout.weight); line-height: \(MacWideCardLayout.lineRatio)"))
+        XCTAssertTrue(card.contains("-webkit-line-clamp: \(MacWideCardLayout.lines)"))
+        XCTAssertEqual(MacWideCardLayout.shade.map(\.location), [0, 0.1667, 0.3333, 0.5])
+        XCTAssertTrue(card.contains("/ 80%), rgb(from var(--background) r g b / 60%) 16.67%, rgb(from var(--background) r g b / 20%) 33.33%, transparent 50%"))
+    }
+}

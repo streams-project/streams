@@ -47,6 +47,7 @@ final class MacPeek {
         let card: CGRect
         let about: CGPoint
         let sourceBox: CGSize
+        let titled: Bool
         var leaving = false
     }
 
@@ -65,7 +66,8 @@ final class MacPeek {
 
     /// The pointer is on a tile's picture. Its card comes once it has rested there. A page that moves
     /// under a pointer that is still brings nothing up.
-    func over(_ tile: Tile, at point: CGPoint, ranked: Bool, rtl: Bool, remove: (() -> Void)?, sourceBox: CGSize? = nil) {
+    func over(_ tile: Tile, at point: CGPoint, ranked: Bool, rtl: Bool, remove: (() -> Void)?,
+              sourceBox: CGSize? = nil, titled: Bool = false) {
         // The page is not told of a pointer that one of its tiles is told of.
         moved(point)
         let id = tile.title.rawValue
@@ -84,7 +86,7 @@ final class MacPeek {
             guard wide > 0, (0...window.width).contains(x + wide / 2) else { return }
             let place = MacPeekSize.place(x: x, wide: wide, foot: foot, window: window)
             cards.append(Shown(tile: tile, ranked: ranked, remove: remove, card: place.card, about: place.about,
-                               sourceBox: sourceBox ?? picture.size))
+                               sourceBox: sourceBox ?? picture.size, titled: titled))
         }
     }
 
@@ -153,6 +155,7 @@ struct MacPeeks: ViewModifier {
     var ranked = false
     let box: CGSize
     var remove: (() -> Void)?
+    var titled = false
     @Environment(\.macPeek) private var peek
     @Environment(\.layoutDirection) private var direction
     @State private var on = false
@@ -172,7 +175,8 @@ struct MacPeeks: ViewModifier {
                 switch phase {
                 case .active(let point):
                     on = true
-                    peek?.over(tile, at: point, ranked: ranked, rtl: direction == .rightToLeft, remove: remove, sourceBox: box)
+                    peek?.over(tile, at: point, ranked: ranked, rtl: direction == .rightToLeft,
+                               remove: remove, sourceBox: box, titled: titled)
                 case .ended:
                     on = false
                     peek?.off(tile)
@@ -195,7 +199,7 @@ struct MacPeekLayer: ViewModifier {
             ZStack(alignment: .topLeading) {
                 Color.clear.allowsHitTesting(false)
                 ForEach(peek.cards) { shown in
-                    MacPeekCard(shell: shell, seen: seen, shown: shown) { peek.leave() }
+                    MacPeekCard(shell: shell, seen: seen, shown: shown, page: window.width) { peek.leave() }
                         .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
                         .frame(width: shown.card.width, height: shown.card.height)
                         .modifier(MacPeekMotion(shown: shown))
@@ -245,6 +249,7 @@ private struct MacPeekCard: SwiftUI.View {
     let shell: Shell
     let seen: Seen
     let shown: MacPeek.Shown
+    let page: CGFloat
     let leave: () -> Void
 
     @State private var detail: TitleDetail?
@@ -285,6 +290,19 @@ private struct MacPeekCard: SwiftUI.View {
     private func open() { shell.go(macTitleAddress(tile.title)) }
 
     private func picture(_ box: CGSize) -> some SwiftUI.View {
+        Group {
+            if shown.titled {
+                MacWideCard(pictures: shell.pictures, tile: tile, box: box, page: page, fallbackBox: shown.sourceBox)
+            } else {
+                cleanPicture(box)
+            }
+        }
+        .frame(width: box.width, height: box.height)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: Corner.panel, topTrailingRadius: Corner.panel, style: .circular))
+        .contentShape(Rectangle())
+    }
+
+    private func cleanPicture(_ box: CGSize) -> some SwiftUI.View {
         ZStack(alignment: .bottomLeading) {
             Raised
             if wide(tile.images) != nil {
@@ -309,8 +327,6 @@ private struct MacPeekCard: SwiftUI.View {
                     .padding(12)
             }
         }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: Corner.panel, topTrailingRadius: Corner.panel, style: .circular))
-        .contentShape(Rectangle())
     }
 
     private var coming: Bool { detail?.hasAvailableFrom == true }
