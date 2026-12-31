@@ -93,7 +93,7 @@ func settingsRows(_ place: SettingsPlace, _ kept: SettingsKept, _ words: [String
     case .devices:
         kept.devices.map { device in
             SettingsRow(
-                label: "\(device.name) (\(device.class.word))" + (device.current ? " · " + say("device_this") : ""),
+                label: device.current ? say("device_this") : device.name,
                 value: momentWords(Int64(device.lastSeenMs)),
                 move: device.current ? nil : .ask(.removeDevice(device.id))
             )

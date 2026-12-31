@@ -247,6 +247,17 @@ final class PagesTests: XCTestCase {
         }
     }
 
+    func testDevicesShowNamesWithoutProtocolWords() {
+        let kept = SettingsKept(devices: [
+            DeviceSession.with { $0.name = "Phone"; $0.current = true; $0.class = .phone },
+            DeviceSession.with { $0.name = "Living Room TV"; $0.class = .tv },
+        ])
+        for here in ["This device", "هذا الجهاز"] {
+            let rows = settingsRows(.devices, kept, ["settings.device_this": here], language: "en")
+            XCTAssertEqual(rows.prefix(2).map(\.label), [here, "Living Room TV"])
+        }
+    }
+
     func testThisDeviceCannotBeSignedOutFromTheList() {
         var kept = SettingsKept()
         kept.devices = [("a", true), ("b", false)].map { id, here in
