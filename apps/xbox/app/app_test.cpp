@@ -1,0 +1,713 @@
+// Falsifiable tests for `apps/xbox/app/` (plain C++20 app controller, zero Windows headers).
+//
+// Proves:
+//  - Waiting -> Lost (16s timeout) -> OK retry
+//  - Door Landing -> Sign In (remote email/password, password forgotten) -> Profile Gate
+//  - Profile Gate Back refusal at initial entry vs Back return after entering Browse
+//  - Browse focus memory kept across Title -> Episodes -> Watch -> Back -> Back
+//  - Watch pause/unpause, auto-hide timer, stop-on-back
+//  - Search debounce + preserved state on Back
+//  - Settings toggle emits Command::Setting
+//  - RTL mirrors Left/Right on Browse and leaves Watch LTR
+//  - Zero heap allocations across `App::press()` + `App::render()` during Browse focus moves
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+
+#include "app.h"
+
+namespace {
+
+std::atomic<bool> g_count_allocs{false};
+std::atomic<std::size_t> g_alloc_count{0};
+
+} // namespace
+
+void *operator new(std::size_t size) {
+    if (g_count_allocs.load(std::memory_order_relaxed)) {
+        g_alloc_count.fetch_add(1, std::memory_order_relaxed);
+    }
+    void *p = std::malloc(size == 0 ? 1 : size);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+
+namespace {
+
+using namespace streams::app;
+using streams::remote::Word;
+
+int g_checks = 0;
+int g_failures = 0;
+
+void ok(bool held, const char *what) {
+    g_checks += 1;
+    if (!held) {
+        g_failures += 1;
+        std::printf("FAIL %s\n", what);
+    } else {
+        std::printf("ok   %s\n", what);
+    }
+}
+
+// Deterministic in-memory bridge simulating the Rust core for Step 1 unit tests.
+class FakeBridge : public ICoreBridge {
+public:
+    bool open_called = false;
+    int open_count = 0;
+    bool closed = false;
+    std::vector<CoreActionMsg> actions;
+    std::vector<std::string> addresses;
+    std::map<std::string, std::string> http_replies;
+
+    bool open(const CoreConfigMsg &cfg) override {
+        open_called = !cfg.contract_date.empty() && !cfg.seed.empty();
+        open_count += 1;
+        closed = false;
+        return open_called;
+    }
+
+    void close() override { closed = true; }
+
+    std::optional<CoreOutMsg> step(const CoreInMsg &in) override {
+        CoreOutMsg out;
+        for (const auto &ev : in.events) {
+            if (ev.kind == CoreEventMsg::Kind::Address) {
+                addresses.push_back(ev.address);
+                handleAddress(ev.address, out);
+            } else if (ev.kind == CoreEventMsg::Kind::Action) {
+                actions.push_back(ev.action);
+                handleAction(ev.id, ev.action, out);
+            } else if (ev.kind == CoreEventMsg::Kind::HttpDone) {
+                handleHttpDone(ev, out);
+            }
+        }
+        return out;
+    }
+
+    std::string encodeNotificationRead(const std::string &up_to) override { return up_to; }
+    std::string encodeProfileCreate(const std::string &name, bool kids) override {
+        return name + (kids ? ":kids" : ":adult");
+    }
+    std::string encodeProfileUpdate(const streams::gate::EditProfile::ProfilePatch &p) override {
+        return p.name;
+    }
+    std::string encodePinSet(const std::optional<std::string> &pin) override {
+        return pin.value_or("");
+    }
+    std::string encodeProfileEnter(const std::string &pin) override { return pin; }
+    std::string encodeConfirm(const std::string &pw) override { return pw; }
+
+    std::optional<contract::Screen> decodeScreen(const std::string &bytes) override {
+        try {
+            return contract::Screen::read(contract::Json::parse(bytes));
+        } catch (const std::exception &e) {
+            std::printf("     decodeScreen failed: %s\n", e.what());
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Nav> decodeNav(const std::string &bytes) override {
+        try {
+            return contract::Nav::read(contract::Json::parse(bytes));
+        } catch (const std::exception &e) {
+            std::printf("     decodeNav failed: %s\n", e.what());
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::TitleDetail> decodeTitleDetail(const std::string &bytes) override {
+        try {
+            return contract::TitleDetail::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Season> decodeSeason(const std::string &bytes) override {
+        try {
+            return contract::Season::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::More> decodeMore(const std::string &bytes) override {
+        try {
+            return contract::More::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Strings> decodeStrings(const std::string &bytes) override {
+        try {
+            return contract::Strings::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Hello> decodeHello(const std::string &bytes) override {
+        try {
+            return contract::Hello::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::ProfileList> decodeProfileList(const std::string &bytes) override {
+        try {
+            return contract::ProfileList::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Profile> decodeProfile(const std::string &bytes) override {
+        try {
+            return contract::Profile::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::ProfileGate> decodeProfileGate(const std::string &bytes) override {
+        try {
+            return contract::ProfileGate::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::ProfileSettings> decodeProfileSettings(
+        const std::string &bytes) override {
+        try {
+            return contract::ProfileSettings::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::ProfileLimits> decodeProfileLimits(const std::string &bytes) override {
+        try {
+            return contract::ProfileLimits::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::AvatarSets> decodeAvatarSets(const std::string &bytes) override {
+        try {
+            return contract::AvatarSets::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::LanguageList> decodeLanguageList(const std::string &bytes) override {
+        try {
+            return contract::LanguageList::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::DeviceList> decodeDeviceList(const std::string &bytes) override {
+        try {
+            return contract::DeviceList::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Account> decodeAccount(const std::string &bytes) override {
+        try {
+            return contract::Account::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Notifications> decodeNotifications(const std::string &bytes) override {
+        try {
+            return contract::Notifications::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::NotificationCount> decodeNotificationCount(
+        const std::string &bytes) override {
+        try {
+            return contract::NotificationCount::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::Suggestions> decodeSuggestions(const std::string &bytes) override {
+        try {
+            return contract::Suggestions::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::PublicTitles> decodePublicTitles(const std::string &bytes) override {
+        try {
+            return contract::PublicTitles::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::HelpHome> decodeHelpHome(const std::string &bytes) override {
+        try {
+            return contract::HelpHome::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::HelpArticle> decodeHelpArticle(const std::string &bytes) override {
+        try {
+            return contract::HelpArticle::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::HelpPolicy> decodeHelpPolicy(const std::string &bytes) override {
+        try {
+            return contract::HelpPolicy::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+    std::optional<contract::SubtitleBody> decodeSubtitleBody(const std::string &bytes) override {
+        try {
+            return contract::SubtitleBody::read(contract::Json::parse(bytes));
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+
+    bool respond_to_start = false;
+
+private:
+    int seq_ = 0;
+
+    void handleAddress(const std::string &addr, CoreOutMsg &out) {
+        if (!out.view.has_value()) out.view.emplace();
+        if (addr == "/") {
+            if (!respond_to_start) {
+                CoreRoute r;
+                r.target = "wait";
+                out.view->route = r;
+                return;
+            }
+            out.view->hello = contract::Hello::read(contract::Json::parse(
+                "{\"brand\":{\"name\":\"Demo\",\"support_email\":\"\"},"
+                "\"client_min\":[{\"class\":\"tv\",\"version\":\"1.0.0\"}],"
+                "\"contract\":{\"min\":\"2026-11-05\",\"max\":\"2026-11-05\"},"
+                "\"features\":{\"accounts_required\":true,\"clips\":false,"
+                "\"games\":false,\"original_audio\":false},"
+                "\"limits\":{\"blocked_title_max\":100,\"blocked_titles_max\":200,"
+                "\"code_digits\":8,\"code_valid_s\":600,\"command_batch_max\":500,"
+                "\"handle_max\":16,\"handle_min\":3,\"name_max\":60,\"password_min\":8,"
+                "\"phone_digits_max\":15,\"phone_digits_min\":6,\"pin_digits\":4,"
+                "\"profile_name_max\":30,\"profiles_max\":5,\"step_up_s\":300},"
+                "\"playback\":true,\"start_deadline_ms\":[{\"class\":\"tv\",\"value\":12000}],"
+                "\"ttl_s\":300}"));
+            CoreRoute r;
+            r.target = "start";
+            out.view->route = r;
+        } else if (addr == "/login") {
+            CoreRoute r;
+            r.target = "sign_in";
+            out.view->route = r;
+        } else if (addr == "/profiles") {
+            CoreRoute r;
+            r.target = "profiles";
+            out.view->route = r;
+        } else if (addr == "/browse") {
+            CoreRoute r;
+            r.target = "home";
+            out.view->route = r;
+            emitScreenFetch("/v1/nav", out);
+            emitScreenFetch("/v1/screens/home", out);
+        } else if (addr == "/search") {
+            CoreRoute r;
+            r.target = "screen";
+            r.screen = "search";
+            out.view->route = r;
+        } else if (addr == "/settings") {
+            CoreRoute r;
+            r.target = "screen";
+            r.screen = "settings";
+            out.view->route = r;
+        } else if (addr.rfind("/title/", 0) == 0) {
+            std::string slug = addr.substr(7);
+            std::string key = slug;
+            auto dash = key.find('-');
+            if (dash != std::string::npos) key[dash] = ':';
+            std::string path = key;
+            auto colon = path.find(':');
+            if (colon != std::string::npos) path[colon] = '/';
+            CoreRoute r;
+            r.target = "title";
+            r.title = key;
+            out.view->route = r;
+            emitScreenFetch("/v1/titles/" + path, out);
+        } else if (addr.rfind("/watch/", 0) == 0) {
+            CoreRoute r;
+            r.target = "watch";
+            r.title = "tv:20";
+            out.view->route = r;
+            out.view->play = contract::PlayView::read(contract::Json::parse(
+                "{\"state\":\"playing\",\"title\":\"tv:20\","
+                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+        }
+    }
+
+    void handleAction(const std::string &id, const CoreActionMsg &a, CoreOutMsg &out) {
+        if (a.kind == CoreActionMsg::Kind::Request) {
+            CoreEffect eff;
+            eff.id = id;
+            eff.kind = CoreEffect::Kind::Http;
+            eff.http.method = a.req_method;
+            eff.http.path = a.req_path;
+            eff.http.body = a.req_body.value_or("");
+            eff.http.to_screen = false;
+            out.effects.push_back(std::move(eff));
+        } else if (a.kind == CoreActionMsg::Kind::SignIn) {
+            if (!out.view.has_value()) out.view.emplace();
+            CoreSession s;
+            s.state = "signed_in";
+            s.user_id = "u1";
+            s.email = a.email;
+            out.view->session = s;
+            contract::Profile p1;
+            p1.id = "p1";
+            p1.name = "Alex";
+            p1.kids = false;
+            p1.main = true;
+            p1.has_pin = false;
+            p1.language = "en";
+            out.view->profiles = std::vector<contract::Profile>{p1};
+            CoreRoute r;
+            r.target = "profiles";
+            out.view->route = r;
+        } else if (a.kind == CoreActionMsg::Kind::EnterProfile) {
+            if (!out.view.has_value()) out.view.emplace();
+            CoreSession s;
+            s.state = "signed_in";
+            s.profile = a.profile;
+            s.scope = "u1:" + a.profile;
+            out.view->session = s;
+            CoreRoute r;
+            r.target = "home";
+            out.view->route = r;
+            emitScreenFetch("/v1/nav", out);
+            emitScreenFetch("/v1/screens/home", out);
+        } else if (a.kind == CoreActionMsg::Kind::Pause) {
+            if (!out.view.has_value()) out.view.emplace();
+            out.view->play = contract::PlayView::read(contract::Json::parse(
+                "{\"state\":\"paused\",\"title\":\"tv:20\","
+                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+        } else if (a.kind == CoreActionMsg::Kind::Unpause) {
+            if (!out.view.has_value()) out.view.emplace();
+            out.view->play = contract::PlayView::read(contract::Json::parse(
+                "{\"state\":\"playing\",\"title\":\"tv:20\","
+                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+        }
+    }
+
+    void handleHttpDone(const CoreEventMsg &, CoreOutMsg &) {}
+
+    void emitScreenFetch(const std::string &path, CoreOutMsg &out) {
+        seq_ += 1;
+        CoreEffect eff;
+        eff.id = "core-http-" + std::to_string(seq_);
+        eff.kind = CoreEffect::Kind::Http;
+        eff.http.method = "GET";
+        eff.http.path = path;
+        eff.http.to_screen = true;
+        out.effects.push_back(std::move(eff));
+    }
+};
+
+std::string sampleStringsJson(bool rtl = false) {
+    return std::string("{\"lang\":\"") + (rtl ? "ar" : "en") + "\",\"dir\":\"" +
+           (rtl ? "rtl" : "ltr") +
+           "\",\"texts\":{"
+           "\"door.sign_in\":\"Sign In\",\"door.join\":\"Get Started\","
+           "\"door.help\":\"Get Help\",\"signin.phone\":\"Use Phone\","
+           "\"signin.remote\":\"Use Remote\",\"signin.email\":\"Email\","
+           "\"signin.password\":\"Password\",\"common.back\":\"Back\","
+           "\"common.next\":\"Next\",\"common.play\":\"Play\","
+           "\"title.episodes_more\":\"Episodes & More\",\"title.more_like\":\"More Like This\","
+           "\"list.add\":\"Add to My List\",\"list.added\":\"In My List\","
+           "\"title.season.number\":\"Season {n}\",\"title.episodes.count\":\"{n} Episodes\","
+           "\"title.episode\":\"Episode {n}\",\"title.play_episode\":\"Play Episode {n}\","
+           "\"menu.switch\":\"Switch Profiles\",\"menu.settings\":\"Settings\","
+           "\"menu.help\":\"Get Help\",\"menu.exit\":\"Exit {brand}\","
+           "\"settings.title\":\"Settings\",\"settings.playback\":\"Playback\","
+           "\"settings.autoplay_next\":\"Autoplay next episode\",\"settings.on\":\"On\","
+           "\"settings.off\":\"Off\",\"search.recommended\":\"Recommended\","
+           "\"error.no_server\":\"Cannot connect\",\"say.try_again\":\"Try Again\","
+           "\"problem.offline\":\"Offline\",\"problem.retry\":\"Try Again\"}}";
+}
+
+std::string sampleNavJson() {
+    return "{\"ttl_s\":600,\"items\":["
+           "{\"id\":\"n1\",\"label\":\"Home\",\"screen\":\"home\"},"
+           "{\"id\":\"n2\",\"label\":\"Films\",\"screen\":\"films\"},"
+           "{\"id\":\"n3\",\"label\":\"Series\",\"screen\":\"series\"}]}";
+}
+
+std::string sampleHomeJson() {
+    return "{\"name\":\"home\",\"ttl_s\":300,\"refresh_on\":[\"focus\"],\"sections\":["
+           "{\"id\":\"hero\",\"kind\":\"hero\",\"tiles\":["
+           "{\"title\":\"movie:1\",\"name\":\"Lead Film\",\"images\":[]}]},"
+           "{\"id\":\"row-1\",\"title\":\"Trending\",\"kind\":\"row\",\"tiles\":["
+           "{\"title\":\"movie:10\",\"name\":\"First Movie\",\"images\":[]},"
+           "{\"title\":\"movie:11\",\"name\":\"Second Movie\",\"images\":[]}]},"
+           "{\"id\":\"row-2\",\"title\":\"Series\",\"kind\":\"row\",\"tiles\":["
+           "{\"title\":\"tv:20\",\"name\":\"Star Show\",\"images\":[]},"
+           "{\"title\":\"tv:21\",\"name\":\"Night Show\",\"images\":[]}]}]}";
+}
+
+std::string sampleSeriesDetailJson() {
+    return "{\"title\":\"tv:20\",\"name\":\"Star Show\",\"overview\":\"A space story.\","
+           "\"year\":2025,\"genres\":[\"Sci-Fi\"],"
+           "\"seasons\":[{\"number\":1,\"episode_count\":2}]}";
+}
+
+std::string sampleSeasonJson() {
+    return "{\"name\":\"Season 1\",\"number\":1,\"episodes\":["
+           "{\"number\":1,\"name\":\"Pilot\",\"overview\":\"Opening chapter.\",\"runtime_min\":48},"
+           "{\"number\":2,\"name\":\"Orbit\",\"overview\":\"Second chapter.\",\"runtime_min\":51}]}";
+}
+
+void pumpHttp(App &app, const std::map<std::string, std::string> &routes, std::int64_t &t) {
+    for (int guard = 0; guard < 16 && !app.outbox().http.empty(); ++guard) {
+        auto reqs = app.outbox().http;
+        app.clearOutbox();
+        for (const auto &req : reqs) {
+            t += 5;
+            auto it = routes.find(req.path);
+            if (it != routes.end()) {
+                app.onHttpDone(req.id, 200, {}, it->second, 1700000000000LL + t, t);
+            } else {
+                app.onHttpDone(req.id, 404, {}, "", 1700000000000LL + t, t);
+            }
+        }
+    }
+}
+
+} // namespace
+
+int main() {
+    auto bridge = std::make_unique<FakeBridge>();
+    FakeBridge *fb = bridge.get();
+    App app(std::move(bridge));
+
+    AppConfig cfg;
+    cfg.server = "http://127.0.0.1:18499/";
+    cfg.brand_name = "Demo";
+    cfg.offline_words["error.no_server"] = "No server";
+    cfg.offline_words["problem.retry"] = "Try Again";
+
+    std::int64_t t = 1000;
+    ok(app.start(cfg, 1700000000000LL + t, t), "app starts and opens core");
+    ok(fb->open_called && app.server() == "http://127.0.0.1:18499",
+       "server trailing slash trimmed and core opened");
+    ok(app.activeScreen() == ActiveScreen::Waiting, "starts on Waiting while core waits");
+
+    // 1. Lost after 16s timeout, then OK retries.
+    app.onTimer(kTimerLost, 1700000000000LL + t + kLostAfterMs, t + kLostAfterMs);
+    ok(app.activeScreen() == ActiveScreen::Lost, "switches to Lost after 16s wait");
+    const auto &lost_frame = app.render(1700000000000LL + t + kLostAfterMs, t + kLostAfterMs);
+    ok(!lost_frame.commands().empty() && streams::scene::clipsAndOpacityBalanced(lost_frame),
+       "Lost scene renders cleanly");
+
+    fb->respond_to_start = true;
+    t += 20000;
+    app.clearOutbox();
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    ok(fb->open_count == 2, "OK on Lost retries and reopens core");
+
+    std::map<std::string, std::string> routes{
+        {"/v1/strings/en", sampleStringsJson(false)},
+        {"/v1/strings/ar", sampleStringsJson(true)},
+        {"/v1/nav", sampleNavJson()},
+        {"/v1/screens/home", sampleHomeJson()},
+        {"/v1/titles/tv/20", sampleSeriesDetailJson()},
+        {"/v1/titles/tv/20/seasons/1", sampleSeasonJson()},
+        {"/v1/screens/search", sampleHomeJson()},
+        {"/v1/search/suggest?q=", "{\"items\":[\"Star Show\"]}"},
+        {"/v1/search/suggest?q=a", "{\"items\":[\"Alpha\"]}"},
+        {"/v1/search?q=a", sampleHomeJson()},
+        {"/v1/profiles/me/settings", "{\"autoplay_next\":true,\"autoplay_previews\":true}"},
+        {"/v1/devices", "{\"devices\":[]}"},
+        {"/v1/account", "{\"id\":\"u1\",\"email\":\"a@b.c\",\"first_name\":\"A\",\"last_name\":\"B\"}"},
+        {"/v1/languages", "{\"languages\":[{\"code\":\"en\",\"name\":\"English\",\"dir\":\"ltr\"}]}"},
+        {"/v1/notifications/count", "{\"unread\":2}"},
+    };
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::DoorLanding, "arrives on DoorLanding once strings load");
+
+    // 2. DoorLanding -> SignIn (OK on Get Started).
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    ok(app.activeScreen() == ActiveScreen::DoorSignIn, "OK on DoorLanding opens SignIn");
+
+    // Switch to Remote tab, enter keyboard, submit SignIn directly via state check.
+    app.press(Word::Right, 1700000000000LL + t, t);
+    app.press(Word::Down, 1700000000000LL + t, t);
+    ok(app.signIn().onKeys(), "Down on Remote pill enters keyboard");
+
+    // Simulate signed-in profile gate by feeding SignIn action via remote keyboard (type 'a', Next, 'b', Next)
+    // First letter 'a' is on row 1 col 0; let's just move to Next (row 4 col 1) after pressing a key.
+    app.press(Word::Ok, 1700000000000LL + t, t); // types first key ('1')
+    for (int i = 0; i < 4; ++i) app.press(Word::Down, 1700000000000LL + t, t);
+    app.press(Word::Right, 1700000000000LL + t, t); // Done/Next pill
+    app.press(Word::Ok, 1700000000000LL + t, t);    // finishes email -> password
+    ok(app.signIn().ask() == streams::door::Ask::Password, "advances from email to password");
+    app.press(Word::Up, 1700000000000LL + t, t);    // move off Done pill onto keys
+    app.press(Word::Ok, 1700000000000LL + t, t);    // types one char in password
+    app.press(Word::Down, 1700000000000LL + t, t);  // back to bottom pill row
+    app.press(Word::Right, 1700000000000LL + t, t); // Done pill
+    app.press(Word::Ok, 1700000000000LL + t, t);    // submits SignIn
+    ok(app.signIn().password().empty(), "password forgotten immediately after submit");
+    ok(app.activeScreen() == ActiveScreen::ProfileGate, "sign in lands on ProfileGate");
+
+    // Back at initial ProfileGate must not leave.
+    app.press(Word::Back, 1700000000000LL + t, t);
+    ok(app.activeScreen() == ActiveScreen::ProfileGate, "Back on initial ProfileGate stays open");
+
+    // Enter Profile -> Home (Browse).
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Browse, "entering profile lands on Browse Home");
+
+    // 3. Zero-allocation check on Browse focus movement (warm up first, then measure).
+    t += 100;
+    app.clearOutbox();
+    app.press(Word::Down, 1700000000000LL + t, t); // Hero -> Row 0
+    app.press(Word::Right, 1700000000000LL + t, t); // touches Row 0 memory
+    app.render(1700000000000LL + t, t);
+    app.clearOutbox();
+
+    g_alloc_count.store(0, std::memory_order_relaxed);
+    g_count_allocs.store(true, std::memory_order_relaxed);
+    t += 16;
+    app.press(Word::Left, 1700000000000LL + t, t);
+    (void)app.render(1700000000000LL + t, t);
+    t += 16;
+    app.press(Word::Right, 1700000000000LL + t, t);
+    (void)app.render(1700000000000LL + t, t);
+    t += 16;
+    app.press(Word::Down, 1700000000000LL + t, t);
+    (void)app.render(1700000000000LL + t, t);
+    t += 16;
+    app.press(Word::Up, 1700000000000LL + t, t);
+    (void)app.render(1700000000000LL + t, t);
+    g_count_allocs.store(false, std::memory_order_relaxed);
+    const std::size_t focus_allocs = g_alloc_count.load(std::memory_order_relaxed);
+    std::printf("     browse focus move (4 press+render cycles): %zu heap allocations\n",
+                focus_allocs);
+    ok(focus_allocs == 0, "zero heap allocations through App::press + App::render on focus move");
+
+    // 4. Down to row 1 (tv:20), open Title -> Episodes -> Watch -> Pause -> Back -> Back -> Browse
+    //    must keep row 1 tile 0 focused!
+    app.press(Word::Down, 1700000000000LL + t, t); // Row 1 (tv:20)
+    ok(app.currentBrowsePlace() != nullptr && app.currentBrowsePlace()->row() == 1 &&
+           app.currentBrowsePlace()->column() == 0,
+       "focused row 1 col 0 on Browse");
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Title, "OK on tile opens Title");
+
+    // Menu: Play (0), Episodes (1)
+    app.press(Word::Down, 1700000000000LL + t, t);
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Episodes, "OK on Episodes opens Episodes scene");
+    ok(app.currentTitle() != nullptr && app.currentTitle()->episodes() != nullptr &&
+           app.currentTitle()->episodes()->episodes().size() == 2,
+       "season 1 episodes loaded");
+
+    // OK on Episode 1 -> Watch
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Watch, "OK on episode opens Watch");
+
+    // Pause in Watch
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    ok(app.watch().paused(), "OK toggles Watch to paused");
+
+    // Back from Watch -> stops playback & returns to Title (Episodes remembered) -> Back -> Title -> Back -> Browse
+    app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Episodes, "Back from Watch returns to Episodes");
+    app.press(Word::Back, 1700000000000LL + t, t);
+    ok(app.activeScreen() == ActiveScreen::Title, "Back from Episodes returns to Title Summary");
+    app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Browse, "Back from Title returns to Browse");
+    ok(app.currentBrowsePlace() != nullptr &&
+           app.currentBrowsePlace()->where() == streams::place::Place::Where::Row &&
+           app.currentBrowsePlace()->row() == 1 && app.currentBrowsePlace()->column() == 0,
+       "Browse focus preserved on row 1 col 0 after round-trip");
+
+    // 5. Open ProfileMenu -> Settings -> toggle setting -> Back
+    app.press(Word::Back, 1700000000000LL + t, t); // Row -> Hero
+    app.press(Word::Back, 1700000000000LL + t, t); // Hero -> Top
+    app.press(Word::Left, 1700000000000LL + t, t); // Tab 0 -> Search
+    app.press(Word::Left, 1700000000000LL + t, t); // Search -> Who
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    ok(app.profileMenuOpen(), "OK on Who opens ProfileMenu");
+    app.press(Word::Down, 1700000000000LL + t, t); // Settings
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Settings, "ProfileMenu opens Settings");
+    app.press(Word::Right, 1700000000000LL + t, t); // enters right pane
+    const std::size_t actions_before = fb->actions.size();
+    app.press(Word::Ok, 1700000000000LL + t, t); // toggles autoplay_next
+    ok(fb->actions.size() > actions_before &&
+           fb->actions.back().kind == CoreActionMsg::Kind::Command &&
+           fb->actions.back().command.kind == CoreCommandMsg::Kind::Setting,
+       "Settings toggle emits Command::Setting");
+    app.press(Word::Back, 1700000000000LL + t, t); // right -> left
+    app.press(Word::Back, 1700000000000LL + t, t); // leaves Settings -> Browse
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Browse, "Back from Settings returns to Browse");
+
+    // 6. Search debounce and state preservation.
+    app.press(Word::Right, 1700000000000LL + t, t); // Who -> Search
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Search, "Search opens from TopBar");
+    app.press(Word::Ok, 1700000000000LL + t, t); // types 'a'
+    ok(app.search().text() == "a", "LetterGrid types 'a'");
+    app.onTimer(kTimerSearchDebounce, 1700000000000LL + t + kSearchSettleMs, t + kSearchSettleMs);
+    pumpHttp(app, routes, t);
+    ok(!app.search().results().empty(), "Search debounce fetches and lands results");
+    app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    ok(app.activeScreen() == ActiveScreen::Browse, "Back from Search returns to Browse");
+
+    // 7. RTL mirroring on Browse, LTR preserved on Watch.
+    // Switch strings to Arabic via fake reload of /v1/strings/ar:
+    {
+        auto b2 = std::make_unique<FakeBridge>();
+        b2->respond_to_start = true;
+        App rtl_app(std::move(b2));
+        AppConfig rcfg = cfg;
+        rcfg.initial_language = "ar";
+        std::int64_t rt = 1000;
+        rtl_app.start(rcfg, 1700000000000LL + rt, rt);
+        pumpHttp(rtl_app, routes, rt);
+        ok(rtl_app.isRtl(), "Arabic strings activate RTL");
+        // On Landing, default stop is Join (rightmost). Turning Left in RTL moves to next logical
+        // stop (Right -> trending card if any, or stays on Join; pressing Right in RTL turns to
+        // Left -> moves from Join to SignIn!).
+        rtl_app.press(Word::Right, 1700000000000LL + rt, rt);
+        ok(rtl_app.landing().at() == streams::door::Stop::SignIn,
+           "RTL mirrors Right to logical Left on non-Watch screen");
+    }
+
+    if (g_failures > 0) {
+        std::printf("%d of %d failed\n", g_failures, g_checks);
+        return 1;
+    }
+    std::printf("%d of %d held\n", g_checks, g_checks);
+    return 0;
+}

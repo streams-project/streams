@@ -936,7 +936,7 @@ pub(super) fn Card(
             // and the "New" badge are already visual decorations (and rank is already in `says`),
             // and WCAG 2.5.3 / Axe visible-text extraction includes `aria-hidden` descendants.
             {rank.map(|rank| view! {
-                <span class="rank" aria-hidden="true">{number(shared, rank)}</span>
+                <span class="rank" aria-hidden="true">{rank}</span>
                 <svg
                     class="rank-place"
                     aria-hidden="true"
@@ -953,7 +953,7 @@ pub(super) fn Card(
                             ></linearGradient>
                         }
                     }}
-                    <text class:first={rank == 1} class:two={rank > 9} stroke=format!("url(#rank-{rank})")>{number(shared, rank)}</text>
+                    <text class:first={rank == 1} class:two={rank > 9} stroke=format!("url(#rank-{rank})")>{rank}</text>
                 </svg>
             })}
             {new.then(|| view! {

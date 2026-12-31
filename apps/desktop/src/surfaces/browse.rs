@@ -1170,7 +1170,7 @@ pub(super) const TILE_ART: [ImageRole; 3] =
 /// The pictures a place in a Top 10 row may wear, best first.
 const POSTER_ART: [ImageRole; 2] = [ImageRole::Poster, ImageRole::Art];
 
-/// The numeral of a place in a Top 10 row, beside this poster.
+/// The numeral of a place in a Top 10 row, beside this poster: drawn shapes, 1 to 10 in every language.
 fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
     let Some(rank) = tile.badges.iter().find_map(|badge| badge.rank) else {
         return;
@@ -1186,7 +1186,7 @@ fn rank_place(surface: &Surface, scene: &mut Scene, poster: Rect, tile: &Tile) {
                 half * 1.5,
                 half * foot,
             ),
-            surface.in_digits(&rank.to_string()),
+            rank.to_string(),
             half * size,
             half * sizes::RANK_LINE,
             (half * (from - start), half * (to - start)),
