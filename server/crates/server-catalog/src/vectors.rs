@@ -40,10 +40,14 @@ struct Packed {
     values: Vec<i16>,
     /// The rows that are no placeholder.
     held: Vec<bool>,
-    /// Further than a packed likeness is ever from the exact one. Rounding moves a value by half a
-    /// step at most, so it moves a sum by half a step of the length of the other vector measured
-    /// along the axes, which for a unit vector is the root of its width at most.
-    doubt: f32,
+    /// No row was moved further than this by the rounding.
+    moved: f32,
+}
+
+/// How far rounding moves a vector.
+fn moved(values: &[f32]) -> f32 {
+    let off = |x: &f32| (x - f32::from(packed(*x)) / ONE).powi(2);
+    values.iter().map(off).sum::<f32>().sqrt()
 }
 
 fn packed(value: f32) -> i16 {
@@ -57,6 +61,7 @@ impl Packed {
         let mut values = Vec::with_capacity(rows.len());
         let mut held = Vec::with_capacity(rows.len() / dims);
         let mut unpacked = vec![0.0; dims];
+        let mut furthest = 0.0_f32;
         for row in rows.chunks_exact(dims) {
             row.convert_to_f32_slice(&mut unpacked);
             let long = unpacked.iter().map(|x| x * x).sum::<f32>();
@@ -64,15 +69,13 @@ impl Packed {
                 return None;
             }
             values.extend(unpacked.iter().map(|x| packed(*x)));
+            furthest = furthest.max(moved(&unpacked));
             held.push(unpacked.iter().any(|x| *x != 0.0));
         }
-        let wide = (dims as f32).sqrt();
-        // Half a step for each of the two vectors, and as much again for the sums of the exact way.
-        let doubt = 2.0 * wide * UNIT / ONE;
         Some(Self {
             values,
             held,
-            doubt,
+            moved: furthest,
         })
     }
 }
@@ -105,15 +108,15 @@ pub struct Asked<'v> {
     short: Option<(&'v Packed, Vec<i16>)>,
     /// What one step of a packed sum is worth.
     step: f32,
+    /// Further than a packed likeness is ever from the exact one.
+    doubt: f32,
 }
 
 impl Asked<'_> {
     /// How far [`Asked::about`] may be from [`Asked::exactly`].
     #[must_use]
-    pub fn doubt(&self) -> f32 {
-        self.short
-            .as_ref()
-            .map_or(0.0, |(rows, _)| rows.doubt * self.step * ONE * ONE)
+    pub const fn doubt(&self) -> f32 {
+        self.doubt
     }
 
     /// The likeness of a row, right to within the doubt.
@@ -188,16 +191,22 @@ impl VectorStore {
     #[must_use]
     pub fn asked<'v>(&'v self, query: &'v [f32]) -> Asked<'v> {
         let long = query.iter().map(|x| x * x).sum::<f32>().sqrt();
-        let short = self
-            .packed
-            .as_ref()
-            .filter(|_| query.len() == self.dims && long > 0.0 && long.is_finite())
-            .map(|rows| (rows, query.iter().map(|x| packed(x / long)).collect()));
+        let rows = self.packed.as_ref();
+        let rows = rows.filter(|_| query.len() == self.dims && long > 0.0 && long.is_finite());
+        let unit: Vec<f32> = query.iter().map(|x| x / long).collect();
+        // By Cauchy and Schwarz a sum of products changes by no more than one vector was moved
+        // times the length of the other, for each of the two. The rest is for adding up in single
+        // precision.
+        let doubt = rows.map_or(0.0, |rows| {
+            let summing = self.dims as f32 * f32::EPSILON;
+            long * (UNIT * UNIT * (rows.moved + moved(&unit)) + summing)
+        });
         Asked {
             store: self,
             exact: query,
-            short,
+            short: rows.map(|rows| (rows, unit.iter().map(|x| packed(*x)).collect())),
             step: long / (ONE * ONE),
+            doubt,
         }
     }
 
@@ -546,7 +555,7 @@ mod tests {
         }
         let query = vector();
         let asked = store.asked(&query);
-        assert!(asked.doubt() > 0.0 && asked.doubt() < 0.002);
+        assert!(asked.doubt() > 0.0 && asked.doubt() < 0.0005);
         for (row, about) in store.scan(&query, &[rows * 2]).unwrap() {
             let apart = (about - asked.exactly(row as usize)).abs();
             assert!(apart <= asked.doubt() / 2.0, "row {row} is {apart} off");

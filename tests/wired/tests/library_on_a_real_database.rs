@@ -104,7 +104,7 @@ async fn reports_saved_together_leave_what_reports_saved_alone_leave() {
         let together = real.report(&asks, n).await.expect("saved together");
         for (ask, reported) in asks.iter().zip(&together) {
             let alone = memory.report(std::slice::from_ref(ask), n).await.unwrap();
-            assert_eq!(alone, [reported.clone()], "report {n}: {ask:?}");
+            assert_eq!(alone[0], *reported, "report {n}: {ask:?}");
             seen[match reported.outcome {
                 Outcome::Applied => 0,
                 Outcome::Superseded => 1,

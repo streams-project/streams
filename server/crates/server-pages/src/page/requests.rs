@@ -425,13 +425,8 @@ impl<'a> PageContext<'a> {
 
     /// The vector of a title centred on the corpus mean, unit length.
     pub(crate) fn centred_vector(&self, ix: usize) -> Vec<f32> {
-        let mut c: Vec<f32> = self
-            .vectors
-            .get_f32(ix)
-            .iter()
-            .zip(self.mean)
-            .map(|(x, m)| x - m)
-            .collect();
+        let mut c = self.vectors.get_f32(ix);
+        c.iter_mut().zip(self.mean).for_each(|(x, m)| *x -= m);
         l2_normalize(&mut c);
         c
     }
