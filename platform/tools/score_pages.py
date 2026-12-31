@@ -288,6 +288,8 @@ def main():
     # Seed history on hist_profile
     client.request(f"/v1/profiles/{hist_pid}/enter", method="POST", data={}, token=token)
     if history_titles:
+        # A place in a series is a place in one of its episodes.
+        series = history_titles[1].startswith("tv:")
         ops = [
             {"command": "list", "in_list": True, "title": history_titles[0], "op_id": "op-list-1"},
             {
@@ -295,6 +297,7 @@ def main():
                 "position_s": 1200,
                 "duration_s": 6000,
                 "title": history_titles[1],
+                **({"episode": {"season": 1, "episode": 1}} if series else {}),
                 "op_id": "op-pos-1",
             },
         ]
