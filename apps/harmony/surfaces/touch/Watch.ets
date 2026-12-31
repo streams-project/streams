@@ -18,8 +18,10 @@ import { good, readSeason, readSubtitleBody, readTitle } from '../../contract/re
 import { Seen, Shell } from '../../ports/Ports';
 import {
   ICON_BACK, ICON_BACK_10, ICON_CHECK, ICON_EPISODES, ICON_FORWARD_10, ICON_LOCKED, ICON_NEXT, ICON_PAUSE,
-  ICON_PLAY, ICON_SUBTITLES,
+  ICON_PLAY, ICON_REPORT, ICON_SUBTITLES,
 } from './Icons';
+import { REPORT_HEADING, reportOffered } from './ReportRules';
+import { ReportSheet } from './ReportSheet';
 import { watchEpisodeAddress, wide } from './Pick';
 import { Art } from './Pictures';
 import { fill, lead, number, word } from './Words';
@@ -308,6 +310,7 @@ export struct Watch {
   @Local showTracks: boolean = false;
   @Local showSpeed: boolean = false;
   @Local showEpisodes: boolean = false;
+  @Local showReport: boolean = false;
   @Local detail: TitleDetail | null = null;
   @Local season: number = 0;
   @Local episodes: Episode[] = [];
@@ -334,6 +337,10 @@ export struct Watch {
 
   aboutToAppear(): void {
     this.shell.holdBack?.(() => {
+      if (this.showReport) {
+        this.closeReport();
+        return true;
+      }
       if (!this.showEpisodes) {
         return false;
       }
@@ -398,7 +405,12 @@ export struct Watch {
   }
 
   private panelOpen(): boolean {
-    return this.showTracks || this.showSpeed || this.showEpisodes;
+    return this.showTracks || this.showSpeed || this.showEpisodes || this.showReport;
+  }
+
+  private closeReport(): void {
+    this.showReport = false;
+    this.wake();
   }
 
   private syncTitle(): void {
@@ -726,13 +738,17 @@ export struct Watch {
       if (this.showEpisodes && this.detail !== null) {
         this.episodesPanel(this.detail!)
       }
+
+      if (this.showReport && !this.locked) {
+        ReportSheet({ shell: this.shell, seen: this.seen, done: () => this.closeReport() })
+      }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(BLACK)
     .direction(Direction.Ltr)
     .onClick(() => {
-      if (!this.locked && !this.shown && !this.showTracks && !this.showSpeed && !this.stillAsking()) {
+      if (!this.locked && !this.shown && !this.showTracks && !this.showSpeed && !this.showReport && !this.stillAsking()) {
         this.wake();
       }
     })
@@ -777,6 +793,28 @@ export struct Watch {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
+
+      if (reportOffered(this.seen.profiles.length, this.seen.words)) {
+        Stack() {
+          Image(ICON_REPORT)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .accessibilityLevel(SKIP_ALL)
+        }
+        .width(BAR_BOX)
+        .height(BAR_BOX)
+        .borderRadius(round(CORNER_BUTTON, BAR_BOX))
+        .onClick(() => {
+          this.showTracks = false;
+          this.showSpeed = false;
+          this.showReport = true;
+          this.wake();
+        })
+        .accessibilityGroup(true)
+        .accessibilityLevel(READ_ANYWAY)
+        .accessibilityText(word(this.seen, REPORT_HEADING))
+      }
     }
     .width('100%')
     .padding({

@@ -187,6 +187,11 @@ export function encodePinSet(pin?: string): ArrayBuffer {
   return encode('contract.v1.PinSet', payload);
 }
 
+/** `POST /v1/reports` request body as protobuf bytes. */
+export function encodeReport(code: string, build: string, detail?: string): ArrayBuffer {
+  return encode('contract.v1.Report', { code, build, detail });
+}
+
 /** `POST /v1/notifications/read` request body as protobuf bytes. */
 export function encodeNotificationRead(upTo: string): ArrayBuffer {
   return encode('contract.v1.NotificationRead', { up_to: upTo });

@@ -61,6 +61,24 @@ def suite_wiring() -> None:
         and "this.shell.holdBack?.(null);" in appear[1].split("@Monitor", 1)[0],
     )
     ok(
+        "system Back closes the report sheet and stays in the player",
+        handler is not None
+        and re.search(r"if\s*\(this\.showReport\)\s*\{\s*this\.closeReport\(\);\s*return true;", handler[1]) is not None,
+    )
+    ok(
+        "Watch.ets offers the report flag to members with its words, and the sheet keeps the controls still",
+        "if (reportOffered(this.seen.profiles.length, this.seen.words))" in watch_text
+        and "ReportSheet({ shell: this.shell, seen: this.seen" in watch_text
+        and "|| this.showReport;" in watch_text,
+    )
+    sheet = no_comments((TOUCH / "ReportSheet.ets").read_text(encoding="utf-8"))
+    ok(
+        "the report sheet says thanks only for an answer the server means as one",
+        "this.shell.send('POST', '/v1/reports', encodeReport(" in sheet
+        and "this.stands = good(status) ? Stands.Sent : Stands.Failed;" in sheet
+        and "word(this.seen, 'problem-failed')" in sheet,
+    )
+    ok(
         "Watch.ets hands the XComponent surface id to shell.player.picture",
         "XComponentType.SURFACE" in watch_text and "this.shell.player.picture(surfaceId)" in watch_text,
     )
