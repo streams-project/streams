@@ -138,4 +138,33 @@ class DoorSignInTest {
             compose.onAllNodesWithText("Sign in on your phone").fetchSemanticsNodes().isEmpty(),
         )
     }
+
+    @Test
+    fun `offline downloads pill appears on waiting but never covers Sign In on Door`() {
+        val base = Seen(
+            brand = BRAND,
+            server = SERVER,
+            words = words,
+            offlineWords = words,
+            active = "p1",
+            sessionScope = "u1/p1",
+            route = RouteTarget.newBuilder().setTarget(Target.TARGET_START).build(),
+        )
+        val inner = Showing(base)
+        val shell = object : streams.ports.Shell by inner {
+            override val downloads: streams.ports.Downloads = Room()
+        }
+        compose.setContent { Root(shell, tv = false) }
+        compose.mainClock.advanceTimeBy(3000)
+        compose.waitForIdle()
+        assertTrue(
+            "Downloads pill must not cover Sign In on Door",
+            compose.onAllNodesWithText(words.getValue("downloads.title")).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.onNodeWithText(words.getValue("door.sign_in")).assertExists()
+
+        inner.show(base.copy(route = RouteTarget.newBuilder().setTarget(Target.TARGET_WAIT).build()))
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("downloads.title")).assertExists()
+    }
 }
