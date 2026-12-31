@@ -166,8 +166,15 @@ final class SpeechTests: XCTestCase {
     func testEachTitleSectionRepeatsTheNameAndFacts() {
         let shell = aTitleShell(series: true)
         shell.seen.words["title.episodes"] = "Episodes"
-        let found = heard(TitlePage(shell: shell, seen: shell.seen), size: aWindow, settle: 0.5)
+        let title = TitlePage(shell: shell, seen: shell.seen)
+        #if targetEnvironment(macCatalyst)
+        let found = heard(title, size: aWindow, settle: 0.5)
+        #endif
         for section in ["Episodes", "More Like This"] {
+            #if !targetEnvironment(macCatalyst)
+            // The offscreen phone host can only read headings outside a scroller.
+            let found = heardAtLeast(title.sectionHead(shell.seen.detail!, section, aPage), 3)
+            #endif
             guard let index = found.firstIndex(where: { $0.label == section && $0.kinds.contains("header") }), index >= 2 else {
                 return XCTFail("Missing heading for \(section)")
             }

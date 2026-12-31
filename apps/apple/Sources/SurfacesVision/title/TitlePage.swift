@@ -111,7 +111,7 @@ struct TitlePage: SwiftUI.View {
     }
 
     // The summary has scrolled out of view when a menu choice lands here.
-    private func sectionHead(_ data: TitleDetail, _ heading: String, _ page: Page) -> some SwiftUI.View {
+    func sectionHead(_ data: TitleDetail, _ heading: String, _ page: Page) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: 8) {
             Text(data.name).brand(page.of(48), 700).foregroundStyle(Ink)
                 .accessibilityAddTraits(.isHeader)
