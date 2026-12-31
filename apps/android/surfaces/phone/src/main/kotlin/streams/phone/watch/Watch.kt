@@ -1681,7 +1681,7 @@ private fun TrackPickerSheet(
 }
 
 @Composable
-private fun TrackOptionRow(
+internal fun TrackOptionRow(
     label: String,
     chosen: Boolean,
     chosenState: String,
@@ -1704,7 +1704,7 @@ private fun TrackOptionRow(
                     painterResource(R.drawable.icon_check),
                     null,
                     Modifier.size(18.dp),
-                    tint = Accent,
+                    tint = Color.White,
                 )
             }
         }
