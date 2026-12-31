@@ -50,7 +50,9 @@ import streams.shared.R
 import streams.shared.ref
 import streams.shared.refType
 
-private val Side = arrayOf(0f to Color.Black.copy(alpha = 0.82f), 0.62f to Color.Black.copy(alpha = 0.12f))
+// The words' side is the page's own colour and stays dense past where the longest line ends, so a bright
+// picture does not show through them.
+private val Side = arrayOf(0f to Back.copy(alpha = 0.96f), 0.52f to Back.copy(alpha = 0.77f), 1f to Back.copy(alpha = 0.25f))
 private val Foot = Brush.verticalGradient(0.42f to Color.Transparent, 0.92f to Back)
 
 private enum class Part { REACTIONS, MENU }
@@ -79,6 +81,12 @@ private fun TitleDetail.path() = title.text.replace(':', '/')
 fun TitleBackdrop(data: TitleDetail) {
     val widePx = with(androidx.compose.ui.platform.LocalDensity.current) { 1920.ref.roundToPx() }
     Art(wide(data.imagesList, widePx), Modifier.fillMaxSize().decoration(), 1920.ref, 1080.ref)
+    TitleShade()
+}
+
+/** The shade over the picture: from the side the words start at, and up from the foot. */
+@Composable
+internal fun TitleShade() {
     Box(Modifier.fillMaxSize().background(fromStart(*Side)).decoration())
     Box(Modifier.fillMaxSize().background(Foot).decoration())
 }
