@@ -593,3 +593,16 @@ async fn a_pin_is_never_written_to_a_profile_that_moved_away_meanwhile() {
     assert!(!row.has_pin, "the PIN of the account it left");
     assert_eq!(set, Err(DoorError::NotFound));
 }
+
+/// Once the new tokens are written they are the only ones that work, so nothing after that may
+/// keep them from the device.
+#[tokio::test]
+async fn a_renewal_that_was_written_is_answered_though_the_store_goes_away() {
+    let bench = bench().await;
+    let (_, tokens) = bench.sign_in().await;
+    bench.store.go_down_after_a_renewal();
+    let (account, renewed) = bench.door.refresh_for(&tokens.refresh).await.unwrap();
+    assert_eq!(account, bench.account);
+    bench.store.set_down(false);
+    assert!(bench.door.member(&renewed.access).await.is_ok());
+}

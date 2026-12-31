@@ -41,6 +41,7 @@ struct Rows {
 pub struct MemoryStore {
     rows: Mutex<Rows>,
     down: AtomicBool,
+    down_after_a_renewal: AtomicBool,
     /// Stamps the audit rows. Postgres stamps them with `now()`; this store is given a clock so
     /// the same prune call means the same thing on both.
     clock: Arc<dyn Clock>,
@@ -51,6 +52,7 @@ impl Default for MemoryStore {
         Self {
             rows: Mutex::default(),
             down: AtomicBool::default(),
+            down_after_a_renewal: AtomicBool::default(),
             clock: Arc::new(SystemClock),
         }
     }
@@ -87,6 +89,11 @@ impl MemoryStore {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .transfer_off
             .insert(account, allowed);
+    }
+
+    /// Refuse every call after the next renewal of tokens was written.
+    pub fn go_down_after_a_renewal(&self) {
+        self.down_after_a_renewal.store(true, Ordering::SeqCst);
     }
 
     /// Make every call fail as an outage, or work again.
@@ -192,6 +199,9 @@ impl AccountStore for MemoryStore {
         row.refresh_next = session.refresh_next;
         row.refresh_first_used_ms = session.refresh_first_used_ms;
         row.last_seen_ms = session.last_seen_ms;
+        if self.down_after_a_renewal.swap(false, Ordering::SeqCst) {
+            self.set_down(true);
+        }
         Ok(true)
     }
 

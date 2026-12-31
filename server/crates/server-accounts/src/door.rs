@@ -165,8 +165,8 @@ impl std::fmt::Debug for Door {
 
 /// What one attempt at a refresh rotation came to.
 enum Rotated {
-    /// The row held what was read and the new tokens are written.
-    Tokens(IssuedTokens),
+    /// The row held what was read and the new tokens are written, for this account.
+    Tokens(AccountId, IssuedTokens),
     /// The token is neither current nor next on a row nothing else was writing. It carries the
     /// account so the session can be deleted without a second read.
     Dead(AccountId),
@@ -512,11 +512,20 @@ impl Door {
     /// # Errors
     /// `SessionEnded` when the token is refused for good; `Unavailable` keeps the tokens.
     pub async fn refresh(&self, token: &str) -> Result<IssuedTokens, DoorError> {
+        Ok(self.refresh_for(token).await?.1)
+    }
+
+    /// Refresh, naming the account the tokens belong to. Nothing is read once the new tokens are
+    /// written: a failure then would keep them from the device, which holds none that work.
+    ///
+    /// # Errors
+    /// As [`Door::refresh`].
+    pub async fn refresh_for(&self, token: &str) -> Result<(AccountId, IssuedTokens), DoorError> {
         let hash = hash_token(token);
         let (id, _) = token.split_once('.').ok_or(DoorError::SessionEnded)?;
         let id = SessionId::parse(id).map_err(|_| DoorError::SessionEnded)?;
         match self.rotate(id, token, &hash).await? {
-            Rotated::Tokens(tokens) => return Ok(tokens),
+            Rotated::Tokens(account, tokens) => return Ok((account, tokens)),
             // The row was settled when it was read, so this token is refused for good.
             Rotated::Dead(account) => {
                 self.store.delete_session(account, id).await?;
@@ -525,7 +534,7 @@ impl Door {
             Rotated::Raced => {}
         }
         match self.rotate(id, token, &hash).await? {
-            Rotated::Tokens(tokens) => Ok(tokens),
+            Rotated::Tokens(account, tokens) => Ok((account, tokens)),
             Rotated::Dead(_) | Rotated::Raced => Err(DoorError::Unavailable { retry_after_s: 5 }),
         }
     }
@@ -578,27 +587,12 @@ impl Door {
         {
             return Ok(Rotated::Raced);
         }
-        Ok(Rotated::Tokens(IssuedTokens {
+        let tokens = IssuedTokens {
             access,
             refresh,
             expires_in: self.limits.access_s,
-        }))
-    }
-
-    /// Refresh, naming the account the tokens belong to.
-    ///
-    /// # Errors
-    /// As [`Door::refresh`].
-    pub async fn refresh_for(&self, token: &str) -> Result<(AccountId, IssuedTokens), DoorError> {
-        let tokens = self.refresh(token).await?;
-        let (id, _) = token.split_once('.').ok_or(DoorError::SessionEnded)?;
-        let id = SessionId::parse(id).map_err(|_| DoorError::SessionEnded)?;
-        let session = self
-            .store
-            .session(id)
-            .await?
-            .ok_or(DoorError::SessionEnded)?;
-        Ok((session.account, tokens))
+        };
+        Ok(Rotated::Tokens(session.account, tokens))
     }
 
     /// Record a step up on this session. Refresh never renews it.

@@ -1118,3 +1118,34 @@ async fn a_passkey_that_did_not_check_the_person_is_no_fresh_proof() {
         assert_eq!(changed.status, wanted, "{}", changed.body);
     }
 }
+
+/// A database that does not say how new a token has to be.
+struct Mute;
+
+#[async_trait::async_trait]
+impl RevocationSyncSource for Mute {
+    async fn fetch_revocation_state(&self, _now_ms: u64) -> Result<RevocationState, String> {
+        Err(String::from("no answer"))
+    }
+}
+
+/// A signed token made on a guess could be too old for the next server, and a device whose fresh
+/// token is refused signs itself out. The plain token of the same renewal always holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_that_cannot_ask_how_new_a_token_must_be_gives_a_plain_one() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let (_, refresh) = sign_up_and_in(&server, "mute@example.com", None).await;
+    let state = Arc::get_mut(&mut server.state).expect("single owner between requests");
+    state.with_revocation_sync(Arc::new(Mute));
+    let renewed = call(Method::POST, "/v1/auth/refresh")
+        .json(json!({ "refresh_token": refresh }))
+        .on(&server.state)
+        .await;
+    assert_eq!(renewed.status, StatusCode::OK, "{}", renewed.body);
+    let access = renewed.body["access_token"].as_str().unwrap();
+    assert!(!access.starts_with("ht1."), "{access}");
+    assert_eq!(renewed.body["expires_in"], 900);
+    let read = get("/v1/profiles").token(access).on(&server.state).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+}

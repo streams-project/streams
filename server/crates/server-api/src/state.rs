@@ -360,11 +360,13 @@ impl AppState {
         let Some((ring, cache)) = &self.hybrid_auth else {
             return;
         };
+        // A token made on a guess may be too old for the next server. The plain one it would
+        // stand in for always holds, so that one goes out when nobody can say.
         let epoch = match &self.revocation_sync {
-            Some(sync) => sync
-                .account_epoch(account)
-                .await
-                .unwrap_or_else(|_| cache.account_epoch(account)),
+            Some(sync) => match deadline::store(epoch_of(sync.as_ref(), account)).await {
+                Ok(epoch) => epoch,
+                Err(_) => return,
+            },
             None => cache.account_epoch(account),
         };
         let now = self.clock.now_ms();
@@ -415,18 +417,21 @@ impl AppState {
     ///
     /// # Errors
     /// Returns `DoorError::Unavailable` if sync lookup fails, or `DoorError::Unauthorized` if revoked.
-    pub async fn check_db_epoch_ok(&self, claims: &HybridClaims) -> Result<(), DoorError> {
+    pub async fn check_db_epoch_ok(&self, claims: &HybridClaims) -> ApiResult<()> {
         if let Some(sync) = &self.revocation_sync {
-            let db_epoch = sync
-                .account_epoch(claims.account_id)
-                .await
-                .map_err(|_| DoorError::Unavailable { retry_after_s: 2 })?;
+            let db_epoch = deadline::store(epoch_of(sync.as_ref(), claims.account_id)).await?;
             if claims.permission_epoch < db_epoch {
-                return Err(DoorError::Unauthorized);
+                return Err(DoorError::Unauthorized.into());
             }
         }
         Ok(())
     }
+}
+
+/// The oldest epoch a signed token of this account may carry, as the database has it.
+async fn epoch_of(sync: &dyn RevocationSyncSource, account: AccountId) -> Result<u64, DoorError> {
+    let epoch = sync.account_epoch(account).await;
+    epoch.map_err(|_| DoorError::Unavailable { retry_after_s: 2 })
 }
 
 /// Page builds at once: the machine's threads, less one for everything else.
