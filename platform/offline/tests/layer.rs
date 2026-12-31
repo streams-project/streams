@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use contract::Body;
-use contract::command::{CommandBatch, CommandOp};
+use contract::command::{Changes, CommandBatch, CommandOp};
 use contract::core_msg::{
     Action, BodyTarget, CoreIn, CoreInTag, CoreOut, CoreOutTag, Effect, EffectBody, Event,
     EventBody, HttpClass, HttpMethod, SessionState, SessionView, StoreOp, View,
@@ -661,4 +661,76 @@ fn downloads_only_without_saved_feature_starts_ready_instead_of_hanging_in_loadi
         "without saved support there is nothing to load, so the core must step immediately: {:?}",
         out.effects
     );
+}
+
+/// The id the layer gave its last request to this path.
+fn asked(tape: &Rc<RefCell<Tape>>, wanted: &str) -> String {
+    let tape = tape.borrow();
+    let found = tape.seen.iter().rev().find(|event| {
+        matches!(&event.body, EventBody::Action { action: Action::Request { path, .. } }
+            if path == wanted)
+    });
+    found.and_then(|event| event.id.clone()).expect("asked")
+}
+
+/// The core drops a batch of the profile that was left. The layer keeps its ops and sends them
+/// when that profile is in use again, and only then.
+#[test]
+fn a_batch_cut_off_by_a_switch_waits_for_its_own_profile() {
+    let (mut layer, tape) = loaded(&["qp/0000000000000000"], &[kept("u1/p1")]);
+    tape.borrow_mut().view = Some(signed_in("u1/p1"));
+    step(&mut layer, 2_000, Vec::new());
+    assert_eq!(sent_op_ids(&tape), ["run-1"]);
+
+    tape.borrow_mut().seen.clear();
+    tape.borrow_mut().view = Some(signed_in("u1/p2"));
+    step(&mut layer, 3_000, Vec::new());
+    step(&mut layer, 60_000, Vec::new());
+    assert!(sent_op_ids(&tape).is_empty(), "not to another profile");
+
+    tape.borrow_mut().view = Some(signed_in("u1/p1"));
+    step(&mut layer, 61_000, Vec::new());
+    assert_eq!(sent_op_ids(&tape), ["run-1"]);
+}
+
+/// Changes and pages asked for before a switch may be answered after it, for the new profile.
+#[test]
+fn an_answer_that_comes_after_a_switch_is_not_kept_for_the_profile_before() {
+    let (mut layer, tape) = loaded(&[], &[]);
+    tape.borrow_mut().view = Some(signed_in("u1/p1"));
+    step(&mut layer, 2_000, Vec::new());
+    let changes = asked(&tape, "/v1/changes");
+    let mut page = cacheable("e1", PAGE);
+    if let EffectBody::Http { scope, .. } = &mut page.body {
+        *scope = Some("u1/p1".to_string());
+    }
+    tape.borrow_mut().effects = vec![page.clone()];
+    step(&mut layer, 2_100, Vec::new());
+
+    tape.borrow_mut().view = Some(signed_in("u1/p2"));
+    step(&mut layer, 3_000, Vec::new());
+    let late = Changes {
+        cursor: contract::screen::Cursor("99".to_string()),
+        changes: Vec::new(),
+        has_more: false,
+    };
+    let late = [
+        http_done(&changes, 200, &[], Wire::Proto.write(&late)),
+        http_done("e1", 200, &[], Some(page_body())),
+    ];
+    let out = step(&mut layer, 3_100, late.to_vec());
+    let wrote = |effect: &Effect| matches!(&effect.body, EffectBody::Store { .. });
+    assert!(!out.effects.iter().any(wrote), "{:?}", out.effects);
+
+    // The first profile starts where it was, and its page is asked for again.
+    tape.borrow_mut().seen.clear();
+    tape.borrow_mut().view = Some(signed_in("u1/p1"));
+    step(&mut layer, 4_000, Vec::new());
+    asked(&tape, "/v1/changes");
+    if let EffectBody::Http { .. } = &page.body {
+        page.id = "e2".to_string();
+    }
+    tape.borrow_mut().effects = vec![page];
+    let out = step(&mut layer, 4_100, Vec::new());
+    assert!(out.effects.iter().any(|effect| effect.id == "e2"));
 }

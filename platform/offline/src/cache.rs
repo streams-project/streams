@@ -132,9 +132,13 @@ impl Cache {
         }
     }
 
-    /// Forget requests of a session that ended. Keys with no scope start with the separator.
-    pub fn forget_waiting(&mut self) {
-        self.waiting.retain(|key, _| key.starts_with('|'));
+    /// Forget the requests of every scope but this one. Keys with no scope start with the
+    /// separator, and stay.
+    pub fn forget_waiting(&mut self, here: Option<&str>) {
+        self.waiting.retain(|key, _| {
+            let scope = key.split('|').next().unwrap_or_default();
+            scope.is_empty() || here == Some(scope)
+        });
     }
 
     /// Forget account data. Answers with no scope, such as hello, stay. Returns keys to delete.

@@ -228,6 +228,12 @@ impl Request {
         route_of(self.method, &self.path).is_some_and(|route| !matches!(route.auth, Auth::Open))
     }
 
+    /// True for a batch of commands. It names no profile, so the server writes it to whichever
+    /// one the session is in when it arrives.
+    pub(crate) fn is_batch(&self) -> bool {
+        self.path == "/v1/commands"
+    }
+
     fn class(&self) -> HttpClass {
         if self.purpose == Purpose::Passed {
             HttpClass::Plain
@@ -251,6 +257,8 @@ pub(crate) struct Held {
     pub id: String,
     pub request: Request,
     pub retried: bool,
+    /// True for a batch waiting for a switch of profile to end, and not for a token.
+    pub parked: bool,
 }
 
 /// Ids, requests on their way and the headers every request carries.
@@ -324,12 +332,41 @@ impl Net {
         self.pending.remove(id)
     }
 
+    /// A switch of profile goes to the front, so a batch behind it still finds it on its way when
+    /// the held requests are sent in turn.
     pub(crate) fn hold(&mut self, held: Held) {
-        self.held.push(held);
+        let first = held.request.purpose == Purpose::Enter;
+        let at = if first { 0 } else { self.held.len() };
+        self.held.insert(at, held);
     }
 
     pub(crate) fn take_held(&mut self) -> Vec<Held> {
         core::mem::take(&mut self.held)
+    }
+
+    fn on_its_way(&self, named: fn(&Request) -> bool) -> bool {
+        self.pending.values().any(|sent| named(&sent.request))
+            || self.held.iter().any(|held| named(&held.request))
+    }
+
+    /// True while the server may still get, or have got, a batch it has not answered.
+    pub(crate) fn sending_batch(&self) -> bool {
+        self.on_its_way(Request::is_batch)
+    }
+
+    /// True while a switch of profile has no answer.
+    pub(crate) fn switching(&self) -> bool {
+        self.on_its_way(|request| request.purpose == Purpose::Enter)
+    }
+
+    /// Forget what waits to be sent for the profile that was left.
+    pub(crate) fn forget_profile(&mut self) {
+        for held in self.take_held() {
+            let route = route_of(held.request.method, &held.request.path);
+            if route.is_none_or(|route| !matches!(route.auth, Auth::Profile)) {
+                self.hold(held);
+            }
+        }
     }
 
     /// Forget everything that belongs to the session that ended.

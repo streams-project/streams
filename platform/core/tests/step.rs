@@ -830,3 +830,141 @@ fn accounts_off_lands_straight_on_home_and_ignores_visitor_401_without_kicking_t
         "accounts-off title route must not fall back to seasonless /v1/public/titles; got {paths:?}"
     );
 }
+
+/// A member inside profile `p1`.
+fn inside_p1() -> Core {
+    let (mut core, _) = member(3_600);
+    let out = step(&mut core, 4, vec![enter("p1")]);
+    let id = effect_id(&out, "/v1/profiles/p1/enter");
+    step(&mut core, 5, vec![entered(&id, "p1")]);
+    core
+}
+
+fn enter(profile: &str) -> Event {
+    ev(json!({
+        "id": "enter", "type": "action", "action": {"action": "enter_profile", "profile": profile}
+    }))
+}
+
+fn entered(id: &str, name: &str) -> Event {
+    let body = pb::<ProfileEntered>(json!({"profile": profile(name), "home": "home"}));
+    http_done(id, 200, Some(body))
+}
+
+/// A batch as the layer around the core sends it.
+fn batch(id: &str) -> Event {
+    ev(json!({
+        "id": id, "type": "action",
+        "action": {"action": "request", "method": "POST", "path": "/v1/commands", "body": "x"}
+    }))
+}
+
+fn sent(out: &CoreOut, wanted: &str) -> usize {
+    http_paths(out)
+        .iter()
+        .filter(|path| *path == wanted)
+        .count()
+}
+
+const COMMANDS: &str = "/v1/commands";
+const ENTER_P2: &str = "/v1/profiles/p2/enter";
+
+#[test]
+fn a_profile_is_left_only_when_the_server_has_answered_its_commands() {
+    // The batch names no profile: the server writes it to whichever one the session is in.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![batch("b1"), enter("p2")]);
+    assert_eq!(sent(&out, COMMANDS), 1);
+    assert_eq!(sent(&out, ENTER_P2), 0, "both on their way at once");
+    let out = step(&mut core, 7, vec![http_done("b1", 200, None)]);
+    assert_eq!(sent(&out, ENTER_P2), 1);
+
+    // No answer, or a cancelled one, does not keep the viewer here.
+    for body in [
+        EventBody::HttpFailed {
+            reason: contract::core_msg::NoAnswerReason::Offline,
+        },
+        EventBody::Cancelled,
+    ] {
+        let mut core = inside_p1();
+        step(&mut core, 6, vec![batch("b1"), enter("p2")]);
+        let id = Some(String::from("b1"));
+        let out = step(&mut core, 7, vec![Event { id, body }]);
+        assert_eq!(sent(&out, ENTER_P2), 1);
+    }
+}
+
+#[test]
+fn a_batch_waiting_for_a_new_token_goes_before_the_switch_too() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![http_done("b1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let out = step(&mut core, 8, vec![enter("p2")]);
+    assert_eq!(sent(&out, ENTER_P2), 0);
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 9, vec![renewed]);
+    assert_eq!((sent(&out, COMMANDS), sent(&out, ENTER_P2)), (1, 0));
+    let out = step(&mut core, 10, vec![http_done("b1", 200, None)]);
+    assert_eq!(sent(&out, ENTER_P2), 1);
+}
+
+#[test]
+fn a_batch_made_during_the_switch_goes_only_if_the_profile_stays() {
+    // Refused, so the viewer is still in the profile the batch is about.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    let out = step(&mut core, 7, vec![batch("b1")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+    let out = step(&mut core, 8, vec![http_done(&id, 403, None)]);
+    assert_eq!(effect_id(&out, COMMANDS), "b1");
+
+    // Let in: the batch is about somebody else now, and a new token does not send it either.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    step(&mut core, 7, vec![batch("b1")]);
+    let out = step(&mut core, 8, vec![entered(&id, "p2")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+    let out = step(&mut core, 9, vec![batch("b2")]);
+    assert_eq!(effect_id(&out, COMMANDS), "b2");
+    let out = step(&mut core, 10, vec![http_done("b2", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 11, vec![renewed]);
+    assert_eq!(sent(&out, COMMANDS), 1, "only the batch of this profile");
+}
+
+#[test]
+fn a_switch_that_waits_for_a_new_token_still_goes_before_the_batch_made_during_it() {
+    let begun = || {
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let id = effect_id(&out, ENTER_P2);
+        step(&mut core, 7, vec![batch("b1")]);
+        let out = step(&mut core, 8, vec![http_done(&id, 401, None)]);
+        (core, id, effect_id(&out, "/v1/auth/refresh"))
+    };
+    let (mut core, id, refresh) = begun();
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 9, vec![renewed]);
+    assert_eq!((sent(&out, COMMANDS), sent(&out, ENTER_P2)), (0, 1));
+    let out = step(&mut core, 10, vec![entered(&id, "p2")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+
+    // With no new token the switch waits on, and the batch behind it.
+    let (mut core, _, refresh) = begun();
+    let out = step(&mut core, 9, vec![http_done(&refresh, 503, None)]);
+    assert_eq!((sent(&out, COMMANDS), sent(&out, ENTER_P2)), (0, 0));
+}
+
+#[test]
+fn signing_out_forgets_a_switch_that_was_waiting() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1"), enter("p2")]);
+    let leave = json!({"type": "action", "action": {"action": "sign_out", "everywhere": false}});
+    step(&mut core, 7, vec![ev(leave)]);
+    let out = step(&mut core, 8, vec![http_done("b1", 200, None)]);
+    assert_eq!(sent(&out, ENTER_P2), 0);
+}

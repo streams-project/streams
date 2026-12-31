@@ -107,6 +107,8 @@ pub struct Core {
     /// The address asked for, kept across sign in and the profile picker.
     asked: Option<String>,
     route: Option<RouteTarget>,
+    /// The switch of profile the viewer asked for while a batch of this one had no answer yet.
+    enter_next: Option<Request>,
     nav_loaded: bool,
     visible: bool,
     run: String,
@@ -154,6 +156,7 @@ impl Core {
             upgrade: false,
             asked: None,
             route: None,
+            enter_next: None,
             nav_loaded: false,
             visible: true,
             run,
@@ -221,6 +224,7 @@ impl Core {
                 id,
                 request,
                 retried: false,
+                parked: false,
             });
             self.refresh(out);
         } else {
@@ -228,7 +232,30 @@ impl Core {
         }
     }
 
+    /// A batch and a switch of profile are never on their way together: whichever the server read
+    /// second would decide whose list the batch changes.
+    fn settle_switch(&mut self, now: Now, out: &mut Out) {
+        if self.net.switching() {
+            return;
+        }
+        self.release(|held| held.parked, out);
+        if !self.net.sending_batch()
+            && let Some(request) = self.enter_next.take()
+        {
+            self.send(now, request, out);
+        }
+    }
+
     fn emit(&mut self, id: String, request: Request, retried: bool, out: &mut Out) {
+        if request.is_batch() && self.net.switching() {
+            self.net.hold(Held {
+                id,
+                request,
+                retried,
+                parked: true,
+            });
+            return;
+        }
         let token = request.takes_token().then(|| self.session.access_token());
         let scope = self.session.scope();
         let body = self.net.effect(&request, token, scope.as_deref());
@@ -262,10 +289,19 @@ impl Core {
         self.emit(id, request, false, out);
     }
 
-    fn release_held(&mut self, out: &mut Out) {
+    /// Send the held requests this names. The others stay held.
+    fn release(&mut self, named: fn(&Held) -> bool, out: &mut Out) {
         for held in self.net.take_held() {
-            self.emit(held.id, held.request, held.retried, out);
+            if named(&held) {
+                self.emit(held.id, held.request, held.retried, out);
+            } else {
+                self.net.hold(held);
+            }
         }
+    }
+
+    fn release_held(&mut self, out: &mut Out) {
+        self.release(|_| true, out);
     }
 
     /// The refresh got no usable answer. A request waiting near expiry goes on the token in
@@ -273,13 +309,7 @@ impl Core {
     /// one again could only earn the second 401 that ends a good session.
     fn refresh_missed(&mut self, now: Now, out: &mut Out) {
         self.session.refresh_failed(now);
-        for held in self.net.take_held() {
-            if held.retried {
-                self.net.hold(held);
-            } else {
-                self.emit(held.id, held.request, false, out);
-            }
-        }
+        self.release(|held| !held.retried, out);
     }
 
     /// Where this profile starts. The profile answer named it.
@@ -583,6 +613,7 @@ impl Core {
         let here = self.asked.take();
         self.session.end(reason);
         self.net.forget_session();
+        self.enter_next = None;
         self.gate.clear();
         self.nav_loaded = false;
         let name = self.wire.session_secret();
@@ -689,9 +720,9 @@ impl Core {
                 self.run_tick(now, tick, out);
                 if let Some(body) = self.wire.write(&ProfileEnter { pin }) {
                     let path = format!("/v1/profiles/{profile}/enter");
-                    let request =
-                        Request::new(HttpMethod::Post, path, Purpose::Enter).with_body(body);
-                    self.send(now, request, out);
+                    let request = Request::new(HttpMethod::Post, path, Purpose::Enter);
+                    self.enter_next = Some(request.with_body(body));
+                    self.settle_switch(now, out);
                 }
             }
             Action::Play { title, episode } => {
@@ -1163,6 +1194,7 @@ impl Core {
                 id,
                 request,
                 retried: true,
+                parked: false,
             });
             self.refresh(out);
         } else {
@@ -1284,6 +1316,9 @@ impl Core {
     fn entered(&mut self, now: Now, entered: ProfileEntered, out: &mut Out) {
         let from_gate = self.session.profile().is_none() || self.gate.asking();
         let kids = entered.home == ScreenName::Kids;
+        if self.session.profile() != Some(&entered.profile.id) {
+            self.net.forget_profile();
+        }
         self.session.set_profile(entered.profile.id, kids);
         self.nav_loaded = false;
         self.gate.answered(now.wall_ms);
@@ -1505,6 +1540,7 @@ impl Step for Core {
         for event in input.events {
             self.event(now, event, &mut out);
         }
+        self.settle_switch(now, &mut out);
         self.tick(now, &mut out);
         out.view.device_sign_in = self.pairing.take_view();
         out.view.account = self.account.take_view();
