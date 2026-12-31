@@ -17,10 +17,6 @@ public struct MacAppView: SwiftUI.View {
     @State private var place = MacPlace.account
     /// What another page sent the viewer to the page of faces for.
     @State private var sent: MacSent?
-    @State private var titleTrail = MacTitleTrail()
-    @State private var titleFocus = MacTitleFocus()
-    @State private var closingTitle = false
-    @Environment(\.accessibilityReduceMotion) private var still
     private let fillsScreen: Bool
 
     public init(shell: Shell, fillsScreen: Bool = false) {
@@ -34,46 +30,31 @@ public struct MacAppView: SwiftUI.View {
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
 
-        let route = seen.route
-        let onTitle = route?.target == .title
-        let hasBrowseRoute = route?.target == .home || route?.target == .kidsHome || route?.target == .screen
-        let currentScreen = hasBrowseRoute ? seen.screen : nil
+        return ZStack(alignment: .bottom) {
+            Back.ignoresSafeArea()
+            routeView(seen)
 
-        return GeometryReader { window in
-            let width = onTitle ? MacTitlePresentation.width(in: window.size.width) : nil
-            let background = width == nil ? nil : titleTrail.background
-            ZStack(alignment: .bottom) {
-                Back.ignoresSafeArea()
-                routeView(seen, route: background?.route ?? route)
-                    .environment(\.macTitleBackground, background)
-                toast(seen)
-            }
-            .disabled(width != nil)
-            .accessibilityHidden(width != nil)
-            .overlay {
-                ZStack {
-                    if let width {
-                        Color.black.opacity(0.7)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .transition(MacTitlePresentation.scrim)
-
-                        MacTitleView(shell: shell, seen: seen, presentation: MacTitlePresentation(
-                            width: width, close: closeTitle, related: openRelated
-                        ))
-                        .id(route?.title)
-                        .transition(MacTitlePresentation.motion(in: window.size, still: still))
-
-                        HStack(spacing: 0) {
-                            MacTitleDismissArea(close: closeTitle)
-                            Color.clear.frame(width: width).allowsHitTesting(false)
-                            MacTitleDismissArea(close: closeTitle)
-                        }
-                        .transition(.identity)
+            if let notice = seen.macNotice, !notice.isEmpty, toastVisible, !macSaysItself(seen) {
+                HStack(spacing: 16) {
+                    Text(notice)
+                        .line(14, 500, high: 20)
+                        .foregroundStyle(.white)
+                    Button {
+                        withAnimation(.easeIn(duration: 0.2)) { toastVisible = false }
+                    } label: {
+                        Text(macFallbackWord(seen, "say.close", "Close"))
+                            .brand(13, 500)
+                            .foregroundStyle(Muted)
                     }
+                    .buttonStyle(.plain)
+                    .saysItsWords()
                 }
-                .clipped()
-                .animation(.default, value: width != nil)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(Raised, in: MacRounded(Corner.button))
+                .overlay(MacRounded(Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                .padding(.bottom, seen.route?.target == .watch ? 136 : 32)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(minWidth: 960, minHeight: 560)
@@ -83,27 +64,9 @@ public struct MacAppView: SwiftUI.View {
             place = .privacy
             shell.go(Address.settings)
         })
-        .environment(\.macTitleFocus, titleFocus)
         .environment(\.macWindowButtons, fillsScreen ? macWindowButtonsHidden : macWindowButtonsShown)
         .onChange(of: seen.active) { _, _ in search.forget() }
-        .onChange(of: currentScreen, initial: true) { _, screen in
-            if hasBrowseRoute { titleTrail.keep(screen) }
-        }
-        .task(id: onTitle && titleTrail.background.screen == nil && !titleTrail.fromPage) {
-            guard onTitle, !titleTrail.fromPage, titleTrail.background.screen == nil else { return }
-            let home = seen.screen?.name == .home ? seen.screen : nil
-            if let home { titleTrail.keep(home) }
-            else if let read = await shell.read("/v1/screens/home", as: Screen.self), !Task.isCancelled {
-                titleTrail.keep(read)
-            }
-        }
-        .onChange(of: route, initial: true) { old, now in
-            if (old?.target == .title || old?.target == .watch) && now?.target != .title && now?.target != .watch {
-                titleFocus.left(restore: now == titleTrail.background.route || now?.target == .home)
-                closingTitle = false
-            }
-            titleTrail.visit(now)
-            if hasBrowseRoute { titleTrail.keep(currentScreen) }
+        .onChange(of: seen.route) { _, now in
             let stays = now?.target == .title || now?.target == .watch || now?.screen == .search
             if !stays { search.clear() }
             // The account pages start from the first place, unless a profile was opened from them.
@@ -120,52 +83,14 @@ public struct MacAppView: SwiftUI.View {
         }
     }
 
-    private func openRelated(_ title: TitleKey) {
-        guard !closingTitle, title != shell.seen.route?.title else { return }
-        titleTrail.open(title)
-        shell.go(macTitleAddress(title))
-    }
-
-    private func closeTitle() {
-        guard !closingTitle, shell.seen.route?.target == .title else { return }
-        closingTitle = true
-        titleTrail.close(shell)
-    }
-
-    @ViewBuilder
-    private func toast(_ seen: Seen) -> some SwiftUI.View {
-        if let notice = seen.macNotice, !notice.isEmpty, toastVisible, !macSaysItself(seen) {
-            HStack(spacing: 16) {
-                Text(notice)
-                    .line(14, 500, high: 20)
-                    .foregroundStyle(.white)
-                Button {
-                    withAnimation(.easeIn(duration: 0.2)) { toastVisible = false }
-                } label: {
-                    Text(macFallbackWord(seen, "say.close", "Close"))
-                        .brand(13, 500)
-                        .foregroundStyle(Muted)
-                }
-                .buttonStyle(.plain)
-                .saysItsWords()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(Raised, in: MacRounded(Corner.button))
-            .overlay(MacRounded(Corner.button).stroke(Color.white.opacity(0.12), lineWidth: 1))
-            .padding(.bottom, seen.route?.target == .watch ? 136 : 32)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-
     private func toFaces(_ what: MacSent) {
         sent = what
         shell.go(Address.profiles)
     }
 
     @ViewBuilder
-    private func routeView(_ seen: Seen, route: RouteTarget?) -> some SwiftUI.View {
-        switch route?.target {
+    private func routeView(_ seen: Seen) -> some SwiftUI.View {
+        switch seen.route?.target {
         case .start:
             MacDoorView(shell: shell, seen: seen, email: $email) { join in
                 joining = join
@@ -221,11 +146,11 @@ public struct MacAppView: SwiftUI.View {
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .screen where route?.screen == .search:
+        case .screen where seen.route?.screen == .search:
             MacSearchView(shell: shell, seen: seen, search: search)
         case .home, .kidsHome, .screen:
-            MacShellScaffold(shell: shell, seen: seen, bleeds: macBleeds(route)) {
-                switch route?.screen {
+            MacShellScaffold(shell: shell, seen: seen, bleeds: macBleeds(seen.route)) {
+                switch seen.route?.screen {
                 case .notifications:
                     MacNotificationsView(shell: shell, seen: seen)
                 case .settings:

@@ -65,15 +65,11 @@ struct MacBrowseLayout {
 
 @MainActor
 func macScreenHere(_ seen: Seen) -> Bool {
-    macScreenMatches(seen.screen, route: seen.route)
-}
-
-func macScreenMatches(_ screen: Screen?, route: RouteTarget?) -> Bool {
-    guard let screen else { return false }
-    let wanted: ScreenName? = switch route?.target {
+    guard let screen = seen.screen else { return false }
+    let wanted: ScreenName? = switch seen.route?.target {
     case .home: .home
     case .kidsHome: .kids
-    default: route.flatMap { $0.hasScreen ? $0.screen : nil }
+    default: seen.route.flatMap { $0.hasScreen ? $0.screen : nil }
     }
     return wanted == nil || screen.name == wanted
 }
@@ -81,13 +77,9 @@ func macScreenMatches(_ screen: Screen?, route: RouteTarget?) -> Bool {
 struct MacBrowseView: SwiftUI.View {
     let shell: Shell
     let seen: Seen
-    @Environment(\.macTitleBackground) private var titleBackground
 
     private static let page = "page"
     @State private var hoveredHero: String?
-    @State private var heroFocusPage = UUID()
-    @FocusState private var focusedHero: String?
-    @Environment(\.macTitleFocus) private var titleFocus
     @State private var timedOut = false
     @State private var extraSections: [Contract.Section] = []
     @State private var nextCursor: String?
@@ -108,10 +100,8 @@ struct MacBrowseView: SwiftUI.View {
     @State private var genreKeyed = false
 
     var body: some SwiftUI.View {
-        let route = titleBackground?.route ?? seen.route
-        let screen = titleBackground == nil ? seen.screen : titleBackground?.screen
-        let isGames = route?.screen == .games
-        let activeScreen: Screen? = isGames ? gamesScreen : (macScreenMatches(screen, route: route) ? screen : nil)
+        let isGames = seen.route?.screen == .games
+        let activeScreen: Screen? = isGames ? gamesScreen : (macScreenHere(seen) ? seen.screen : nil)
         let screenMatches = activeScreen != nil || (isGames && gamesFailed)
         let baseSections = activeScreen?.sections ?? []
         let allSections = baseSections + extraSections
@@ -119,8 +109,8 @@ struct MacBrowseView: SwiftUI.View {
         let rows = allSections.filter {
             $0.kind != .hero && (!$0.tiles.isEmpty || ($0.kind == .notice && $0.hasNotice))
         }
-        let isMine = route?.screen == .mine || route?.screen == .myList
-        let routeKey = "\(route?.target.word ?? "")-\(route?.screen.word ?? "")-\(route?.genre ?? "")-\(activeScreen?.name.word ?? "")"
+        let isMine = seen.route?.screen == .mine || seen.route?.screen == .myList
+        let routeKey = "\(seen.route?.target.word ?? "")-\(seen.route?.screen.word ?? "")-\(seen.route?.genre ?? "")-\(activeScreen?.name.word ?? "")"
 
         Group {
             if !screenMatches {
@@ -163,7 +153,7 @@ struct MacBrowseView: SwiftUI.View {
                 .task(id: routeKey) {
                     timedOut = false
                     try? await Task.sleep(nanoseconds: 8_000_000_000)
-                    if !Task.isCancelled { timedOut = true }
+                    if !macScreenHere(seen) { timedOut = true }
                 }
             } else if isMine && hero == nil && rows.isEmpty {
                 Text(macFallbackWord(seen, "mine.empty", "Nothing saved yet."))
@@ -205,7 +195,7 @@ struct MacBrowseView: SwiftUI.View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 GeometryReader { geo in
-                    let over = macOver(seen.nav, screen: activeScreen?.name, genre: route?.genre ?? "")
+                    let over = macOver(seen.nav, screen: activeScreen?.name, genre: seen.route?.genre ?? "")
                     let genres = over.map { macGenres(seen.nav, of: $0.screen) } ?? []
                     let layout = MacBrowseLayout(page: geo.size, head: over == nil ? 0 : MacBrowseLayout.headHigh)
 
@@ -269,9 +259,6 @@ struct MacBrowseView: SwiftUI.View {
             }
         }
         .onChange(of: routeKey) { _, _ in genresOpen = false }
-        .onChange(of: titleFocus?.returning) { _, target in
-            if let target, target.page == heroFocusPage { focusedHero = target.control }
-        }
         .onChange(of: "\(routeKey)|\(activeScreen?.cursor ?? "")", initial: true) { _, key in
             guard pagedScreenKey != key else { return }
             pagedScreenKey = key
@@ -537,11 +524,7 @@ struct MacBrowseView: SwiftUI.View {
 
                 HStack(spacing: 12) {
                     heroButton("hero.play") {
-                        if macIsSeries(tile.title) {
-                            openHero(tile.title, control: "hero.play")
-                        } else {
-                            shell.go(macWatchAddress(tile.title))
-                        }
+                        shell.go(macIsSeries(tile.title) ? macTitleAddress(tile.title) : macWatchAddress(tile.title))
                     } label: {
                         HStack(spacing: 8) {
                             Icon("icon_play", 24, tint: Back)
@@ -554,7 +537,7 @@ struct MacBrowseView: SwiftUI.View {
                         .background(Color(white: hoveredHero == "hero.play" ? 0.84 : 1), in: MacRounded(Corner.button))
                     }
                     heroButton("hero.more_info") {
-                        openHero(tile.title, control: "hero.more_info")
+                        shell.go(macTitleAddress(tile.title))
                     } label: {
                         Text(macFallbackWord(seen, "common.more_info", "More Info"))
                             .brand(17, 600)
@@ -575,15 +558,9 @@ struct MacBrowseView: SwiftUI.View {
         .overlay(MacRounded(Corner.panel).strokeBorder(Color.white.opacity(0.04), lineWidth: 1).allowsHitTesting(false))
     }
 
-    private func openHero(_ title: TitleKey, control: String) {
-        titleFocus?.opened(title, on: heroFocusPage, control: control)
-        shell.go(macTitleAddress(title))
-    }
-
     private func heroButton(_ id: String, action: @escaping () -> Void, @ViewBuilder label: () -> some SwiftUI.View) -> some SwiftUI.View {
         Button(action: action, label: label)
             .buttonStyle(.plain)
-            .focused($focusedHero, equals: id)
             .onHover { hoveredHero = $0 ? id : (hoveredHero == id ? nil : hoveredHero) }
             .animation(.linear(duration: 0.12), value: hoveredHero)
             .saysItsWords()
@@ -680,9 +657,6 @@ struct MacRow: SwiftUI.View {
     @State private var rowCursor: String?
     @State private var rowSeed: String = ""
     @State private var loadingTiles = false
-    @State private var focusPage = UUID()
-    @FocusState private var focusedTile: TitleKey?
-    @Environment(\.macTitleFocus) private var titleFocus
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some SwiftUI.View {
@@ -708,9 +682,6 @@ struct MacRow: SwiftUI.View {
                     if macShouldLoadMoreTiles(total: tiles.count, first: at, across: layout.across) {
                         Task { await loadMoreTiles() }
                     }
-                }
-                .onChange(of: titleFocus?.returning) { _, target in
-                    if let target, target.page == focusPage { focusedTile = target.title }
                 }
         }
     }
@@ -811,11 +782,9 @@ struct MacRow: SwiftUI.View {
         let rank = ranked ? tile.badges.first(where: { $0.hasRank }).map { Int($0.rank) } ?? rankFallback : nil
         let isNew = tile.badges.contains(where: { $0.kind == .new })
 
-        let open = {
-            titleFocus?.opened(tile.title, on: focusPage)
+        return Button {
             shell.go(macTitleAddress(tile.title))
-        }
-        return Button(action: open) {
+        } label: {
             MacTileFace(pictures: shell.pictures, tile: tile, box: box, page: layout.page.width, poster: rank != nil)
                 .overlay(alignment: .bottom) {
                     if isNew { newMark.padding(.bottom, 8) }
@@ -841,9 +810,10 @@ struct MacRow: SwiftUI.View {
                 .animation(still ? nil : .easeOut(duration: 0.16), value: lit)
         }
         .buttonStyle(.plain)
-        .focused($focusedTile, equals: tile.title)
         .contextMenu {
-            Button(macFallbackWord(seen, "common.more_info", "More Info"), action: open)
+            Button(macFallbackWord(seen, "common.more_info", "More Info")) {
+                shell.go(macTitleAddress(tile.title))
+            }
             if !macIsSeries(tile.title) {
                 Button(macFallbackWord(seen, "common.play", "Play")) {
                     shell.go(macWatchAddress(tile.title))
@@ -856,7 +826,7 @@ struct MacRow: SwiftUI.View {
             }
         }
         .onHover(perform: moved)
-        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box, remove: section.kind == .continue ? { remove(tile) } : nil, open: open))
+        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box, remove: section.kind == .continue ? { remove(tile) } : nil))
         .says(tile.name)
         // The numeral goes on under the poster.
         .background(alignment: .topLeading) {
