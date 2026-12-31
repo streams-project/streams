@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import contract.v1.Profile
+import contract.v1.ProfileLimits
 import contract.v1.ProfileSettings
 import contract.v1.ProfileUpdate
 import org.junit.Assert.assertEquals
@@ -34,6 +35,7 @@ import streams.phone.profiles.EditProfile
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.shared.Brand
+import streams.shared.fill
 
 /** The page has no button to save with, so whatever is changed on it has to reach the server by itself. */
 @RunWith(RobolectricTestRunner::class)
@@ -43,7 +45,7 @@ class EditProfileSavingTest {
 
     private class Asked(val update: ProfileUpdate, val reply: (Int, ByteArray) -> Unit)
 
-    private class Keeping(seen: Seen, private val base: Showing = Showing(seen)) : Shell by base {
+    private class Keeping(seen: Seen, val base: Showing = Showing(seen)) : Shell by base {
         val sent = mutableListOf<Asked>()
         val kept = mutableListOf<Profile>()
         val spoken = mutableListOf<String?>()
@@ -220,6 +222,12 @@ class EditProfileSavingTest {
     @Test
     fun `the Kids switch is saved when it is turned, and goes back when it is refused`() {
         show()
+        // The switch is on the page of what the profile may watch, as on the iPhone.
+        val limits = ProfileLimits.newBuilder().setAgeRating("12").build().toByteArray()
+        compose.runOnIdle { shell.base.answerWhere(200, limits) { it == "/v1/profiles/p2/limits" } }
+        compose.waitForIdle()
+        compose.onNodeWithText(words.getValue("profile.age.limit").fill("age", "12")).performScrollTo().performClick()
+        compose.waitForIdle()
         val kids = compose.onNodeWithContentDescription(words.getValue("profile.add.kids"))
         kids.performScrollTo().performClick()
         compose.waitForIdle()
