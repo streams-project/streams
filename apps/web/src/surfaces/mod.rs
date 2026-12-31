@@ -507,10 +507,19 @@ pub fn App() -> impl IntoView {
             PageShell::Browse => view! { <browse::Browse/> }.into_any(),
         }
     };
+    let title_open = RwSignal::new(false);
+    // Keep underlying pages unreachable to keyboard, pointer and assistive tech while a modal sits
+    // over them.
+    let behind_inert =
+        Memo::new(move |_| !is_ops.get() && (shared.gate.get() || title_open.get()));
     view! {
         <NoticeBar/>
-        {screen}
-        {move || (!is_ops.get()).then(|| view! { <title::Details/> })}
+        <div class="modal-host" inert=move || behind_inert.get()>{screen}</div>
+        {move || (!is_ops.get()).then(|| view! {
+            <div class="modal-host" inert=move || shared.gate.get()>
+                <title::Details modal_open=title_open/>
+            </div>
+        })}
         {move || (!is_ops.get() && shared.gate.get()).then(|| view! { <door::Profiles/> })}
     }
 }

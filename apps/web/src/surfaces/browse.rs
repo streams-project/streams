@@ -1258,13 +1258,13 @@ fn controls(scrolled: f64, seen: f64, whole: f64) -> (bool, bool) {
 fn Row(
     section: Section,
     depth: Depth,
+    open_whole: Callback<Section>,
     #[prop(default = 0)] row_index: usize,
     #[prop(default = None)] reveal: Option<RwSignal<usize>>,
 ) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let ranked = section.kind == SectionKind::Ranked;
     let going = section.kind == SectionKind::Continue;
-    let whole = RwSignal::new(false);
     let more = section.cursor.is_some();
     let name = section.title.clone().unwrap_or_default();
     let read = section.clone();
@@ -1372,9 +1372,10 @@ fn Row(
             return view! { <h2>{name}</h2> }.into_any();
         }
         let says = filled(shared, "say.see_all", "row", &name).unwrap_or_else(|| name.clone());
+        let opened = opened.clone();
         view! {
             <h2>
-                <button class="see-all" aria-label=says on:click=move |_| whole.set(true)>
+                <button class="see-all" aria-label=says on:click=move |_| open_whole.run(opened.clone())>
                     {name.clone()}
                     // The chevron says the name is a control. It is a mark and not words, so it is
                     // a decoration and the words above carry where it goes
@@ -1498,13 +1499,6 @@ fn Row(
                     </div>
                 }.into_any()
             }}
-            {move || whole.get().then(|| view! {
-                <WholeRow
-                    section=opened.clone()
-                    depth=depth
-                    close=Callback::new(move |()| whole.set(false))
-                />
-            })}
         </section>
     }
 }
@@ -1566,6 +1560,7 @@ fn games_screen_open(route: Option<&contract::core_msg::RouteTarget>) -> bool {
 fn draw(
     section: Section,
     depth: Depth,
+    open_whole: Callback<Section>,
     row_index: usize,
     reveal: Option<RwSignal<usize>>,
 ) -> AnyView {
@@ -1597,7 +1592,7 @@ fn draw(
                 }
             })
             .into_any(),
-        _ => view! { <Row section=section depth=depth row_index=row_index reveal=reveal/> }.into_any(),
+        _ => view! { <Row section=section depth=depth open_whole=open_whole row_index=row_index reveal=reveal/> }.into_any(),
     }
 }
 
@@ -1894,6 +1889,8 @@ pub fn Browse() -> impl IntoView {
     let depth = Depth::new();
     let page = Page::new();
     let peek = Peek::new();
+    let whole_row = RwSignal::new(None::<Section>);
+    let open_whole = Callback::new(move |section: Section| whole_row.set(Some(section)));
     // Mount Hero + first 3 poster rows on first paint; once idle (and on scroll, resize, or
     // keyboard focus), raise to cover the viewport so no placeholder sits in view at rest.
     let reveal = RwSignal::new(INITIAL_ROWS);
@@ -1997,6 +1994,7 @@ pub fn Browse() -> impl IntoView {
                 .with_untracked(|screen| screen.as_ref().and_then(|screen| screen.cursor.clone())),
         );
         depth.start();
+        whole_row.set(None);
         reveal.set(INITIAL_ROWS);
         idle_reveal.set_value(Timeout::set(0, raise_reveal));
     });
@@ -2106,6 +2104,7 @@ pub fn Browse() -> impl IntoView {
         out
     });
     view! {
+        <div class="modal-host" inert=move || whole_row.with(Option::is_some)>
         <a class="skip-link" href="#main-content">{txt(shared, "nav.home")}</a>
         <Top/>
         <main id="main-content" class="page" tabindex="-1">
@@ -2119,7 +2118,7 @@ pub fn Browse() -> impl IntoView {
                         .into_iter()
                         .filter(drawable)
                         .enumerate()
-                        .map(|(i, section)| draw(section, depth, i, None))
+                        .map(|(i, section)| draw(section, depth, open_whole, i, None))
                         .collect_view()
                         .into_any(),
                     Some(_) => view! {
@@ -2182,7 +2181,7 @@ pub fn Browse() -> impl IntoView {
                         key=|entry| (entry.id.clone(), entry.rev)
                         let:entry
                     >
-                        {draw(entry.value.1, depth, entry.value.0, Some(reveal))}
+                        {draw(entry.value.1, depth, open_whole, entry.value.0, Some(reveal))}
                     </For>
                 }
                 .into_any(),
@@ -2190,6 +2189,14 @@ pub fn Browse() -> impl IntoView {
             <super::ops::OpsEntry/>
         </main>
         <PeekCard peek=peek/>
+        </div>
+        {move || whole_row.get().map(|section| view! {
+            <WholeRow
+                section=section
+                depth=depth
+                close=Callback::new(move |()| whole_row.set(None))
+            />
+        })}
     }
 }
 

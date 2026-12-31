@@ -1182,6 +1182,7 @@ pub fn Settings() -> impl IntoView {
 
     view! {
         <div class="page settings-page">
+            <div class="modal-host" inert=move || step_up_open.get()>
             <Top bare=true/>
             <div class="settings-frame">
                 <nav class="settings-menu" aria-label=txt(shared, "settings.title")>
@@ -1216,6 +1217,7 @@ pub fn Settings() -> impl IntoView {
                         Part::Privacy => privacy_page().into_any(),
                     }}
                 </main>
+            </div>
             </div>
             {move || step_up_open.get().then(step_up)}
         </div>

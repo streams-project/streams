@@ -1254,7 +1254,8 @@ video::cue {
 .panel-art::before { z-index: 1; }
 .panel-title { z-index: 2; }
 
-/* Modal scroll containment. */
+/* Modal scroll containment and transparent `inert` wrapper for background layers. */
+.modal-host { display: contents; }
 .scrim, .panel, .whole-row, .gate { overscroll-behavior: contain; }
 
 /* Skip-to-content link for keyboard navigation. */
