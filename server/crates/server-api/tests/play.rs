@@ -1554,3 +1554,89 @@ async fn visitor_mode_allows_play_more_marks_events_and_subtitles_while_preservi
         StatusCode::NOT_FOUND
     );
 }
+
+/// A grown up profile of the account that is not the main one, entered. It may become a Kids one.
+async fn enter_another(server: &Harness) -> (String, String) {
+    let token = enter(server, false).await;
+    let made = call(Method::POST, "/v1/profiles")
+        .token(&token)
+        .json(json!({"name": "Tom", "kids": false}))
+        .on(&server.state)
+        .await;
+    let id = made.body["id"].as_str().unwrap().to_owned();
+    let entered = call(Method::POST, &format!("/v1/profiles/{id}/enter"))
+        .token(&token)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
+    (id, token)
+}
+
+async fn make_kids(server: &Harness, id: &str, token: &str) {
+    let made = call(Method::PATCH, &format!("/v1/profiles/{id}"))
+        .token(token)
+        .json(json!({"kids": true}))
+        .on(&server.state)
+        .await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+}
+
+/// A play is opened under the rules of a grown up. The same profile in a Kids profile's place gets
+/// nothing more out of it, though the title itself is a family one.
+#[tokio::test]
+async fn a_profile_made_a_kids_one_in_the_middle_of_a_play_gets_no_unverified_source() {
+    let finder = Arc::new(MemoryFinder::answering(FindAnswer {
+        outcome: FindOutcome::Partial,
+        sources: vec![source("https://host.example/1.m3u8")],
+        job: Some(String::from("job-1")),
+    }));
+    let mut late = found(&["https://host.example/unverified.m3u8"]);
+    late.sources[0].verified = false;
+    finder.push_rest(late);
+    let server = harness_play(finder);
+    let (id, token) = enter_another(&server).await;
+    let answer = play("movie:106").token(&token).on(&server.state).await;
+    assert_eq!(answer.body["more"], true, "{}", answer.body);
+    make_kids(&server, &id, &token).await;
+    let path = format!("/v1/play/{}/more", answer.body["play_id"].as_str().unwrap());
+    let more = call(Method::POST, &path)
+        .token(&token)
+        .on(&server.state)
+        .await;
+    assert_eq!(more.status, StatusCode::FORBIDDEN, "{}", more.body);
+}
+
+#[tokio::test]
+async fn a_profile_made_a_kids_one_in_the_middle_of_a_play_is_granted_no_file() {
+    use server_play::{HttpFinder, OpenFilms};
+    let films = OpenFilms::from_json(
+        &json!([{
+            "title": "movie:106", "url": "https://media.example/family.mp4", "kind": "file",
+            "licence": "CC0", "download": {
+                "total_bytes": 8192, "sha256": "a".repeat(64),
+                "expires_at_ms": common::START_MS + 600_000,
+            },
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let finder = HttpFinder::new(&[], "").unwrap().with_open_films(films);
+    let server = harness_play(Arc::new(finder));
+    let (id, token) = enter_another(&server).await;
+    let answer = play("movie:106").token(&token).on(&server.state).await;
+    let attempt = &answer.body["attempts"][0]["id"];
+    let path = format!(
+        "/v1/play/{}/download",
+        answer.body["play_id"].as_str().unwrap()
+    );
+    let ask = || {
+        call(Method::POST, &path)
+            .token(&token)
+            .json(json!({ "attempt_id": attempt }))
+    };
+    assert_eq!(ask().on(&server.state).await.status, StatusCode::OK);
+    make_kids(&server, &id, &token).await;
+    let refused = ask().on(&server.state).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+}

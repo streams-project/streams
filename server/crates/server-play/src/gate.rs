@@ -16,8 +16,8 @@ use server_catalog::seasons::next_episode;
 use server_catalog::{DataSet, item_key};
 use server_domain::catalog::cert_label;
 use server_library::Library;
-use server_rules::Viewer;
 use server_rules::answer::{PlayExtras, SafeDownloadGrant, SafePlayAnswer};
+use server_rules::{Viewer, Visible};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
@@ -126,6 +126,21 @@ impl std::fmt::Debug for Play {
 /// Owner tag for unauthenticated visitor plays when `ACCOUNTS_REQUIRED=false`.
 /// Contains no `:` so it can never collide with a `{session}:{profile}` member owner.
 const VISITOR_OWNER: &str = "visitor";
+
+/// The title of a play, looked at again by the viewer as they are now. A play opened for a grown
+/// up holds sources nobody vouched for, so it ends for a profile that became a Kids one since.
+fn still_allowed<'a>(
+    data: &'a DataSet,
+    viewer: &Viewer,
+    held: &PlaySession,
+) -> Result<Visible<'a>, PlayError> {
+    if viewer.tier().is_kids() && !held.viewing.kids {
+        return Err(PlayError::Refused);
+    }
+    viewer
+        .see(data, packed(held.title))
+        .ok_or(PlayError::Refused)
+}
 
 fn owner_of(scope: &ProfileScope) -> String {
     format!("{}:{}", scope.session(), scope.profile())
@@ -430,9 +445,7 @@ impl Play {
         let lock = self.session_for(id, owner)?.follow_up;
         let _serial = lock.lock().await;
         let mut held = self.session_for(id, owner)?;
-        viewer
-            .see(data, packed(held.title))
-            .ok_or(PlayError::Refused)?;
+        still_allowed(data, viewer, &held)?;
         let Some(job) = held.job.clone() else {
             return Ok(MoreAttempts {
                 attempts: Vec::new(),
@@ -498,9 +511,7 @@ impl Play {
         now_ms: u64,
     ) -> Result<SafeDownloadGrant, PlayError> {
         let held = self.session(play_id, scope)?;
-        let visible = viewer
-            .see(data, packed(held.title))
-            .ok_or(PlayError::Refused)?;
+        let visible = still_allowed(data, viewer, &held)?;
         let attempt = held
             .attempts
             .get(attempt_id)
