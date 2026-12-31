@@ -6,12 +6,53 @@ use contract::core_msg::{RouteTarget, Target};
 use crate::host::window;
 
 const OPS: &str = "/ops";
+const TITLE_DEPTH_KEY: &str = "titleDepth";
 
 pub fn pathname() -> String {
     window()
         .location()
         .pathname()
         .unwrap_or_else(|_| String::from("/"))
+}
+
+/// True when `path` addresses a title pop-up route.
+#[must_use]
+pub fn is_title_path(path: &str) -> bool {
+    let bare = path.split(['?', '#']).next().unwrap_or(path);
+    bare.starts_with(address::TITLE)
+}
+
+fn encode_title_depth(depth: Option<u32>) -> wasm_bindgen::JsValue {
+    let Some(depth) = depth.filter(|&d| d > 0) else {
+        return wasm_bindgen::JsValue::NULL;
+    };
+    let state = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(
+        &state,
+        &wasm_bindgen::JsValue::from_str(TITLE_DEPTH_KEY),
+        &wasm_bindgen::JsValue::from_f64(f64::from(depth)),
+    );
+    state.into()
+}
+
+fn decode_title_depth(state: &wasm_bindgen::JsValue) -> Option<u32> {
+    if !state.is_object() || state.is_null() {
+        return None;
+    }
+    let raw = js_sys::Reflect::get(state, &wasm_bindgen::JsValue::from_str(TITLE_DEPTH_KEY))
+        .ok()?
+        .as_f64()?;
+    if !raw.is_finite() || raw < 1.0 || raw.fract() != 0.0 || raw > f64::from(u32::MAX) {
+        return None;
+    }
+    Some(raw as u32)
+}
+
+/// The title pop-up depth recorded on the active browser history entry, if any.
+pub fn title_depth() -> Option<u32> {
+    let history = window().history().ok()?;
+    let state = history.state().ok()?;
+    decode_title_depth(&state)
 }
 
 /// True when `path` addresses the operator health console.
@@ -122,21 +163,25 @@ fn address_of(target: &RouteTarget) -> Option<String> {
     Some(address)
 }
 
-pub fn write(target: &RouteTarget) {
+pub fn write(target: &RouteTarget, state: impl FnOnce(bool) -> Option<u32>) {
     let Some(address) = address_of(target) else {
+        let _ = state(false);
         return;
     };
-    if address == current() {
+    let pushed = address != current();
+    let depth = state(pushed);
+    if !pushed {
         return;
     }
     if let Ok(history) = window().history() {
-        let _ = history.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&address));
+        let entry = encode_title_depth(depth);
+        let _ = history.push_state_with_url(&entry, "", Some(&address));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_ops_path;
+    use super::{is_ops_path, is_title_path};
 
     #[test]
     fn recognizes_ops_paths_with_or_without_trailing_slash_or_query() {
@@ -146,5 +191,13 @@ mod tests {
         assert!(!is_ops_path("/"));
         assert!(!is_ops_path("/browse"));
         assert!(!is_ops_path("/ops/extra"));
+    }
+
+    #[test]
+    fn recognizes_title_paths_with_or_without_query_or_fragment() {
+        assert!(is_title_path("/title/movie-101"));
+        assert!(is_title_path("/title/tv-42?x=1#cast"));
+        assert!(!is_title_path("/browse"));
+        assert!(!is_title_path("/watch/movie/101"));
     }
 }

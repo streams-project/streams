@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::adapters::{address, language, network, player, secrets, timers};
-use crate::state::Shared;
+use crate::state::{CloseAction, Shared, TitleTrail};
 
 /// A form's answer: the status, then the body.
 type Reply = Box<dyn FnOnce(u32, Vec<u8>)>;
@@ -44,6 +44,7 @@ pub struct Host {
     /// The profile language this run has already asked for, so a view that arrives again does not
     /// ask for the same words a second time. The phone's `matched` (`Host.kt:334-338`).
     matched: Option<String>,
+    title_trail: TitleTrail,
 }
 
 thread_local! {
@@ -153,6 +154,7 @@ pub fn start(shared: Shared) {
             next_ask: 0,
             last_touch_ms: None,
             matched: None,
+            title_trail: TitleTrail::default(),
         });
     });
     let back = Closure::<dyn FnMut()>::new(go_silently);
@@ -162,6 +164,11 @@ pub fn start(shared: Shared) {
     // Pass the opening address in the first step so a synchronously restored session settles on it
     // once instead of fetching `/v1/screens/home` twice (once on default `/` and once on `go`).
     let opened_at = address::current();
+    let initial_depth = address::title_depth();
+    with_host(|host| {
+        host.title_trail
+            .restore(initial_depth, address::is_title_path(&opened_at));
+    });
     sync_path(shared);
     address::leave_ops(&opened_at);
     step(vec![event(EventBody::Address { address: opened_at })]);
@@ -308,9 +315,18 @@ fn go_silently() {
     if let Some(shared) = shared() {
         sync_path(shared);
     }
-    step(vec![event(EventBody::Address {
-        address: address::current(),
-    })]);
+    let current = address::current();
+    let restored = address::title_depth();
+    with_host(|host| {
+        host.title_trail
+            .restore(restored, address::is_title_path(&current));
+    });
+    step(vec![event(EventBody::Address { address: current })]);
+}
+
+/// How closing the title pop-up should return to the browse page behind it.
+pub fn title_close_action() -> CloseAction {
+    with_host(|host| host.title_trail.close_action()).unwrap_or(CloseAction::Home)
 }
 
 /// What the page can tell the core about its own life. Without these the core never hears that the
@@ -642,7 +658,9 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
             }
         }
         EffectBody::Open { target } => {
-            address::write(&target);
+            address::write(&target, |pushed| {
+                with_host(|host| host.title_trail.enter(target.target, pushed)).flatten()
+            });
             if let Some(shared) = shared() {
                 sync_path(shared);
             }
