@@ -169,7 +169,7 @@ struct RankedTileCard: View {
         let beside = box.width * 0.498
         ZStack(alignment: .bottomLeading) {
             // The place is part of what the tile itself says, through `say.ranked`.
-            RankNumeral(text: number(rank), box: CGSize(width: beside + box.width * 0.16, height: box.height * 0.62))
+            RankNumeral(text: rankFigures(rank), box: CGSize(width: beside + box.width * 0.16, height: box.height * 0.62))
                 .decoration()
             TileCard(
                 pictures: pictures, tile: tile, rank: nil, words: words,
@@ -181,22 +181,29 @@ struct RankedTileCard: View {
     }
 }
 
+/// What is drawn for a place: the same figures in every language. What a tile says of its place is in
+/// the language's own digits.
+func rankFigures(_ rank: Int) -> String { String(rank) }
+
 /// The place as an outline, dark inside, in the brand's own face, drawn as wide as it needs and no
-/// wider than its box: two digits are drawn closer.
-private struct RankNumeral: View {
+/// wider than its box: two digits are drawn closer. It ends at the side its tile stands on.
+struct RankNumeral: View {
     let text: String
     let box: CGSize
+    @Environment(\.layoutDirection) private var way
 
     var body: some View {
         Canvas { context, size in
-            let drawn = BrandFont.outline(text, 200, 800).path
+            // The face builds a 4 out of parts that lie over one another; only its edge is drawn.
+            let drawn = BrandFont.outline(text, 200, 800).path.normalized(using: .winding)
             let own = drawn.boundingBoxOfPath
             guard own.width > 0, own.height > 0 else { return }
             let line: CGFloat = 2
             let up = (size.height - line * 2) / own.height
             let along = min(up, (size.width - line * 2) / own.width)
             // Glyphs stand up from their line; a canvas runs down.
-            var place = CGAffineTransform(translationX: line + (size.width - line * 2 - own.width * along), y: size.height - line)
+            let left = way == .rightToLeft ? line : size.width - line - own.width * along
+            var place = CGAffineTransform(translationX: left, y: size.height - line)
                 .scaledBy(x: along, y: -up)
                 .translatedBy(x: -own.minX, y: -own.minY)
             guard let path = drawn.copy(using: &place) else { return }
