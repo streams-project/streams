@@ -47,7 +47,7 @@ struct NoticeLine: View {
                 // poster, in the box this line will draw it in.
                 Art(
                     pictures,
-                    wide(notice.tile.images),
+                    images: notice.tile.images,
                     box: CGSize(width: Spot.stillWide, height: Spot.stillHigh)
                 )
             }

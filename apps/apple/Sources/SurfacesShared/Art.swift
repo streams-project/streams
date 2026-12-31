@@ -7,23 +7,96 @@ import UIKit
 import AppKit
 #endif
 
-private func find(_ images: [Contract.Image]?, _ role: ImageRole) -> String? {
-    images?.first(where: { $0.role == role })?.url
+private func bestImage(_ images: [Contract.Image], needs pixels: Int, role: ImageRole? = nil) -> Contract.Image? {
+    var first: Contract.Image?
+    var enough: Contract.Image?
+    var widest: Contract.Image?
+    for image in images where role == nil || image.role == role {
+        if first == nil { first = image }
+        guard image.hasWidth, image.width > 0 else { continue }
+        if image.width > (widest?.width ?? 0) { widest = image }
+        if Int(image.width) >= pixels, enough.map({ image.width < $0.width }) ?? true { enough = image }
+    }
+    return enough ?? widest ?? first
 }
 
 /// The picture for a wide place.
-public func wide(_ images: [Contract.Image]?) -> String? {
-    find(images, .backdrop) ?? find(images, .still) ?? find(images, .poster)
+public func wide(_ images: [Contract.Image]?, pixels: Int = .max) -> String? {
+    PictureKind.wide.url(in: images ?? [], pixels: pixels)
 }
 
 /// The picture for a tall place.
-public func tall(_ images: [Contract.Image]?) -> String? {
-    find(images, .poster) ?? wide(images)
+public func tall(_ images: [Contract.Image]?, pixels: Int = .max) -> String? {
+    PictureKind.tall.url(in: images ?? [], pixels: pixels)
 }
 
 /// The title's own logo, when the catalogue has one.
 public func logo(_ images: [Contract.Image]?) -> String? {
-    find(images, .logo)
+    bestImage(images ?? [], needs: .max, role: .logo)?.url
+}
+
+/// The existing artwork preferences for wide cards, posters and the profile gate.
+public enum PictureKind: Equatable, Sendable {
+    case wide, tall, gate
+
+    private var roles: [ImageRole] {
+        switch self {
+        case .wide: [.backdrop, .still, .poster]
+        case .tall: [.poster, .backdrop, .still]
+        case .gate: [.art, .poster, .backdrop, .still]
+        }
+    }
+
+    public func url(in images: [Contract.Image], pixels: Int = .max) -> String? {
+        for role in roles {
+            if let image = bestImage(images, needs: pixels, role: role) { return image.url }
+        }
+        return nil
+    }
+
+    public func request(in images: [Contract.Image], box: CGSize, scale: CGFloat, fit: Bool = false) -> Want? {
+        for role in roles {
+            // Match the renderer's fit/fill operation. A cropped picture can extend beyond one
+            // edge of the box, and its entire bitmap needs to retain enough pixels for that crop.
+            let ratio: CGFloat = role == .poster || role == .art ? 2 / 3 : 16 / 9
+            var drawing = box
+            if box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 {
+                let widthAtBoxHeight = box.height * ratio
+                let width = fit ? min(box.width, widthAtBoxHeight) : max(box.width, widthAtBoxHeight)
+                drawing = CGSize(width: width, height: width / ratio)
+            }
+            guard let image = bestImage(images, needs: pictureWidth(drawing.width, scale), role: role) else { continue }
+            guard !image.url.isEmpty else { return nil }
+            return wanted(image.url, image.hasWidth && image.width > 0 ? drawing : box, scale)
+        }
+        return nil
+    }
+}
+
+public func pictureWidth(_ points: CGFloat, _ scale: CGFloat) -> Int {
+    let pixels = (points * max(scale, 1)).rounded(.up)
+    return pixels.isFinite && pixels > 0 && pixels < 1_000_000 ? Int(pixels) : .max
+}
+
+/// Preserve the order of distinct pictures while picking one size of each. The server puts
+/// width variants under w{width}/, keeping the rest of the address for the underlying picture.
+public func pictureSequence(_ images: [Contract.Image], pixels: Int = .max) -> [String] {
+    var groups: [String: [Contract.Image]] = [:]
+    var order: [String] = []
+    for image in images {
+        var key = image.url
+        if image.hasWidth, var address = URLComponents(string: image.url) {
+            var parts = address.percentEncodedPath.components(separatedBy: "/")
+            if let at = parts.dropLast().lastIndex(of: "w\(image.width)") {
+                parts.remove(at: at)
+                address.percentEncodedPath = parts.joined(separator: "/")
+                key = address.string ?? key
+            }
+        }
+        if groups[key] == nil { order.append(key) }
+        groups[key, default: []].append(image)
+    }
+    return order.compactMap { key in bestImage(groups[key] ?? [], needs: pixels)?.url }
 }
 
 /// The box a picture will fill, as the pixels it covers on this screen.
@@ -100,11 +173,16 @@ public struct Art: SwiftUI.View {
     public var says: String = ""
 
     private let pictures: Ports.Pictures
+    private var variants: [Contract.Image]?
+    private var kind: PictureKind = .wide
+    private var fallbackBox: CGSize?
+    private var fallbackKind: PictureKind?
     /// The picture this view read, and the address it is of. Both, because a lazy row hands one of
     /// these views to a second address as the viewer scrolls, and a picture kept without its
     /// address would be drawn under the wrong title until the next read landed.
     @State private var shown: SwiftUI.Image?
     @State private var shownFor: Want?
+    @State private var shownSource: String?
     /// How many pixels a point is on the screen this is drawn on, so the box reaches the port in
     /// the unit the port asks for. Read from the environment rather than from the screen, because
     /// a view knows which screen it is on and `UIScreen.main` does not.
@@ -127,9 +205,29 @@ public struct Art: SwiftUI.View {
         self.loaded = loaded
     }
 
+    public init(
+        _ pictures: Ports.Pictures, images: [Contract.Image], box: CGSize,
+        kind: PictureKind = .wide, fit: Bool = false, fallbackBox: CGSize? = nil,
+        fallbackKind: PictureKind? = nil
+    ) {
+        self.init(pictures, kind.url(in: images), box: box, fit: fit)
+        self.variants = images
+        self.kind = kind
+        self.fallbackBox = fallbackBox
+        self.fallbackKind = fallbackKind
+    }
+
     private var request: Want? {
+        if let variants { return kind.request(in: variants, box: box, scale: scale, fit: fit) }
         guard let url, !url.isEmpty else { return nil }
         return wanted(url, box, scale)
+    }
+
+    private var fallback: SwiftUI.Image? {
+        guard let variants, let fallbackBox,
+              let request = (fallbackKind ?? kind).request(in: variants, box: fallbackBox, scale: scale,
+                                                          fit: fallbackKind == .tall ? false : fit) else { return nil }
+        return drawn(pictures.kept(request))
     }
 
     public var body: some SwiftUI.View {
@@ -138,7 +236,8 @@ public struct Art: SwiftUI.View {
         // old bitmap visible until the new one arrives.
         let now = (shownFor == request ? shown : nil)
             ?? request.flatMap { drawn(pictures.kept($0)) }
-            ?? (shownFor?.url == request?.url ? shown : nil)
+            ?? (shownSource == url ? shown : nil)
+            ?? fallback
         return Color.clear
             .overlay {
                 if let now {
@@ -162,11 +261,11 @@ public struct Art: SwiftUI.View {
             .modifier(Says(words: says))
             .task(id: request) {
                 guard let request else { return }
-                await read(request)
+                await read(request, keeping: now)
             }
     }
 
-    private func read(_ request: Want) async {
+    private func read(_ request: Want, keeping previous: SwiftUI.Image?) async {
         if shownFor == request, shown != nil {
             loaded?()
             return
@@ -174,8 +273,14 @@ public struct Art: SwiftUI.View {
         if let cached = drawn(pictures.kept(request)) {
             shown = cached
             shownFor = request
+            shownSource = url
             loaded?()
             return
+        }
+        if shownSource != url, let previous {
+            shown = previous
+            shownFor = nil
+            shownSource = url
         }
         if shownFor?.url == request.url {
             // A window drag can change the box every frame. Keep the old frame while it settles.
@@ -187,6 +292,7 @@ public struct Art: SwiftUI.View {
         if let picture = drawn(answer) {
             shown = picture
             shownFor = request
+            shownSource = url
         }
         loaded?()
     }

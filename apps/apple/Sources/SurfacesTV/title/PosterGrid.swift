@@ -41,7 +41,7 @@ struct PosterGrid: View {
                 if row >= line - 1 && row <= line + 2 {
                     ZStack(alignment: .bottomLeading) {
                         Raised
-                        Art(pictures, tall(tile.images), box: CGSize(width: wide, height: high))
+                        Art(pictures, images: tile.images, box: CGSize(width: wide, height: high), kind: .tall)
                         TileBadges(tile, words).padding(12.ref)
                     }
                     .frame(width: wide.ref, height: high.ref)

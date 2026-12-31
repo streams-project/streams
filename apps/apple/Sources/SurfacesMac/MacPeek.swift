@@ -46,6 +46,7 @@ final class MacPeek {
         let remove: (() -> Void)?
         let card: CGRect
         let about: CGPoint
+        let sourceBox: CGSize
         var leaving = false
     }
 
@@ -64,7 +65,7 @@ final class MacPeek {
 
     /// The pointer is on a tile's picture. Its card comes once it has rested there. A page that moves
     /// under a pointer that is still brings nothing up.
-    func over(_ tile: Tile, at point: CGPoint, ranked: Bool, rtl: Bool, remove: (() -> Void)?) {
+    func over(_ tile: Tile, at point: CGPoint, ranked: Bool, rtl: Bool, remove: (() -> Void)?, sourceBox: CGSize? = nil) {
         // The page is not told of a pointer that one of its tiles is told of.
         moved(point)
         let id = tile.title.rawValue
@@ -82,7 +83,8 @@ final class MacPeek {
             // With less than half of it in the window it is the tile the row goes on with.
             guard wide > 0, (0...window.width).contains(x + wide / 2) else { return }
             let place = MacPeekSize.place(x: x, wide: wide, foot: foot, window: window)
-            cards.append(Shown(tile: tile, ranked: ranked, remove: remove, card: place.card, about: place.about))
+            cards.append(Shown(tile: tile, ranked: ranked, remove: remove, card: place.card, about: place.about,
+                               sourceBox: sourceBox ?? picture.size))
         }
     }
 
@@ -149,7 +151,7 @@ extension EnvironmentValues {
 struct MacPeeks: ViewModifier {
     let tile: Tile
     var ranked = false
-    let high: CGFloat
+    let box: CGSize
     var remove: (() -> Void)?
     @Environment(\.macPeek) private var peek
     @Environment(\.layoutDirection) private var direction
@@ -163,14 +165,14 @@ struct MacPeeks: ViewModifier {
                         let box = geo.frame(in: .named(MacPeek.space))
                         Color.clear.onChange(of: box, initial: true) { _, now in peek.picture = now }
                     }
-                    .frame(height: high)
+                    .frame(height: box.height)
                 }
             }
             .onContinuousHover(coordinateSpace: .named(MacPeek.space)) { phase in
                 switch phase {
                 case .active(let point):
                     on = true
-                    peek?.over(tile, at: point, ranked: ranked, rtl: direction == .rightToLeft, remove: remove)
+                    peek?.over(tile, at: point, ranked: ranked, rtl: direction == .rightToLeft, remove: remove, sourceBox: box)
                 case .ended:
                     on = false
                     peek?.off(tile)
@@ -285,8 +287,9 @@ private struct MacPeekCard: SwiftUI.View {
     private func picture(_ box: CGSize) -> some SwiftUI.View {
         ZStack(alignment: .bottomLeading) {
             Raised
-            if let url = wide(tile.images) ?? tall(tile.images) {
-                Art(shell.pictures, url, box: box, fit: url == macPosterOnly(tile))
+            if wide(tile.images) != nil {
+                Art(shell.pictures, images: tile.images, box: box, fit: macPosterOnly(tile) != nil,
+                    fallbackBox: shown.sourceBox, fallbackKind: shown.ranked ? .tall : .wide)
                     .frame(width: box.width, height: box.height)
             }
             LinearGradient(stops: macEased(Plate, from: 0.80, to: 0.5), startPoint: .bottom, endPoint: .top)

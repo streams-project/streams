@@ -62,9 +62,11 @@ private let titleFoot = LinearGradient(
 )
 
 /// The pictures of a title card in turn: its backdrop, then its episodes.
-private func slidesOf(_ title: TitleDetail?) -> [String] {
+private func slidesOf(_ title: TitleDetail?, pixels: Int = .max) -> [String] {
     guard let title else { return [] }
-    return [wide(title.images)].compactMap { $0 } + (title.images ?? []).filter { $0.role == .still }.map(\.url)
+    let first = wide(title.images, pixels: pixels)
+    let stills = pictureSequence(title.images.filter { $0.role == .still }, pixels: pixels)
+    return [first].compactMap { $0 } + stills.filter { $0 != first }
 }
 
 /// One title's pictures in turn while its card is the one in view, each fading into the next.
@@ -99,13 +101,14 @@ private struct TitleCard: View {
     let seen: Seen
     let current: Bool
     let on: Bool
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let shape = shapeOf(Round.panel)
         let logoUrl = (title.images ?? []).first { $0.role == .logo }?.url
         ZStack(alignment: .topLeading) {
             Raised
-            Slideshow(pictures: pictures, slides: slidesOf(title), running: current)
+            Slideshow(pictures: pictures, slides: slidesOf(title, pixels: pictureWidth(cardBox.width, scale)), running: current)
             titleSide
             titleFoot
             ZStack(alignment: .bottomLeading) {
@@ -282,7 +285,7 @@ private struct Landing: View {
     /// Later slides are warmed lazily when a card becomes active.
     private func readAhead(_ titles: [TitleDetail]) {
         for (which, title) in titles.enumerated() {
-            guard let firstUrl = slidesOf(title).first else { continue }
+            guard let firstUrl = slidesOf(title, pixels: pictureWidth(cardBox.width, scale)).first else { continue }
             shell.pictures.warm(wanted(firstUrl, cardBox, scale)) {
                 if which == 0 && !peekReady {
                     peekReady = true
@@ -297,7 +300,7 @@ private struct Landing: View {
     }
 
     private func warmSlides(for title: TitleDetail) {
-        for url in slidesOf(title).dropFirst() {
+        for url in slidesOf(title, pixels: pictureWidth(cardBox.width, scale)).dropFirst() {
             shell.pictures.warm(wanted(url, cardBox, scale))
         }
     }

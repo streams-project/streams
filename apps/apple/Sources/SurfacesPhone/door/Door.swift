@@ -123,11 +123,10 @@ struct Door: View {
     }
 
     private func picture(_ title: TitleDetail, _ box: CGSize) -> some View {
-        let bare = title.images.first { $0.role == .art }?.url
-        let url = box.width > box.height ? wide(title.images) : bare ?? tall(title.images) ?? wide(title.images)
+        let kind: PictureKind = box.width > box.height ? .wide : .gate
         return Group {
-            if let url {
-                Art(shell.pictures, url, box: box)
+            if kind.url(in: title.images) != nil {
+                Art(shell.pictures, images: title.images, box: box, kind: kind)
                     .frame(width: box.width, height: box.height)
                     .scaleEffect(near ? 1.06 : 1)
                     .clipped()

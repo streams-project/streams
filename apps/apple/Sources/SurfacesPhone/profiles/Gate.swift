@@ -237,11 +237,11 @@ public struct GateView: View {
             tintState.bandColor
                 .frame(width: width, height: height)
 
-            if let artUrl {
+            if let activeTitle, let artUrl {
                 // The art fills the page, so its box is the page's: measured here, where the
                 // geometry is, rather than guessed. `updateTint` reads the same address in a box of
                 // its own and that is on purpose - see there.
-                Art(shell.pictures, artUrl, box: CGSize(width: width, height: height))
+                Art(shell.pictures, images: activeTitle.tile.images, box: CGSize(width: width, height: height), kind: .gate)
                     .scaleEffect(zoomScale, anchor: UnitPoint(x: 0.5, y: 0.51))
                     .frame(width: width, height: height)
                     .clipped()
@@ -566,7 +566,7 @@ public struct GateView: View {
         // reads were claimed here to be one fetch and one cache entry, and they never were: until
         // 2026-11-13 the key carried `pixels`, so this read and the drawing were two full-frame
         // decodes of the same artwork held side by side.
-        guard let urlString = gateArtUrl(title.tile),
+        guard let urlString = PictureKind.gate.url(in: title.tile.images, pixels: Int(tintBox.width)),
               case .painted(let held) = await shell.pictures.picture(wanted(urlString, tintBox, 1, pixels: true)),
               let image = held as? UIImage,
               let extracted = extractTintFromImage(image) else {
@@ -588,10 +588,7 @@ public struct GateView: View {
 let tintBox = CGSize(width: 320, height: 320)
 
 private func gateArtUrl(_ tile: Tile) -> String? {
-    if let artUrl = tile.images.first(where: { $0.role == .art })?.url {
-        return artUrl
-    }
-    return tall(tile.images) ?? wide(tile.images)
+    PictureKind.gate.url(in: tile.images)
 }
 
 private func gateLogoUrl(_ tile: Tile) -> String? {

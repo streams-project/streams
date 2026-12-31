@@ -826,7 +826,7 @@ struct MacRow: SwiftUI.View {
             }
         }
         .onHover(perform: moved)
-        .modifier(MacPeeks(tile: tile, ranked: ranked, high: box.height, remove: section.kind == .continue ? { remove(tile) } : nil))
+        .modifier(MacPeeks(tile: tile, ranked: ranked, box: box, remove: section.kind == .continue ? { remove(tile) } : nil))
         .says(tile.name)
         // The numeral goes on under the poster.
         .background(alignment: .topLeading) {
@@ -951,7 +951,8 @@ struct MacTileFace: SwiftUI.View {
     var poster = false
 
     var body: some SwiftUI.View {
-        let url = poster ? tall(tile.images) ?? wide(tile.images) : wide(tile.images)
+        let kind: PictureKind = poster ? .tall : .wide
+        let art = Art(pictures, images: tile.images, box: box, kind: kind, fit: !poster && macPosterOnly(tile) != nil)
         ZStack {
             Raised
             Text(tile.name)
@@ -959,10 +960,8 @@ struct MacTileFace: SwiftUI.View {
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 8)
-                .opacity(url == nil ? 1 : 0)
-            if let url {
-                Art(pictures, url, box: box, fit: !poster && url == macPosterOnly(tile))
-            }
+                .opacity(art.url == nil ? 1 : 0)
+            art
         }
         .frame(width: box.width, height: box.height)
         .clipShape(macCardShape(Corner.card, poster: poster))

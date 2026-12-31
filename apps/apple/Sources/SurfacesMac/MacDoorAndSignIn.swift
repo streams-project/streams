@@ -115,7 +115,7 @@ private struct MacEntranceWall: SwiftUI.View {
         guard wall.isEmpty,
               let raw = await shell.read("/v1/public/trending"),
               let titles = try? PublicTitles(serializedBytes: raw).titles else { return }
-        let wants = macDoorPictures(titles).map { wanted($0, MacDoorBackdrop.cell, scale) }
+        let wants = macDoorPictures(titles, pixels: pictureWidth(MacDoorBackdrop.cell.width, scale)).map { wanted($0, MacDoorBackdrop.cell, scale) }
         // Started together, then taken in order.
         for want in wants { shell.pictures.warm(want) {} }
         var arrived: [SwiftUI.Image] = []
@@ -131,9 +131,9 @@ private struct MacEntranceWall: SwiftUI.View {
 }
 
 /// The wide pictures of these titles, one from each title before a second from any, each once.
-func macDoorPictures(_ titles: [TitleDetail], limit: Int = 24) -> [String] {
+func macDoorPictures(_ titles: [TitleDetail], limit: Int = 24, pixels: Int = .max) -> [String] {
     let each = titles.map { title in
-        title.images.filter { $0.role == .backdrop || $0.role == .still }.map(\.url)
+        pictureSequence(title.images.filter { $0.role == .backdrop || $0.role == .still }, pixels: pixels)
     }
     var met = Set<String>()
     var found: [String] = []

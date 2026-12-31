@@ -120,8 +120,8 @@ struct MacNotificationsView: SwiftUI.View {
                     .frame(width: 34)
                 ZStack {
                     Raised
-                    if let url = wide(item.tile.images) ?? tall(item.tile.images) {
-                        Art(shell.pictures, url, box: CGSize(width: 136, height: 76.5), fit: url == macPosterOnly(item.tile))
+                    if wide(item.tile.images) != nil {
+                        Art(shell.pictures, images: item.tile.images, box: CGSize(width: 136, height: 76.5), fit: macPosterOnly(item.tile) != nil)
                     }
                 }
                 .frame(width: 136, height: 76.5)

@@ -33,7 +33,7 @@ struct EpisodeCard: View {
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .bottomLeading) {
                 Raised
-                Art(pictures, wide(episode.images), box: CGSize(width: episodeCardWide, height: episodeCardHigh))
+                Art(pictures, images: episode.images, box: CGSize(width: episodeCardWide, height: episodeCardHigh))
                 cardFoot
                 Text(label).brand(24, 500).foregroundStyle(.white).padding(.leading, 20.ref).padding(.bottom, 14.ref)
             }

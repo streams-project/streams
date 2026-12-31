@@ -288,7 +288,7 @@ struct EpisodesPanel: View {
             shell.swap(watchAddress(detail.title, season, episode.number))
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Art(shell.pictures, wide(episode.images), box: CGSize(width: 208, height: 117))
+                Art(shell.pictures, images: episode.images, box: CGSize(width: 208, height: 117))
                     .frame(width: 208, height: 117)
                     .background(Plate)
                     .overlay { if !here { PlayDisc(size: 40) } }

@@ -301,7 +301,7 @@ struct MacSearchView: SwiftUI.View {
                     MacTitleCard(pictures: shell.pictures, tile: tile, box: layout.found.tile)
                 }
                 .buttonStyle(MacCardStyle())
-                .modifier(MacPeeks(tile: tile, high: layout.found.tile.height))
+                .modifier(MacPeeks(tile: tile, box: layout.found.tile))
                 .says(tile.name)
             }
         }
@@ -441,8 +441,8 @@ struct MacTitleCard: SwiftUI.View {
     var body: some SwiftUI.View {
         ZStack {
             Raised
-            if let url = wide(tile.images) ?? tall(tile.images) {
-                Art(pictures, url, box: box, fit: url == macPosterOnly(tile))
+            if wide(tile.images) != nil {
+                Art(pictures, images: tile.images, box: box, fit: macPosterOnly(tile) != nil)
                     .frame(width: box.width, height: box.height)
             }
             MacTileCaption(name: tile.name)

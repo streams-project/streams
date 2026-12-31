@@ -418,7 +418,7 @@ struct MacTitleView: SwiftUI.View {
     private func episodeRow(_ episode: Episode, of detail: TitleDetail, season: Int) -> some SwiftUI.View {
         let id = "episode-\(episode.number)"
         let box = CGSize(width: 176, height: 99)
-        let still = wide(episode.images) ?? tall(episode.images)
+        let hasStill = wide(episode.images) != nil
 
         return Button {
             shell.go("\(macWatchAddress(detail.title))/\(season)/\(episode.number)")
@@ -430,10 +430,10 @@ struct MacTitleView: SwiftUI.View {
                     .monospacedDigit()
                     .frame(width: 58)
 
-                if let still {
+                if hasStill {
                     ZStack(alignment: .bottom) {
                         Raised
-                        Art(shell.pictures, still, box: box)
+                        Art(shell.pictures, images: episode.images, box: box)
                         if episode.hasPercent, episode.percent > 0 { progress(CGFloat(episode.percent) / 100) }
                     }
                     .frame(width: box.width, height: box.height)

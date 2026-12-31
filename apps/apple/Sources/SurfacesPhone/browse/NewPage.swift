@@ -194,7 +194,7 @@ private struct NewCard: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
                     GeometryReader { art in
-                        Art(shell.pictures, wide(tile.images) ?? tall(tile.images), box: art.size)
+                        Art(shell.pictures, images: tile.images, box: art.size)
                     }
                 }
                 .background(Plate)
