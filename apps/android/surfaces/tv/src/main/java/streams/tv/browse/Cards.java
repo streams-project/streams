@@ -4,7 +4,10 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -35,17 +38,21 @@ final class Cards {
     }
 
     /**
-     * Giant outlined rank numeral drawn behind each tile in a Top 10 row.
+     * The outlined figure of a tile's place, standing whole in the gutter before the tile.
      *
-     * Measured from {@code 04-top10-row-1920x1080.jpg}: numeral sits at the upper-left of each
-     * tile (~232 ref px high, hollow dark fill with a crisp muted stroke) and tucks 24 ref px
-     * behind the tile's start edge so {@code WIDE - OVERLAP = 122} shifts the focused card from
-     * {@code PAGE_EDGE (72)} to {@code 194}.
+     * The box is the gutter, from the top of the tile. In {@code 04-top10-row-1920x1080.jpg} the "3"
+     * is 111 wide and 219 high with its line, starts 5 below the top of the tile and ends 9 before
+     * its edge. Every figure is that high; one too wide for the gutter is drawn closer.
      */
     static final class Rank extends View {
+        /** The gutter of a Top 10 row. */
         static final int WIDE = 146;
-        static final int HIGH = 232;
-        static final int OVERLAP = 24;
+        static final int DOWN = 5;
+        static final int HIGH = 219;
+        static final int GAP = 8;
+        private static final int LINE = 5;
+        /** How wide a figure is for its height, beside the face's own. */
+        private static final float NARROW = 0.66f;
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -57,7 +64,6 @@ final class Cards {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(Ink.BACK);
-            fill.setTypeface(Type.face(context, Type.HEAVY));
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setColor(Ink.white(52));
             stroke.setStrokeJoin(Paint.Join.ROUND);
@@ -86,23 +92,29 @@ final class Cards {
             if (label.isEmpty() || getWidth() <= 0 || getHeight() <= 0) {
                 return;
             }
-            float strokePx = Ref.px(this, 5);
-            float textPx = Ref.px(this, 236);
-            float scaleX = label.length() > 1 ? 0.66f : 0.90f;
-            Paint.Align align = mirrored ? Paint.Align.LEFT : Paint.Align.RIGHT;
-            fill.setTextSize(textPx);
-            fill.setTextScaleX(scaleX);
-            fill.setTextAlign(align);
-            stroke.setTextSize(textPx);
-            stroke.setTextScaleX(scaleX);
-            stroke.setTextAlign(align);
-            stroke.setStrokeWidth(strokePx);
-
-            Paint.FontMetrics fm = stroke.getFontMetrics();
-            float x = mirrored ? strokePx : getWidth() - strokePx;
-            float baseline = -fm.ascent * 0.92f;
-            canvas.drawText(label, x, baseline, fill);
-            canvas.drawText(label, x, baseline, stroke);
+            float line = Ref.px(this, LINE);
+            stroke.setStrokeWidth(line);
+            stroke.setTextSize(Ref.px(this, HIGH));
+            Path figure = new Path();
+            stroke.getTextPath(label, 0, label.length(), 0, 0, figure);
+            // The face builds a 4 out of parts that lie over one another; only its edge is drawn.
+            figure.op(figure, Path.Op.UNION);
+            RectF own = new RectF();
+            figure.computeBounds(own, true);
+            if (own.isEmpty()) {
+                return;
+            }
+            float gap = Ref.px(this, GAP);
+            float up = (Ref.px(this, HIGH) - line) / own.height();
+            float along = Math.min(up * NARROW, (getWidth() - gap * 2 - line) / own.width());
+            float left = mirrored ? gap + line / 2 : getWidth() - gap - line / 2 - own.width() * along;
+            Matrix place = new Matrix();
+            place.setTranslate(-own.left, -own.top);
+            place.postScale(along, up);
+            place.postTranslate(left, Ref.px(this, DOWN) + line / 2);
+            figure.transform(place);
+            canvas.drawPath(figure, fill);
+            canvas.drawPath(figure, stroke);
         }
     }
 

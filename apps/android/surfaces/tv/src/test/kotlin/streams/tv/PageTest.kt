@@ -1,10 +1,13 @@
 package streams.tv
 
+import contract.v1.Badge
+import contract.v1.BadgeKind
 import contract.v1.Screen
 import contract.v1.ScreenName
 import contract.v1.Section
 import contract.v1.SectionKind
 import contract.v1.Tile
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -99,5 +102,18 @@ class PageTest {
         val rows = rowsOn("home", null, held.name.text, held.sectionsList, emptyList())
         assertEquals(listOf("r1", "r2", "r3", "r4"), rows.map { it.id })
         assertEquals("A title", heroOn("home", held.sectionsList)?.name)
+    }
+
+    /** A ranked row draws the place beside the tile, so the tile does not repeat it. */
+    @Test
+    fun `a ranked row does not say the place a second time on the tile`() {
+        val rankedTile = Tile.newBuilder()
+            .setName("F")
+            .addBadges(Badge.newBuilder().setKind(BadgeKind.BADGE_KIND_RANKED).setRank(1))
+            .addBadges(Badge.newBuilder().setKind(BadgeKind.BADGE_KIND_NEW))
+            .build()
+        val words = mapOf("badge.ranked" to "#{rank}", "badge.new" to "New")
+        assertArrayEquals(arrayOf("New"), cardOf(rankedTile, words, 0, 0, ranked = true).badges)
+        assertEquals(2, cardOf(rankedTile, words, 0, 0, ranked = false).badges.size)
     }
 }

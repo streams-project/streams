@@ -40,11 +40,11 @@ final class RowsView {
     /** Top 10 pitch: closed tile plus Top 10 gutter (311 + 146 = 457). */
     static final int TOP10_STEP = Cards.Poster.WIDE + TOP10_GUTTER;
 
-    /** How far each Top 10 tile shifts from the numeral's start edge (146 - 24 = 122). */
-    static final int TOP10_RANK_OFFSET = Cards.Rank.WIDE - Cards.Rank.OVERLAP;
+    /** How far before its tile the box of a numeral starts: the whole gutter. */
+    static final int TOP10_RANK_OFFSET = Cards.Rank.WIDE;
 
-    /** Where the focused card (and facts/synopsis) starts in a Top 10 row (72 + 122 = 194). */
-    static final int TOP10_CARD_X = Round.PAGE_EDGE + TOP10_RANK_OFFSET;
+    /** Where the focused card (and facts/synopsis) starts in a Top 10 row. */
+    static final int TOP10_CARD_X = 194;
 
     /** How many posters past the open card a row holds. {@code tv/browse/Rows.kt:45}. */
     static final int AHEAD = 5;
@@ -125,7 +125,7 @@ final class RowsView {
             behindRank.setAlpha(0.55f);
             behindRank.setVisibility(GONE);
             addView(behindRank, RefLayout.at(TOP10_BEHIND_X - TOP10_RANK_OFFSET, POSTER_Y,
-                    Cards.Rank.WIDE, Cards.Rank.HIGH));
+                    Cards.Rank.WIDE, Cards.Rank.DOWN + Cards.Rank.HIGH));
 
             behind = new Cards.Poster(context, pictures);
             // `.alpha(0.55f)` at `Rows.kt:132`: the tile the viewer came from is dim.
@@ -136,7 +136,7 @@ final class RowsView {
                 aheadRank[slot] = new Cards.Rank(context);
                 aheadRank[slot].setVisibility(GONE);
                 addView(aheadRank[slot], RefLayout.at(TOP10_AHEAD_X - TOP10_RANK_OFFSET, POSTER_Y,
-                        Cards.Rank.WIDE, Cards.Rank.HIGH));
+                        Cards.Rank.WIDE, Cards.Rank.DOWN + Cards.Rank.HIGH));
 
                 ahead[slot] = new Cards.Poster(context, pictures);
                 addView(ahead[slot],
@@ -146,7 +146,7 @@ final class RowsView {
             openRank = new Cards.Rank(context);
             openRank.setVisibility(GONE);
             addView(openRank, RefLayout.at(TOP10_CARD_X - TOP10_RANK_OFFSET, CARD_Y,
-                    Cards.Rank.WIDE, Cards.Rank.HIGH));
+                    Cards.Rank.WIDE, Cards.Rank.DOWN + Cards.Rank.HIGH));
 
             card = new Cards.Open(context, pictures);
             addView(card, RefLayout.at(Round.PAGE_EDGE, CARD_Y, Cards.Open.WIDE, Cards.Open.HIGH));
@@ -437,7 +437,7 @@ final class RowsView {
             behindRank = new Cards.Rank(context);
             behindRank.setVisibility(GONE);
             addView(behindRank, RefLayout.at(TOP10_CARD_X - TOP10_STEP - TOP10_RANK_OFFSET, LOW_Y,
-                    Cards.Rank.WIDE, Cards.Rank.HIGH));
+                    Cards.Rank.WIDE, Cards.Rank.DOWN + Cards.Rank.HIGH));
             behind = new Cards.Poster(context, pictures);
             addView(behind, RefLayout.at(Round.PAGE_EDGE - STEP, LOW_Y,
                     Cards.Poster.WIDE, Cards.Poster.HIGH));
@@ -446,7 +446,7 @@ final class RowsView {
                 ranks[slot].setVisibility(GONE);
                 addView(ranks[slot], RefLayout.at(
                         TOP10_CARD_X + slot * TOP10_STEP - TOP10_RANK_OFFSET, LOW_Y,
-                        Cards.Rank.WIDE, Cards.Rank.HIGH));
+                        Cards.Rank.WIDE, Cards.Rank.DOWN + Cards.Rank.HIGH));
                 posters[slot] = new Cards.Poster(context, pictures);
                 addView(posters[slot], RefLayout.at(Round.PAGE_EDGE + slot * STEP, LOW_Y,
                         Cards.Poster.WIDE, Cards.Poster.HIGH));
