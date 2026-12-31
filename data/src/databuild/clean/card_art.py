@@ -4,10 +4,10 @@ The choosing is done elsewhere, once per title. This step reads the answers from
 the work folder and keeps the ones that make sense. Without the file no title has a choice, and an
 app writes the title's name instead.
 
-A line is `{"kind": "tv", "id": 7, "picture": "/a.jpg", "logo": "/b.png", "at": [44, 60, 300, 200],
-"white": true}`. `at` is where the whole logo file stands: left, top, width and height in thousandths
-of the picture, from its left and top edge. `white` is left out unless the logo is drawn as one
-shape in the colour of text.
+A line is `{"kind": "tv", "id": 7, "picture": "/a.jpg", "logo": "/b.png",
+"at": [44, 60, 300, 200], "white": true}`. The four coordinates give the left, top, width and
+height of the whole logo file in thousandths of the picture. Set `white` to draw its alpha
+mask in the text colour.
 """
 
 from __future__ import annotations
