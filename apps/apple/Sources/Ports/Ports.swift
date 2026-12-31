@@ -237,6 +237,36 @@ final class PictureRead: @unchecked Sendable {
     }
 }
 
+/// Identifies the route screen address and profile/scope a loaded `Screen` body belongs to.
+public struct ScreenOrigin: Equatable, Sendable {
+    public var path: String
+    public var profile: String?
+    public var scope: String?
+
+    public init(path: String, profile: String? = nil, scope: String? = nil) {
+        self.path = path
+        self.profile = profile
+        self.scope = scope
+    }
+}
+
+extension RouteTarget {
+    /// The `/v1/screens/...` path Core requests for this route, or `nil` for non-screen routes.
+    public var screenPath: String? {
+        let name: ScreenName? = switch target {
+        case .home: .home
+        case .kidsHome: .kids
+        case .screen: hasScreen ? screen : nil
+        default: nil
+        }
+        guard let name, !name.word.isEmpty else { return nil }
+        let genreValue = hasGenre ? genre : ""
+        return genreValue.isEmpty
+            ? "/v1/screens/\(name.word)"
+            : "/v1/screens/\(name.word)?genre=\(genreValue)"
+    }
+}
+
 @Observable
 @MainActor
 public final class Seen {
@@ -249,8 +279,12 @@ public final class Seen {
     public var profiles: [Profile] = []
     public var play: PlayView? = nil
     public var screen: Screen? = nil
+    /// Route screen address and profile/scope that produced `screen`.
+    public var screenOrigin: ScreenOrigin? = nil
     public var nav: [NavItem] = []
     public var active: String? = nil
+    /// Opaque account/profile scope carried by the current session and HTTP effects.
+    public var scope: String? = nil
     public var words: [String: String] = [:]
     public var language: String = ""
     /// True when that language runs right to left: the interface mirrors, the player never does.
@@ -295,12 +329,20 @@ extension Seen {
         accountsRequired = hello.features.hasAccountsRequired ? hello.features.accountsRequired : true
     }
 
+    /// Store a screen body together with the route address and profile/scope it came from.
+    public func setScreen(_ screen: Screen, origin: ScreenOrigin) {
+        self.screen = screen
+        self.screenOrigin = origin
+    }
+
     /// What one step's view changes. A part the view carries replaces the old one; an absent part
     /// keeps it. Every part is read through its presence check: a protobuf message hands back a
     /// default for a part it does not carry, so a missed check would quietly replace the route
     /// with an empty one on every step (decision 82, D3). Returns the profile put in use, if any.
     @discardableResult
     public func take(_ view: View) -> String? {
+        let prevActive = active
+        let prevScope = scope
         if view.hasRoute { route = view.route }
         if view.hasDeviceSignIn { device = view.deviceSignIn }
         if view.hasAccount { account = view.account }
@@ -308,11 +350,26 @@ extension Seen {
         if view.hasPlay { play = view.play }
         if view.hasHello { take(view.hello) }
         if view.hasDownloads { downloads = view.downloads }
-        if view.hasSession && view.session.hasProfile {
-            active = view.session.profile
-            return view.session.profile
+        var enteredProfile: String? = nil
+        if view.hasSession {
+            scope = view.session.hasScope ? view.session.scope : nil
+            if view.session.hasProfile {
+                active = view.session.profile
+                enteredProfile = view.session.profile
+            } else if view.session.state != .signedIn {
+                active = nil
+            }
         }
-        return nil
+        // Drop any cached screen when the session profile/scope changes or when navigating to a
+        // different screen address (including switching between two genre routes).
+        if active != prevActive || scope != prevScope {
+            screen = nil
+            screenOrigin = nil
+        } else if view.hasRoute, let nextPath = route?.screenPath, screenOrigin?.path != nextPath {
+            screen = nil
+            screenOrigin = nil
+        }
+        return enteredProfile
     }
 }
 

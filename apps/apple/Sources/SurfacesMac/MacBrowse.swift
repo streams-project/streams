@@ -71,6 +71,18 @@ func macScreenHere(_ seen: Seen) -> Bool {
     case .kidsHome: .kids
     default: seen.route.flatMap { $0.hasScreen ? $0.screen : nil }
     }
+    if let routePath = seen.route?.screenPath {
+        if let origin = seen.screenOrigin {
+            guard origin.path == routePath,
+                  origin.profile == seen.active,
+                  origin.scope == seen.scope
+            else { return false }
+        } else if wanted == .genre, seen.route?.hasGenre == true, !(seen.route?.genre.isEmpty ?? true) {
+            // Multiple genre pages share `ScreenName.genre`, so a body without its originating
+            // address cannot be matched to the active heading.
+            return false
+        }
+    }
     return wanted == nil || screen.name == wanted
 }
 
