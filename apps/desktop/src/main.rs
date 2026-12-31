@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::core_msg::{Action, Event, EventBody};
 use contract::screen::AgeTone;
-use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Scene, ScrimDir, Ticket, Touch};
+use desktop::surfaces::scene::{Align, Corner, Glyph, Ink, Mark, Rect, Scene, ScrimDir, Ticket, Touch};
 use desktop::{
     Ask, DownloadItem, FileDownloads, Host, HostWaker, SavedDownload, Settings, Surface, Turn,
     Window, server_from_deployment,
@@ -3095,17 +3095,39 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     ),
                 );
             }
-            Mark::CardArt { .. } => {
-                // SVG captures stand in for this picture as a whole, using the readable name.
-                let _ = std::fmt::Write::write_fmt(
-                    &mut out,
-                    format_args!(
-                        r#"<text x="{}" y="{}" fill="{fill}">{}</text>"#,
-                        part.rect.x + 8.0,
-                        part.rect.bottom() - 8.0,
-                        escape_xml(&part.says)
-                    ),
+            Mark::CardArt {
+                picture,
+                logo,
+                at,
+                white,
+                ..
+            } => {
+                use std::fmt::Write as _;
+                let Rect { x, y, wide, high } = part.rect;
+                let picture = escape_xml(&palette.resolve_picture_url(picture));
+                let lettering = escape_xml(&palette.resolve_picture_url(logo));
+                let [left, top, logo_wide, logo_high] = at.map(|n| f64::from(n) / 1000.0);
+                let logo_x = x + wide * left;
+                let logo_y = y + high * top;
+                let logo_w = wide * logo_wide;
+                let logo_h = high * logo_high;
+                let _ = write!(
+                    out,
+                    r#"<defs><clipPath id="clip-{idx}"><rect x="{x}" y="{y}" width="{wide}" height="{high}" rx="{r}"/></clipPath></defs><g clip-path="url(#clip-{idx})"><title>{}</title><image href="{picture}" x="{x}" y="{y}" width="{wide}" height="{high}" preserveAspectRatio="none"/>"#,
+                    escape_xml(&part.says)
                 );
+                let logo = format!(
+                    r#"<image href="{lettering}" x="{logo_x}" y="{logo_y}" width="{logo_w}" height="{logo_h}" preserveAspectRatio="none"/>"#
+                );
+                if *white {
+                    let _ = write!(
+                        out,
+                        r#"<mask id="ink-{idx}" mask-type="alpha" maskUnits="userSpaceOnUse" x="{logo_x}" y="{logo_y}" width="{logo_w}" height="{logo_h}">{logo}</mask><rect x="{logo_x}" y="{logo_y}" width="{logo_w}" height="{logo_h}" fill="{fill}" mask="url(#ink-{idx})"/>"#
+                    );
+                } else {
+                    out.push_str(&logo);
+                }
+                out.push_str("</g>");
             }
             Mark::Picture { url } => {
                 let resolved = palette.resolve_picture_url(url);
