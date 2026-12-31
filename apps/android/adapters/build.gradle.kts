@@ -18,12 +18,6 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = "1536m"
-                System.getProperty("streams.bench.hlsDir")?.let { dir ->
-                    it.systemProperty("streams.bench.hlsDir", dir)
-                }
-                System.getProperty("streams.bench.label")?.let { label ->
-                    it.systemProperty("streams.bench.label", label)
-                }
             }
         }
     }
