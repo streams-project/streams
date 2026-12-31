@@ -15,7 +15,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
-use crate::positions::PositionAsk;
+use crate::positions::{PositionAsk, Reported};
 use crate::reads::SettingsView;
 use crate::store::{LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -438,17 +438,23 @@ impl LibraryStore for Arc<MemoryLibrary> {
         }))
     }
 
-    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Reported>> {
         let mut open = Vec::with_capacity(asks.len());
         let mut outcomes = Vec::with_capacity(asks.len());
         for ask in asks {
             let mut tx = self.begin(ask.profile).await?;
             outcomes.push(match tx.seen_op(&ask.op_id).await? {
-                Some(old) => old,
+                Some(old) => old.into(),
                 None => {
+                    let hidden = tx.hidden(ask.title).await?.is_some();
                     let outcome = position(tx.as_mut(), ask).await?;
                     tx.record_op(&ask.op_id, outcome, now_ms).await?;
-                    outcome
+                    let point = if outcome == Outcome::Applied && !hidden {
+                        tx.progress(ask.title, ask.episode.clone()).await?
+                    } else {
+                        None
+                    };
+                    Reported { outcome, point }
                 }
             });
             open.push(tx);

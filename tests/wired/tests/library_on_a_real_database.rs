@@ -10,7 +10,8 @@ use contract::{EpisodeRef, TitleKey, TitleKind};
 use server_accounts::{new_account_id, new_profile_id};
 use server_domain::ProfileId;
 use server_library::{
-    HiddenTitle, LibraryRead, LibraryStore, LibraryTx, MemoryLibrary, PgLibrary, PositionAsk,
+    HiddenTitle, KeptLibrary, LibraryRead, LibraryStore, LibraryTx, MemoryLibrary, PgLibrary,
+    PositionAsk,
 };
 use sqlx::PgPool;
 
@@ -101,10 +102,10 @@ async fn reports_saved_together_leave_what_reports_saved_alone_leave() {
             .map(|profile| any_report(&mut dice, *profile, n))
             .collect();
         let together = real.report(&asks, n).await.expect("saved together");
-        for (ask, outcome) in asks.iter().zip(&together) {
+        for (ask, reported) in asks.iter().zip(&together) {
             let alone = memory.report(std::slice::from_ref(ask), n).await.unwrap();
-            assert_eq!(alone, [*outcome], "report {n}: {ask:?}");
-            seen[match outcome {
+            assert_eq!(alone, [reported.clone()], "report {n}: {ask:?}");
+            seen[match reported.outcome {
                 Outcome::Applied => 0,
                 Outcome::Superseded => 1,
                 _ => 2,
@@ -186,7 +187,7 @@ async fn one_unknown_profile_leaves_nothing_of_its_group_behind() {
             .is_empty()
     );
     let saved = store.report(&[ask], 2).await.expect("saved alone");
-    assert_eq!(saved, [Outcome::Applied]);
+    assert_eq!(saved[0].outcome, Outcome::Applied);
     assert_eq!(store.positions(known, 9).await.expect("positions").len(), 1);
 }
 
@@ -212,4 +213,216 @@ async fn h53_one_writer_per_profile_keeps_change_numbers_in_order() {
     let second = tx.next_seq().await.expect("seq");
     assert_eq!(second, first + 1);
     tx.commit().await.expect("commit");
+}
+
+/// One server's library, kept in memory, beside the database it reads.
+struct Watched {
+    kept: KeptLibrary,
+    real: PgLibrary,
+    profile: ProfileId,
+}
+
+impl Watched {
+    /// What is kept is what the database holds, whichever way it is asked for.
+    async fn is_true(&self, after: &str) {
+        let (kept, real, profile) = (&self.kept, &self.real, self.profile);
+        for limit in [500, 2] {
+            let (kept, real) = (kept.recent(profile, limit), real.recent(profile, limit));
+            assert_eq!(kept.await.unwrap(), real.await.unwrap(), "{after}");
+        }
+        assert_eq!(
+            kept.latest(profile).await.unwrap(),
+            real.latest(profile).await.unwrap(),
+            "{after}"
+        );
+        assert_eq!(
+            kept.newest_of(profile, series()).await.unwrap(),
+            real.newest_of(profile, series()).await.unwrap(),
+            "{after}"
+        );
+    }
+
+    async fn report(&self, store: &dyn LibraryStore, ask: &PositionAsk, wanted: Outcome) {
+        let reported = store.report(std::slice::from_ref(ask), 1).await.unwrap();
+        assert_eq!(reported[0].outcome, wanted, "{ask:?}");
+    }
+
+    /// Hide a title, which is what "remove from Continue Watching" does, or clear everything.
+    async fn remove(&self, store: &dyn LibraryStore, title: Option<TitleKey>, at: u64) {
+        let mut tx = store.begin(self.profile).await.unwrap();
+        let seq = tx.next_seq().await.unwrap();
+        match title {
+            Some(title) => {
+                let hidden = HiddenTitle {
+                    title,
+                    hidden_ms: at,
+                    seq,
+                };
+                tx.put_hidden(&hidden).await.unwrap();
+            }
+            None => tx.clear_history(at, seq).await.unwrap(),
+        }
+        tx.commit().await.unwrap();
+    }
+}
+
+async fn watched(pool: &PgPool) -> Watched {
+    Watched {
+        kept: KeptLibrary::new(Arc::new(PgLibrary::new(pool.clone())), 1024 * 1024),
+        real: PgLibrary::new(pool.clone()),
+        profile: a_profile(pool).await,
+    }
+}
+
+/// A report is put into the kept history without reading it again. After each kind of report and
+/// of removal, what is kept is compared with a read of the database.
+#[tokio::test]
+async fn a_kept_history_that_reports_moved_is_what_the_database_holds() {
+    let db = database::fresh().await;
+    let w = watched(&db.pool).await;
+    let film = |id| TitleKey::new(TitleKind::Movie, id).unwrap();
+    let ask = |op: &str, title: TitleKey, at: u64| PositionAsk {
+        profile: w.profile,
+        op_id: op.into(),
+        title,
+        episode: (title.kind() == TitleKind::Tv).then_some(EpisodeRef {
+            season: 1,
+            episode: 1,
+        }),
+        position_s: 60,
+        duration_s: 600,
+        watch_session_id: Some("one".into()),
+        intent: None,
+        base_version: None,
+        at,
+        age_known: true,
+    };
+    w.is_true("nothing").await;
+    let (applied, late) = (Outcome::Applied, Outcome::Superseded);
+    w.report(&w.kept, &ask("a", film(1), 10_000), applied).await;
+    w.is_true("the first report").await;
+    w.report(&w.kept, &ask("b", series(), 20_000), applied)
+        .await;
+    w.is_true("a series").await;
+    w.report(&w.kept, &ask("c", film(1), 30_000), applied).await;
+    w.is_true("the film again").await;
+
+    // The kept rows were moved and not read again: this row, written with no change number as no
+    // server writes one, would have come with a new reading.
+    let mut by_hand = w.real.recent(w.profile, 1).await.unwrap().remove(0);
+    by_hand.title = film(77);
+    let mut tx = w.real.begin(w.profile).await.unwrap();
+    tx.put_progress(&by_hand).await.unwrap();
+    tx.commit().await.unwrap();
+    w.report(&w.kept, &ask("d", film(1), 40_000), applied).await;
+    let rows = w.kept.recent(w.profile, 9).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].title, rows[0].changed_ms), (film(1), 40_000));
+    w.kept.wrote(w.profile);
+    w.is_true("read again").await;
+
+    // Refused.
+    let refused = PositionAsk {
+        duration_s: 0,
+        ..ask("e", film(1), 50_000)
+    };
+    w.report(&w.kept, &refused, Outcome::Rejected).await;
+    w.is_true("a refused report").await;
+    // Repeated, with another position under the same op id.
+    let repeated = PositionAsk {
+        position_s: 599,
+        ..ask("d", film(1), 60_000)
+    };
+    w.report(&w.kept, &repeated, applied).await;
+    w.is_true("a repeated report").await;
+    // Late: an older time for a point that has moved on, and the first word of another film.
+    w.report(&w.kept, &ask("f", film(1), 35_000), late).await;
+    w.is_true("a late report").await;
+    w.report(&w.kept, &ask("g", film(2), 15_000), applied).await;
+    w.is_true("a late report of another film").await;
+    // A second device: refused while it is behind, then ahead, then starting over.
+    let other = |op: &str, at| PositionAsk {
+        watch_session_id: Some("two".into()),
+        ..ask(op, film(1), at)
+    };
+    w.report(&w.kept, &other("h", 39_000), late).await;
+    w.is_true("a second device behind").await;
+    w.report(&w.kept, &other("i", 70_000), applied).await;
+    w.is_true("a second device ahead").await;
+    let restart = PositionAsk {
+        intent: Some(PositionIntent::Restart),
+        position_s: 0,
+        ..other("j", 71_000)
+    };
+    w.report(&w.kept, &restart, applied).await;
+    w.is_true("starting over").await;
+    // More than a column holds.
+    let long = PositionAsk {
+        position_s: u32::MAX,
+        duration_s: u32::MAX,
+        ..ask("k", film(3), 72_000)
+    };
+    w.report(&w.kept, &long, applied).await;
+    w.is_true("a very long film").await;
+
+    // Removed from Continue Watching, a report from before that, and watched again after it.
+    let second = PositionAsk {
+        episode: Some(EpisodeRef {
+            season: 1,
+            episode: 2,
+        }),
+        ..ask("l", series(), 73_000)
+    };
+    w.report(&w.kept, &second, applied).await;
+    w.remove(&w.kept, Some(series()), 80_000).await;
+    w.is_true("removed").await;
+    w.report(&w.kept, &ask("m", series(), 75_000), late).await;
+    w.is_true("a report from before the removal").await;
+    w.report(&w.kept, &ask("n", series(), 90_000), applied)
+        .await;
+    w.is_true("watched again, with its other episode").await;
+    // Cleared.
+    w.remove(&w.kept, None, 100_000).await;
+    w.is_true("cleared").await;
+    w.report(&w.kept, &ask("o", film(1), 95_000), late).await;
+    w.is_true("a report from before the clearing").await;
+    w.report(&w.kept, &ask("p", film(1), 110_000), applied)
+        .await;
+    w.is_true("a report after the clearing").await;
+
+    // Another server on the same database writes, and this one has not heard of it when its own
+    // viewer goes on. It reads again, as it did before anything was moved in place.
+    w.report(&w.real, &ask("q", film(5), 120_000), applied)
+        .await;
+    w.report(&w.kept, &ask("r", film(1), 121_000), applied)
+        .await;
+    w.is_true("another server's report").await;
+    w.remove(&w.real, Some(film(5)), 122_000).await;
+    w.report(&w.kept, &ask("s", film(1), 123_000), applied)
+        .await;
+    w.is_true("another server's removal").await;
+}
+
+/// The same, for whatever reports come in whatever order, from this server and from another.
+#[tokio::test]
+async fn a_kept_history_stays_true_over_many_reports() {
+    let db = database::fresh().await;
+    let w = watched(&db.pool).await;
+    let mut dice = Dice(31_122_026);
+    for n in 1..=250_u64 {
+        let ask = any_report(&mut dice, w.profile, n);
+        let elsewhere = dice.roll(8) == 0;
+        let store: &dyn LibraryStore = if elsewhere { &w.real } else { &w.kept };
+        store.report(&[ask], n).await.unwrap();
+        if dice.roll(12) == 0 {
+            let title = (dice.roll(3) > 0).then(series);
+            w.remove(&w.kept, title, 1_000_000 + n * 1000).await;
+        } else if elsewhere {
+            // Heard of only once this server has written again.
+            continue;
+        }
+        if dice.roll(3) > 0 {
+            w.is_true(&format!("report {n}")).await;
+        }
+    }
 }

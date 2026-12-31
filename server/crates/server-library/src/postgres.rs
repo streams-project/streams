@@ -18,7 +18,9 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
-use crate::positions::{PositionAsk, PositionFacts, PositionWrites, SavedPoint, SessionFact};
+use crate::positions::{
+    PositionAsk, PositionFacts, PositionWrites, Reported, SavedPoint, SessionFact,
+};
 use crate::reads::SettingsView;
 use crate::store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -180,6 +182,24 @@ fn progress_row(row: &PgRow) -> Result<EpisodeProgress, sqlx::Error> {
         seq: wide(row.try_get("seq")?),
         active_session_id: row.try_get("active_session_id")?,
         restart_epoch: wide(row.try_get("restart_epoch")?),
+    })
+}
+
+/// A point as [`progress_row`] reads it back once it is written under this change number: columns
+/// are narrower than the numbers a device can send. None for a title no row can name.
+fn as_read(row: &EpisodeProgress, seq: u64) -> Option<EpisodeProgress> {
+    let (season, episode) = parts(row.episode.clone());
+    (narrow(id_of(row.title)) == row.title.id()).then(|| EpisodeProgress {
+        title: row.title,
+        episode: episode_of(season, episode),
+        position_s: narrow(small(row.position_s)),
+        duration_s: narrow(small(row.duration_s)),
+        completed: row.completed,
+        version: wide(big(row.version)),
+        changed_ms: to_ms(to_time(row.changed_ms)),
+        seq: wide(big(seq)),
+        active_session_id: row.active_session_id.clone(),
+        restart_epoch: wide(big(row.restart_epoch)),
     })
 }
 
@@ -1466,7 +1486,7 @@ impl LibraryStore for PgLibrary {
         Ok(Box::new(PgTx { tx, profile }))
     }
 
-    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Reported>> {
         let mut tx = self.pool.begin().await.map_err(fail)?;
         let held = hold(&mut tx, asks).await?;
         let read = report_facts(&mut tx, asks).await?;
@@ -1478,13 +1498,18 @@ impl LibraryStore for PgLibrary {
         for (ask, (answered, mut facts)) in asks.iter().zip(read) {
             let held = held.get(&ask.profile).ok_or(LibraryError::Unavailable)?;
             if let Some(old) = answered {
-                outcomes.push(old);
+                outcomes.push(old.into());
                 continue;
             }
             facts.cleared_ms = held.cleared_ms;
             let writes = ask.decide(&facts);
-            outcomes.push(writes.outcome);
-            columns.push(ask, writes, held.seq + 1);
+            let seq = held.seq + 1;
+            let point = writes.progress.as_ref().filter(|_| !writes.unhide);
+            outcomes.push(Reported {
+                outcome: writes.outcome,
+                point: point.and_then(|row| as_read(row, seq)),
+            });
+            columns.push(ask, writes, seq);
         }
         columns.write(&mut tx, now_ms).await?;
         tx.commit().await.map_err(fail)?;
