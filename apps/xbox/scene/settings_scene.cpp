@@ -80,9 +80,16 @@ void buildSettingsScene(Frame &frame, const SettingsSceneView &view, const Conte
     }
 
     int rail_focus = (st.inRight() || st.confirming()) ? -1 : st.sectionIndex();
-    drawMenu(frame, static_cast<float>(S::RAIL_X), static_cast<float>(S::FIRST_LINE),
-             static_cast<float>(S::RAIL_WIDE), rail_items.data(), rail_items.size(), rail_focus,
-             st.sectionIndex(), ctx.rtl);
+    float max_rail_label = 0.0f;
+    for (const auto &item : rail_items) {
+        max_rail_label =
+            std::max(max_rail_label, measureTextWidth(item.label, 30.0f, Weight::Bold));
+    }
+    float rail_w = std::clamp(
+        std::max(static_cast<float>(S::RAIL_WIDE), max_rail_label + 72.0f),
+        static_cast<float>(S::RAIL_WIDE), static_cast<float>(S::PANE_X - S::RAIL_X - 40));
+    drawMenu(frame, static_cast<float>(S::RAIL_X), static_cast<float>(S::FIRST_LINE), rail_w,
+             rail_items.data(), rail_items.size(), rail_focus, st.sectionIndex(), ctx.rtl);
 
     // Right pane clipped to `(700, 262, 1100, 758)` (`Settings.kt:311`).
     constexpr float pane_h = static_cast<float>(paint::Ref::H - S::FIRST_LINE - 60);
@@ -101,8 +108,12 @@ void buildSettingsScene(Frame &frame, const SettingsSceneView &view, const Conte
             {word(ctx, st.confirmYesKey()), IconId::None},
             {word(ctx, "common.cancel"), IconId::None},
         };
+        float max_confirm_w =
+            std::max(measureTextWidth(confirm_items[0].label, 30.0f, Weight::Bold),
+                     measureTextWidth(confirm_items[1].label, 30.0f, Weight::Bold));
+        float confirm_w = std::clamp(std::max(520.0f, max_confirm_w + 76.0f), 520.0f, 1040.0f);
         drawMenu(frame, static_cast<float>(S::PANE_X + 16), static_cast<float>(S::FIRST_LINE + 96),
-                 520.0f, confirm_items, 2, st.confirmAt(), -1, ctx.rtl);
+                 confirm_w, confirm_items, 2, st.confirmAt(), -1, ctx.rtl);
     } else {
         auto rows = st.rows(words_ref);
         float scroll_y = static_cast<float>(st.scrolledLines() * S::ROW_STEP);
@@ -127,9 +138,9 @@ void buildSettingsScene(Frame &frame, const SettingsSceneView &view, const Conte
                 float inset = static_cast<float>(S::ROW_INSET_X);
                 float val_w = row.value.empty()
                                   ? 0.0f
-                                  : std::min(360.0f,
+                                  : std::min(440.0f,
                                              measureTextWidth(row.value, 30.0f, Weight::Medium) +
-                                                 16.0f);
+                                                 24.0f);
                 float lbl_w = static_cast<float>(S::PANE_WIDE) - inset * 2.0f -
                               (val_w > 0.0f ? (val_w + 24.0f) : 0.0f);
 

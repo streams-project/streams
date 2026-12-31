@@ -208,10 +208,14 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                        ic, on ? paint::Ink::BACK : kWhite, false,
                        on ? Role::Icon : Role::Button, i);
             if (on) {
-                frame.text({x - 90.0f, 202.0f, 252.0f, 38.0f},
-                           word(ctx, streams::watch::controlKey(ctrls[static_cast<std::size_t>(i)])),
-                           28.0f, Weight::Normal, kWhite, 1, Align::Center, VAlign::Top, true,
-                           false);
+                std::string_view ctrl_lbl =
+                    word(ctx, streams::watch::controlKey(ctrls[static_cast<std::size_t>(i)]));
+                float lbl_w =
+                    std::max(252.0f, measureTextWidth(ctrl_lbl, 28.0f, Weight::Normal) + 32.0f);
+                float lbl_x =
+                    std::max(40.0f, x + static_cast<float>(W::TOP_SIZE) * 0.5f - lbl_w * 0.5f);
+                frame.text({lbl_x, 202.0f, lbl_w, 38.0f}, ctrl_lbl, 28.0f, Weight::Normal, kWhite,
+                           1, Align::Center, VAlign::Top, false, false);
             }
         }
 
@@ -244,8 +248,8 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                 bool on = (i == rate_focus);
                 bool chosen = (w.hasRating() && w.rating() == kRates[i]);
                 std::string_view lbl = word(ctx, streams::watch::rateKey(kRates[i]));
-                float text_w = measureTextWidth(lbl, 28.0f, Weight::Bold) + 14.0f;
-                float pw = 44.0f + 34.0f + 12.0f + text_w;
+                float text_w = measureTextWidth(lbl, 28.0f, Weight::Bold);
+                float pw = 22.0f + 34.0f + 12.0f + text_w + 24.0f;
                 Rect pr{rx, static_cast<float>(W::RATE_Y), pw, static_cast<float>(W::RATE_HIGH)};
                 std::uint32_t bg =
                     on ? kWhite : paint::Ink::white(chosen ? 40 : 20);
@@ -253,7 +257,7 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                 frame.fillRect(pr, W::RATE_HIGH * 0.5f, bg, Role::Pill, i, on);
                 frame.icon({rx + 22.0f, pr.y + (W::RATE_HIGH - 34.0f) * 0.5f, 34.0f, 34.0f},
                            kRateIcons[i], fg, false, Role::Icon, i);
-                frame.text({rx + 22.0f + 34.0f + 12.0f, pr.y, text_w + 10.0f,
+                frame.text({rx + 22.0f + 34.0f + 12.0f, pr.y, text_w,
                             static_cast<float>(W::RATE_HIGH)},
                            lbl, 28.0f, Weight::Bold, fg, 1, Align::Start, VAlign::Center, false,
                            false);
@@ -284,16 +288,19 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                    w.paused() ? IconId::Play : IconId::Pause, bar_on ? paint::Ink::BACK : kWhite,
                    false, bar_on ? Role::Icon : Role::Button, 10);
 
+        float live_bar_x = 492.0f;
         if (live) {
             std::string live_lbl =
                 ctx.words ? w.liveLabel(*ctx.words) : std::string("LIVE");
-            float chip_w = 28.0f + 12.0f + 10.0f + measureTextWidth(live_lbl, 24.0f, Weight::ExtraBold);
+            float text_w = measureTextWidth(live_lbl, 24.0f, Weight::ExtraBold);
+            float chip_w = 36.0f + text_w + 16.0f;
             Rect lr{356.0f, 888.0f, chip_w, 42.0f};
+            live_bar_x = std::max(492.0f, lr.right() + 20.0f);
             float cr = static_cast<float>(paint::Corner::chip());
             frame.fillRect(lr, cr, paint::Ink::dim(paint::Ink::JOIN, 25), Role::Badge);
             frame.strokeRect(lr, cr, paint::Ink::JOIN, 2.0f);
             frame.fillRect({lr.x + 14.0f, lr.y + 15.0f, 12.0f, 12.0f}, 6.0f, paint::Ink::JOIN);
-            frame.text({lr.x + 36.0f, lr.y, chip_w - 50.0f, 42.0f}, live_lbl, 24.0f,
+            frame.text({lr.x + 36.0f, lr.y, text_w, 42.0f}, live_lbl, 24.0f,
                        Weight::ExtraBold, kWhite, 1, Align::Start, VAlign::Center, false, false);
         } else {
             std::string at_clk = streams::watch::clock(pos_ms);
@@ -301,8 +308,8 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                        Align::End, VAlign::Center, false, false, Role::Body);
         }
 
-        float bar_x = live ? 492.0f : static_cast<float>(W::BAR_X);
-        float bar_w = live ? 1036.0f : static_cast<float>(W::BAR_WIDE);
+        float bar_x = live ? live_bar_x : static_cast<float>(W::BAR_X);
+        float bar_w = live ? std::max(200.0f, 1528.0f - live_bar_x) : static_cast<float>(W::BAR_WIDE);
         Rect track_r{bar_x, static_cast<float>(W::BAR_Y), bar_w, static_cast<float>(W::BAR_HIGH)};
         frame.fillRect(track_r, 3.0f, live ? paint::Ink::JOIN : paint::Ink::white(40),
                        Role::ProgressTrack);
@@ -331,14 +338,20 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                 w.effectiveFiles(), std::string(ctx.language), *ctx.words,
                 streams::watch::activeRatePercent(play),
                 streams::watch::canCycleSubtitleFile(play));
+            if (live) {
+                choices.erase(
+                    std::remove_if(choices.begin(), choices.end(),
+                                   [](const streams::watch::Choice &c) { return c.speed; }),
+                    choices.end());
+            }
             int strip_focus = (w.zone() == Reach::Tracks) ? w.track() : -1;
             float sx = static_cast<float>(W::BAR_X);
             float max_x = static_cast<float>(paint::Ref::W - paint::Corner::PAGE_EDGE);
             for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
                 const auto &ch = choices[static_cast<std::size_t>(i)];
                 bool on = (i == strip_focus);
-                float cw = 48.0f + (ch.ticked ? 36.0f : 0.0f) +
-                           measureTextWidth(ch.word, 24.0f, Weight::Bold);
+                float text_w = measureTextWidth(ch.word, 24.0f, Weight::Bold);
+                float cw = 48.0f + (ch.ticked ? 36.0f : 0.0f) + text_w;
                 if (sx + cw > max_x) break;
                 Rect pr{sx, static_cast<float>(W::STRIP_Y), cw, static_cast<float>(W::STRIP_HIGH)};
                 std::uint32_t fg = on ? paint::Ink::BACK : kWhite;
@@ -350,8 +363,8 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
                                IconId::Check, fg, false, Role::Icon, 20 + i);
                     tx += 36.0f;
                 }
-                frame.text({tx, pr.y, cw - (tx - sx) - 24.0f, static_cast<float>(W::STRIP_HIGH)},
-                           ch.word, 24.0f, Weight::Bold, fg, 1, Align::Start, VAlign::Center, true,
+                frame.text({tx, pr.y, text_w, static_cast<float>(W::STRIP_HIGH)},
+                           ch.word, 24.0f, Weight::Bold, fg, 1, Align::Start, VAlign::Center, false,
                            false);
                 sx += cw + 14.0f;
             }

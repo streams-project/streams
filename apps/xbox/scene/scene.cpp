@@ -20,12 +20,14 @@ std::string_view word(const Context &ctx, std::string_view key) {
 
 float measureTextWidth(std::string_view utf8, float font_size, Weight weight) {
     if (utf8.empty() || font_size <= 0.0f) return 0.0f;
-    float weight_scale = 1.0f;
+    // Calibrated as a tight upper bound against bundled `Inter` (`apps/xbox/assets/inter.ttf`)
+    // across all 18 languages in `strings/*.json` so pills sized to their words never truncate.
+    float weight_scale = 1.04f;
     switch (weight) {
-    case Weight::Normal: weight_scale = 1.0f; break;
-    case Weight::Medium: weight_scale = 1.03f; break;
-    case Weight::Bold: weight_scale = 1.06f; break;
-    case Weight::ExtraBold: weight_scale = 1.09f; break;
+    case Weight::Normal: weight_scale = 1.04f; break;
+    case Weight::Medium: weight_scale = 1.07f; break;
+    case Weight::Bold: weight_scale = 1.12f; break;
+    case Weight::ExtraBold: weight_scale = 1.16f; break;
     }
 
     float units = 0.0f;
@@ -34,23 +36,27 @@ float measureTextWidth(std::string_view utf8, float font_size, Weight weight) {
         unsigned char c = static_cast<unsigned char>(utf8[i]);
         if (c < 0x80) {
             if (c == ' ') {
-                units += 0.28f;
+                units += 0.29f;
             } else if (c == 'i' || c == 'l' || c == 'I' || c == '.' || c == ',' || c == ':' ||
                        c == ';' || c == '!' || c == '\'' || c == '|') {
-                units += 0.26f;
+                units += 0.28f;
             } else if (c == 'f' || c == 'j' || c == 'r' || c == 't' || c == '-' || c == '(' ||
                        c == ')') {
-                units += 0.36f;
+                units += 0.39f;
             } else if (c == 'm' || c == 'w' || c == 'M' || c == 'W' || c == '@') {
-                units += 0.84f;
-            } else if (c >= 'A' && c <= 'Z') {
+                units += 0.88f;
+            } else if (c >= '0' && c <= '9') {
                 units += 0.65f;
+            } else if (c == '+') {
+                units += 0.64f;
+            } else if (c >= 'A' && c <= 'Z') {
+                units += 0.72f;
             } else {
-                units += 0.54f;
+                units += 0.58f;
             }
             ++i;
         } else {
-            // Decode UTF-8 sequence length so CJK/Arabic/accented codepoints advance properly.
+            // Decode UTF-8 sequence length so CJK/Arabic/Cyrillic/accented codepoints advance properly.
             std::size_t seq = 1;
             std::uint32_t cp = c;
             if ((c & 0xE0) == 0xC0 && i + 1 < utf8.size()) {
@@ -68,12 +74,12 @@ float measureTextWidth(std::string_view utf8, float font_size, Weight weight) {
                      ((static_cast<unsigned char>(utf8[i + 2]) & 0x3Fu) << 6) |
                      (static_cast<unsigned char>(utf8[i + 3]) & 0x3Fu);
             }
-            // Wide CJK / Hangul ideographs vs Latin/Arabic/Cyrillic scripts.
+            // Wide CJK / Hangul ideographs and horizontal ellipsis vs Latin/Arabic/Cyrillic.
             if ((cp >= 0x3000 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF) ||
-                (cp >= 0xFF00 && cp <= 0xFFEF)) {
-                units += 0.96f;
+                (cp >= 0xFF00 && cp <= 0xFFEF) || cp == 0x2026) {
+                units += 1.02f;
             } else {
-                units += 0.54f;
+                units += 0.66f;
             }
             i += seq;
         }

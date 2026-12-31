@@ -85,10 +85,10 @@ float drawPill(Frame &frame, float x, float y, std::string_view label, bool focu
             float tx = x + kPillPadX + kPillIcon + kPillIconGap;
             float tw = w - kPillPadX * 2.0f - kPillIcon - kPillIconGap;
             frame.text(mirrorX({tx, y, tw, kPillHeight}, rtl), label, kPillType, Weight::Bold, fg,
-                       1, Align::Start, VAlign::Center, true, rtl, Role::None, index, false);
+                       1, Align::Start, VAlign::Center, false, rtl, Role::None, index, false);
         }
     } else {
-        frame.text(box, label, kPillType, Weight::Bold, fg, 1, Align::Center, VAlign::Center, true,
+        frame.text(box, label, kPillType, Weight::Bold, fg, 1, Align::Center, VAlign::Center, false,
                    rtl, Role::None, index, false);
     }
     return w;
@@ -329,12 +329,28 @@ void drawTopBar(Frame &frame, const streams::place::Feed &feed, int focus, const
                    on ? Role::Icon : Role::TopBarItem, Feed::SEARCH_TAB, false);
     }
 
+    // Pre-compute unread badge width (pinned to the bell's trailing edge like `TopBar.swift:171`,
+    // growing inward away from the brand mark so multi-digit counts never touch the mark or tabs).
+    float bell_left_bound = static_cast<float>(TB::BELL_X);
+    Span unread_span{};
+    float unread_w = 0.0f;
+    if (feed.has_bell && feed.unread > 0) {
+        constexpr float count_h = static_cast<float>(TB::COUNT_HIGH); // 32
+        unread_span = frame.internInt(feed.unread);
+        unread_w = std::max(
+            count_h, measureTextWidth(frame.view(unread_span), tab_type, Weight::ExtraBold) +
+                         static_cast<float>(TB::TAB_GAP * 2));
+        bell_left_bound = std::min(bell_left_bound,
+                                   static_cast<float>(TB::BELL_X + TB::HIGH) - unread_w);
+    }
+
     // 3. Tabs starting at TABS_X (609, 36), up to 6 tabs, shrinking padding if needed to stop before
-    // BELL_X (`BarView.java:244-261`).
+    // the bell and any multi-digit unread badge (`BarView.java:244-261`).
     {
         int count = std::min(static_cast<int>(feed.tabs.size()), TB::TAB_LIMIT);
         float pad = count >= TB::TAB_LIMIT ? 22.0f : 32.0f;
-        float max_tabs_w = static_cast<float>(TB::BELL_X - TB::TABS_X - TB::TAB_GAP);
+        float tabs_right_limit = bell_left_bound - static_cast<float>(TB::TAB_GAP);
+        float max_tabs_w = tabs_right_limit - static_cast<float>(TB::TABS_X);
 
         auto measure_total = [&](float p) {
             float total = 0.0f;
@@ -354,8 +370,8 @@ void drawTopBar(Frame &frame, const streams::place::Feed &feed, int focus, const
         for (int i = 0; i < count; ++i) {
             const auto &tab = feed.tabs[static_cast<std::size_t>(i)];
             float tw = measureTextWidth(tab.label, tab_type, Weight::Medium) + pad * 2.0f;
-            if (cursor + tw > static_cast<float>(TB::BELL_X - TB::TAB_GAP)) {
-                tw = std::max(0.0f, static_cast<float>(TB::BELL_X - TB::TAB_GAP) - cursor);
+            if (cursor + tw > tabs_right_limit) {
+                tw = std::max(0.0f, tabs_right_limit - cursor);
             }
             if (tw <= 0.0f) break;
 
@@ -389,16 +405,11 @@ void drawTopBar(Frame &frame, const streams::place::Feed &feed, int focus, const
 
         if (feed.unread > 0) {
             constexpr float count_h = static_cast<float>(TB::COUNT_HIGH); // 32
-            Span count_span = frame.internInt(feed.unread);
-            float count_w = std::max(
-                count_h, measureTextWidth(frame.view(count_span), tab_type, Weight::ExtraBold) +
-                             static_cast<float>(TB::TAB_GAP * 2));
-            Rect badge =
-                mirrorX({static_cast<float>(TB::BELL_X + TB::HIGH) - count_h, bar_top, count_w,
-                         count_h},
-                        ctx.rtl);
+            Rect badge = mirrorX(
+                {static_cast<float>(TB::BELL_X + TB::HIGH) - unread_w, bar_top, unread_w, count_h},
+                ctx.rtl);
             frame.fillRect(badge, count_h * 0.5f, paint::Ink::ACCENT, Role::Badge);
-            frame.textSpan(badge, count_span, tab_type, Weight::ExtraBold, kWhite, 1, Align::Center,
+            frame.textSpan(badge, unread_span, tab_type, Weight::ExtraBold, kWhite, 1, Align::Center,
                            VAlign::Center, false, false);
         }
     }
@@ -501,10 +512,11 @@ void drawTickGrid(Frame &frame, const std::vector<std::string_view> &labels, int
 void drawLowPill(Frame &frame, float logical_y, std::string_view label, bool focused, bool rtl,
                  std::int32_t index) {
     if (label.empty()) return;
-    Rect r = mirrorX({static_cast<float>(paint::Corner::SUB_EDGE), logical_y, 224.0f, 61.0f}, rtl);
+    float w = std::max(224.0f, measureTextWidth(label, 30.0f, Weight::Bold) + 64.0f);
+    Rect r = mirrorX({static_cast<float>(paint::Corner::SUB_EDGE), logical_y, w, 61.0f}, rtl);
     frame.fillRect(r, 30.5f, focused ? kWhite : paint::Ink::white(16), Role::Pill, index, focused);
     frame.text(r, label, 30.0f, Weight::Bold, focused ? paint::Ink::BACK : kWhite, 1, Align::Center,
-               VAlign::Center, true, rtl);
+               VAlign::Center, false, rtl);
 }
 
 void drawPosterGrid(Frame &frame, const std::vector<streams::place::Feed::Card> &tiles, int focus,

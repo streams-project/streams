@@ -3,11 +3,135 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "watch_scene.h"
 
 using namespace streams::scene;
+
+namespace {
+
+// Verifies every Pill and moment/action Button in a Watch frame is wide enough for its words,
+// never sets ellipsis on pill text, stays within the 1920x1080 canvas, and does not overlap any
+// sibling pill on the same row.
+void assertWatchPillsUncut(const Frame &frame) {
+    const auto &cmds = frame.commands();
+    std::vector<Rect> pills;
+    for (std::size_t i = 0; i < cmds.size(); ++i) {
+        const auto &c = cmds[i];
+        if (c.kind == Kind::FillRect && (c.role == Role::Pill || c.role == Role::Button ||
+                                         c.role == Role::Badge)) {
+            assert(c.rect.inside(CanvasRect));
+            if (c.role == Role::Pill) {
+                for (const Rect &prev : pills) {
+                    assert(!c.rect.intersects(prev));
+                }
+                pills.push_back(c.rect);
+            }
+            // Look ahead for the paired text command drawn inside this pill/button/badge.
+            for (std::size_t j = i + 1; j < cmds.size() && j <= i + 4; ++j) {
+                if (cmds[j].kind == Kind::FillRect &&
+                    (cmds[j].role == Role::Pill || cmds[j].role == Role::Button ||
+                     cmds[j].role == Role::Badge)) {
+                    break;
+                }
+                if (cmds[j].kind == Kind::Text && cmds[j].rect.intersects(c.rect)) {
+                    const std::string_view txt = frame.view(cmds[j].span);
+                    const float needed =
+                        measureTextWidth(txt, cmds[j].font_size, cmds[j].weight);
+                    assert(!cmds[j].ellipsis);
+                    assert(cmds[j].rect.w + 0.5f >= needed);
+                    assert(c.rect.w >= needed);
+                    assert(cmds[j].rect.inside(c.rect));
+                }
+            }
+        }
+    }
+}
+
+void runWatchWordCheck(const streams::watch::Words &words, std::string_view lang,
+                       std::string_view expected_speed_pill, std::string_view expected_skip,
+                       std::string_view expected_live) {
+    Context ctx{&words, "http://127.0.0.1:18080", lang, "Example", "2026-12-30", false, 0};
+
+    streams::watch::Play play;
+    play.title = "mv:breakwater";
+    play.name = "Signal at Breakwater";
+    play.state = streams::watch::State::Paused;
+    play.windows = {
+        {"age_card", 0, 10000, false, 0, "15+"},
+        {"intro", 1200000, 1300000, true, 1300000, ""},
+    };
+
+    streams::watch::Watch w(play);
+    w.tick(1240000, 5400000);
+    std::vector<streams::watch::Track> audio = {{"a1", "English", "en", true, false}};
+    std::vector<streams::watch::Track> text = {{"t1", "English", "en", true, false}};
+    w.tracks(audio, text, {}, std::string(lang));
+
+    // Paused overlay: rating pills, TrackStrip (including Playback speed), and Skip Intro moment.
+    Frame frame;
+    WatchSceneView view{&w, &audio, &text, {}, {}, {34, kWhite, 0u}};
+    buildWatchScene(frame, view, ctx);
+    assert(clipsAndOpacityBalanced(frame));
+    assertWatchPillsUncut(frame);
+
+    bool saw_speed = false;
+    bool saw_skip = false;
+    for (const auto &c : frame.commands()) {
+        if (c.kind == Kind::Text) {
+            auto t = frame.view(c.span);
+            if (t == expected_speed_pill) saw_speed = true;
+            if (t == expected_skip) saw_skip = true;
+        }
+    }
+    assert(saw_speed && saw_skip);
+
+    // Live broadcast: LIVE badge (`has_clock_ && length_ms <= 0`) must fit its words and never
+    // overlap the progress track.
+    streams::watch::Play live_play = play;
+    live_play.state = streams::watch::State::Playing;
+    streams::watch::Watch w_live(live_play);
+    w_live.tick(120000, 0);
+    assert(w_live.live());
+    frame.reset();
+    WatchSceneView live_view{&w_live, &audio, &text, {}, {}, {34, kWhite, 0u}};
+    buildWatchScene(frame, live_view, ctx);
+    assert(clipsAndOpacityBalanced(frame));
+    assertWatchPillsUncut(frame);
+    Rect live_badge{};
+    Rect track_rect{};
+    bool saw_live = false;
+    for (const auto &c : frame.commands()) {
+        if (c.role == Role::Badge && c.kind == Kind::FillRect) live_badge = c.rect;
+        if (c.role == Role::ProgressTrack) track_rect = c.rect;
+        if (c.kind == Kind::Text && frame.view(c.span) == expected_live) saw_live = true;
+    }
+    assert(saw_live && !live_badge.intersects(track_rect));
+
+    // Still-watching modal pills.
+    streams::watch::Play still_play = play;
+    still_play.still_asking = true;
+    streams::watch::Watch w_still(still_play);
+    frame.reset();
+    WatchSceneView still_view{&w_still, &audio, &text, {}, {}, {34, kWhite, 0u}};
+    buildWatchScene(frame, still_view, ctx);
+    assert(clipsAndOpacityBalanced(frame));
+    assertWatchPillsUncut(frame);
+
+    // Failed playback Back pill.
+    streams::watch::Play fail_play = play;
+    fail_play.state = streams::watch::State::Failed;
+    streams::watch::Watch w_fail(fail_play);
+    frame.reset();
+    WatchSceneView fail_view{&w_fail, &audio, &text, {}, {}, {34, kWhite, 0u}};
+    buildWatchScene(frame, fail_view, ctx);
+    assert(clipsAndOpacityBalanced(frame));
+    assertWatchPillsUncut(frame);
+}
+
+} // namespace
 
 int main() {
     streams::watch::Words words = {
@@ -20,6 +144,7 @@ int main() {
         {"player.hint", "Enjoying this? Rating helps us know if we should recommend more like this."},
         {"player.skip_intro", "Skip Intro"},
         {"player.skip_recap", "Skip Recap"},
+        {"player.live", "LIVE"},
         {"player.audio", "Audio"},
         {"player.subtitles", "Subtitles"},
         {"player.subtitles_off", "Off"},
@@ -32,6 +157,38 @@ int main() {
         {"error.no_source", "Cannot play right now"},
     };
     Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
+
+    // English pill sizing check across all Watch states.
+    runWatchWordCheck(words, "en", "Playback speed 1.0x", "Skip Intro", "LIVE");
+
+    // Longest translations from `strings/*.json` across all 18 languages:
+    // ru (`player.speed`, `player.skip_intro`), tr (`player.down`), de (`player.love`),
+    // hi (`player.up`), es (`player.live`), pt (`player.still.yes`, `player.still.no`),
+    // nl (`player.restart`), sv (`player.back`, `player.other`), it (`player.next`).
+    streams::watch::Words longest_words = {
+        {"player.back", "Tillbaka"},
+        {"player.restart", "Opnieuw beginnen"},
+        {"player.next", "Episodio successivo"},
+        {"player.down", "Bana Göre Değil"},
+        {"player.up", "मुझे पसंद है"},
+        {"player.love", "Gefällt mir sehr!"},
+        {"player.hint", "पसंद आ रहा है? रेटिंग देने से हमें पता चलता है कि ऐसे और टाइटल सुझाएँ या नहीं।"},
+        {"player.skip_intro", "Пропустить заставку"},
+        {"player.skip_recap", "رد کردن مرور قسمت قبل"},
+        {"player.live", "EN DIRECTO"},
+        {"player.audio", "Озвучка"},
+        {"player.subtitles", "Ondertiteling"},
+        {"player.subtitles_off", "Desactivados"},
+        {"player.other", "Annat…"},
+        {"player.with_subtitles", "{audio}, सबटाइटल के साथ"},
+        {"player.speed", "Скорость воспроизведения"},
+        {"player.still", "क्या आप अब भी देख रहे हैं?"},
+        {"player.still.yes", "Continuar assistindo"},
+        {"player.still.no", "Parar por aqui"},
+        {"error.no_source", "No se puede reproducir este título en este momento."},
+    };
+    runWatchWordCheck(longest_words, "ru", "Скорость воспроизведения 1.0x",
+                      "Пропустить заставку", "EN DIRECTO");
 
     streams::watch::Play play;
     play.title = "mv:breakwater";

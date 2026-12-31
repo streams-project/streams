@@ -116,6 +116,61 @@ static void testTopBarLayoutAndNoOverlap() {
         }
     }
 
+    // Unread bell badge must never overlap the brand mark or tabs for 1, 2, or 3 digits
+    // (the TV family does not cap unread counts; see Android TV `BarView.java:90-95` and
+    // Apple TV `TopBar.swift:176`), in both LTR and RTL writing directions.
+    {
+        streams::place::Feed crowded = feed;
+        crowded.tabs = {{"Home", "home"},
+                        {"Series", "series"},
+                        {"Films", "films"},
+                        {"New & Popular", "new"},
+                        {"Games", "games"},
+                        {"My Library", "list"}};
+        const int counts[] = {9, 17, 123, 999};
+        for (bool rtl : {false, true}) {
+            ctx.rtl = rtl;
+            for (int n : counts) {
+                crowded.unread = n;
+                frame.reset();
+                drawTopBar(frame, crowded, 0, ctx);
+
+                bool found_badge = false;
+                bool found_badge_text = false;
+                bool found_mark = false;
+                Rect badge_rect{};
+                Rect mark_rect{};
+                std::vector<Rect> tabs;
+                const std::string expected_digits = std::to_string(n);
+
+                for (const auto &c : frame.commands()) {
+                    if (c.role == Role::Badge && c.kind == Kind::FillRect) {
+                        badge_rect = c.rect;
+                        found_badge = true;
+                    } else if (c.kind == Kind::Text && frame.view(c.span) == expected_digits) {
+                        found_badge_text = true;
+                        assert(c.rect.w >= measureTextWidth(expected_digits, c.font_size, c.weight));
+                    } else if (c.role == Role::BrandMark) {
+                        mark_rect = c.rect;
+                        found_mark = true;
+                    } else if (c.role == Role::TopBarItem && c.index >= 0) {
+                        tabs.push_back(c.rect);
+                    }
+                }
+                assert(found_badge && found_badge_text && found_mark);
+                assert(badge_rect.inside(CanvasRect));
+                assert(!badge_rect.intersects(mark_rect));
+                const float gap = rtl ? (badge_rect.x - mark_rect.right())
+                                      : (mark_rect.x - badge_rect.right());
+                assert(gap >= static_cast<float>(paint::TopBar::TAB_GAP) - 0.5f);
+                for (const Rect &tr : tabs) {
+                    assert(!badge_rect.intersects(tr));
+                }
+            }
+        }
+        ctx.rtl = false;
+    }
+
     // RTL TopBar puts profile face on the right and brand mark on the left.
     ctx.rtl = true;
     frame.reset();
