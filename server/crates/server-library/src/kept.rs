@@ -363,6 +363,7 @@ impl KeptLibrary {
             epochs: self.epochs.clone(),
             profile,
             parts: [false; PARTS.len()],
+            any: false,
             ended: false,
         };
         for part in parts {
@@ -377,11 +378,14 @@ struct Writing {
     epochs: Arc<Epochs>,
     profile: ProfileId,
     parts: [bool; PARTS.len()],
+    /// It wrote something, if only the next change number.
+    any: bool,
     ended: bool,
 }
 
 impl Writing {
     fn touch(&mut self, part: Part) {
+        self.any = true;
         for (at, one) in PARTS.iter().enumerate() {
             self.parts[at] |= *one == part;
         }
@@ -397,12 +401,11 @@ impl Drop for Writing {
     /// A write that is dropped before it ended may still land, as when a request passes its
     /// deadline while the store commits. Its parts are then not kept for a while.
     fn drop(&mut self) {
-        let touched = PARTS.iter().zip(self.parts).filter(|(_, touched)| *touched);
-        let parts: Vec<Part> = touched.map(|(part, _)| *part).collect();
-        if parts.is_empty() {
-            return;
-        }
-        for part in parts.into_iter().chain([Part::Any]) {
+        let parts = PARTS.into_iter().zip(self.parts);
+        for (part, _) in parts
+            .chain([(Part::Any, self.any)])
+            .filter(|(_, touched)| *touched)
+        {
             if self.ended {
                 self.epochs.wrote(&(self.profile, part));
             } else {
@@ -425,6 +428,7 @@ impl LibraryTx for KeptTx {
     }
 
     async fn next_seq(&mut self) -> Row<u64> {
+        self.writing.any = true;
         self.tx.next_seq().await
     }
 
