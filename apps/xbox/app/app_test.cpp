@@ -970,6 +970,46 @@ int main() {
         app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
         pumpHttp(app, routes, t);
 
+        // -------------------------------------------------------- Navigation sounds (Point 5)
+        // Browse move -> Move; ProfileMenu open/close -> Open/Close; OK on tile -> Choose;
+        // Back -> Back; inside Watch -> strictly None; sound disabled -> strictly None.
+        app.press(Word::Right, 1700000000000LL + t, t);
+        ok(app.outbox().sound == SoundCue::Move, "Browse focus move emits SoundCue::Move");
+        app.press(Word::Left, 1700000000000LL + t, t); // back to col 0 (tv:20)
+        app.press(Word::Ok, 1700000000000LL + t, t);   // Title
+        ok(app.outbox().sound == SoundCue::Choose, "OK on Browse tile emits SoundCue::Choose");
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Watch
+        pumpHttp(app, routes, t);
+        app.press(Word::Ok, 1700000000000LL + t, t); // Pause inside Watch
+        ok(app.outbox().sound == SoundCue::None, "press inside Watch emits no UI sound");
+        app.press(Word::PageRight, 1700000000000LL + t, t);
+        ok(app.outbox().sound == SoundCue::None, "seek inside Watch emits no UI sound");
+        app.press(Word::Back, 1700000000000LL + t, t); // Watch -> Title
+        ok(app.outbox().sound == SoundCue::None, "Back inside Watch emits no UI sound");
+        pumpHttp(app, routes, t);
+        app.press(Word::Back, 1700000000000LL + t, t); // Title -> Browse
+        ok(app.outbox().sound == SoundCue::Back, "Back from Title emits SoundCue::Back");
+        pumpHttp(app, routes, t);
+
+        // Open/Close ProfileMenu emit Open and Close cues.
+        app.press(Word::TopBar, 1700000000000LL + t, t); // Jump to TopBar
+        app.press(Word::Left, 1700000000000LL + t, t);   // Search
+        app.press(Word::Left, 1700000000000LL + t, t);   // Who
+        app.press(Word::Ok, 1700000000000LL + t, t);     // Open ProfileMenu
+        ok(app.profileMenuOpen() && app.outbox().sound == SoundCue::Open,
+           "opening ProfileMenu emits SoundCue::Open");
+        app.press(Word::Back, 1700000000000LL + t, t);   // Close ProfileMenu
+        ok(!app.profileMenuOpen() && app.outbox().sound == SoundCue::Close,
+           "closing ProfileMenu emits SoundCue::Close");
+        app.press(Word::TopBar, 1700000000000LL + t, t); // Return to Row 1
+
+        // Muted console sounds suppress every cue.
+        app.setSoundEnabled(false);
+        app.press(Word::Right, 1700000000000LL + t, t);
+        ok(app.outbox().sound == SoundCue::None, "disabled sound suppresses Move cue");
+        app.setSoundEnabled(true);
+
         // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
         app.onSuspend(1700000000000LL + t, t);
         app.clearOutbox();

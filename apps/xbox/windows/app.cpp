@@ -28,6 +28,7 @@
 #include "d2d_painter.h"
 #include "input.h"
 #include "ports.h"
+#include "sound_xaudio.h"
 
 #ifndef XBOX_BOUND_SERVER
 #define XBOX_BOUND_SERVER ""
@@ -79,6 +80,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
         const auto h = static_cast<std::uint32_t>(bounds.Height > 0 ? bounds.Height : 1080);
 
         painter_.initialize(winrt::get_unknown(window), w, h);
+        sound_.initialize();
         video_.initialize(painter_.d3dDevice(), 1920, 1080);
         video_.setCallbacks({
             [this](std::uint32_t gen) {
@@ -180,6 +182,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
         CoreApplication::Suspending(suspending_token_);
         CoreApplication::Resuming(resuming_token_);
         display_.releaseAll();
+        sound_.shutdown();
         video_.stop();
         if (app_) app_->stop();
     }
@@ -191,6 +194,7 @@ private:
             if (app_) {
                 app_->onSuspend(TimerPort::wallMs(), TimerPort::nowMs());
                 display_.releaseAll();
+                sound_.onSuspend();
                 video_.syncMediaControls(app_->mediaControlState());
                 video_.pause();
                 auto &out = app_->outbox();
@@ -350,6 +354,7 @@ private:
             app_->start(*start_cfg, now_ms, mono_ms);
         }
         if (do_resume && app_) {
+            sound_.onResume();
             app_->onResume(now_ms, mono_ms);
         }
         for (streams::app::MediaControlCmd cmd : media_batch) {
@@ -383,6 +388,9 @@ private:
 
     void drainOutbox() {
         auto &out = app_->outbox();
+        if (out.sound != streams::app::SoundCue::None) {
+            sound_.play(out.sound);
+        }
         if (out.exit_requested || out.back_unhandled) {
             closed_ = true;
             CoreApplication::Exit();
@@ -491,6 +499,7 @@ private:
     TimerPort timers_;
     VideoPort video_;
     DisplayController display_;
+    SoundPlayer sound_;
     std::unique_ptr<streams::app::App> app_;
 
     std::mutex mu_;

@@ -15,6 +15,7 @@
 #include "Contract.hpp"
 #include "../surfaces/remote/gate.h"
 #include "../surfaces/remote/watch.h"
+#include "sound.h"
 
 namespace streams::app {
 
@@ -138,6 +139,7 @@ struct Outbox {
     bool exit_requested = false;
     bool back_unhandled = false;
     bool needs_redraw = false;
+    SoundCue sound = SoundCue::None;
 
     void clear() {
         http.clear();
@@ -148,6 +150,7 @@ struct Outbox {
         exit_requested = false;
         back_unhandled = false;
         needs_redraw = false;
+        sound = SoundCue::None;
     }
 
     void reserveTypical() {

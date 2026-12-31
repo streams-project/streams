@@ -2050,6 +2050,7 @@ void App::closeProfileMenu() {
 
 void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     outbox_.back_unhandled = false;
+    outbox_.sound = SoundCue::None;
 
     // Activity throttle (`Host.kt:238-243`): only send Activity every 10s so focus moves stay
     // zero-allocation and do not step the core on every key press.
@@ -2061,6 +2062,11 @@ void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mo
     }
 
     const ActiveScreen scr = activeScreen();
+    const bool prev_menu = profile_menu_open_;
+    const bool had_redraw = outbox_.needs_redraw;
+    const std::size_t prev_http_count = outbox_.http.size();
+    outbox_.needs_redraw = false;
+
     // Mirror Left/Right (and PageLeft/PageRight) in RTL on every screen except Watch
     // (`Television.kt:57`, `Watch.kt:452`).
     const streams::remote::Word w =
@@ -2079,70 +2085,91 @@ void App::press(streams::remote::Word word, std::int64_t now_ms, std::int64_t mo
             if (profile_menu_open_) closeProfileMenu();
             go(std::string(contract::Address::search), now_ms, mono_ms);
         }
-        return;
-    }
-
-    if (profile_menu_open_ && (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
-                               scr == ActiveScreen::Search)) {
+    } else if (profile_menu_open_ && (scr == ActiveScreen::Browse || scr == ActiveScreen::Empty ||
+                                      scr == ActiveScreen::Search)) {
         if (w == streams::remote::Word::TopBar) {
             closeProfileMenu();
-            return;
+        } else {
+            pressProfileMenu(w, now_ms, mono_ms);
         }
-        pressProfileMenu(w, now_ms, mono_ms);
-        return;
+    } else {
+        switch (scr) {
+        case ActiveScreen::Lost:
+            pressLost(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Waiting:
+            if (w == streams::remote::Word::Back) {
+                if (!trail_.empty() || (route_.has_value() && route_->target == "title")) {
+                    back(now_ms, mono_ms);
+                } else {
+                    outbox_.back_unhandled = true;
+                }
+            }
+            break;
+        case ActiveScreen::DoorLanding:
+            pressDoorLanding(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::DoorSignIn:
+            pressDoorSignIn(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::ProfileGate:
+            pressProfileGate(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Browse:
+        case ActiveScreen::Empty:
+            pressBrowse(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Title:
+        case ActiveScreen::Episodes:
+            pressTitle(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Reminder:
+            pressReminder(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Search:
+            pressSearch(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Notifications:
+            pressNotifications(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Settings:
+            pressSettings(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Help:
+            pressHelp(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Watch:
+            pressWatch(w, now_ms, mono_ms);
+            break;
+        case ActiveScreen::Problem:
+            pressProblem(w, now_ms, mono_ms);
+            break;
+        }
     }
 
-    switch (scr) {
-    case ActiveScreen::Lost:
-        pressLost(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Waiting:
-        if (w == streams::remote::Word::Back) {
-            if (!trail_.empty() || (route_.has_value() && route_->target == "title")) {
-                back(now_ms, mono_ms);
-            } else {
-                outbox_.back_unhandled = true;
-            }
+    const bool changed = outbox_.needs_redraw;
+    outbox_.needs_redraw = had_redraw || changed;
+
+    // Navigation sound cues: strictly silent inside Watch and when console UI sounds are muted.
+    const ActiveScreen after_scr = activeScreen();
+    if (!sound_enabled_ || scr == ActiveScreen::Watch) {
+        outbox_.sound = SoundCue::None;
+    } else if (!prev_menu && profile_menu_open_) {
+        outbox_.sound = SoundCue::Open;
+    } else if (prev_menu && !profile_menu_open_) {
+        outbox_.sound = SoundCue::Close;
+    } else if (w == streams::remote::Word::Back) {
+        if (!outbox_.back_unhandled && (after_scr != scr || changed)) {
+            outbox_.sound = SoundCue::Back;
         }
-        break;
-    case ActiveScreen::DoorLanding:
-        pressDoorLanding(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::DoorSignIn:
-        pressDoorSignIn(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::ProfileGate:
-        pressProfileGate(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Browse:
-    case ActiveScreen::Empty:
-        pressBrowse(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Title:
-    case ActiveScreen::Episodes:
-        pressTitle(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Reminder:
-        pressReminder(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Search:
-        pressSearch(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Notifications:
-        pressNotifications(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Settings:
-        pressSettings(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Help:
-        pressHelp(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Watch:
-        pressWatch(w, now_ms, mono_ms);
-        break;
-    case ActiveScreen::Problem:
-        pressProblem(w, now_ms, mono_ms);
-        break;
+    } else if (w == streams::remote::Word::Ok) {
+        if (after_scr != scr || changed || outbox_.http.size() != prev_http_count) {
+            outbox_.sound = SoundCue::Choose;
+        }
+    } else if (after_scr != scr) {
+        outbox_.sound = SoundCue::Open;
+    } else if (changed) {
+        outbox_.sound = SoundCue::Move;
     }
 }
 

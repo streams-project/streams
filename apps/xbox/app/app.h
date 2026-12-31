@@ -106,6 +106,10 @@ public:
     // https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/system-media-transport-controls
     void onMediaControl(MediaControlCmd cmd, std::int64_t now_ms, std::int64_t mono_ms);
 
+    // Console navigation sound preference (off when console UI sounds are muted).
+    void setSoundEnabled(bool enabled) { sound_enabled_ = enabled; }
+    bool soundEnabled() const { return sound_enabled_; }
+
     static constexpr std::int64_t kResumeStaleMs = 5 * 60 * 1000; // 5 minutes fallback TTL
 
     // Builds and returns the current frame into the single reusable `scene::Frame` buffer.
@@ -284,6 +288,7 @@ private:
     bool core_open_ = false;
     bool suspended_ = false;
     bool watch_hdr_ = false;
+    bool sound_enabled_ = true;
     std::int64_t suspended_at_wall_ms_ = 0;
     std::int64_t last_screen_loaded_wall_ms_ = 0;
 

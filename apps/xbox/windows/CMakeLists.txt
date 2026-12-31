@@ -57,6 +57,7 @@ add_executable(streams_xbox WIN32
     "${XBOX_ROOT}/wire/proto_codec.cpp"
     # Platform-free app controller and native core wire bridge
     "${XBOX_ROOT}/app/app.cpp"
+    "${XBOX_ROOT}/app/sound.cpp"
     "${XBOX_ROOT}/app/core_wire_bridge.cpp"
     # Remote input grammar, tokens, state machines, and contract reading
     "${XBOX_ROOT}/surfaces/remote/remote.cpp"
@@ -88,10 +89,11 @@ add_executable(streams_xbox WIN32
     "${XBOX_ROOT}/scene/help_scene.cpp"
     "${XBOX_ROOT}/scene/watch_scene.cpp"
     "${XBOX_ROOT}/scene/status_scene.cpp"
-    # Windows UWP painter, input, ports, and entry point
+    # Windows UWP painter, input, ports, audio, and entry point
     "${CMAKE_CURRENT_SOURCE_DIR}/d2d_painter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/input.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ports.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound_xaudio.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/app.cpp"
     "${GENERATED_MANIFEST}"
     "${XBOX_ROOT}/assets/inter.ttf"
@@ -122,6 +124,7 @@ target_link_libraries(streams_xbox PRIVATE
     dwrite.lib
     dxgi.lib
     windowscodecs.lib
+    xaudio2.lib
     windowsapp.lib
     bcrypt.lib
     userenv.lib

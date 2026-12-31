@@ -281,6 +281,11 @@ $cxx -std=c++20 -Wall -Wextra -I"$out" \
 "$out/status_scene"
 
 echo
+echo "== procedural navigation sounds: duration, quiet level, zero endpoints, distinct waveforms"
+$cxx -std=c++20 -Wall -Wextra apps/xbox/app/sound.cpp apps/xbox/app/sound_test.cpp -o "$out/sound_test"
+"$out/sound_test"
+
+echo
 echo "== plain C++20 app controller: screens, back stack, focus memory, RTL, 0-alloc focus moves"
 $cxx -std=c++20 -Wall -Wextra -I"$out" -I"$contract" \
     apps/xbox/surfaces/remote/remote.cpp apps/xbox/surfaces/remote/paint.cpp \
