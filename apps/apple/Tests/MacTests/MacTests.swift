@@ -1580,6 +1580,417 @@ final class MacTests: XCTestCase {
     }
 
     @MainActor
+    func testArabicWatchKeepsFilmTimeLeftToRightAndTextPanelsRightToLeft() throws {
+        // 1. Brand lockup never mirrors in RTL.
+        let ltrLockup = try XCTUnwrap(
+            ImageRenderer(content: Lockup(36).environment(\.layoutDirection, .leftToRight)).nsImage?.tiffRepresentation
+        )
+        let rtlLockup = try XCTUnwrap(
+            ImageRenderer(content: Lockup(36).environment(\.layoutDirection, .rightToLeft)).nsImage?.tiffRepresentation
+        )
+        XCTAssertEqual(ltrLockup, rtlLockup, "brand lockup must never mirror in RTL")
+
+        // 2. Arabic Watch scrubber stays left-to-right (accent blue fill in left quarter at 20%).
+        let shell = MacFakeShell()
+        let arWords = try Self.loadStrings("ar")
+        shell.seen.words = arWords
+        shell.seen.language = "ar"
+        shell.seen.rtl = true
+        shell.seen.positionMs = 20_000
+        shell.seen.lengthMs = 100_000
+        shell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .tv, id: 201)
+            $0.episode = EpisodeRef.with { $0.season = 1; $0.episode = 2 }
+            $0.state = .playing
+        }
+        shell.seen.route = RouteTarget(target: .watch, title: TitleKey(kind: .tv, id: 201))
+
+        let watchView = MacWatchView(shell: shell, seen: shell.seen)
+            .frame(width: 1000, height: 600)
+            .environment(\.layoutDirection, .rightToLeft)
+        let watchRenderer = ImageRenderer(content: watchView)
+        watchRenderer.scale = 1
+        let watchCG = try XCTUnwrap(watchRenderer.cgImage)
+        let watchBmp = NSBitmapImageRep(cgImage: watchCG)
+        var minBlueX = Int.max
+        var maxBlueX = -1
+        for y in 500..<560 {
+            for x in 0..<1000 {
+                guard let c = watchBmp.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if c.blueComponent > 0.7 && c.redComponent < 0.35 {
+                    minBlueX = min(minBlueX, x)
+                    maxBlueX = max(maxBlueX, x)
+                }
+            }
+        }
+        XCTAssertLessThan(minBlueX, 80, "Arabic scrubber fill must start near physical left (minBlueX=\(minBlueX))")
+        XCTAssertLessThan(maxBlueX, 320, "Arabic scrubber 20% fill must end in left third (maxBlueX=\(maxBlueX))")
+
+        // 3. Text panels over Watch (e.g. failedOverlay inside MacWatchView) stay right-to-left:
+        //    the solid white "Try Again" button is trailing, so in RTL it must sit left of centre.
+        shell.seen.play?.state = .failed
+        let failedWatch = MacWatchView(shell: shell, seen: shell.seen)
+            .frame(width: 900, height: 500)
+            .environment(\.layoutDirection, .rightToLeft)
+        let failedRenderer = ImageRenderer(content: failedWatch)
+        failedRenderer.scale = 1
+        let failedCG = try XCTUnwrap(failedRenderer.cgImage)
+        let failedBmp = NSBitmapImageRep(cgImage: failedCG)
+        var whiteXs: [Int] = []
+        for y in 230..<310 {
+            for x in 200..<700 {
+                guard let c = failedBmp.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if c.redComponent > 0.9 && c.greenComponent > 0.9 && c.blueComponent > 0.9 {
+                    whiteXs.append(x)
+                }
+            }
+        }
+        XCTAssertFalse(whiteXs.isEmpty, "failed overlay must draw the white primary button")
+        let whiteCenter = Double(whiteXs.reduce(0, +)) / Double(whiteXs.count)
+        XCTAssertLessThan(
+            whiteCenter,
+            450.0,
+            "in Arabic, the trailing primary button inside MacWatchView's failed text panel must sit left of centre (whiteCenter=\(whiteCenter))"
+        )
+    }
+
+    func testMacLoudnessReturnsToWhereTheSliderLastRested() {
+        var sound = MacLoudness()
+        sound.slide(to: 60)
+        sound.rest()
+        for level in [40, 12, 1, 0] { sound.slide(to: level) }
+        sound.rest()
+        XCTAssertEqual(sound.level, 0)
+        sound.flip()
+        XCTAssertEqual(sound.level, 60)
+        sound.flip()
+        XCTAssertEqual(sound.level, 0)
+        sound.flip()
+        XCTAssertEqual(sound.level, 60)
+    }
+
+    @MainActor
+    func testMacWatchUnmuteAfterSlidingToZeroIsHeard() throws {
+        let shell = MacFakeShell()
+        shell.seen.words = try Self.loadStrings("en")
+        shell.seen.language = "en"
+        shell.seen.rtl = false
+        shell.seen.lengthMs = 120_000
+        shell.seen.positionMs = 10_000
+        shell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 101)
+            $0.state = .playing
+        }
+        shell.seen.route = RouteTarget(target: .watch, title: TitleKey(kind: .movie, id: 101))
+
+        let size = CGSize(width: 1200, height: 700)
+        let hosting = NSHostingView(rootView: MacWatchView(shell: shell, seen: shell.seen).frame(width: size.width, height: size.height))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hosting
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        hosting.layoutSubtreeIfNeeded()
+
+        func volumeLevels() -> [UInt32] {
+            shell.fakePlayer.commands.compactMap {
+                if case .volume(let v) = $0.op { return v.percent }
+                return nil
+            }
+        }
+
+        // Opening a film must tell the shared player the volume shown.
+        XCTAssertEqual(volumeLevels().last, 100, "opening a film must send initial volume to player")
+
+        // Pull the real NSSlider down to zero, then click the speaker button directly beside it.
+        func findSlider(in view: NSView) -> NSSlider? {
+            if let slider = view as? NSSlider { return slider }
+            for sub in view.subviews {
+                if let found = findSlider(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let slider = try XCTUnwrap(findSlider(in: hosting), "volume NSSlider must exist at 1200pt width")
+        slider.doubleValue = 0
+        _ = slider.sendAction(slider.action, to: slider.target)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(volumeLevels().last, 0, "sliding to zero must silence the player")
+
+        let sliderInWindow = slider.convert(slider.bounds, to: nil)
+        let spot = NSPoint(x: sliderInWindow.minX - 24, y: sliderInWindow.midY)
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: kind, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            window.sendEvent(event)
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertGreaterThan(volumeLevels().last ?? 0, 0, "Unmute after pulling volume to zero must restore audible volume")
+        XCTAssertEqual(volumeLevels().last, 100)
+        XCTAssertEqual(slider.doubleValue, slider.maxValue, accuracy: 0.01)
+    }
+
+    @MainActor
+    func testMacWatchScrubberVolumeSpokenNamesAndModalAccessibility() throws {
+        // SwiftUI builds AccessibilityNode children on macOS only once an assistive client listens.
+        NSApplication.shared.accessibilitySetValue(
+            true,
+            forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+
+        func callAX(_ obj: NSObject, _ selectorName: String) -> Any? {
+            let sel = Selector(selectorName)
+            guard obj.responds(to: sel) else { return nil }
+            return obj.perform(sel)?.takeUnretainedValue()
+        }
+
+        func gatherAX(_ root: NSObject) -> [NSObject] {
+            var visited = Set<ObjectIdentifier>()
+            var out: [NSObject] = []
+            func walk(_ obj: NSObject) {
+                guard visited.insert(ObjectIdentifier(obj)).inserted else { return }
+                out.append(obj)
+                if let kids = callAX(obj, "accessibilityChildren") as? [NSObject] {
+                    for kid in kids { walk(kid) }
+                }
+            }
+            walk(root)
+            return out
+        }
+
+        let shell = MacFakeShell()
+        let enWords = try Self.loadStrings("en")
+        shell.seen.words = enWords
+        shell.seen.language = "en"
+        shell.seen.rtl = false
+        shell.seen.lengthMs = 120_000
+        shell.seen.positionMs = 30_000
+        shell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 101)
+            $0.state = .playing
+        }
+        shell.seen.route = RouteTarget(target: .watch, title: TitleKey(kind: .movie, id: 101))
+
+        let size = CGSize(width: 1200, height: 700)
+        let hosting = NSHostingView(rootView: MacWatchView(shell: shell, seen: shell.seen).frame(width: size.width, height: size.height))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hosting
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        hosting.layoutSubtreeIfNeeded()
+
+        let nodes = gatherAX(hosting)
+        // 1. Volume slider must have a spoken name ("Audio") and value description ("100%").
+        let volumeSlider = nodes.first { obj in
+            let role = (callAX(obj, "accessibilityRole") as? String) ?? ""
+            let label = (callAX(obj, "accessibilityLabel") as? String) ?? ""
+            let title = (callAX(obj, "accessibilityTitle") as? String) ?? ""
+            return role == NSAccessibility.Role.slider.rawValue
+                && (label == enWords["player.audio"] || title == enWords["player.audio"])
+        }
+        let volumeEl = try XCTUnwrap(volumeSlider, "volume Slider must expose spoken label \(enWords["player.audio"] ?? "")")
+        XCTAssertEqual(callAX(volumeEl, "accessibilityValueDescription") as? String, "100%")
+
+        // 2. Scrubber must be exposed to VoiceOver as a slider with position value and 10s increment/decrement.
+        let scrubber = nodes.first { (callAX($0, "accessibilityIdentifier") as? String) == "watch.scrubber" }
+        let scrubberEl = try XCTUnwrap(scrubber, "cinemaScrubber must expose an accessible watch.scrubber element")
+        XCTAssertEqual(callAX(scrubberEl, "accessibilityRole") as? String, NSAccessibility.Role.slider.rawValue)
+        let valueStr = (callAX(scrubberEl, "accessibilityValueDescription") as? String)
+            ?? (callAX(scrubberEl, "accessibilityValue") as? String)
+            ?? ""
+        XCTAssertTrue(
+            valueStr.contains("0:30") && valueStr.contains("2:00"),
+            "scrubber value must announce current and total time (got \(valueStr))"
+        )
+        _ = scrubberEl.perform(Selector(("accessibilityPerformIncrement")))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(
+            shell.actions.contains(.seek(ActionSeek(toMs: 40_000))),
+            "incrementing scrubber must seek forward 10s to 40_000 (actions=\(shell.actions))"
+        )
+        _ = scrubberEl.perform(Selector(("accessibilityPerformDecrement")))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(
+            shell.actions.contains(.seek(ActionSeek(toMs: 20_000))),
+            "decrementing scrubber must seek back 10s to 20_000 (actions=\(shell.actions))"
+        )
+
+        // 3. Opening the speed popover must hide background transport controls from VoiceOver.
+        let speedButton = try XCTUnwrap(
+            nodes.first { (callAX($0, "accessibilityIdentifier") as? String) == "watch.speed" },
+            "watch.speed button must be exposed"
+        )
+        _ = speedButton.perform(Selector(("accessibilityPerformPress")))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        let modalNodes = gatherAX(hosting)
+        let modalIds = Set(modalNodes.compactMap { callAX($0, "accessibilityIdentifier") as? String })
+        XCTAssertFalse(modalIds.contains("watch.scrubber"), "speed popover must hide scrubber from accessibility")
+        XCTAssertFalse(modalIds.contains("watch.play_pause"), "speed popover must hide play/pause from accessibility")
+        let speedLabels = Set(modalNodes.compactMap { callAX($0, "accessibilityLabel") as? String })
+        XCTAssertTrue(speedLabels.contains("1.5×") || speedLabels.contains("1.5x"), "speed popover options must be exposed (got \(speedLabels))")
+
+        // 4. Opening the MacBar profile menu must hide background navigation from VoiceOver.
+        let barShell = MacFakeShell()
+        barShell.seen.words = enWords
+        barShell.seen.language = "en"
+        barShell.seen.nav = [
+            NavItem.with { $0.id = "home"; $0.screen = .home; $0.label = "Home" },
+            NavItem.with { $0.id = "films"; $0.screen = .films; $0.label = "Films" },
+        ]
+        barShell.seen.profiles = [Profile(hasPin: false, id: "p1", kids: false, main: true, name: "Alex")]
+        barShell.seen.active = "p1"
+        barShell.seen.route = RouteTarget(screen: .home, target: .home)
+        let barHost = NSHostingView(
+            rootView: MacShellScaffold(shell: barShell, seen: barShell.seen) { Color.clear }
+                .frame(width: 1200, height: 700)
+        )
+        barHost.frame = NSRect(origin: .zero, size: size)
+        let barWindow = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        barWindow.contentView = barHost
+        barWindow.orderBack(nil)
+        defer { barWindow.orderOut(nil) }
+        barWindow.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let barBefore = gatherAX(barHost)
+        let profilesButton = try XCTUnwrap(
+            barBefore.first { (callAX($0, "accessibilityIdentifier") as? String) == "nav.profiles" },
+            "nav.profiles must be exposed"
+        )
+        _ = profilesButton.perform(Selector(("accessibilityPerformPress")))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        let barOpenIds = Set(gatherAX(barHost).compactMap { callAX($0, "accessibilityIdentifier") as? String })
+        XCTAssertFalse(barOpenIds.contains("nav.home"), "open profile menu must hide nav tabs from accessibility")
+        XCTAssertTrue(barOpenIds.contains("menu.settings"), "open profile menu must expose menu items (got \(barOpenIds))")
+    }
+
+    @MainActor
+    func testMacHelpPolicyDateWatchSubtitlesLabelAndProfileAgeKeys() async throws {
+        NSApplication.shared.accessibilitySetValue(
+            true,
+            forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+        func callAX(_ obj: NSObject, _ selectorName: String) -> Any? {
+            let sel = Selector(selectorName)
+            guard obj.responds(to: sel) else { return nil }
+            return obj.perform(sel)?.takeUnretainedValue()
+        }
+        func gatherAX(_ root: NSObject) -> [NSObject] {
+            var visited = Set<ObjectIdentifier>()
+            var out: [NSObject] = []
+            func walk(_ obj: NSObject) {
+                guard visited.insert(ObjectIdentifier(obj)).inserted else { return }
+                out.append(obj)
+                if let kids = callAX(obj, "accessibilityChildren") as? [NSObject] {
+                    for kid in kids { walk(kid) }
+                }
+            }
+            walk(root)
+            return out
+        }
+
+        let enWords = try Self.loadStrings("en")
+        let arWords = try Self.loadStrings("ar")
+
+        // Proof that AP5's claim about MacProfileSettings (profile.age.kids / profile.age.18) is FALSE:
+        // those keys exist in both strings/en.json and strings/ar.json (while profile.age.all does not).
+        for key in ["profile.age.18", "profile.age.18.help", "profile.age.kids", "profile.age.kids.help", "profile.age.limit", "profile.age.limit.help"] {
+            XCTAssertNotNil(enWords[key], "en missing \(key)")
+            XCTAssertNotNil(arWords[key], "ar missing \(key)")
+        }
+        XCTAssertNil(enWords["profile.age.all"])
+
+        // AP6: MacHelpView must format HelpPolicy.updated instead of rendering raw ISO "2026-12-01".
+        Speaking.code = "en"
+        Speaking.digits = "latn"
+        let shell = MacFakeShell()
+        shell.seen.words = enWords
+        shell.seen.language = "en"
+        shell.replies["/v1/help?lang=en"] = try HelpHome.with {
+            $0.policies = [Contract.HelpPolicyLink.with { $0.id = "privacy"; $0.title = "Privacy Policy" }]
+        }.serializedData()
+        shell.replies["/v1/help/policies/privacy?lang=en"] = try HelpPolicy.with {
+            $0.id = "privacy"
+            $0.title = "Privacy Policy"
+            $0.updated = "2026-12-01"
+        }.serializedData()
+
+        let size = CGSize(width: 1000, height: 700)
+        let host = NSHostingView(rootView: MacHelpView(shell: shell, seen: shell.seen).frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.display()
+        let loadedHome = try await until {
+            gatherAX(host).contains { (callAX($0, "accessibilityLabel") as? String) == "Privacy Policy" }
+        }
+        XCTAssertTrue(loadedHome, "HelpHome policy row must load")
+        let policyBtn = try XCTUnwrap(
+            gatherAX(host).first { (callAX($0, "accessibilityLabel") as? String) == "Privacy Policy" }
+        )
+        _ = policyBtn.perform(Selector(("accessibilityPerformPress")))
+        let loadedPolicy = try await until {
+            let texts = gatherAX(host).compactMap {
+                (callAX($0, "accessibilityValue") as? String) ?? (callAX($0, "accessibilityLabel") as? String)
+            }
+            return shell.askedPaths.contains("/v1/help/policies/privacy?lang=en")
+                && texts.contains("Privacy Policy")
+                && !texts.contains("Loading")
+        }
+        XCTAssertTrue(loadedPolicy)
+        let policyTexts = gatherAX(host).compactMap {
+            (callAX($0, "accessibilityValue") as? String) ?? (callAX($0, "accessibilityLabel") as? String)
+        }
+        XCTAssertTrue(policyTexts.contains("1 December 2026"), "Help policy must format updated date readably (got \(policyTexts))")
+        XCTAssertFalse(policyTexts.contains("2026-12-01"), "Help policy must never draw raw ISO date")
+
+        // AP4: MacWatch subtitles button uses player.audio_subtitles.
+        let watchShell = MacFakeShell()
+        watchShell.seen.words = arWords
+        watchShell.seen.language = "ar"
+        watchShell.seen.rtl = true
+        watchShell.seen.play = PlayView.with {
+            $0.title = TitleKey(kind: .movie, id: 101)
+            $0.state = .playing
+        }
+        let wHost = NSHostingView(rootView: MacWatchView(shell: watchShell, seen: watchShell.seen).frame(width: 1200, height: 700))
+        wHost.frame = NSRect(origin: .zero, size: CGSize(width: 1200, height: 700))
+        let wWin = NSWindow(contentRect: NSRect(origin: .zero, size: CGSize(width: 1200, height: 700)), styleMask: [.borderless], backing: .buffered, defer: false)
+        wWin.contentView = wHost
+        wWin.orderBack(nil)
+        defer { wWin.orderOut(nil) }
+        wWin.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let subBtn = try XCTUnwrap(
+            gatherAX(wHost).first { (callAX($0, "accessibilityIdentifier") as? String) == "watch.subtitles" }
+        )
+        XCTAssertEqual(callAX(subBtn, "accessibilityLabel") as? String, arWords["player.audio_subtitles"])
+    }
+
+    @MainActor
     func testRowAndPageLoadMoreThresholdsAndDeduplication() async throws {
         // Two-window prefetch rule for vertical page scroll.
         XCTAssertFalse(macShouldLoadMoreRows(contentHeight: 5000, scrolledDown: 0, viewportHeight: 900))

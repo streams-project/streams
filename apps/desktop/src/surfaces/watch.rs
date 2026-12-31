@@ -110,6 +110,7 @@ fn watch_overlay_card(
     right_label: Option<(&str, Ask)>,
     below_label: Option<(&str, Ask)>,
 ) {
+    scene.trap_modal();
     let wide = scene.window.wide;
     let high = scene.window.high;
     let pad = 28.0;
@@ -202,18 +203,34 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
     let panel_x = (anchor_right - panel_w).max(margin);
     let panel_y = (anchor_bottom - panel_h).max(margin + 48.0);
     let panel = Rect::new(panel_x, panel_y, panel_w, panel_h);
+    scene.trap_modal();
+    scene.add(
+        Part::plate(
+            Rect::new(0.0, 0.0, wide, scene.window.high),
+            Ink::Background,
+            Corner::Square,
+        )
+        .opacity(0.0)
+        .touched(Touch::Does(Ask::Local(LocalMove::ToggleSpeedPanel)))
+        .saying(surface.text("say.close"))
+        .keep_x(),
+    );
     scene.add(
         Part::plate(panel, Ink::Surface, Corner::Panel)
             .opacity(0.95)
-            .border(Ink::Text, 0.14, 1.0),
+            .border(Ink::Text, 0.14, 1.0)
+            .keep_x(),
     );
-    scene.add(Part::words(
-        Rect::new(panel.x + 22.0, panel.y + 16.0, panel.wide - 44.0, 20.0),
-        Ink::Text,
-        surface.text("player.speed"),
-        15.0,
-        700,
-    ));
+    scene.add(
+        Part::words(
+            Rect::new(panel.x + 22.0, panel.y + 16.0, panel.wide - 44.0, 20.0),
+            Ink::Text,
+            surface.text("player.speed"),
+            15.0,
+            700,
+        )
+        .keep_x(),
+    );
     let current = surface
         .play
         .as_ref()
@@ -234,7 +251,8 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
             Ink::Text,
             Corner::Square,
         )
-        .opacity(0.22),
+        .opacity(0.22)
+        .left_to_right(),
     );
     for (idx, (percent, label)) in RATE_STEPS.iter().enumerate() {
         let cx = inner_x + step_w * (idx as f64 + 0.5);
@@ -245,7 +263,8 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
             Part::plate(hit, Ink::Surface, Corner::Field)
                 .opacity(0.01)
                 .touched(Touch::Does(Ask::Act(Action::SetRate { percent: *percent })))
-                .saying(text.clone()),
+                .saying(text.clone())
+                .left_to_right(),
         );
         if chosen {
             scene.add(
@@ -254,15 +273,19 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
                     Ink::Accent,
                     Corner::ChipEnd,
                 )
-                .opacity(0.80),
+                .opacity(0.80)
+                .left_to_right(),
             );
         }
         let dot = if chosen { 14.0 } else { 9.0 };
-        scene.add(Part::plate(
-            Rect::new(cx - dot / 2.0, line_y + 1.0 - dot / 2.0, dot, dot),
-            if chosen { Ink::Text } else { Ink::Muted },
-            Corner::ChipEnd,
-        ));
+        scene.add(
+            Part::plate(
+                Rect::new(cx - dot / 2.0, line_y + 1.0 - dot / 2.0, dot, dot),
+                if chosen { Ink::Text } else { Ink::Muted },
+                Corner::ChipEnd,
+            )
+            .left_to_right(),
+        );
         scene.add(
             Part::words(
                 Rect::new(hit.x, panel.y + 72.0, hit.wide, 18.0),
@@ -271,7 +294,8 @@ fn draw_speed_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, anc
                 12.0,
                 if chosen { 700 } else { 500 },
             )
-            .middle(),
+            .middle()
+            .left_to_right(),
         );
     }
 }
@@ -684,6 +708,19 @@ fn draw_tracks_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, an
     let panel_y = (anchor_bottom - panel_h).max(margin + 48.0);
     let panel = Rect::new(panel_x, panel_y, panel_w, panel_h);
 
+    scene.trap_modal();
+    scene.add(
+        Part::plate(
+            Rect::new(0.0, 0.0, wide, scene.window.high),
+            Ink::Background,
+            Corner::Square,
+        )
+        .opacity(0.0)
+        .touched(Touch::Does(Ask::Local(LocalMove::ToggleTracksPanel)))
+        .saying(surface.text("say.close"))
+        .keep_x(),
+    );
+    let from = scene.parts.len();
     scene.add(
         Part::plate(panel, Ink::Surface, Corner::Card)
             .opacity(0.95)
@@ -783,6 +820,13 @@ fn draw_tracks_panel(surface: &Surface, scene: &mut Scene, anchor_right: f64, an
             &sub_rows,
             limit_y,
         );
+    }
+    // Keep the panel anchored over the Subtitles button while its columns and rows read RTL.
+    for part in &mut scene.parts[from..] {
+        if surface.rtl {
+            part.rect.x = panel.x + panel.right() - part.rect.right();
+        }
+        part.keep_x = true;
     }
 }
 
@@ -999,6 +1043,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     });
 
     // Cinema scrubber: 3px track (Accent fill + 14px Accent knob) + remaining time on right.
+    // Film time runs left to right in every language.
     let scrubber_y = (bottom_y - 22.0).max(top_y + pill + 12.0);
     if !is_live && (surface.duration_ms > 0 || surface.position_ms > 0) {
         let remaining_ms = if surface.duration_ms > 0 {
@@ -1017,32 +1062,61 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 500,
             )
             .opacity(0.88)
-            .ending(),
+            .ending()
+            .left_to_right(),
         );
         let track_x = edge;
         let track_w = (wide - edge - right_w - 14.0 - track_x).max(40.0);
         let track = Rect::new(track_x, scrubber_y, track_w, 3.0);
-        scene.add(Part::plate(track, Ink::Text, Corner::ChipEnd).opacity(0.32));
+        scene.add(
+            Part::plate(track, Ink::Text, Corner::ChipEnd)
+                .opacity(0.32)
+                .left_to_right(),
+        );
         if surface.duration_ms > 0 {
             let frac = (surface.position_ms as f64 / surface.duration_ms as f64).clamp(0.0, 1.0);
             let filled_w = (track_w * frac).max(0.0);
             if filled_w > 0.0 {
-                scene.add(Part::plate(
-                    Rect::new(track.x, track.y, filled_w, track.high),
-                    Ink::Accent,
-                    Corner::ChipEnd,
-                ));
+                scene.add(
+                    Part::plate(
+                        Rect::new(track.x, track.y, filled_w, track.high),
+                        Ink::Accent,
+                        Corner::ChipEnd,
+                    )
+                    .left_to_right(),
+                );
             }
             let knob_x = (track.x + filled_w - 7.0).clamp(track.x, track.right() - 14.0);
-            scene.add(Part::plate(
-                Rect::new(knob_x, track.y - 5.5, 14.0, 14.0),
-                Ink::Accent,
-                Corner::ChipEnd,
-            ));
+            scene.add(
+                Part::plate(
+                    Rect::new(knob_x, track.y - 5.5, 14.0, 14.0),
+                    Ink::Accent,
+                    Corner::ChipEnd,
+                )
+                .left_to_right(),
+            );
+            let at_str = format_clock(surface, surface.position_ms);
+            let len_str = format_clock(surface, surface.duration_ms);
+            let pos_label = surface
+                .text("say.position")
+                .replace("{at}", &at_str)
+                .replace("{length}", &len_str);
+            scene.add(
+                Part::plate(
+                    Rect::new(track.x, scrubber_y - 9.0, track.wide, 22.0),
+                    Ink::Surface,
+                    Corner::ChipEnd,
+                )
+                .opacity(0.0)
+                .touched(Touch::Scrub)
+                .saying(pos_label)
+                .left_to_right(),
+            );
         }
     }
 
     // Bottom-left borderless cinema transport cluster (Play/Pause, Back 10, Forward 10, Restart).
+    let transport_from = scene.parts.len();
     let icon_gap = if compact { 10.0 } else { 16.0 };
     let icon_y = bottom_y + (row_h - 36.0) / 2.0;
     let mut bx = edge;
@@ -1059,13 +1133,14 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
     bx += 36.0 + icon_gap;
 
     if is_live {
-        let live_w = 70.0;
+        let live_word = surface.text("player.live");
+        let live_w = (letters::wide_of(&live_word, 12.5, 700) + 39.0).max(70.0);
         let live_rect = Rect::new(bx, bottom_y + 7.0, live_w, 30.0);
         scene.add(
             Part::plate(live_rect, Ink::Join, Corner::Chip)
                 .opacity(0.24)
                 .border(Ink::Join, 0.85, 1.2)
-                .saying("LIVE"),
+                .saying(live_word.clone()),
         );
         scene.add(Part::glyph(
             Rect::new(live_rect.x + 12.0, live_rect.y + 10.0, 10.0, 10.0),
@@ -1075,7 +1150,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         scene.add(Part::words(
             Rect::new(live_rect.x + 27.0, live_rect.y, live_w - 31.0, 30.0),
             Ink::Text,
-            "LIVE",
+            live_word,
             12.5,
             700,
         ));
@@ -1173,11 +1248,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         let seg_w = slider_w / steps.len() as f64;
         for (idx, level) in steps.iter().enumerate() {
             let hit = Rect::new(slider_x + seg_w * idx as f64, icon_y, seg_w, 36.0);
+            let digits = surface.in_digits(&level.to_string());
             scene.add(
                 Part::plate(hit, Ink::Surface, Corner::Square)
                     .opacity(0.01)
                     .touched(Touch::Does(Ask::Local(LocalMove::SoundAt(*level))))
-                    .saying(format!("{} {level}%", surface.text("player.audio"))),
+                    .saying(format!("{} {digits}%", surface.text("player.audio"))),
             );
         }
         bx = slider_x + slider_w + icon_gap;
@@ -1229,11 +1305,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
 
     if has_tracks && right_edge - 36.0 >= bx + 12.0 {
         let sx = right_edge - 36.0;
-        let sub_label = format!(
-            "{} & {}",
-            surface.text("player.audio"),
-            surface.text("player.subtitles")
-        );
+        let sub_label = surface.text("player.audio_subtitles");
         cinema_icon_button(
             scene,
             Rect::new(sx, icon_y, 36.0, 36.0),
@@ -1316,6 +1388,12 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
         right_edge = nx - icon_gap;
     }
 
+    // Transport controls and volume stay left to right in every language.
+    for part in &mut scene.parts[transport_from..] {
+        part.keep_x = true;
+        part.ltr = true;
+    }
+
     // Centered Title + Episode on the transport row (matching MacWatch & Netflix).
     if let Some(play) = &surface.play {
         let mut center_parts = Vec::new();
@@ -1342,7 +1420,8 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                     15.0,
                     700,
                 )
-                .middle(),
+                .middle()
+                .keep_x(),
             );
         }
     }
@@ -1834,6 +1913,7 @@ mod tests {
             "common.play",
             "error.no_source",
             "player.audio",
+            "player.audio_subtitles",
             "player.back",
             "player.back_10",
             "player.download",
@@ -1841,6 +1921,7 @@ mod tests {
             "player.downloaded",
             "player.downloading",
             "player.forward_10",
+            "player.live",
             "player.next",
             "player.next_subtitle",
             "player.paused",
@@ -2272,5 +2353,362 @@ mod tests {
         );
         assert!(member.key("Escape").is_empty());
         assert!(!member.draw(window).says(&book["settings.playback"]));
+    }
+
+    #[test]
+    fn arabic_player_keeps_film_time_left_to_right_and_text_panels_right_to_left() {
+        use contract::driver::Track;
+        use contract::hello::{Strings, TextDirection};
+        use contract::play::{SubtitleFile, SubtitleLanguage, SubtitleList};
+        use contract::screen::TitleDetail;
+        use std::collections::BTreeMap;
+
+        let ar_book: BTreeMap<String, String> =
+            serde_json::from_str(&super::super::reading::source("strings/ar.json"))
+                .expect("strings/ar.json reads");
+        let window = Window::new(1440.0, 900.0);
+
+        let mut play = sample_play();
+        play.subtitles = Some(SubtitleList {
+            languages: vec![SubtitleLanguage {
+                lang: "ar".to_owned(),
+                label: "العربية".to_owned(),
+                files: vec![SubtitleFile {
+                    id: "sub-ar".to_owned(),
+                    hearing_impaired: false,
+                }],
+            }],
+        });
+
+        let mut surface = watching(play);
+        let mut lang_turn = Turn::default();
+        lang_turn.replies.push(crate::host::Reply {
+            request: super::super::WORDS.to_owned(),
+            status: 200,
+            elapsed_ms: 1,
+            body: crate::host::WIRE
+                .write(&Strings {
+                    lang: "ar".to_owned(),
+                    dir: TextDirection::Rtl,
+                    texts: ar_book.clone(),
+                })
+                .expect("encoded strings")
+                .0,
+        });
+        surface.apply(&lang_turn);
+        assert!(surface.is_rtl());
+
+        surface.audio_tracks = vec![Track {
+            id: "a1".to_owned(),
+            lang: Some("ar".to_owned()),
+            label: Some("العربية".to_owned()),
+            selected: true,
+        }];
+        let title_key = TitleKey::new(TitleKind::Tv, 42).expect("valid");
+        surface.facts.insert(
+            title_key,
+            TitleDetail {
+                title: title_key,
+                name: "ميناء الشمال".to_owned(),
+                year: Some(2026),
+                overview: Some("قصة قصيرة للتحقق من الاتجاه.".to_owned()),
+                age: None,
+                genres: Vec::new(),
+                cast: Vec::new(),
+                made_by: Vec::new(),
+                images: Vec::new(),
+                seasons: Vec::new(),
+                runtime_min: None,
+                in_list: false,
+                available_from: None,
+                reminder_set: false,
+                rating: None,
+                resume: None,
+                more_like_this: Vec::new(),
+            },
+        );
+        surface.duration_ms = 100_000;
+        surface.at(25_000);
+
+        let scene = surface.draw(window);
+        assert!(scene.rtl);
+
+        // 1. Scrubber bar runs left to right: track fill starts at physical left, knob is at 25%.
+        let track = scene
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Plate) && p.ink == Ink::Text && (p.rect.high - 3.0).abs() < 0.01)
+            .expect("scrubber track");
+        let fill = scene
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Plate) && p.ink == Ink::Accent && (p.rect.high - 3.0).abs() < 0.01)
+            .expect("scrubber accent fill");
+        let knob = scene
+            .parts
+            .iter()
+            .find(|p| matches!(p.mark, Mark::Plate) && p.ink == Ink::Accent && (p.rect.high - 14.0).abs() < 0.01)
+            .expect("scrubber accent knob");
+        assert!(
+            (fill.rect.x - track.rect.x).abs() < 1.0,
+            "Arabic scrubber fill must start at left of track: fill.x={} track.x={}",
+            fill.rect.x,
+            track.rect.x
+        );
+        assert!(
+            knob.rect.x < track.rect.x + track.rect.wide * 0.5,
+            "Arabic scrubber 25% knob must be in left half: knob.x={} mid={}",
+            knob.rect.x,
+            track.rect.x + track.rect.wide * 0.5
+        );
+
+        // 2. Click position on scrubber agrees with bar and ArrowLeft/ArrowRight keys.
+        let click_25 = surface.click(window, track.rect.x + track.rect.wide * 0.25, track.rect.y + 1.5);
+        assert_eq!(click_25, vec![Ask::Act(Action::Seek { to_ms: 25_000 })]);
+        let click_75 = surface.click(window, track.rect.x + track.rect.wide * 0.75, track.rect.y + 1.5);
+        assert_eq!(click_75, vec![Ask::Act(Action::Seek { to_ms: 75_000 })]);
+        assert_eq!(
+            surface.key("ArrowLeft"),
+            vec![Ask::Act(Action::Seek { to_ms: 15_000 })]
+        );
+        assert_eq!(
+            surface.key("ArrowRight"),
+            vec![Ask::Act(Action::Seek { to_ms: 35_000 })]
+        );
+
+        // 3. Transport seek buttons and volume zones run left to right.
+        let find_x = |label: &str| {
+            scene
+                .parts
+                .iter()
+                .find(|p| p.says == label)
+                .unwrap_or_else(|| panic!("missing part saying {label:?}"))
+                .rect
+                .x
+        };
+        let play_x = find_x(&ar_book["say.pause"]);
+        let back10_x = find_x(&ar_book["player.back_10"]);
+        let fwd10_x = find_x(&ar_book["player.forward_10"]);
+        let mute_x = find_x(&ar_book["player.audio"]);
+        let vol_20_x = scene
+            .parts
+            .iter()
+            .find(|p| p.touch == Some(super::Touch::Does(Ask::Local(super::LocalMove::SoundAt(20)))))
+            .expect("volume 20%")
+            .rect
+            .x;
+        let vol_100_x = scene
+            .parts
+            .iter()
+            .find(|p| p.touch == Some(super::Touch::Does(Ask::Local(super::LocalMove::SoundAt(100)))))
+            .expect("volume 100%")
+            .rect
+            .x;
+        assert!(
+            play_x < back10_x && back10_x < fwd10_x && fwd10_x < mute_x && mute_x < vol_20_x && vol_20_x < vol_100_x,
+            "transport must stay LTR: play={play_x} back10={back10_x} fwd10={fwd10_x} mute={mute_x} vol20={vol_20_x} vol100={vol_100_x}"
+        );
+
+        // 4. Speed panel runs 0.5x -> 2x left to right, anchored above the right-side speed button.
+        surface.speed_panel_open = true;
+        let speed_scene = surface.draw(window);
+        let slow_x = speed_scene
+            .parts
+            .iter()
+            .find(|p| p.touch == Some(super::Touch::Does(Ask::Act(Action::SetRate { percent: 50 }))))
+            .expect("0.5x stop")
+            .rect
+            .x;
+        let fast_x = speed_scene
+            .parts
+            .iter()
+            .find(|p| p.touch == Some(super::Touch::Does(Ask::Act(Action::SetRate { percent: 200 }))))
+            .expect("2x stop")
+            .rect
+            .x;
+        assert!(
+            slow_x < fast_x && slow_x > window.wide * 0.5,
+            "speed stops must run LTR on right side: slow={slow_x} fast={fast_x}"
+        );
+        surface.speed_panel_open = false;
+
+        // 5. Text panels stay right to left: tracks panel puts Audio column right of Subtitles,
+        //    and pause screen puts title block on the right with "Paused" at bottom-left.
+        surface.tracks_panel_open = true;
+        let tracks_scene = surface.draw(window);
+        let audio_head_x = tracks_scene
+            .parts
+            .iter()
+            .find(|p| p.text() == Some(ar_book["player.audio"].as_str()))
+            .expect("Audio heading")
+            .rect
+            .x;
+        let subs_head_x = tracks_scene
+            .parts
+            .iter()
+            .find(|p| p.text() == Some(ar_book["player.subtitles"].as_str()))
+            .expect("Subtitles heading")
+            .rect
+            .x;
+        assert!(
+            audio_head_x > subs_head_x && subs_head_x > window.wide * 0.5,
+            "tracks panel must keep RTL column order above Subtitles button: audio={audio_head_x} subs={subs_head_x}"
+        );
+        surface.tracks_panel_open = false;
+
+        surface.pause.up = true;
+        let pause_scene = surface.draw(window);
+        let watching_x = pause_scene
+            .parts
+            .iter()
+            .find(|p| p.text() == Some(ar_book["player.watching"].as_str()))
+            .expect("You're watching")
+            .rect
+            .x;
+        let paused_x = pause_scene
+            .parts
+            .iter()
+            .find(|p| p.text() == Some(ar_book["player.paused"].as_str()))
+            .expect("Paused")
+            .rect
+            .x;
+        assert!(
+            watching_x > window.wide * 0.5 && paused_x < window.wide * 0.5,
+            "pause text panel must stay RTL: watching={watching_x} paused={paused_x}"
+        );
+    }
+
+    #[test]
+    fn watch_popovers_and_modals_trap_focus_and_block_playback_shortcuts() {
+        use contract::play::{SubtitleFile, SubtitleLanguage, SubtitleList};
+
+        let book = english();
+        let window = Window::new(1440.0, 900.0);
+        let mut play = sample_play();
+        play.subtitles = Some(SubtitleList {
+            languages: vec![SubtitleLanguage {
+                lang: "en".to_owned(),
+                label: "English".to_owned(),
+                files: vec![SubtitleFile {
+                    id: "sub-en".to_owned(),
+                    hearing_impaired: false,
+                }],
+            }],
+        });
+
+        let mut surface = watching(play);
+        surface.duration_ms = 100_000;
+        surface.at(30_000);
+        surface.last_window.set(window);
+
+        // 1. Speed popover traps Tab focus, closes on outside click, and blocks seek keys behind it.
+        surface.speed_panel_open = true;
+        let speed_scene = surface.draw(window);
+        let reachable_says: Vec<&str> = speed_scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !reachable_says.contains(&book["player.back"].as_str())
+                && !reachable_says.contains(&book["say.pause"].as_str()),
+            "speed panel must trap focus away from player bar: {reachable_says:?}"
+        );
+        assert!(
+            surface.key("ArrowRight").is_empty(),
+            "ArrowRight inside speed panel must not seek playback behind it"
+        );
+        assert!(
+            surface.key(" ").is_empty(),
+            "Space inside speed panel must not toggle playback behind it"
+        );
+        let _ = surface.click(window, 10.0, 10.0);
+        assert!(!surface.speed_panel_open, "clicking outside must close speed panel");
+
+        // 2. Tracks popover traps Tab focus, closes on outside click, and blocks volume keys behind it.
+        surface.tracks_panel_open = true;
+        let tracks_scene = surface.draw(window);
+        let tracks_reachable: Vec<&str> = tracks_scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !tracks_reachable.contains(&book["player.back"].as_str())
+                && !tracks_reachable.contains(&book["say.pause"].as_str()),
+            "tracks panel must trap focus away from player bar: {tracks_reachable:?}"
+        );
+        assert!(
+            surface.key("ArrowDown").is_empty(),
+            "ArrowDown inside tracks panel must not change volume behind it"
+        );
+        let _ = surface.click(window, 10.0, 10.0);
+        assert!(!surface.tracks_panel_open, "clicking outside must close tracks panel");
+    }
+
+    #[test]
+    fn live_badge_audio_subtitles_and_volume_use_localized_strings_and_digits() {
+        use contract::play::{SubtitleFile, SubtitleLanguage, SubtitleList};
+
+        let ar_book: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&crate::surfaces::reading::source("strings/ar.json")).expect("ar");
+        let en_book = english();
+        let window = Window::new(1440.0, 900.0);
+
+        let mut play = sample_play();
+        play.subtitles = Some(SubtitleList {
+            languages: vec![SubtitleLanguage {
+                lang: "ar".to_owned(),
+                label: "العربية".to_owned(),
+                files: vec![SubtitleFile {
+                    id: "sub-ar".to_owned(),
+                    hearing_impaired: false,
+                }],
+            }],
+        });
+
+        let mut surface = watching(play);
+        surface.clock(25_000, 0);
+        surface.lang = String::from("ar");
+        surface.rtl = true;
+        surface.digits = String::from("arab");
+        surface.words = ar_book.clone();
+
+        let ar_scene = surface.draw(window);
+        assert!(
+            ar_scene.says(&ar_book["player.live"]),
+            "Arabic live badge must use player.live ({}), got {:?}",
+            ar_book["player.live"],
+            ar_scene.words()
+        );
+        assert!(
+            !ar_scene.says("LIVE"),
+            "Arabic live badge must not hardcode English LIVE"
+        );
+        assert!(
+            ar_scene.parts.iter().any(|p| p.says == ar_book["player.audio_subtitles"]),
+            "Arabic subtitles button must use player.audio_subtitles ({})",
+            ar_book["player.audio_subtitles"]
+        );
+        assert!(
+            !ar_scene.parts.iter().any(|p| p.says.contains('&')),
+            "Arabic subtitles button must not hardcode English &"
+        );
+        assert!(
+            ar_scene.parts.iter().any(|p| p.says.contains("٢٠")),
+            "Arabic volume zones must use Arabic-Indic digits"
+        );
+
+        // English keeps exact existing labels ("LIVE", "Audio & Subtitles", "Audio 20%").
+        surface.lang = String::from("en");
+        surface.rtl = false;
+        surface.digits = String::from("latn");
+        surface.words = en_book;
+        let en_scene = surface.draw(window);
+        assert!(en_scene.says("LIVE"));
+        assert!(en_scene.parts.iter().any(|p| p.says == "Audio & Subtitles"));
+        assert!(en_scene.parts.iter().any(|p| p.says == "Audio 20%"));
     }
 }

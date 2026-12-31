@@ -62,7 +62,8 @@ struct MacHelpView: SwiftUI.View {
                     } else if missing {
                         said("error.not_found")
                     } else if let reading {
-                        if !reading.updated.isEmpty { intro(reading.updated) }
+                        let updated = macFormatDay(reading.updated, language: seen.language)
+                        if !updated.isEmpty { intro(updated) }
                         article(reading.sections)
                         if !reading.related.isEmpty { links(reading.related).padding(.top, 32) }
                     } else {

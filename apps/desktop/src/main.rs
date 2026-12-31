@@ -68,6 +68,8 @@ struct PartDTO: Equatable, Hashable {
     let weight: Int?
     let align: String?
     let field: Bool?
+    let fieldValue: String?
+    let heading: Bool?
     let leading: Double?
     let day: String?
     let ticket: TicketDTO?
@@ -80,6 +82,7 @@ struct PartDTO: Equatable, Hashable {
     let fade: [Double]?
     let round: String?
     let still: Bool?
+    let ltr: Bool?
     let interactive: Bool
     let focused: Bool
     let focusColor: String
@@ -135,6 +138,7 @@ struct FrameDTO {
     let savePng: String?
     let quitAfterSave: Bool?
     let arrives: String?
+    let modalFrom: Int?
 }
 
 @inline(__always) func asDouble(_ v: Any?) -> Double? {
@@ -222,6 +226,8 @@ func parseFrame(_ data: Data) -> FrameDTO? {
             weight: asInt(d["weight"]),
             align: d["align"] as? String,
             field: d["field"] as? Bool,
+            fieldValue: d["fieldValue"] as? String,
+            heading: d["heading"] as? Bool,
             leading: asDouble(d["leading"]),
             day: d["day"] as? String,
             ticket: parseTicket(d["ticket"]),
@@ -234,6 +240,7 @@ func parseFrame(_ data: Data) -> FrameDTO? {
             fade: asDoubleArray(d["fade"]),
             round: d["round"] as? String,
             still: d["still"] as? Bool,
+            ltr: d["ltr"] as? Bool,
             interactive: (d["interactive"] as? Bool) ?? false,
             focused: (d["focused"] as? Bool) ?? false,
             focusColor: focusColor
@@ -275,7 +282,8 @@ func parseFrame(_ data: Data) -> FrameDTO? {
         moment: asDouble(root["moment"]),
         savePng: root["savePng"] as? String,
         quitAfterSave: root["quitAfterSave"] as? Bool,
-        arrives: root["arrives"] as? String
+        arrives: root["arrives"] as? String,
+        modalFrom: asInt(root["modalFrom"])
     )
 }
 
@@ -1399,14 +1407,35 @@ func onPixels(_ rect: NSRect, _ px: CGFloat) -> NSRect {
 final class PartAccessibilityElement: NSAccessibilityElement {
     private let partRect: NSRect
     private weak var hostView: NSView?
+    private let canPress: Bool
 
-    init(parent: NSView, rect: NSRect, label: String, field: Bool) {
+    init(
+        parent: NSView,
+        rect: NSRect,
+        role: NSAccessibility.Role,
+        label: String,
+        value: String? = nil,
+        interactive: Bool
+    ) {
         self.hostView = parent
         self.partRect = rect
+        self.canPress = interactive
         super.init()
         setAccessibilityParent(parent)
-        setAccessibilityRole(field ? .textField : .button)
-        setAccessibilityLabel(label)
+        setAccessibilityRole(role)
+        if role == .staticText {
+            setAccessibilityValue(value ?? label)
+            setAccessibilityLabel(label)
+        } else if role == NSAccessibility.Role(rawValue: "AXHeading") {
+            setAccessibilityTitle(label)
+            setAccessibilityLabel(label)
+            setAccessibilityValue(value ?? label)
+        } else {
+            setAccessibilityLabel(label)
+            if let value = value {
+                setAccessibilityValue(value)
+            }
+        }
     }
 
     override func accessibilityFrame() -> NSRect {
@@ -1416,9 +1445,17 @@ final class PartAccessibilityElement: NSAccessibilityElement {
     }
 
     override func accessibilityPerformPress() -> Bool {
+        guard canPress else { return false }
         emit(["ev": "click", "x": partRect.midX, "y": partRect.midY])
         return true
     }
+}
+
+private func isDecorativeText(_ s: String) -> Bool {
+    let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    let glyphs = CharacterSet(charactersIn: "\u{2022}\u{00B7}\u{203A}\u{2039}\u{00D7}\u{2014}-|/")
+    return trimmed.unicodeScalars.allSatisfy { glyphs.contains($0) || CharacterSet.whitespaces.contains($0) }
 }
 
 final class FlippedCanvas: NSView {
@@ -1427,20 +1464,164 @@ final class FlippedCanvas: NSView {
     private var pointer: NSPoint?
     private(set) var hovered: Int?
     private var overs: [OverView] = []
+    private var cachedAX: [PartAccessibilityElement] = []
+    private var lastFocusedKey: String?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
     override func isAccessibilityElement() -> Bool { false }
 
     override func accessibilityChildren() -> [Any]? {
-        guard let frame = frameDTO else { return [] }
-        var items: [PartAccessibilityElement] = []
-        for part in frame.parts where part.interactive {
-            let label = (part.says?.isEmpty == false ? part.says : part.text) ?? part.kind
-            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
-            items.append(PartAccessibilityElement(parent: self, rect: rect, label: label, field: part.field == true))
+        if cachedAX.isEmpty, let frame = frameDTO {
+            rebuildAccessibility(for: frame, notifyFocus: false)
         }
-        return items
+        return cachedAX
+    }
+
+    private func rebuildAccessibility(for frame: FrameDTO, notifyFocus: Bool) {
+        struct InteractiveBox {
+            let rect: NSRect
+            let label: String
+            let isField: Bool
+        }
+        struct Entry {
+            let rect: NSRect
+            let element: PartAccessibilityElement
+            let ltr: Bool
+            let isBackdrop: Bool
+            let focusedKey: String?
+        }
+
+        let startIdx = min(max(0, frame.modalFrom ?? 0), frame.parts.count)
+        let activeParts = frame.parts[startIdx...]
+        var interactiveBoxes: [InteractiveBox] = []
+        var entries: [Entry] = []
+
+        for (offset, part) in activeParts.enumerated() where part.interactive {
+            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
+            let resolvedText = resolveDayText(part.text, day: part.day, lang: frame.lang)
+            let label = (part.says?.isEmpty == false ? part.says : resolvedText) ?? part.kind
+            let isField = part.field == true
+            let isBackdrop = part.kind == "plate"
+                && (part.alpha ?? 1.0) <= 0.01
+                && rect.width >= frame.wide * 0.95
+                && rect.height >= frame.high * 0.95
+            let role: NSAccessibility.Role = isField ? .textField : .button
+            let value = isField ? (part.fieldValue ?? "") : nil
+            let el = PartAccessibilityElement(
+                parent: self,
+                rect: rect,
+                role: role,
+                label: label,
+                value: value,
+                interactive: true
+            )
+            let focusKey = part.focused ? "\(startIdx + offset)|\(label)|\(Int(rect.minX))|\(Int(rect.minY))" : nil
+            entries.append(Entry(rect: rect, element: el, ltr: part.ltr == true, isBackdrop: isBackdrop, focusedKey: focusKey))
+            if !isBackdrop {
+                interactiveBoxes.append(InteractiveBox(rect: rect, label: label, isField: isField))
+            }
+        }
+
+        for part in activeParts where !part.interactive {
+            if (part.alpha ?? 1.0) <= 0.01 { continue }
+            let rect = NSRect(x: part.x, y: part.y, width: max(1, part.w), height: max(1, part.h))
+            let rawText: String
+            let isHeading: Bool
+            switch part.kind {
+            case "words":
+                var base = resolveDayText(part.text, day: part.day, lang: frame.lang) ?? ""
+                if let ticket = part.ticket, !ticket.label.isEmpty {
+                    base = base.isEmpty ? ticket.label : "\(base) \(ticket.label)"
+                }
+                rawText = base
+                isHeading = part.heading == true
+            case "lettering":
+                rawText = part.name ?? part.says ?? ""
+                isHeading = true
+            case "ticket":
+                rawText = part.ticket?.label ?? part.says ?? ""
+                isHeading = false
+            default:
+                continue
+            }
+            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isDecorativeText(text) { continue }
+
+            // Skip decorative text that repeats an enclosing button's label or sits inside a field
+            // whose value is already exposed on the AXTextField itself.
+            let mid = NSPoint(x: rect.midX, y: rect.midY)
+            var covered = false
+            for box in interactiveBoxes where box.rect.insetBy(dx: -2, dy: -2).contains(mid) {
+                if box.isField || box.label.localizedCaseInsensitiveContains(text) {
+                    covered = true
+                    break
+                }
+            }
+            if covered { continue }
+
+            let role: NSAccessibility.Role = isHeading ? NSAccessibility.Role(rawValue: "AXHeading") : .staticText
+            let el = PartAccessibilityElement(
+                parent: self,
+                rect: rect,
+                role: role,
+                label: text,
+                value: text,
+                interactive: false
+            )
+            entries.append(Entry(rect: rect, element: el, ltr: part.ltr == true, isBackdrop: false, focusedKey: nil))
+        }
+
+        // Order visible elements in visual reading order: top-to-bottom bands, then leading-to-trailing.
+        let regular = entries.filter { !$0.isBackdrop }.sorted { a, b in
+            if a.rect.midY != b.rect.midY { return a.rect.midY < b.rect.midY }
+            return a.rect.minX < b.rect.minX
+        }
+        var ordered: [Entry] = []
+        ordered.reserveCapacity(entries.count)
+        var band: [Entry] = []
+        var bandAnchorY: CGFloat = 0
+        func flushBand() {
+            guard !band.isEmpty else { return }
+            let bandRtl = frame.rtl && !band.allSatisfy(\.ltr)
+            band.sort { a, b in
+                if bandRtl {
+                    if a.rect.maxX != b.rect.maxX { return a.rect.maxX > b.rect.maxX }
+                } else {
+                    if a.rect.minX != b.rect.minX { return a.rect.minX < b.rect.minX }
+                }
+                return a.rect.minY < b.rect.minY
+            }
+            ordered.append(contentsOf: band)
+            band.removeAll(keepingCapacity: true)
+        }
+        for entry in regular {
+            if band.isEmpty {
+                bandAnchorY = entry.rect.midY
+                band.append(entry)
+            } else if abs(entry.rect.midY - bandAnchorY) <= 14.0 {
+                band.append(entry)
+            } else {
+                flushBand()
+                bandAnchorY = entry.rect.midY
+                band.append(entry)
+            }
+        }
+        flushBand()
+        ordered.append(contentsOf: entries.filter(\.isBackdrop))
+
+        cachedAX = ordered.map(\.element)
+
+        if let focused = ordered.first(where: { $0.focusedKey != nil }), let key = focused.focusedKey {
+            if notifyFocus && key != lastFocusedKey {
+                lastFocusedKey = key
+                NSAccessibility.post(element: focused.element, notification: .focusedUIElementChanged)
+            } else {
+                lastFocusedKey = key
+            }
+        } else {
+            lastFocusedKey = nil
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1471,6 +1652,7 @@ final class FlippedCanvas: NSView {
     func show(_ frame: FrameDTO, opened: Bool) {
         let last = frameDTO, was = hovered
         frameDTO = frame
+        rebuildAccessibility(for: frame, notifyFocus: !opened)
         hovered = partUnder(pointer)
         // What only came up over the page leaves the page as it is drawn.
         if let last = last, frame.savePng == nil, !opened, last.wide == frame.wide, last.high == frame.high, last.rtl == frame.rtl,
@@ -2179,6 +2361,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         let radius = capRadius(part.r, in: rect)
         let alpha = CGFloat(part.alpha ?? 1.0)
         let color = nsColor(part.color, alpha: alpha)
+        let partRtl = frame.rtl && (part.ltr != true)
         switch part.kind {
         case "glass":
             if glass == nil { glass = behindGlass(frame, first: index, synchronousImages: synchronousImages, canvas: canvas) }
@@ -2194,7 +2377,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             strokeBorder(part, rect: rect, radius: radius)
         case "plate":
             if alpha > 0.001 {
-                let path = outline(rect, part, radius, rtl: frame.rtl)
+                let path = outline(rect, part, radius, rtl: partRtl)
                 ctx.saveGraphicsState()
                 if let over = over, over.shadow, index == over.first {
                     // 8 under it and what a sheet calls 24 of blur, half black, which measures the same as 20 here. A shadow is counted in the screen's own pixels, upward.
@@ -2206,7 +2389,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             }
             strokeBorder(part, rect: rect, radius: radius)
             if index == hovered, !part.focused, part.still != true, !coversWindow(part, frame) {
-                drawHover(part, rect: rect, radius: radius, rtl: frame.rtl)
+                drawHover(part, rect: rect, radius: radius, rtl: partRtl)
             }
         case "scrim":
             let fromA = CGFloat(part.fromAlpha ?? 0.85) * alpha
@@ -2255,16 +2438,16 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
         case "glyph":
             if let svg = part.drawing, let img = drawn(svg, part.color) {
                 let s = min(rect.width, rect.height)
-                let turned = frame.rtl && (part.glyph == "back" || part.glyph == "leave" || part.glyph == "chevron_right")
+                let turned = partRtl && (part.glyph == "back" || part.glyph == "leave" || part.glyph == "chevron_right")
                 drawUpright(img, in: NSRect(x: rect.midX - s * 0.5, y: rect.midY - s * 0.5, width: s, height: s), alpha: alpha, mirrored: turned)
             } else if let g = part.glyph {
-                drawGlyph(g, in: rect, color: color, rtl: frame.rtl)
+                drawGlyph(g, in: rect, color: color, rtl: partRtl)
             }
         case "picture":
             let maxPx = max(rect.width, rect.height) * px
             if let urlStr = part.url, let pic = loadPicture(urlStr, fallbackUrl: part.fallback, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 ctx.saveGraphicsState()
-                let clip = outline(rect, part, radius, rtl: frame.rtl)
+                let clip = outline(rect, part, radius, rtl: partRtl)
                 clip.addClip()
                 if turn != 0, let fit = fitted(pic, urlStr, rect.size) {
                     ctx.cgContext.translateBy(x: rect.minX, y: rect.maxY)
@@ -2285,7 +2468,7 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 strokeBorder(part, rect: rect, radius: radius)
             } else if let fallback = part.says, !fallback.isEmpty, !isImageLoading(part.url ?? "", maxPx: maxPx) {
                 let inset = rect.insetBy(dx: 10, dy: 8)
-                drawText(fallback, in: inset, size: min(15.0, max(12.0, rect.height * 0.14)), weight: 600, color: nsColor(part.focusColor), align: "middle", rtl: frame.rtl)
+                drawText(fallback, in: inset, size: min(15.0, max(12.0, rect.height * 0.14)), weight: 600, color: nsColor(part.focusColor), align: "middle", rtl: partRtl)
             }
         case "words":
             let size = CGFloat(part.size ?? 16.0)
@@ -2298,12 +2481,12 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
                 let tw = ticketWidth(t)
                 let natural = ceil(NSAttributedString(string: str, attributes: [.font: font]).size().width) + (str.isEmpty ? 0.0 : 1.0)
                 let room = max(0, min(natural, rect.width - tw - gap))
-                box = NSRect(x: frame.rtl ? rect.maxX - room : rect.minX, y: rect.minY, width: room, height: rect.height)
-                let tx = frame.rtl ? box.minX - gap - tw : box.maxX + gap
+                box = NSRect(x: partRtl ? rect.maxX - room : rect.minX, y: rect.minY, width: room, height: rect.height)
+                let tx = partRtl ? box.minX - gap - tw : box.maxX + gap
                 drawTicket(t, x: tx, midY: rect.midY, alpha: 1.0)
             }
             if let str = resolveDayText(part.text, day: part.day, lang: frame.lang), !str.isEmpty {
-                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: frame.rtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
+                drawText(str, in: box, size: size, weight: weight, color: color, align: part.align ?? "start", rtl: partRtl, leading: part.leading.map { CGFloat($0) }, loud: part.loud, loudColor: nsColor(part.focusColor, alpha: alpha), marked: part.marked ?? [], markedColor: nsColor(part.focusColor), spaced: CGFloat(part.spaced ?? 0), underline: index == hovered && part.still != true && (part.marked ?? []).isEmpty)
             }
         case "code":
             if let across = part.across, across > 0, let dark = part.dark {
@@ -2353,18 +2536,19 @@ func renderScene(_ frame: FrameDTO, synchronousImages: Bool, canvas: NSView?, ho
             }
             let sz = min(max(rect.height * 0.78, 17.0), 34.0)
             let wordColor = frame.textColor.map { nsColor($0, alpha: alpha) } ?? color
+            // The brand mark and wordmark never mirror in right-to-left languages.
             if let mUrl = frame.markUrl, let pic = loadPicture(mUrl, maxPx: maxPx, synchronous: synchronousImages, canvas: canvas), pic.size.width > 0, pic.size.height > 0 {
                 let iconS = min(rect.height, 26.0)
                 let gap: CGFloat = 7.0
-                let iconX = frame.rtl ? (rect.maxX - iconS) : rect.minX
+                let titleW = ceil(NSAttributedString(string: frame.title, attributes: [.font: brandFont(sz, 800)]).size().width)
+                let totalW = min(rect.width, iconS + gap + titleW)
+                let startX = frame.rtl ? (rect.maxX - totalW) : rect.minX
                 let iconY = rect.minY + (rect.height - iconS) * 0.5
-                drawPictureUpright(pic, in: NSRect(x: iconX, y: iconY, width: iconS, height: iconS), alpha: alpha)
-                let textRect = frame.rtl
-                    ? NSRect(x: rect.minX, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
-                    : NSRect(x: rect.minX + iconS + gap, y: rect.minY, width: max(0, rect.width - iconS - gap), height: rect.height)
-                drawText(frame.title, in: textRect, size: sz, weight: 800, color: wordColor, align: "start", rtl: frame.rtl)
+                drawPictureUpright(pic, in: NSRect(x: startX, y: iconY, width: iconS, height: iconS), alpha: alpha)
+                let textRect = NSRect(x: startX + iconS + gap, y: rect.minY, width: max(0, totalW - iconS - gap), height: rect.height)
+                drawText(frame.title, in: textRect, size: sz, weight: 800, color: wordColor, align: "start", rtl: false)
             } else {
-                drawText(frame.title, in: rect, size: sz, weight: 800, color: wordColor, align: "start", rtl: frame.rtl)
+                drawText(frame.title, in: rect, size: sz, weight: 800, color: wordColor, align: frame.rtl ? "end" : "start", rtl: false)
             }
         default:
             break
@@ -2412,6 +2596,28 @@ func savePNG(_ frame: FrameDTO, to outPath: String) throws {
 }
 
 let args = CommandLine.arguments
+if args.contains("--dump-ax") {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    guard let frame = parseFrame(data) else { exit(1) }
+    let canvas = FlippedCanvas(frame: NSRect(x: 0, y: 0, width: frame.wide, height: frame.high))
+    canvas.show(frame, opened: true)
+    let kids = (canvas.accessibilityChildren() ?? []).compactMap { item -> [String: Any]? in
+        guard let el = item as? NSAccessibilityElement else { return nil }
+        var row: [String: Any] = [
+            "role": el.accessibilityRole()?.rawValue ?? "",
+            "label": el.accessibilityLabel() ?? "",
+        ]
+        if let val = el.accessibilityValue() as? String {
+            row["value"] = val
+        }
+        return row
+    }
+    if let json = try? JSONSerialization.data(withJSONObject: kids, options: []),
+       let text = String(data: json, encoding: .utf8) {
+        print(text)
+    }
+    exit(0)
+}
 if args.contains("--oneshot") {
     let data = FileHandle.standardInput.readDataToEndOfFile()
     guard let frame = parseFrame(data) else { exit(1) }
@@ -3053,12 +3259,18 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     "display" => &palette.font_display,
                     _ => &palette.font_body,
                 };
-                let (x, anchor) = match (align, scene.rtl) {
+                let part_rtl = scene.rtl && !part.ltr;
+                let (x, anchor) = match (align, part_rtl) {
                     (Align::Middle, _) => (part.rect.x + part.rect.wide / 2.0, "middle"),
                     (Align::Start, false) => (part.rect.x, "start"),
                     (Align::Start, true) => (part.rect.right(), "start"),
                     (Align::End, false) => (part.rect.right(), "end"),
                     (Align::End, true) => (part.rect.x, "end"),
+                };
+                let dir_attr = if scene.rtl && part.ltr {
+                    r#" direction="ltr""#
+                } else {
+                    ""
                 };
                 let y = part.rect.y + part.rect.high * 0.68;
                 let escaped = match loud.as_ref().and_then(|stretch| text.rsplit_once(stretch)) {
@@ -3074,7 +3286,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 let _ = std::fmt::Write::write_fmt(
                     &mut out,
                     format_args!(
-                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" fill-opacity="{alpha}" font-family="{family}, system-ui, sans-serif" font-size="{size:.1}" font-weight="{weight}" text-anchor="{anchor}">{escaped}</text>"#
+                        r#"<text x="{x:.1}" y="{y:.1}" fill="{fill}" fill-opacity="{alpha}" font-family="{family}, system-ui, sans-serif" font-size="{size:.1}" font-weight="{weight}" text-anchor="{anchor}"{dir_attr}>{escaped}</text>"#
                     ),
                 );
                 if let Some(ticket) = ticket {
@@ -3082,7 +3294,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     let gap = if text.is_empty() { 0.0 } else { 9.0 };
                     let room = (part.rect.wide - ticket.about_wide() - gap).max(0.0);
                     let at = words.min(room) + gap;
-                    let x = if scene.rtl {
+                    let x = if part_rtl {
                         part.rect.right() - at - ticket.about_wide()
                     } else {
                         part.rect.x + at
@@ -3146,6 +3358,7 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 );
             }
             Mark::Lockup => {
+                // The brand mark and wordmark never mirror in right-to-left languages.
                 let word_fill = palette.color(Ink::Text);
                 let size = (part.rect.high * 0.78).clamp(16.0, 34.0);
                 let brand = escape_xml(&palette.name);
@@ -3153,17 +3366,16 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                 if let Some(mark_href) = &palette.mark_url {
                     let icon_s = part.rect.high.min(26.0);
                     let gap = 7.0;
-                    let icon_x = if scene.rtl {
-                        part.rect.right() - icon_s
+                    let brand_w = palette.name.chars().count() as f64 * size * 0.58;
+                    let total_w = (icon_s + gap + brand_w).min(part.rect.wide);
+                    let start_x = if scene.rtl {
+                        part.rect.right() - total_w
                     } else {
                         part.rect.x
                     };
+                    let icon_x = start_x;
                     let icon_y = part.rect.y + (part.rect.high - icon_s) * 0.5;
-                    let text_x = if scene.rtl {
-                        part.rect.right() - icon_s - gap
-                    } else {
-                        part.rect.x + icon_s + gap
-                    };
+                    let text_x = start_x + icon_s + gap;
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
@@ -3174,20 +3386,20 @@ fn scene_to_svg(scene: &Scene, palette: &Palette) -> String {
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
-                            r#"<text x="{text_x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start">{brand}</text>"#,
+                            r#"<text x="{text_x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start" direction="ltr">{brand}</text>"#,
                             palette.font_display
                         ),
                     );
                 } else {
-                    let x = if scene.rtl {
-                        part.rect.right()
+                    let (x, anchor) = if scene.rtl {
+                        (part.rect.right(), "end")
                     } else {
-                        part.rect.x
+                        (part.rect.x, "start")
                     };
                     let _ = std::fmt::Write::write_fmt(
                         &mut out,
                         format_args!(
-                            r#"<text x="{x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="start">{brand}</text>"#,
+                            r#"<text x="{x:.1}" y="{y:.1}" fill="{word_fill}" fill-opacity="{alpha}" font-family="{}, system-ui, sans-serif" font-size="{size:.1}" font-weight="800" text-anchor="{anchor}" direction="ltr">{brand}</text>"#,
                             palette.font_display
                         ),
                     );
@@ -3305,6 +3517,9 @@ fn scene_to_painter_json_into(
     if quit_after_save {
         out.push_str(",\"quitAfterSave\":true");
     }
+    if scene.modal_from > 0 {
+        let _ = write!(out, ",\"modalFrom\":{}", scene.modal_from);
+    }
     if !scene.overs.is_empty() {
         out.push_str(",\"overs\":[");
         for (idx, over) in scene.overs.iter().enumerate() {
@@ -3401,6 +3616,9 @@ fn scene_to_painter_json_into(
         push_json_str(out, color);
         out.push_str(",\"focusColor\":");
         push_json_str(out, p_focus);
+        if part.ltr {
+            out.push_str(",\"ltr\":true");
+        }
 
         let write_border = |out: &mut String| {
             if let Some((b_ink, ba, bw)) = part.border {
@@ -3418,6 +3636,10 @@ fn scene_to_painter_json_into(
             }
             if is_field {
                 out.push_str(",\"field\":true");
+                if let Some(val) = &part.field_value {
+                    out.push_str(",\"fieldValue\":");
+                    push_json_str(out, val);
+                }
             }
             if !part.says.is_empty() {
                 out.push_str(",\"says\":");
@@ -3500,6 +3722,7 @@ fn scene_to_painter_json_into(
                 text,
                 size,
                 weight,
+                letters,
                 align,
                 leading,
                 day,
@@ -3507,13 +3730,17 @@ fn scene_to_painter_json_into(
                 loud,
                 marked,
                 spaced,
-                ..
             } => {
                 if (part.alpha - 1.0).abs() > f64::EPSILON {
                     let _ = write!(out, ",\"alpha\":{}", part.alpha);
                 }
                 out.push_str(",\"text\":");
                 push_json_str(out, text);
+                if matches!(letters, desktop::surfaces::scene::Letters::Display)
+                    || (*size >= 24.0 && *weight >= 500)
+                {
+                    out.push_str(",\"heading\":true");
+                }
                 let align_str = match align {
                     Align::Start => "start",
                     Align::Middle => "middle",
@@ -5348,5 +5575,431 @@ mod tests {
         // Verify the Swift painter carries the exact same function name and backing-scale handler.
         assert!(MACOS_PAINTER_SWIFT.contains("func chooseCachedPicture("));
         assert!(MACOS_PAINTER_SWIFT.contains("func windowDidChangeBackingProperties("));
+    }
+
+    #[test]
+    fn arabic_lockup_fallback_never_mirrors_mark_and_name() {
+        let mut scene = Scene::new(desktop::Face::Browse, Window::new(1440.0, 900.0));
+        scene.rtl = true;
+        scene.lang = "ar".to_owned();
+        let mut lockup = Part::plate(Rect::new(1220.0, 20.0, 172.0, 36.0), Ink::Text, Corner::Square);
+        lockup.mark = Mark::Lockup;
+        scene.add(lockup);
+
+        let mut palette = Palette::load("");
+        palette.name = "Example".to_owned();
+        palette.lockup_url = None;
+        palette.mark_url = Some("file:///brand/mark.svg".to_owned());
+
+        let svg = scene_to_svg(&scene, &palette);
+        let extract_x = |needle: &str| -> f64 {
+            let start = svg.find(needle).unwrap_or_else(|| panic!("missing {needle} in {svg}"));
+            let tail = &svg[start..];
+            let x_pos = tail.find(" x=\"").expect("x attribute") + 4;
+            let end = tail[x_pos..].find('"').expect("closing quote");
+            tail[x_pos..x_pos + end].parse().expect("numeric x")
+        };
+        let icon_x = extract_x("<image href=\"file:///brand/mark.svg\"");
+        let text_x = extract_x("<text ");
+        assert!(
+            icon_x < text_x,
+            "brand mark must stay to the left of the wordmark in Arabic: icon_x={icon_x} text_x={text_x}\n{svg}"
+        );
+    }
+
+    #[test]
+    fn twenty_five_row_home_culls_offscreen_rows_and_matches_drawings() {
+        use contract::core_msg::{RouteTarget, ScreenBody, Target, View};
+        use contract::screen::{Nav, Screen, ScreenName};
+        use desktop::{Surface, Turn, WIRE};
+        use std::time::Instant;
+
+        let art_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("repo root")
+            .join(".tmp/speed7");
+        let hero_url = format!("file://{}", art_dir.join("hero.png").display());
+        let card_url = format!("file://{}", art_dir.join("card.png").display());
+        let poster_url = format!("file://{}", art_dir.join("poster.png").display());
+        let with_art = art_dir.join("hero.png").is_file();
+
+        let img_json = |role: &str, url: &str| {
+            if with_art {
+                format!(r#"[{{"role":"{role}","url":"{url}"}}]"#)
+            } else {
+                String::from("[]")
+            }
+        };
+
+        let mut sections = Vec::with_capacity(26);
+        sections.push(format!(
+            r#"{{"id":"hero","kind":"hero","tiles":[{{"title":"movie:1","name":"Breakwater Signal","images":{},"tags":["Drama"]}}]}}"#,
+            img_json("backdrop", &hero_url)
+        ));
+        for row_idx in 0..25u32 {
+            let (kind, role, url, extra_fn): (&str, &str, &str, fn(u32) -> String) = match row_idx {
+                0 => ("continue", "backdrop", &card_url, |_| String::from(r#","percent":45"#)),
+                1 => ("ranked", "poster", &poster_url, |i| {
+                    format!(r#","badges":[{{"kind":"ranked","rank":{}}}]"#, i + 1)
+                }),
+                _ => ("row", "backdrop", &card_url, |i| {
+                    if i == 0 {
+                        String::from(r#","badges":[{"kind":"new"}]"#)
+                    } else {
+                        String::new()
+                    }
+                }),
+            };
+            let count = if row_idx == 1 { 10 } else { 12 };
+            let tiles: Vec<String> = (0..count)
+                .map(|i| {
+                    let id = 100 + row_idx * 20 + i;
+                    let imgs = img_json(role, url);
+                    format!(
+                        r#"{{"title":"movie:{id}","name":"Row {row_idx} Film {i}","images":{imgs}{}}}"#,
+                        extra_fn(i)
+                    )
+                })
+                .collect();
+            sections.push(format!(
+                r#"{{"id":"row-{row_idx}","kind":"{kind}","title":"Collection {}","tiles":[{}]}}"#,
+                row_idx + 1,
+                tiles.join(",")
+            ));
+        }
+
+        let screen_json = format!(
+            r#"{{"name":"home","ttl_s":60,"sections":[{}]}}"#,
+            sections.join(",")
+        );
+        let screen: Screen = serde_json::from_str(&screen_json).expect("25-row home screen");
+        let nav: Nav = serde_json::from_str(
+            r#"{"ttl_s":60,"items":[
+                {"id":"home","label":"Home","screen":"home"},
+                {"id":"series","label":"Series","screen":"series"},
+                {"id":"films","label":"Films","screen":"films"},
+                {"id":"mine","label":"My List","screen":"mine"}
+            ]}"#,
+        )
+        .expect("nav");
+
+        let mut surface = Surface::new();
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("page"),
+            body: WIRE.write(&screen).expect("wire screen").0.into(),
+            stale: false,
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("nav"),
+            body: WIRE.write(&nav).expect("wire nav").0.into(),
+            stale: false,
+        });
+        surface.apply(&turn);
+
+        let window = Window::new(1440.0, 900.0).with_scale(2.0);
+        let palette = Palette::load("");
+
+        let measure = |surface: &Surface, label: &str| -> (usize, usize, Vec<f64>) {
+            let mut buf = String::with_capacity(64 * 1024);
+            // Warm up once before timing.
+            let scene = surface.draw(window);
+            scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
+            let parts = scene.parts.len();
+            let bytes = buf.len();
+            let verbose = std::env::var("SPEED7_TAG").is_ok();
+            let mut runs_us = Vec::with_capacity(5);
+            const FRAMES: usize = 50;
+            for run in 1..=5 {
+                let start = Instant::now();
+                for _ in 0..FRAMES {
+                    let s = surface.draw(window);
+                    scene_to_painter_json_into(&mut buf, &s, &palette, None, false);
+                }
+                let us = start.elapsed().as_secs_f64() * 1_000_000.0 / FRAMES as f64;
+                runs_us.push(us);
+                if verbose {
+                    eprintln!(
+                        "SPEED7 {label} run={run}: parts={parts} bytes={bytes} us_per_frame={us:.1}"
+                    );
+                }
+            }
+            (parts, bytes, runs_us)
+        };
+
+        let (rest_parts, rest_bytes, _) = measure(&surface, "rest");
+        if let Ok(tag) = std::env::var("SPEED7_TAG") {
+            let out_dir = art_dir.clone();
+            let painter_dir = out_dir.join("painter");
+            let scene = surface.draw(window);
+            write_png(
+                &out_dir.join(format!("{tag}-rest.png")),
+                &scene,
+                &palette,
+                &painter_dir,
+            )
+            .expect("write rest png");
+        }
+
+        surface.wheel(window, 2800.0);
+        let (scrolled_parts, scrolled_bytes, _) = measure(&surface, "scrolled");
+        if let Ok(tag) = std::env::var("SPEED7_TAG") {
+            let out_dir = art_dir;
+            let painter_dir = out_dir.join("painter");
+            let scene = surface.draw(window);
+            write_png(
+                &out_dir.join(format!("{tag}-scrolled.png")),
+                &scene,
+                &palette,
+                &painter_dir,
+            )
+            .expect("write scrolled png");
+        }
+
+        assert!(
+            rest_parts < 140 && rest_bytes < 45_000,
+            "25-row Home at rest must cull off-screen rows (got parts={rest_parts}, bytes={rest_bytes})"
+        );
+        assert!(
+            scrolled_parts < 220 && scrolled_bytes < 70_000,
+            "25-row Home scrolled must cull off-screen rows (got parts={scrolled_parts}, bytes={scrolled_bytes})"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn voiceover_exposes_titles_headings_text_field_values_in_reading_order_and_focus() {
+        use contract::core_msg::{RouteTarget, ScreenBody, Target, View};
+        use contract::help::HelpPolicy;
+        use contract::screen::{Nav, Screen, ScreenName, TitleDetail};
+        use desktop::{Reply, Surface, Turn, WIRE};
+
+        let painter_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("repo root")
+            .join(".tmp/d2-painter");
+        let bin = ensure_macos_painter(&painter_dir).expect("compile macOS painter");
+        let palette = Palette::load("");
+
+        let dump_ax = |scene: &Scene| -> Vec<serde_json::Value> {
+            let payload = scene_to_painter_json(scene, &palette, None, false);
+            let mut child = Command::new(&bin)
+                .arg("--dump-ax")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .expect("spawn painter --dump-ax");
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(payload.as_bytes())
+                .expect("write frame");
+            let out = child.wait_with_output().expect("wait painter");
+            assert!(out.status.success(), "painter --dump-ax failed");
+            serde_json::from_slice(&out.stdout).expect("valid AX JSON")
+        };
+
+        // 1. Browse Home: Top bar, Hero title (heading), synopsis (static text), Play button,
+        //    Row heading ("New Releases"), and tiles must appear in reading order.
+        let mut home = Surface::new();
+        let screen: Screen = serde_json::from_str(
+            r#"{"name":"home","ttl_s":60,"sections":[
+                {"id":"hero","kind":"hero","tiles":[{"title":"movie:1","name":"Breakwater Signal","images":[],"tags":["Drama"]}]},
+                {"id":"row0","kind":"row","title":"New Releases","tiles":[{"title":"movie:2","name":"Harbor Light","images":[]}]}
+            ]}"#,
+        )
+        .expect("screen");
+        let nav: Nav = serde_json::from_str(
+            r#"{"ttl_s":60,"items":[{"id":"home","label":"Home","screen":"home"},{"id":"films","label":"Films","screen":"films"}]}"#,
+        )
+        .expect("nav");
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("page"),
+            body: WIRE.write(&screen).expect("screen").0.into(),
+            stale: false,
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("nav"),
+            body: WIRE.write(&nav).expect("nav").0.into(),
+            stale: false,
+        });
+        let asks = home.apply(&turn);
+        if let Some(desktop::Ask::Read { id, .. }) = asks.into_iter().find(|a| matches!(a, desktop::Ask::Read { path, .. } if path == "/v1/titles/movie/1")) {
+            let detail: TitleDetail = serde_json::from_str(
+                r#"{"title":"movie:1","name":"Breakwater Signal","year":2026,"overview":"A coastal signal keeper answers an impossible call.","in_list":false}"#,
+            )
+            .expect("detail");
+            let mut dt = Turn::default();
+            dt.replies.push(Reply {
+                request: id,
+                status: 200,
+                elapsed_ms: 4,
+                body: WIRE.write(&detail).expect("detail").0,
+            });
+            let _ = home.apply(&dt);
+        }
+        let home_ax = dump_ax(&home.draw(Window::new(1440.0, 900.0)));
+        let find_idx = |needle: &str| {
+            home_ax.iter().position(|el| {
+                el["label"].as_str() == Some(needle) || el["value"].as_str() == Some(needle)
+            })
+        };
+        let home_tab = find_idx("Home").expect("Home nav button in AX");
+        let hero_title = find_idx("Breakwater Signal").expect("Hero title heading in AX");
+        let hero_story = find_idx("A coastal signal keeper answers an impossible call.")
+            .expect("Hero synopsis static text in AX");
+        let play_btn = find_idx("Play").expect("Play button in AX");
+        let row_head = find_idx("New Releases").expect("Row heading in AX");
+        let tile_btn = find_idx("Harbor Light").expect("Row tile button in AX");
+
+        assert_eq!(home_ax[hero_title]["role"], "AXHeading");
+        assert_eq!(home_ax[hero_story]["role"], "AXStaticText");
+        assert_eq!(home_ax[row_head]["role"], "AXHeading");
+        assert!(
+            home_tab < hero_title
+                && hero_title < hero_story
+                && hero_story < play_btn
+                && play_btn < row_head
+                && row_head < tile_btn,
+            "Home elements must follow visual reading order: tab={home_tab} title={hero_title} story={hero_story} play={play_btn} row={row_head} tile={tile_btn} ax={home_ax:?}"
+        );
+
+        // 2. SignIn form: typed Email field exposes value, and Tab focus syncs focusedUIElementChanged.
+        let mut signin = Surface::new();
+        let mut st = Turn::default();
+        st.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::SignIn,
+                screen: None,
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        let _ = signin.apply(&st);
+        let win = Window::new(1280.0, 800.0);
+        let init_scene = signin.draw(win);
+        let email_rect = init_scene
+            .parts
+            .iter()
+            .find(|p| p.says == "Email address" && p.touch.is_some())
+            .expect("Email field rect")
+            .rect;
+        let _ = signin.click(win, email_rect.x + 10.0, email_rect.y + 10.0);
+        for ch in "ada@example.test".chars() {
+            let _ = signin.typed(ch);
+        }
+        let pass_rect = signin
+            .draw(win)
+            .parts
+            .iter()
+            .find(|p| p.says == "Password" && p.touch.is_some())
+            .expect("Password field rect")
+            .rect;
+        let _ = signin.click(win, pass_rect.x + 10.0, pass_rect.y + 10.0);
+        for ch in "topsecret".chars() {
+            let _ = signin.typed(ch);
+        }
+        let _ = signin.key("Tab");
+        let signin_ax = dump_ax(&signin.draw(win));
+        let email_field = signin_ax
+            .iter()
+            .find(|el| el["role"] == "AXTextField" && el["label"] == "Email address")
+            .unwrap_or_else(|| panic!("Email AXTextField missing: {signin_ax:?}"));
+        assert_eq!(
+            email_field["value"].as_str(),
+            Some("ada@example.test"),
+            "TextField must expose typed value to VoiceOver: {email_field:?}"
+        );
+        let pass_field = signin_ax
+            .iter()
+            .find(|el| el["role"] == "AXTextField" && el["label"] == "Password")
+            .unwrap_or_else(|| panic!("Password AXTextField missing: {signin_ax:?}"));
+        assert_eq!(
+            pass_field["value"].as_str(),
+            Some("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"),
+            "Password AXTextField must expose masked bullets, never plaintext: {pass_field:?}"
+        );
+        assert!(
+            MACOS_PAINTER_SWIFT.contains("focusedUIElementChanged"),
+            "FlippedCanvas must post NSAccessibility.Notification.focusedUIElementChanged"
+        );
+
+        // 3. Help policy: heading, localized date, and body paragraph exposed in order.
+        let mut help = Surface::new();
+        let mut ht = Turn::default();
+        ht.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Help),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        let _ = help.apply(&ht);
+        let policy: HelpPolicy = serde_json::from_str(
+            r#"{"id":"privacy","title":"Privacy Notice","updated":"2026-12-01","sections":[{"folded":false,"blocks":[{"kind":"paragraph","lines":[{"runs":[{"text":"We keep only what the service needs."}]}]}]}]}"#,
+        )
+        .expect("policy");
+        let mut pt = Turn::default();
+        pt.replies.push(Reply {
+            request: String::from("surface.help.policy"),
+            status: 200,
+            elapsed_ms: 4,
+            body: WIRE.write(&policy).expect("policy").0,
+        });
+        let _ = help.apply(&pt);
+        let help_ax = dump_ax(&help.draw(win));
+        let p_title = help_ax
+            .iter()
+            .position(|el| el["label"] == "Privacy Notice" && el["role"] == "AXHeading")
+            .unwrap_or_else(|| panic!("Policy heading missing: {help_ax:?}"));
+        let p_date = help_ax
+            .iter()
+            .position(|el| el["value"] == "1 December 2026" && el["role"] == "AXStaticText")
+            .unwrap_or_else(|| panic!("Policy localized date missing: {help_ax:?}"));
+        let p_body = help_ax
+            .iter()
+            .position(|el| {
+                el["value"] == "We keep only what the service needs." && el["role"] == "AXStaticText"
+            })
+            .unwrap_or_else(|| panic!("Policy paragraph missing: {help_ax:?}"));
+        assert!(p_title < p_date && p_date < p_body, "Help reading order wrong: {help_ax:?}");
     }
 }

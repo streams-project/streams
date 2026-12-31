@@ -74,6 +74,27 @@ func activeMacWatchOffer(play: PlayView?, positionMs: Int64) -> MacWatchOffer? {
     return nil
 }
 
+/// How loud the film is, and the level it comes back to after silence.
+///
+/// A slider pulled to zero passes every level on its way, so what it passes is not kept: only
+/// where it rests above zero is.
+struct MacLoudness: Equatable {
+    private(set) var level = 100
+    private var kept = 100
+
+    /// The level under a moving drag or key press.
+    mutating func slide(to next: Int) { level = min(100, max(0, next)) }
+
+    /// The drag or adjustment has settled.
+    mutating func rest() { if level > 0 { kept = level } }
+
+    /// The speaker: silence, or the last level that could be heard.
+    mutating func flip() {
+        rest()
+        level = level > 0 ? 0 : kept
+    }
+}
+
 struct MacWatchView: SwiftUI.View {
     @Environment(\.macWindowButtons) private var windowButtons
     let shell: Shell
@@ -85,14 +106,15 @@ struct MacWatchView: SwiftUI.View {
     @State private var showTracks = false
     @State private var showSpeed = false
     @State private var showReport = false
-    @State private var volume = 100
-    @State private var muted = false
+    @State private var sound = MacLoudness()
     @State private var dragging = false
     @State private var scrubMs: Double = 0
     @State private var scrubberHovered = false
     @State private var scrubHoverFrac: CGFloat? = nil
     @State private var hoveredButton: String?
     @State private var hoveredTrackRow: String?
+    @FocusState private var speedFocus: UInt32?
+    @FocusState private var trackFocus: String?
     @State private var subtitleStyle = SubtitleStyleConfig.standard
     @State private var lastHoverPoint: CGPoint?
     @State private var startedItem: String?
@@ -159,6 +181,7 @@ struct MacWatchView: SwiftUI.View {
                     actionFlashOverlay(kind: flashKind, width: geo.size.width)
                         .id(flashToken)
                         .allowsHitTesting(false)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
 
                 if buffering && !failed {
@@ -170,44 +193,51 @@ struct MacWatchView: SwiftUI.View {
 
                 if failed {
                     failedOverlay(play: play)
+                        .accessibilityAddTraits(.isModal)
                 } else if stillAsking {
                     stillAskingOverlay(play: play)
+                        .accessibilityAddTraits(.isModal)
                 } else if showPauseScreen && paused {
                     pauseIdleOverlay(detail: activeDetail, play: play)
                 } else {
-                    // Contextual Skip Intro/Recap & Credits Next Episode pill
-                    if let offer = activeOffer {
-                        VStack {
-                            Spacer()
-                            HStack {
+                    let popoverOpen = showSpeed || showTracks || showReport
+                    Group {
+                        // Contextual Skip Intro/Recap & Credits Next Episode pill
+                        if let offer = activeOffer {
+                            VStack {
                                 Spacer()
-                                Button { runOffer(offer) } label: {
-                                    Text(macFallbackWord(seen, offer.labelKey, offer.fallback))
-                                        .brand(14, 700)
-                                        .foregroundStyle(Back)
-                                        .padding(.horizontal, 20)
-                                        .frame(height: 40)
-                                        .background(Color.white, in: MacRounded(Corner.button))
+                                HStack {
+                                    Spacer()
+                                    Button { runOffer(offer) } label: {
+                                        Text(macFallbackWord(seen, offer.labelKey, offer.fallback))
+                                            .brand(14, 700)
+                                            .foregroundStyle(Back)
+                                            .padding(.horizontal, 20)
+                                            .frame(height: 40)
+                                            .background(Color.white, in: MacRounded(Corner.button))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .saysItsWords()
                                 }
-                                .buttonStyle(.plain)
-                                .saysItsWords()
+                                .padding(.horizontal, 28)
+                                .padding(.bottom, showControls ? 116 : 32)
                             }
-                            .padding(.horizontal, 28)
-                            .padding(.bottom, showControls ? 116 : 32)
+                        }
+
+                        if showControls {
+                            controlsOverlay(
+                                titleName: titleName,
+                                play: play,
+                                playing: playing,
+                                displayMs: displayMs,
+                                ratePercent: ratePercent,
+                                hasMultipleSidecars: hasMultipleSidecars,
+                                compact: compact
+                            )
                         }
                     }
-
-                    if showControls {
-                        controlsOverlay(
-                            titleName: titleName,
-                            play: play,
-                            playing: playing,
-                            displayMs: displayMs,
-                            ratePercent: ratePercent,
-                            hasMultipleSidecars: hasMultipleSidecars,
-                            compact: compact
-                        )
-                    }
+                    .disabled(popoverOpen)
+                    .accessibilityHidden(popoverOpen)
 
                     if showSpeed || showTracks {
                         Color.black.opacity(0.001)
@@ -223,12 +253,18 @@ struct MacWatchView: SwiftUI.View {
                             Spacer()
                             HStack {
                                 Spacer()
-                                if showSpeed {
-                                    speedPanel(ratePercent: ratePercent)
-                                } else if showTracks {
-                                    tracksPanel
+                                // Keep popovers above the bottom-right buttons while their text follows the language.
+                                Group {
+                                    if showSpeed {
+                                        speedPanel(ratePercent: ratePercent)
+                                    } else if showTracks {
+                                        tracksPanel
+                                    }
                                 }
+                                .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
+                                .accessibilityAddTraits(.isModal)
                             }
+                            .environment(\.layoutDirection, .leftToRight)
                             .padding(.trailing, 28)
                             .padding(.bottom, 98)
                         }
@@ -239,6 +275,7 @@ struct MacWatchView: SwiftUI.View {
                     MacReportCard(shell: shell, seen: seen, about: .play(play, positionMs: seen.positionMs)) {
                         showReport = false
                     }
+                    .accessibilityAddTraits(.isModal)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -285,7 +322,8 @@ struct MacWatchView: SwiftUI.View {
             }
         }
         .ignoresSafeArea()
-        .environment(\.layoutDirection, .leftToRight)
+        // One player serves every film and keeps its own level, so it is told the one shown here.
+        .onAppear { applyVolume() }
         #if canImport(AppKit) && !canImport(UIKit)
         .onAppear {
             installKeyMonitor()
@@ -440,21 +478,23 @@ struct MacWatchView: SwiftUI.View {
         shell.act(.setRate(ActionSetRate(percent: playbackRates[nextIdx])))
     }
 
+    private func applyVolume() {
+        shell.player.command(DriverCommand.with {
+            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(sound.level) }
+        })
+    }
+
     private func toggleMute() {
         wake()
-        muted.toggle()
-        shell.player.command(DriverCommand.with {
-            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(muted ? 0 : volume) }
-        })
+        sound.flip()
+        applyVolume()
     }
 
     private func stepVolume(_ delta: Int) {
         wake()
-        volume = min(max(volume + delta, 0), 100)
-        muted = volume == 0
-        shell.player.command(DriverCommand.with {
-            $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(muted ? 0 : volume) }
-        })
+        sound.slide(to: sound.level + delta)
+        sound.rest()
+        applyVolume()
     }
 
     private func toggleFullScreen() {
@@ -488,7 +528,8 @@ struct MacWatchView: SwiftUI.View {
                 }
                 return nil
             }
-            guard !failed && !stillAsking && !showReport else { return event }
+            // Open popovers and modals own arrow, space and letter keys until dismissed.
+            guard !failed && !stillAsking && !showReport && !showSpeed && !showTracks else { return event }
             switch event.keyCode {
             case 49: // Space
                 togglePlayPause(currentlyPlaying: play?.state != .paused)
@@ -783,8 +824,8 @@ struct MacWatchView: SwiftUI.View {
                 }
             }
             // On the line of the window's own buttons, which stay at the physical left in either direction.
-            .padding(.leading, windowButtons)
-            .padding(.trailing, 28)
+            .padding(.leading, seen.rtl ? 28 : windowButtons)
+            .padding(.trailing, seen.rtl ? windowButtons : 28)
             .frame(height: macChromeHeight)
             .padding(.bottom, 32)
             .background(
@@ -835,30 +876,37 @@ struct MacWatchView: SwiftUI.View {
 
                         HStack(spacing: 6) {
                             cinemaIconButton(
-                                muted || volume == 0 ? "icon_muted" : "icon_speaker",
+                                sound.level == 0 ? "icon_muted" : "icon_speaker",
                                 size: 22,
                                 id: "watch.mute",
-                                label: macFallbackWord(seen, "player.unmute", "Mute")
+                                label: macFallbackWord(
+                                    seen,
+                                    sound.level == 0 ? "player.unmute" : "player.audio",
+                                    sound.level == 0 ? "Unmute" : "Audio"
+                                )
                             ) {
                                 toggleMute()
                             }
                             if !compact {
                                 Slider(
                                     value: Binding(
-                                        get: { muted ? 0 : Double(volume) },
+                                        get: { Double(sound.level) },
                                         set: { next in
                                             wake()
-                                            volume = Int(next)
-                                            muted = volume == 0
-                                            shell.player.command(DriverCommand.with {
-                                                $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(volume) }
-                                            })
+                                            sound.slide(to: Int(next.rounded()))
+                                            applyVolume()
                                         }
                                     ),
-                                    in: 0...100
+                                    in: 0...100,
+                                    onEditingChanged: { editing in
+                                        if !editing { sound.rest() }
+                                    }
                                 )
                                 .frame(width: 72)
                                 .tint(.white)
+                                .accessibilityLabel(macFallbackWord(seen, "player.audio", "Audio"))
+                                .accessibilityValue("\(number(sound.level))%")
+                                .accessibilityIdentifier("watch.volume")
                             }
                         }
                     }
@@ -879,6 +927,7 @@ struct MacWatchView: SwiftUI.View {
                                     .fixedSize()
                             }
                         }
+                        .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
                         .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
                     }
                     Spacer(minLength: 8)
@@ -929,7 +978,7 @@ struct MacWatchView: SwiftUI.View {
                             size: 23,
                             id: "watch.subtitles",
                             tint: showTracks ? Accent : .white,
-                            label: sayBoth(macFallbackWord(seen, "player.audio", "Audio"), macFallbackWord(seen, "player.subtitles", "Subtitles"))
+                            label: macFallbackWord(seen, "player.audio_subtitles", "Audio & Subtitles")
                         ) {
                             wake()
                             showTracks.toggle()
@@ -981,6 +1030,8 @@ struct MacWatchView: SwiftUI.View {
             .padding(.horizontal, 28)
             .padding(.top, 26)
             .padding(.bottom, 18)
+            // Film time, seek controls and volume run left to right in every language.
+            .environment(\.layoutDirection, .leftToRight)
             .background(
                 LinearGradient(
                     stops: [
@@ -1022,6 +1073,14 @@ struct MacWatchView: SwiftUI.View {
         let total = max(seen.lengthMs, 1)
         let frac = min(1, max(0, CGFloat(displayMs) / CGFloat(total)))
         let remaining = max(0, seen.lengthMs - displayMs)
+        let positionText: String = {
+            if seen.lengthMs > 0 {
+                return macFallbackWord(seen, "say.position", "{at} of {length}")
+                    .replacingOccurrences(of: "{at}", with: macClock(displayMs))
+                    .replacingOccurrences(of: "{length}", with: macClock(seen.lengthMs))
+            }
+            return macClock(displayMs)
+        }()
 
         return HStack(spacing: 14) {
             GeometryReader { geo in
@@ -1095,12 +1154,47 @@ struct MacWatchView: SwiftUI.View {
                 )
             }
             .frame(height: 22)
+            .focusable()
+            .onKeyPress(.leftArrow) {
+                guard seen.lengthMs > 0 else { return .ignored }
+                seekBy(-10_000)
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                guard seen.lengthMs > 0 else { return .ignored }
+                seekBy(10_000)
+                return .handled
+            }
+            .accessibilityRepresentation {
+                Slider(
+                    value: Binding(
+                        get: { Double(displayMs) },
+                        set: { next in
+                            guard seen.lengthMs > 0 else { return }
+                            let target = Int(min(Double(seen.lengthMs), max(0, next.rounded())))
+                            wake()
+                            shell.act(.seek(ActionSeek(toMs: target)))
+                        }
+                    ),
+                    in: 0...Double(total),
+                    step: seen.lengthMs > 0 ? min(10_000, Double(total)) : 1
+                ) {
+                    Text(macFallbackWord(seen, "settings.playback", "Playback"))
+                }
+                .accessibilityValue(positionText)
+                .accessibilityIdentifier("watch.scrubber")
+                .accessibilityAdjustableAction { direction in
+                    guard seen.lengthMs > 0 else { return }
+                    seekBy(direction == .increment ? 10_000 : -10_000)
+                }
+            }
 
             Text(seen.lengthMs > 0 ? macClock(remaining) : macClock(displayMs))
                 .brand(13, 500)
                 .foregroundStyle(.white.opacity(0.88))
                 .monospacedDigit()
                 .fixedSize()
+                .accessibilityHidden(true)
         }
     }
 
@@ -1147,10 +1241,13 @@ struct MacWatchView: SwiftUI.View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .focusable()
+                        .focused($speedFocus, equals: value)
                         .saysItsWords(state: chosen ? macFallbackWord(seen, "say.chosen", "Selected") : "")
                     }
                 }
             }
+            .environment(\.layoutDirection, .leftToRight)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 18)
@@ -1158,6 +1255,28 @@ struct MacWatchView: SwiftUI.View {
         .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
         .macGlass(Corner.panel)
         .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
+        .onAppear { speedFocus = ratePercent }
+        .onKeyPress(phases: .down) { press in
+            let idx = speedFocus.flatMap(playbackRates.firstIndex) ?? playbackRates.firstIndex(of: ratePercent) ?? 2
+            switch press.key {
+            case .leftArrow, .upArrow:
+                speedFocus = playbackRates[(idx + playbackRates.count - 1) % playbackRates.count]
+            case .rightArrow, .downArrow:
+                speedFocus = playbackRates[(idx + 1) % playbackRates.count]
+            case .home:
+                speedFocus = playbackRates.first
+            case .end:
+                speedFocus = playbackRates.last
+            case .return, .space:
+                shell.act(.setRate(ActionSetRate(percent: playbackRates[idx])))
+                showSpeed = false
+            case .escape, .tab:
+                showSpeed = false
+            default:
+                return .ignored
+            }
+            return .handled
+        }
     }
 
     /// Compatibility alias for `MacTests`.
@@ -1170,6 +1289,29 @@ struct MacWatchView: SwiftUI.View {
         let sounds = macUniqueTracks(seen.audio)
         let embeddedText = macUniqueTracks(seen.text)
         let hasSelectedText = activeSidecar != nil || embeddedText.contains(where: \.selected)
+        let orderedTracks: [(id: String, act: () -> Void)] = {
+            var rows: [(String, () -> Void)] = []
+            if sounds.isEmpty {
+                rows.append(("audio.default", {}))
+            } else {
+                for track in sounds {
+                    rows.append(("audio.\(track.id)", { shell.act(.selectAudio(ActionSelectAudio(track: track.id))) }))
+                }
+            }
+            rows.append(("sub.off", { shell.act(.selectText(ActionSelectText(track: nil))) }))
+            for track in embeddedText {
+                rows.append(("sub.\(track.id)", { shell.act(.selectText(ActionSelectText(track: track.id))) }))
+            }
+            for language in sidecars {
+                if let firstFile = language.files.first {
+                    rows.append(("sidecar.\(language.lang)", { shell.act(.selectText(ActionSelectText(track: firstFile.id))) }))
+                }
+            }
+            if activeSidecarHasMultipleFiles(for: seen.play) {
+                rows.append(("sub.next", { shell.act(.nextSubtitleFile(ActionNextSubtitleFile())) }))
+            }
+            return rows
+        }()
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
@@ -1281,16 +1423,40 @@ struct MacWatchView: SwiftUI.View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focusable()
+                .focused($trackFocus, equals: "sub.next")
             }
         }
         .fixedSize(horizontal: true, vertical: true)
         .background(Color.black.opacity(0.60), in: MacRounded(Corner.panel))
         .macGlass(Corner.panel)
         .shadow(color: .black.opacity(0.65), radius: 22, y: 10)
+        .onAppear { trackFocus = orderedTracks.first?.id }
+        .onKeyPress(phases: .down) { press in
+            guard !orderedTracks.isEmpty else { return .ignored }
+            let idx = trackFocus.flatMap { id in orderedTracks.firstIndex { $0.id == id } } ?? 0
+            switch press.key {
+            case .downArrow, .rightArrow:
+                trackFocus = orderedTracks[(idx + 1) % orderedTracks.count].id
+            case .upArrow, .leftArrow:
+                trackFocus = orderedTracks[(idx + orderedTracks.count - 1) % orderedTracks.count].id
+            case .home:
+                trackFocus = orderedTracks.first?.id
+            case .end:
+                trackFocus = orderedTracks.last?.id
+            case .return, .space:
+                orderedTracks[idx].act()
+            case .escape, .tab:
+                showTracks = false
+            default:
+                return .ignored
+            }
+            return .handled
+        }
     }
 
     private func trackOptionRow(id: String, label: String, selected: Bool, action: @escaping () -> Void) -> some SwiftUI.View {
-        let isHovered = hoveredTrackRow == id
+        let isHovered = hoveredTrackRow == id || trackFocus == id
         return Button(action: action) {
             HStack(spacing: 10) {
                 Icon("icon_check", 14, tint: .white)
@@ -1312,6 +1478,9 @@ struct MacWatchView: SwiftUI.View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable()
+        .focused($trackFocus, equals: id)
+        .focusEffectDisabled()
         .onHover { hovering in
             hoveredTrackRow = hovering ? id : (hoveredTrackRow == id ? nil : hoveredTrackRow)
         }

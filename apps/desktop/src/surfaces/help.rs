@@ -425,7 +425,16 @@ fn body(surface: &Surface, scene: &mut Scene) -> f64 {
     }
     if let Some(policy) = &surface.help_policy {
         if let Some(updated) = &policy.updated {
-            intro(scene, &mut y, updated.clone());
+            let readable = surface.readable_day(updated);
+            if !readable.is_empty() {
+                let before = scene.parts.len();
+                intro(scene, &mut y, readable);
+                for part in &mut scene.parts[before..] {
+                    if let Mark::Words { day, .. } = &mut part.mark {
+                        *day = Some(updated.clone());
+                    }
+                }
+            }
         }
         sections(surface, scene, x, wide, &mut y, &policy.sections);
         return y;
@@ -667,7 +676,9 @@ mod tests {
             ),
         });
         let _ = surface.apply(&pol_turn);
-        assert!(surface.draw(window).says("2026-12-01"));
+        let pol_scene = surface.draw(window);
+        assert!(pol_scene.says("1 December 2026"));
+        assert!(!pol_scene.says("2026-12-01"));
         let _ = surface.press(window, &book["help.back"]);
 
         // Search help articles.
@@ -843,5 +854,51 @@ mod tests {
         assert!(surface.draw(window).says(&book["error.not_found"]));
         let _ = surface.press(window, &book["help.back"]);
         assert!(!surface.draw(window).says(&book["error.not_found"]));
+    }
+
+    #[test]
+    fn policy_updated_date_formats_readably_and_skips_unparseable() {
+        use contract::help::HelpPolicy;
+
+        let window = Window::new(1280.0, 800.0);
+        let (mut surface, _) = open_help();
+        let mut turn = Turn::default();
+        turn.replies.push(Reply {
+            request: "surface.help.policy".to_owned(),
+            status: 200,
+            elapsed_ms: 4,
+            body: on_the_wire::<HelpPolicy>(
+                r#"{"id":"privacy","title":"Privacy","updated":"2026-12-01","sections":[]}"#,
+            ),
+        });
+        let _ = surface.apply(&turn);
+        let scene = surface.draw(window);
+        assert!(
+            scene.says("1 December 2026"),
+            "policy updated date must format readably, got {:?}",
+            scene.words()
+        );
+        assert!(
+            !scene.says("2026-12-01"),
+            "raw ISO date must not appear in policy view"
+        );
+        let has_day_tag = scene.parts.iter().any(|p| match &p.mark {
+            super::Mark::Words { day, .. } => day.as_deref() == Some("2026-12-01"),
+            _ => false,
+        });
+        assert!(has_day_tag, "policy updated date part must carry on_day tag for painter localization");
+
+        // Unreadable date draws nothing rather than raw wire text.
+        let mut bad_turn = Turn::default();
+        bad_turn.replies.push(Reply {
+            request: "surface.help.policy".to_owned(),
+            status: 200,
+            elapsed_ms: 4,
+            body: on_the_wire::<HelpPolicy>(
+                r#"{"id":"privacy","title":"Privacy","updated":"not-a-date","sections":[]}"#,
+            ),
+        });
+        let _ = surface.apply(&bad_turn);
+        assert!(!surface.draw(window).says("not-a-date"));
     }
 }
