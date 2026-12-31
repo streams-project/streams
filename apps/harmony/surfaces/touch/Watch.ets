@@ -759,22 +759,28 @@ export struct Watch {
       }
 
       if (this.showEpisodes && this.detail !== null) {
-        this.episodesPanel(this.detail!)
-        if (this.downloadSheetItem !== null) {
-          DownloadSheet({
-            shell: this.shell,
-            seen: this.seen,
-            item: this.downloadSheetItem,
-            play: () => {
-              if (this.downloadSheetItem !== null) {
-                this.shell.openDownload(this.downloadSheetItem.key, () => {});
-              }
-            },
-            close: () => {
-              this.downloadSheetItem = null;
-            },
-          })
+        // The player is left to right; what is read over it follows the language.
+        Stack() {
+          this.episodesPanel(this.detail!)
+          if (this.downloadSheetItem !== null) {
+            DownloadSheet({
+              shell: this.shell,
+              seen: this.seen,
+              item: this.downloadSheetItem,
+              play: () => {
+                if (this.downloadSheetItem !== null) {
+                  this.shell.openDownload(this.downloadSheetItem.key, () => {});
+                }
+              },
+              close: () => {
+                this.downloadSheetItem = null;
+              },
+            })
+          }
         }
+        .width('100%')
+        .height('100%')
+        .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
       }
 
       if (this.showReport && !this.locked) {

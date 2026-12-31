@@ -79,6 +79,15 @@ def suite_wiring() -> None:
         and "word(this.seen, 'problem-failed')" in sheet,
     )
     ok(
+        "the report sheet reads in the language's direction over the left-to-right player",
+        ".direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)" in sheet,
+    )
+    over = watch_text[watch_text.index("if (this.showEpisodes && this.detail !== null) {") : watch_text.index("ReportSheet({")]
+    ok(
+        "so do the episodes and the sheet of a kept one",
+        "DownloadSheet({" in over and ".direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)" in over,
+    )
+    ok(
         "Watch.ets hands the XComponent surface id to shell.player.picture",
         "XComponentType.SURFACE" in watch_text and "this.shell.player.picture(surfaceId)" in watch_text,
     )

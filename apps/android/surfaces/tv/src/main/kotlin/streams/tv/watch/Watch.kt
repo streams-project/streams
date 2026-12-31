@@ -699,7 +699,8 @@ fun Watch(shell: Shell, seen: Seen) {
             SideLine(side, shell, aim ?: seen.positionMs, playing, shown, sideLook(kept?.subtitleStyleMap.orEmpty()))
         }
         if (panel.open) TrackPanel(panel, seen, sideTracks)
-        if (report.open) report.Panel(words)
+        // The report is words to read, so it follows the language though the film's controls do not.
+        if (report.open) CompositionLocalProvider(LocalLayoutDirection provides if (seen.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) { report.Panel(words) }
         if (asking) StillAsking(words, stay)
         val series = detail
         if (browsing && series != null) {

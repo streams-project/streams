@@ -19,7 +19,7 @@ final class NoFilm: Player {
 /// A viewer says something is wrong with what is playing, without leaving it.
 @MainActor
 final class ReportTests: XCTestCase {
-    private func open(status: Int, members: Int = 1) throws -> (SettingsShell, Stage) {
+    private func open(status: Int, members: Int = 1, rtl: Bool = false) throws -> (SettingsShell, Stage) {
         Speaking.digits = "latn"
         let shell = SettingsShell()
         shell.film = NoFilm()
@@ -29,11 +29,13 @@ final class ReportTests: XCTestCase {
             "settings.playback": "Playback", "player.audio": "Audio", "player.subtitles": "Subtitles", "player.other": "Other",
         ]
         shell.seen.profiles = (0..<members).map { _ in Profile.with { $0.id = "p1"; $0.name = "Ada" } }
+        shell.seen.rtl = rtl
         shell.seen.positionMs = 61_250
         shell.seen.lengthMs = 634_000
         shell.seen.play = PlayView(state: .paused, title: try TitleKey("tv:102"))
         shell.seen.play?.episode = EpisodeRef(episode: 3, season: 1)
-        return (shell, Stage(Watch(shell: shell, seen: shell.seen)))
+        // The player keeps left to right in every language, as the app holds it.
+        return (shell, Stage(Watch(shell: shell, seen: shell.seen).environment(\.layoutDirection, .leftToRight)))
     }
 
     /// From the bar, past the ratings, to the flag at the end of the top row.
@@ -76,6 +78,14 @@ final class ReportTests: XCTestCase {
         XCTAssertFalse(says(stage, "Other"), "the report is still open: \(stage.said)")
         XCTAssertEqual(shell.acted, [])
         XCTAssertEqual(shell.sent, [])
+    }
+
+    func testInARightToLeftLanguageTheReportIsReadThatWay() throws {
+        let (_, stage) = try open(status: 204, rtl: true)
+        try openReport(stage)
+        let heading = try XCTUnwrap(stage.found.first { $0.label == "Report a problem" }, "\(stage.said)")
+        let line = try XCTUnwrap(stage.found.first { $0.label == "Playback" }, "\(stage.said)")
+        XCTAssertGreaterThan(heading.frame.midX, line.frame.midX, "the heading begins on the left")
     }
 
     func testAViewerWhoIsNoMemberIsOfferedNoFlag() throws {

@@ -522,7 +522,8 @@ public struct Watch: View {
                 style: SubtitleStyleConfig(from: kept?.subtitleStyle)
             )
             if panel.open { TrackPanel(state: panel, seen: seen, files: sideTracks) }
-            if report.open { ReportPanel(state: report, seen: seen) }
+            // The report is words to read, so it follows the language though the film's controls do not.
+            if report.open { ReportPanel(state: report, seen: seen).environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight) }
             if asking { StillAsking(seen: seen, focus: stay) }
             if browsing, let series = detail, let play {
                 let here = Address.watch + play.title.rawValue.replacingOccurrences(of: ":", with: "/")

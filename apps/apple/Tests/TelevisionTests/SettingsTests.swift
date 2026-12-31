@@ -97,6 +97,7 @@ final class Stage {
     }
 
     var said: [String] { heard(in: host.view).map(\.label) }
+    var found: [Heard] { heard(in: host.view) }
 
     /// The receiver that takes the keys: a page drawn over another has its own, and the one under it lets go.
     private func remote(in view: UIView) -> RemoteUIView? {

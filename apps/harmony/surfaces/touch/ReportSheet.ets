@@ -118,6 +118,8 @@ export struct ReportSheet {
     }
     .width('100%')
     .height('100%')
+    // The player is left to right; what is read over it follows the language.
+    .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
   }
 
   @Builder

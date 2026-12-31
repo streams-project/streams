@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import contract.v1.EpisodeRef
 import contract.v1.PlayState
 import contract.v1.PlayView
@@ -49,8 +50,9 @@ class ReportTest {
     }.isSuccess
 
     /** Paused, so the controls stay up. */
-    private fun open(members: Int = 1): Watching {
+    private fun open(members: Int = 1, rtl: Boolean = false): Watching {
         val seen = Seen(
+            rtl = rtl,
             words = book,
             language = "en",
             profiles = List(members) { Profile.newBuilder().setId("p1").setName("Ada").build() },
@@ -115,5 +117,13 @@ class ReportTest {
         openReport()
         assertFalse(shown("report.problem"))
         assertEquals(emptyList<String>(), shell.sent)
+    }
+
+    @Test fun `in a right to left language the report is read that way`() {
+        open(rtl = true)
+        openReport()
+        val heading = compose.onNodeWithText(word("report.problem"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val page = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("the heading begins on the left: $heading in $page", heading.center.x > page.center.x)
     }
 }
