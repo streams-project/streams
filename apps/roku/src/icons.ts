@@ -52,14 +52,14 @@ export function icon(name: string, rtl = false): string {
 }
 
 /**
- * Outlined Top 10 rank numeral bitmap (1..10), because Roku `<label>` cannot draw stroked text.
- * Matches `04-top10-row-1920x1080.jpg` (219 px tall, 5 px stroke) and follows `language.digits`.
+ * Outlined Top 10 rank numeral bitmap (1..10), because Roku `<label>` cannot draw stroked text. The
+ * same drawing in every language; what is said of the place is in the language's own digits.
+ * Matches `04-top10-row-1920x1080.jpg` (219 px tall, 5 px stroke).
  */
-export function rankMark(rank: number, digits = "latn"): string | null {
+export function rankMark(rank: number): string | null {
   const whole = Math.trunc(rank);
   if (whole < 1 || whole > 10) return null;
-  const prefix = digits === "arab" ? "arab-" : digits === "arabext" ? "arabext-" : "";
-  return `pkg:/images/ranks/${prefix}${whole}.png`;
+  return `pkg:/images/ranks/${whole}.png`;
 }
 
 /**

@@ -98,10 +98,9 @@ function RankNumeral(props: {
   rank: number;
   x: number;
   y: number;
-  digits: string;
   blend?: string;
 }) {
-  const uri = (): string | null => rankMark(props.rank, props.digits);
+  const uri = (): string | null => rankMark(props.rank);
   return (
     <Show when={uri()} keyed>
       {(src: string) => (
@@ -314,7 +313,6 @@ export function OpenRow(props: {
   const openIndex = (): number => Math.max(0, Math.min(props.at, tiles().length - 1));
   const tile = (): Tile => tiles()[openIndex()]!;
   const ranked = (): boolean => props.section.kind === "ranked";
-  const digits = (): string => props.words[KEY.digits] ?? "latn";
   const places = createMemo(() => openRowPlaces(tiles().length, props.at, props.rtl, ranked()));
   const aheadTiles = createMemo(() => {
     const list = tiles();
@@ -347,7 +345,6 @@ export function OpenRow(props: {
                 rank={rankOf(tiles()[placed().index]!, placed().index)}
                 x={placed().rankX!}
                 y={RANK_TOP}
-                digits={digits()}
                 blend={PASSED}
               />
             </Show>
@@ -374,7 +371,6 @@ export function OpenRow(props: {
                   rank={rankOf(aheadTile, one().index)}
                   x={one().rankX!}
                   y={RANK_TOP}
-                  digits={digits()}
                 />
               </Show>
               <Poster
@@ -394,7 +390,6 @@ export function OpenRow(props: {
           rank={rankOf(tile(), openIndex())}
           x={places().cardRankX!}
           y={RANK_TOP}
-          digits={digits()}
         />
       </Show>
       <OpenCard
@@ -453,7 +448,6 @@ export function NextRow(props: {
 }) {
   const tiles = (): Tile[] => props.section.tiles ?? [];
   const ranked = (): boolean => props.section.kind === "ranked";
-  const digits = (): string => props.words[KEY.digits] ?? "latn";
   const top = (): number => (props.high ? NEXT_ROW_TOP.underHero : NEXT_ROW_TOP.underCard);
   const name = (): number => (props.high ? NEXT_ROW_NAME_Y.underHero : NEXT_ROW_NAME_Y.underCard);
   const places = createMemo(() => nextRowPlaces(tiles().length, props.at, NEXT_POSTERS, props.rtl, ranked()));
@@ -488,7 +482,6 @@ export function NextRow(props: {
                 rank={rankOf(tiles()[placed().index]!, placed().index)}
                 x={placed().rankX!}
                 y={top() + (RANK_TOP - POSTER_Y)}
-                digits={digits()}
                 blend={BELOW}
               />
             </Show>
@@ -514,7 +507,6 @@ export function NextRow(props: {
                   rank={rankOf(rowTile, one().index)}
                   x={one().rankX!}
                   y={top() + (RANK_TOP - POSTER_Y)}
-                  digits={digits()}
                   blend={BELOW}
                 />
               </Show>
