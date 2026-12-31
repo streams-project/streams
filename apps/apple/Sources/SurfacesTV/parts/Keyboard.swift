@@ -162,7 +162,7 @@ private struct CapView: View {
         // A picture key takes the words it was given; a key that draws its own text falls through to
         // gathering it, which `says("")` does itself. `on` is the white cap, which is the only thing
         // saying where the remote is on a keyboard of sixty keys.
-        .says(cap.says ?? "", on: on)
+        .spoken(cap.says ?? "", on: on)
         .offset(x: CGFloat(left).ref, y: CGFloat(top).ref)
     }
 }

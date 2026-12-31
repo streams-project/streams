@@ -144,13 +144,13 @@ struct TopBar: View {
                     .overlay(shapeOf(Round.face(barFace)).stroke(.white, lineWidth: whoOn ? 3.ref : 0))
                 Icon("icon_caret_down", 22)
             }
-            .says(person?.name ?? words["profiles.choose"] ?? "", on: whoOn)
+            .spoken(person?.name ?? words["profiles.choose"] ?? "", on: whoOn)
             .offset(x: pageEdge.ref, y: (barMid - barFace / 2).ref)
             Circle()
                 .fill(searchOn ? Color.white : searchHere ? Color.white.opacity(0.16) : .clear)
                 .frame(width: barHigh.ref, height: barHigh.ref)
                 .overlay(Icon("icon_search", 34, tint: searchOn ? Back : .white))
-                .says(words["nav.search"] ?? "", on: searchOn)
+                .spoken(words["nav.search"] ?? "", on: searchOn)
                 .offset(x: 539.ref, y: (barMid - barHigh / 2).ref)
             HStack(spacing: barGap.ref) {
                 ForEach(Array(tabs.enumerated()), id: \.offset) { index, item in
@@ -182,7 +182,7 @@ struct TopBar: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .says(bellSays(words, unread: unread), on: bellOn)
+                .spoken(bellSays(words, unread: unread), on: bellOn)
                 .offset(x: bellX.ref, y: (barMid - barHigh / 2).ref)
             }
             Mark(barHigh).offset(x: (1920 - pageEdge - barHigh).ref, y: (barMid - barHigh / 2).ref)

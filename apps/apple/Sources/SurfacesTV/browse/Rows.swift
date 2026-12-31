@@ -77,7 +77,7 @@ struct Poster: View {
         }
         .frame(width: 311.ref, height: 504.ref)
         .clipShape(shapeOf(Round.card))
-        .says(tileName(tile, words, ranked: ranked))
+        .spoken(tileName(tile, words, ranked: ranked))
     }
 }
 
@@ -138,7 +138,7 @@ private struct OpenCard: View {
         .overlay(shape.stroke(.white, lineWidth: focused ? 3.ref : 0))
         // Its treatment is a picture of the title's name, and when the catalogue has none the name
         // is drawn as text instead; either way the words are the title's, from the answer.
-        .says(tileName(tile, words, ranked: ranked), on: focused)
+        .spoken(tileName(tile, words, ranked: ranked), on: focused)
         .offset(x: lead.ref, y: 200.ref)
     }
 }

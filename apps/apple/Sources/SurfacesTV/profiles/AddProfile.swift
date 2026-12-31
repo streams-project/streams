@@ -29,7 +29,7 @@ struct AddProfileRow: View {
         .animation(glide(addGrow), value: on)
         // Only the row in focus draws "Add Profile": off it there is a plus and nothing else, so
         // the row is given the word it would draw rather than gathering what is there now.
-        .says(word, on: on)
+        .spoken(word, on: on)
     }
 }
 

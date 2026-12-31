@@ -404,7 +404,7 @@ private struct Landing: View {
                         .fill(at == .home ? Color.white : Color.white.opacity(0.12))
                         .frame(width: rowHigh.ref, height: rowHigh.ref)
                         .overlay(Icon("icon_home", 34, tint: at == .home ? Back : .white))
-                        .says(seen.say("nav.home"), on: at == .home)
+                        .spoken(seen.say("nav.home"), on: at == .home)
                     if !titles.isEmpty {
                         // The tab of the titles: grey while a title card is in view, white in focus.
                         Text(seen.say("door.trending"))

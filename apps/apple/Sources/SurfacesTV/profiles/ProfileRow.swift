@@ -66,7 +66,7 @@ struct ProfileRow: View {
         // A padlock says a PIN is wanted; the pencil says this press edits rather than enters. Both
         // are pictures, and the second only appears on the row the remote is on, so which of the
         // two a press will do is the thing a person listening most needs told.
-        .says(person.hasPin_p && !lockedWord.isEmpty ? lockedWord : person.name, on: on)
+        .spoken(person.hasPin_p && !lockedWord.isEmpty ? lockedWord : person.name, on: on)
         .accessibilityValue(on && pencil ? pencilWord : "")
     }
 }

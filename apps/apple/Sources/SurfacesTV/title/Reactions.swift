@@ -111,7 +111,7 @@ struct Reactions: View {
                     // A thumb is a picture with no words anywhere near it, and which of the three
                     // is filled in is the rating already given. So each one is given its name, and
                     // the filled one says it is the chosen rating.
-                    .says(reactionWord(index, words), on: on)
+                    .spoken(reactionWord(index, words), on: on)
                     .accessibilityValue(chosen == choice.rating ? (words["say.chosen"] ?? "") : "")
                     .offset(x: (left + CGFloat(index) * 90).ref, y: top.ref)
             }
