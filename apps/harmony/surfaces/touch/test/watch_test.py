@@ -76,7 +76,7 @@ def suite_wiring() -> None:
         "the report sheet says thanks only for an answer the server means as one",
         "this.shell.send('POST', '/v1/reports', encodeReport(" in sheet
         and "this.stands = good(status) ? Stands.Sent : Stands.Failed;" in sheet
-        and "word(this.seen, 'problem-failed')" in sheet,
+        and "wordFor(this.seen, 'problem-failed')" in sheet,
     )
     ok(
         "the report sheet reads in the language's direction over the left-to-right player",

@@ -2,7 +2,7 @@
 // (`apps/web/src/surfaces/report.rs`), whose expected lines these are.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,6 +23,12 @@ try {
     ['viewer_subtitles', 'player.subtitles'],
     ['viewer_other', 'player.other'],
   ]);
+
+  // The sheet names these as it runs, out of the word sweep's reach.
+  const book = JSON.parse(readFileSync(new URL('../../../../../strings/en.json', import.meta.url), 'utf8'));
+  for (const key of [...TROUBLE_KINDS.map((kind) => kind.label), 'report.problem', 'report.sent']) {
+    assert.ok(book[key], key);
+  }
 
   assert.equal(
     reportDetail('tv:102', { season: 1, episode: 3 }, 61250, 'playing'),

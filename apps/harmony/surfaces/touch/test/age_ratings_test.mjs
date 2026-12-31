@@ -137,6 +137,16 @@ try {
     assert.equal(h.limit.view().rating, 'PG', 'a later read is taken');
   }
 
+  // Every key chosen as the page runs has a word.
+  const book = JSON.parse(readFileSync(new URL('../../../../../strings/en.json', import.meta.url), 'utf8'));
+  for (const [rating, kids] of [['U', false], ['18', false], ['PG', true]]) {
+    const said = ageWording(rating, kids);
+    assert.ok(book[said.name] && book[said.help], said.name);
+  }
+  for (const key of ['error.try_again', 'error.no_server', 'error.sign_in']) {
+    assert.ok(book[key], key);
+  }
+
   // The editor reads what the server keeps, and writes it back.
   const screen = readFileSync(new URL('../ProfileEdit.ets', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
   const editor = screen.slice(screen.indexOf('export struct EditProfileScreen'));

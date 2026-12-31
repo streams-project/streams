@@ -20,7 +20,7 @@ import {
   ICON_BACK, ICON_BACK_10, ICON_CHECK, ICON_EPISODES, ICON_FORWARD_10, ICON_LOCKED, ICON_NEXT, ICON_PAUSE,
   ICON_PLAY, ICON_REPORT, ICON_SUBTITLES,
 } from './Icons';
-import { REPORT_HEADING, reportOffered } from './ReportRules';
+import { reportOffered } from './ReportRules';
 import { ReportSheet } from './ReportSheet';
 import { watchEpisodeAddress, wide } from './Pick';
 import { DownloadArrow, DownloadSheet } from './Downloads';
@@ -861,7 +861,7 @@ export struct Watch {
         })
         .accessibilityGroup(true)
         .accessibilityLevel(READ_ANYWAY)
-        .accessibilityText(word(this.seen, REPORT_HEADING))
+        .accessibilityText(word(this.seen, 'report.problem'))
       }
     }
     .width('100%')

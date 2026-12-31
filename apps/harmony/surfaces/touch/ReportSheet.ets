@@ -8,8 +8,8 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { encodeReport, good } from '../../contract/read';
 import { Seen, Shell } from '../../ports/Ports';
 import { ICON_CHECK } from './Icons';
-import { REPORT_HEADING, REPORT_SENT, reportDetail, TROUBLE_KINDS, TroubleKind } from './ReportRules';
-import { lead, word } from './Words';
+import { reportDetail, TROUBLE_KINDS, TroubleKind } from './ReportRules';
+import { lead, word, wordFor } from './Words';
 import { READ_ANYWAY, SKIP_ALL } from './Heard';
 import { argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_FIELD, CORNER_PANEL, INK, JOIN, PLATE, round } from './Theme';
 import {
@@ -66,8 +66,8 @@ export struct ReportSheet {
 
       Scroll() {
         Column({ space: WATCH_ACTION_ICON_GAP }) {
-          Text(word(this.seen, REPORT_HEADING))
-            .textAlign(lead(this.seen, word(this.seen, REPORT_HEADING)))
+          Text(word(this.seen, 'report.problem'))
+            .textAlign(lead(this.seen, word(this.seen, 'report.problem')))
             .fontFamily(brandFont(this.seen, 700))
             .fontSize(WATCH_TITLE_TYPE)
             .fontWeight(FontWeight.Bold)
@@ -75,8 +75,8 @@ export struct ReportSheet {
             .width('100%')
 
           if (this.stands === Stands.Sent) {
-            Text(word(this.seen, REPORT_SENT))
-              .textAlign(lead(this.seen, word(this.seen, REPORT_SENT)))
+            Text(word(this.seen, 'report.sent'))
+              .textAlign(lead(this.seen, word(this.seen, 'report.sent')))
               .fontFamily(brandFont(this.seen))
               .fontSize(WATCH_OPTION_TYPE)
               .fontColor(INK)
@@ -88,8 +88,8 @@ export struct ReportSheet {
             }, (kind: TroubleKind) => kind.code)
 
             if (this.stands === Stands.Failed) {
-              Text(word(this.seen, 'problem-failed'))
-                .textAlign(lead(this.seen, word(this.seen, 'problem-failed')))
+              Text(wordFor(this.seen, 'problem-failed'))
+                .textAlign(lead(this.seen, wordFor(this.seen, 'problem-failed')))
                 .fontFamily(brandFont(this.seen, 500))
                 .fontSize(WATCH_OPTION_TYPE)
                 .fontColor(JOIN)
@@ -125,8 +125,8 @@ export struct ReportSheet {
   @Builder
   kindRow(kind: TroubleKind) {
     Row() {
-      Text(word(this.seen, kind.label))
-        .textAlign(lead(this.seen, word(this.seen, kind.label)))
+      Text(wordFor(this.seen, kind.label))
+        .textAlign(lead(this.seen, wordFor(this.seen, kind.label)))
         .fontFamily(brandFont(this.seen, this.chosen === kind.code ? 700 : 400))
         .fontSize(WATCH_OPTION_TYPE)
         .fontColor(INK)

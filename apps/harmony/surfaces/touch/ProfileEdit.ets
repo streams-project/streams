@@ -26,7 +26,7 @@ import { Art } from './Pictures';
 import {
   DEFAULT_PROFILE_NAME_MAX, ProfileEditHost, ProfileEditSaver, ProfileEditView, ProfileSnapshot,
 } from './ProfileEditSave';
-import { fill, lead, number, word } from './Words';
+import { fill, lead, number, word, wordFor } from './Words';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, CORNER_FIELD,
   CORNER_PANEL, INK, JOIN, MUTED, PLATE, RAISED, round, SUBTITLE_YELLOW,
@@ -744,11 +744,11 @@ export struct EditProfileScreen {
 
   private ageName(rating: string, kids: boolean): string {
     const said = ageWording(rating, kids);
-    return fill(word(this.seen, said.name), 'age', number(said.age));
+    return fill(wordFor(this.seen, said.name), 'age', number(said.age));
   }
 
   private ageHelp(rating: string, kids: boolean): string {
-    return word(this.seen, ageWording(rating, kids).help);
+    return wordFor(this.seen, ageWording(rating, kids).help);
   }
 
   private ageCard(): string[] {
@@ -1735,8 +1735,8 @@ export struct EditProfileScreen {
             .width('100%')
 
           if (this.ages.failed.length > 0) {
-            Text(word(this.seen, this.ages.failed))
-              .textAlign(lead(this.seen, word(this.seen, this.ages.failed)))
+            Text(wordFor(this.seen, this.ages.failed))
+              .textAlign(lead(this.seen, wordFor(this.seen, this.ages.failed)))
               .fontFamily(brandFont(this.seen, 500))
               .fontSize(NOTICE_DATE_TYPE)
               .fontColor(JOIN)
@@ -1851,8 +1851,8 @@ export struct EditProfileScreen {
           .accessibilityText(word(this.seen, 'signin.password'))
 
         if (this.ages.refused.length > 0) {
-          Text(word(this.seen, this.ages.refused))
-            .textAlign(lead(this.seen, word(this.seen, this.ages.refused)))
+          Text(wordFor(this.seen, this.ages.refused))
+            .textAlign(lead(this.seen, wordFor(this.seen, this.ages.refused)))
             .fontFamily(brandFont(this.seen, 500))
             .fontSize(FACE_NAME_TYPE)
             .fontColor(JOIN)
