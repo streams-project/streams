@@ -1090,3 +1090,81 @@ fn subtitles_loaded_wires_file_into_marks_request_and_cycles_with_next_subtitle_
         player_ops(&out)
     );
 }
+
+#[test]
+fn pausing_while_starting_clears_the_deadline_and_unpausing_arms_it_again() {
+    let mut core = open_core();
+    step(&mut core, 0, Vec::new());
+    let out = step(
+        &mut core,
+        1_000,
+        action("a1", json!({"action": "play", "title": "movie:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let answer = pb::<PlayAnswer>(json!({
+        "play_id": "p1",
+        "attempts": [attempt("one", FIRST, "g1"), attempt("two", SECOND, "g2")],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    }));
+    let out = step(&mut core, 2_000, http_done(&play, 200, Some(answer)));
+    assert_eq!(player_ops(&out), [open(1, 0, FIRST)]);
+    assert_eq!(play_view(&out).state, PlayState::Starting);
+
+    // Pause before the first frame arrives: the driver is paused, so no start deadline may expire.
+    let paused = step(&mut core, 3_000, action("a2", json!({"action": "pause"})));
+    assert_eq!(player_ops(&paused), [json!({"op": "pause"})]);
+    let waited = step(&mut core, 60_000, Vec::new());
+    assert!(
+        player_ops(&waited).is_empty(),
+        "a paused starting player must not switch or fail on its start deadline: {:?}",
+        player_ops(&waited)
+    );
+    assert!(
+        waited.view.as_ref().and_then(|v| v.play.as_ref()).is_none(),
+        "state must not have moved to switching or failed while paused: {:?}",
+        waited.view
+    );
+
+    // Unpause while still starting: Play goes to the driver and a fresh deadline catches a dead host.
+    let resumed = step(
+        &mut core,
+        61_000,
+        action("a3", json!({"action": "unpause"})),
+    );
+    assert_eq!(player_ops(&resumed), [json!({"op": "play"})]);
+    let still_waiting = step(&mut core, 75_000, Vec::new());
+    assert!(player_ops(&still_waiting).is_empty());
+    let switched = step(&mut core, 76_000, Vec::new());
+    assert_eq!(
+        player_ops(&switched),
+        [json!({"op": "close"}), open(2, 0, SECOND)],
+        "a dead source must still fail over once the viewer unpauses"
+    );
+}
+
+#[test]
+fn opening_a_source_while_already_paused_does_not_arm_the_start_deadline() {
+    let mut core = playing();
+    step(&mut core, 5_000, action("a2", json!({"action": "pause"})));
+    let moved = step(
+        &mut core,
+        6_000,
+        driver(1, &json!({"kind": "error", "class": "network"})),
+    );
+    assert_eq!(
+        player_ops(&moved),
+        [
+            json!({"op": "close"}),
+            open(2, 10_000, SECOND),
+            json!({"op": "pause"}),
+        ]
+    );
+    let waited = step(&mut core, 60_000, Vec::new());
+    assert!(
+        player_ops(&waited).is_empty(),
+        "a failover opened while paused must not time out and give up while still paused: {:?}",
+        player_ops(&waited)
+    );
+}

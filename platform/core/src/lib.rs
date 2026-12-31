@@ -711,7 +711,10 @@ impl Core {
                 self.player.viewer_here();
                 match other {
                     Action::Pause => self.player.pause(&mut tick),
-                    Action::Unpause => self.player.unpause(now.mono_ms, &mut tick),
+                    Action::Unpause => {
+                        let deadline = self.config.start_deadline_ms();
+                        self.player.unpause(now.mono_ms, deadline, &mut tick);
+                    }
                     Action::Seek { to_ms } => {
                         let deadline = self.config.start_deadline_ms();
                         self.player.seek(to_ms, now.mono_ms, deadline, &mut tick);
