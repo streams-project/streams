@@ -48,16 +48,16 @@ public struct Page: Equatable, Sendable {
 
     /// Full-bleed hero across the top of the window, leaving the first row of cards clearly visible.
     public var hero: CGSize {
-        let rowRoom = (of(32) * 1.3).rounded() + titleGap + tile.height + 56
+        let rowRoom = (of(32) * 1.3).rounded() + titleGap + tile.height + rowGap
         let ceiling = max(of(460), height - rowRoom)
-        return CGSize(width: width, height: min(max(of(480), (width * 0.39).rounded()), ceiling).rounded())
+        return CGSize(width: width, height: min(max(of(480), (width * 0.41).rounded()), ceiling).rounded())
     }
 
     /// The longest line of a title page's story and credits.
     public var story: CGFloat { min(of(900), inner) }
 
-    /// The longest line of a hero's story.
-    public var heroStory: CGFloat { narrow ? inner : min(of(860), inner * 0.62) }
+    /// Keep the middle half of a wide backdrop clear for faces.
+    public var heroStory: CGFloat { narrow ? inner : min(of(520), max(260, width / 4 - edge)) }
 
     /// True where the words of a page no longer fit beside anything.
     public var narrow: Bool { width < 900 }
