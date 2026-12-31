@@ -16,22 +16,24 @@ struct SideShade: SwiftUI.View {
             if bleed {
                 LinearGradient(
                     stops: [
-                        .init(color: Back.opacity(0.68), location: 0),
-                        .init(color: Back.opacity(0.32), location: 0.16),
-                        .init(color: Back.opacity(0), location: 0.30),
+                        .init(color: Back.opacity(0.62), location: 0),
+                        .init(color: Back.opacity(0.28), location: 0.11),
+                        .init(color: Back.opacity(0), location: 0.20),
                     ],
                     startPoint: .top, endPoint: .bottom
                 )
             }
             LinearGradient(
-                stops: [.init(color: Back.opacity(0.88), location: 0), .init(color: Back.opacity(0), location: 0.64)],
+                stops: bleed
+                    ? [.init(color: Back.opacity(0.84), location: 0), .init(color: Back.opacity(0.52), location: 0.28), .init(color: Back.opacity(0), location: 0.50)]
+                    : [.init(color: Back.opacity(0.88), location: 0), .init(color: Back.opacity(0), location: 0.64)],
                 startPoint: .leading, endPoint: .trailing
             )
             // A gradient's leading point is always the left one, so the drawing is turned instead.
             .flipsForRightToLeftLayoutDirection(true)
             LinearGradient(
                 stops: bleed
-                    ? [.init(color: Back.opacity(0), location: across ? 0.12 : 0.45), .init(color: Back.opacity(0.82), location: 0.82), .init(color: Back, location: 1)]
+                    ? [.init(color: Back.opacity(0), location: across ? 0.28 : 0.66), .init(color: Back.opacity(0.75), location: 0.88), .init(color: Back, location: 1)]
                     : across
                         ? [.init(color: Back.opacity(0), location: 0), .init(color: Back.opacity(0.8), location: 0.6), .init(color: Back.opacity(0.9), location: 1)]
                         : [.init(color: Back.opacity(0), location: 0.55), .init(color: Back.opacity(0.6), location: 1)],
@@ -51,6 +53,7 @@ struct Hero: SwiftUI.View {
     let tile: Tile
     let page: Page
     @State private var read: TitleDetail?
+    @Environment(\.displayScale) private var scale
 
     var body: some SwiftUI.View {
         let box = page.hero
@@ -58,7 +61,7 @@ struct Hero: SwiftUI.View {
         let words = page.narrow ? page.inner : min(page.of(860), page.inner * 0.62)
         ZStack(alignment: .bottomLeading) {
             Plate
-            Art(shell.pictures, images: tile.images, box: box)
+            Art(shell.pictures, wide(tile.images, pixels: pictureWidth(box.width, scale)), box: box, hold: 0.12)
             SideShade(across: page.narrow, bleed: true)
             VStack(alignment: .leading, spacing: page.of(14)) {
                 Lettering(

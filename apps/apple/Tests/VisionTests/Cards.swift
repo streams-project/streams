@@ -71,6 +71,14 @@ final class CardTests: XCTestCase {
             XCTAssertGreaterThan(abs(light(4) - light(195)), 100, "the shade has no dark side")
             XCTAssertEqual(light(4) < light(195), darkIsLeft, "the dark side is not under the words")
         }
+        let bleed = ImageRenderer(content: SideShade(bleed: true).frame(width: 200, height: 100).background(.white))
+        bleed.scale = 1
+        guard let img = bleed.cgImage, let data = img.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else {
+            return XCTFail("the bleed shade was not drawn")
+        }
+        let at = { (x: Int, y: Int) in Int(bytes[y * img.bytesPerRow + x * img.bitsPerPixel / 8 + 1]) }
+        XCTAssertGreaterThan(at(150, 45), 245, "the right half of the hero picture was dulled by the shade")
+        XCTAssertLessThan(at(190, 4), 160, "the top edge behind the bell is not shaded on a white picture")
     }
 
     /// The big numeral keeps the same digits in every language; VoiceOver and every other number
