@@ -239,6 +239,20 @@ wire! {
         pub width: Option<u32>,
     }
 
+    /// Approved artwork and lettering for a wide card. Image roles are backdrop and logo.
+    /// Coordinates are physical, measured from the left and top in whole thousandths of
+    /// a 16:9 picture. The rectangle includes the logo file's transparent margins.
+    pub struct CardArt {
+        pub images: Vec<Image>,
+        pub left: u32,
+        pub top: u32,
+        pub wide: u32,
+        pub high: u32,
+        /// When true, use the logo's alpha as a mask in the text colour.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub white: Option<bool>,
+    }
+
     /// A mark on a tile.
     pub struct Badge {
         pub kind: BadgeKind,
@@ -261,6 +275,9 @@ wire! {
         /// Whole percent watched.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub percent: Option<u32>,
+        /// The chosen artwork for wide cards, when the catalogue has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub card: Option<alloc::boxed::Box<CardArt>>,
     }
 
     /// One row, hero, grid or notice of a screen.

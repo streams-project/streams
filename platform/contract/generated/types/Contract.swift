@@ -979,6 +979,35 @@ public struct CapabilityCard: Codable, Equatable, Sendable {
     }
 }
 
+/// Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins.
+public struct CardArt: Codable, Equatable, Sendable {
+    public var high: Int
+    public var images: [Image]
+    public var left: Int
+    public var top: Int
+    /// When true, use the logo's alpha as a mask in the text colour.
+    public var white: Bool?
+    public var wide: Int
+
+    enum CodingKeys: String, CodingKey {
+        case high = "high"
+        case images = "images"
+        case left = "left"
+        case top = "top"
+        case white = "white"
+        case wide = "wide"
+    }
+
+    public init(high: Int, images: [Image], left: Int, top: Int, white: Bool? = nil, wide: Int) {
+        self.high = high
+        self.images = images
+        self.left = left
+        self.top = top
+        self.white = white
+        self.wide = wide
+    }
+}
+
 /// One change a device reads.
 public struct ChangeTitle: Codable, Equatable, Sendable {
     public var list: ListState
@@ -5439,6 +5468,8 @@ public struct TextDirection: RawRepresentable, Codable, Hashable, Sendable {
 /// One title in a section.
 public struct Tile: Codable, Equatable, Sendable {
     public var badges: [Badge]?
+    /// The chosen artwork for wide cards, when the catalogue has one.
+    public var card: CardArt?
     public var episode: EpisodeRef?
     public var images: [Image]?
     public var name: String
@@ -5449,6 +5480,7 @@ public struct Tile: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case badges = "badges"
+        case card = "card"
         case episode = "episode"
         case images = "images"
         case name = "name"
@@ -5457,8 +5489,9 @@ public struct Tile: Codable, Equatable, Sendable {
         case title = "title"
     }
 
-    public init(badges: [Badge]? = nil, episode: EpisodeRef? = nil, images: [Image]? = nil, name: String, percent: Int? = nil, tags: [String]? = nil, title: TitleKey) {
+    public init(badges: [Badge]? = nil, card: CardArt? = nil, episode: EpisodeRef? = nil, images: [Image]? = nil, name: String, percent: Int? = nil, tags: [String]? = nil, title: TitleKey) {
         self.badges = badges
+        self.card = card
         self.episode = episode
         self.images = images
         self.name = name

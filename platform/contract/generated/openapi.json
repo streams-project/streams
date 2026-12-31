@@ -1039,6 +1039,49 @@
         ],
         "type": "object"
       },
+      "CardArt": {
+        "description": "Approved artwork and lettering for a wide card. Image roles are backdrop and logo.\nCoordinates are physical, measured from the left and top in whole thousandths of\na 16:9 picture. The rectangle includes the logo file's transparent margins.",
+        "properties": {
+          "high": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            },
+            "type": "array"
+          },
+          "left": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "top": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "white": {
+            "description": "When true, use the logo's alpha as a mask in the text colour.",
+            "type": "boolean"
+          },
+          "wide": {
+            "maximum": 4294967295,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "images",
+          "left",
+          "top",
+          "wide",
+          "high"
+        ],
+        "type": "object"
+      },
       "Change": {
         "description": "One change a device reads.",
         "oneOf": [
@@ -5814,6 +5857,10 @@
               "$ref": "#/components/schemas/Badge"
             },
             "type": "array"
+          },
+          "card": {
+            "$ref": "#/components/schemas/CardArt",
+            "description": "The chosen artwork for wide cards, when the catalogue has one."
           },
           "episode": {
             "$ref": "#/components/schemas/EpisodeRef"
@@ -11299,6 +11346,9 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "chosen_art": {
+                    "externalValue": "../fixtures/2026-11-05/valid/Tile.chosen_art.json"
+                  },
                   "film": {
                     "externalValue": "../fixtures/2026-11-05/valid/Tile.film.json"
                   },

@@ -315,6 +315,17 @@ export interface CapabilityCard {
   version: string;
 }
 
+/** Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins. */
+export interface CardArt {
+  high: number;
+  images: Image[];
+  left: number;
+  top: number;
+  /** When true, use the logo's alpha as a mask in the text colour. */
+  white?: boolean;
+  wide: number;
+}
+
 /** One change a device reads. */
 export type Change =
   | {
@@ -1817,6 +1828,8 @@ export type TextDirection = "ltr" | "rtl" | (string & {});
 /** One title in a section. */
 export interface Tile {
   badges?: Badge[];
+  /** The chosen artwork for wide cards, when the catalogue has one. */
+  card?: CardArt;
   episode?: EpisodeRef;
   images?: Image[];
   name: string;

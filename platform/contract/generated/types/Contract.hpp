@@ -2841,6 +2841,114 @@ struct CapabilityCard {
     }
 };
 
+/// What an image is for.
+struct ImageRole {
+    std::string value;
+
+    static constexpr std::string_view poster = "poster";
+    static constexpr std::string_view backdrop = "backdrop";
+    static constexpr std::string_view logo = "logo";
+    static constexpr std::string_view still = "still";
+    static constexpr std::string_view avatar = "avatar";
+    static constexpr std::string_view art = "art";
+
+    static ImageRole read(const Json::Value& document) {
+        return ImageRole{Json::as_text(document)};
+    }
+
+    void write(std::string& out) const {
+        Json::text(out, this->value);
+    }
+};
+
+/// One image address. Images go straight from the host to the viewer.
+struct Image {
+    ImageRole role;
+    std::string url;
+    /// The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell.
+    std::optional<std::int64_t> width;
+
+    static Image read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "role", "Image");
+        const Json::Value* raw1 = Json::need(fields, "url", "Image");
+        const Json::Value* raw2 = Json::at(fields, "width");
+        return Image{
+                ImageRole::read(*raw0),
+                Json::as_text(*raw1),
+                raw2 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw2))};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "role");
+        this->role.write(out);
+        count = Json::key(out, count, "url");
+        Json::text(out, this->url);
+        if (this->width.has_value()) {
+            count = Json::key(out, count, "width");
+            out += std::to_string((*this->width));
+        }
+        out += '}';
+    }
+};
+
+/// Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins.
+struct CardArt {
+    std::int64_t high = 0;
+    std::vector<Image> images;
+    std::int64_t left = 0;
+    std::int64_t top = 0;
+    /// When true, use the logo's alpha as a mask in the text colour.
+    std::optional<bool> white;
+    std::int64_t wide = 0;
+
+    static CardArt read(const Json::Value& document) {
+        const Json::Value& fields = Json::object(document);
+        const Json::Value* raw0 = Json::need(fields, "high", "CardArt");
+        const Json::Value* raw1 = Json::need(fields, "images", "CardArt");
+        const Json::Value* raw2 = Json::need(fields, "left", "CardArt");
+        const Json::Value* raw3 = Json::need(fields, "top", "CardArt");
+        const Json::Value* raw4 = Json::at(fields, "white");
+        const Json::Value* raw5 = Json::need(fields, "wide", "CardArt");
+        return CardArt{
+                Json::as_long(*raw0),
+                Json::list<Image>(*raw1, [](const Json::Value& x0) { return Image::read(x0); }),
+                Json::as_long(*raw2),
+                Json::as_long(*raw3),
+                raw4 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw4)),
+                Json::as_long(*raw5)};
+    }
+
+    void write(std::string& out) const {
+        out += '{';
+        int count = 0;
+        count = Json::key(out, count, "high");
+        out += std::to_string(this->high);
+        count = Json::key(out, count, "images");
+        out += '[';
+        for (std::size_t index0 = 0; index0 < this->images.size(); index0++) {
+            if (index0 > 0) {
+                out += ',';
+            }
+            this->images[index0].write(out);
+        }
+        out += ']';
+        count = Json::key(out, count, "left");
+        out += std::to_string(this->left);
+        count = Json::key(out, count, "top");
+        out += std::to_string(this->top);
+        if (this->white.has_value()) {
+            count = Json::key(out, count, "white");
+            out += (*this->white) ? "true" : "false";
+        }
+        count = Json::key(out, count, "wide");
+        out += std::to_string(this->wide);
+        out += '}';
+    }
+};
+
 /// List state of a title, versioned apart from its rating.
 struct ListState {
     std::int64_t changed_at_ms = 0;
@@ -7374,59 +7482,6 @@ struct EmailChange {
     }
 };
 
-/// What an image is for.
-struct ImageRole {
-    std::string value;
-
-    static constexpr std::string_view poster = "poster";
-    static constexpr std::string_view backdrop = "backdrop";
-    static constexpr std::string_view logo = "logo";
-    static constexpr std::string_view still = "still";
-    static constexpr std::string_view avatar = "avatar";
-    static constexpr std::string_view art = "art";
-
-    static ImageRole read(const Json::Value& document) {
-        return ImageRole{Json::as_text(document)};
-    }
-
-    void write(std::string& out) const {
-        Json::text(out, this->value);
-    }
-};
-
-/// One image address. Images go straight from the host to the viewer.
-struct Image {
-    ImageRole role;
-    std::string url;
-    /// The picture's own width in pixels. One role may stand several times at different widths: a client takes the narrowest that fills its place, and the first when it cannot tell.
-    std::optional<std::int64_t> width;
-
-    static Image read(const Json::Value& document) {
-        const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::need(fields, "role", "Image");
-        const Json::Value* raw1 = Json::need(fields, "url", "Image");
-        const Json::Value* raw2 = Json::at(fields, "width");
-        return Image{
-                ImageRole::read(*raw0),
-                Json::as_text(*raw1),
-                raw2 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw2))};
-    }
-
-    void write(std::string& out) const {
-        out += '{';
-        int count = 0;
-        count = Json::key(out, count, "role");
-        this->role.write(out);
-        count = Json::key(out, count, "url");
-        Json::text(out, this->url);
-        if (this->width.has_value()) {
-            count = Json::key(out, count, "width");
-            out += std::to_string((*this->width));
-        }
-        out += '}';
-    }
-};
-
 /// One episode.
 struct Episode {
     std::optional<std::vector<Image>> images;
@@ -7990,6 +8045,8 @@ struct GateLine {
 /// One title in a section.
 struct Tile {
     std::optional<std::vector<Badge>> badges;
+    /// The chosen artwork for wide cards, when the catalogue has one.
+    std::optional<CardArt> card;
     std::optional<EpisodeRef> episode;
     std::optional<std::vector<Image>> images;
     std::string name;
@@ -8001,20 +8058,22 @@ struct Tile {
     static Tile read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
         const Json::Value* raw0 = Json::at(fields, "badges");
-        const Json::Value* raw1 = Json::at(fields, "episode");
-        const Json::Value* raw2 = Json::at(fields, "images");
-        const Json::Value* raw3 = Json::need(fields, "name", "Tile");
-        const Json::Value* raw4 = Json::at(fields, "percent");
-        const Json::Value* raw5 = Json::at(fields, "tags");
-        const Json::Value* raw6 = Json::need(fields, "title", "Tile");
+        const Json::Value* raw1 = Json::at(fields, "card");
+        const Json::Value* raw2 = Json::at(fields, "episode");
+        const Json::Value* raw3 = Json::at(fields, "images");
+        const Json::Value* raw4 = Json::need(fields, "name", "Tile");
+        const Json::Value* raw5 = Json::at(fields, "percent");
+        const Json::Value* raw6 = Json::at(fields, "tags");
+        const Json::Value* raw7 = Json::need(fields, "title", "Tile");
         return Tile{
                 raw0 == nullptr ? std::optional<std::vector<Badge>>() : std::optional<std::vector<Badge>>(Json::list<Badge>(*raw0, [](const Json::Value& x0) { return Badge::read(x0); })),
-                raw1 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw1)),
-                raw2 == nullptr ? std::optional<std::vector<Image>>() : std::optional<std::vector<Image>>(Json::list<Image>(*raw2, [](const Json::Value& x0) { return Image::read(x0); })),
-                Json::as_text(*raw3),
-                raw4 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw4)),
-                raw5 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw5, [](const Json::Value& x0) { return Json::as_text(x0); })),
-                TitleKey::read(*raw6)};
+                raw1 == nullptr ? std::optional<CardArt>() : std::optional<CardArt>(CardArt::read(*raw1)),
+                raw2 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw2)),
+                raw3 == nullptr ? std::optional<std::vector<Image>>() : std::optional<std::vector<Image>>(Json::list<Image>(*raw3, [](const Json::Value& x0) { return Image::read(x0); })),
+                Json::as_text(*raw4),
+                raw5 == nullptr ? std::optional<std::int64_t>() : std::optional<std::int64_t>(Json::as_long(*raw5)),
+                raw6 == nullptr ? std::optional<std::vector<std::string>>() : std::optional<std::vector<std::string>>(Json::list<std::string>(*raw6, [](const Json::Value& x0) { return Json::as_text(x0); })),
+                TitleKey::read(*raw7)};
     }
 
     void write(std::string& out) const {
@@ -8030,6 +8089,10 @@ struct Tile {
                 (*this->badges)[index0].write(out);
             }
             out += ']';
+        }
+        if (this->card.has_value()) {
+            count = Json::key(out, count, "card");
+            (*this->card).write(out);
         }
         if (this->episode.has_value()) {
             count = Json::key(out, count, "episode");

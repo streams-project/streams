@@ -3061,6 +3061,107 @@ public final class Contract {
         }
     }
 
+    /** Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins. */
+    public static final class CardArt implements Wire {
+        private final long high;
+        private final List<Image> images;
+        private final long left;
+        private final long top;
+        private final Boolean white;
+        private final long wide;
+
+        public CardArt(long high, List<Image> images, long left, long top, Boolean white, long wide) {
+            this.high = high;
+            this.images = images;
+            this.left = left;
+            this.top = top;
+            this.white = white;
+            this.wide = wide;
+        }
+
+        public long getHigh() {
+            return high;
+        }
+
+        public List<Image> getImagesList() {
+            return images == null ? Collections.<Image>emptyList() : images;
+        }
+
+        public int getImagesCount() {
+            return images == null ? 0 : images.size();
+        }
+
+        public Image getImages(int $index) {
+            return images.get($index);
+        }
+
+        public long getLeft() {
+            return left;
+        }
+
+        public long getTop() {
+            return top;
+        }
+
+        /** When true, use the logo's alpha as a mask in the text colour. */
+        public boolean hasWhite() {
+            return white != null;
+        }
+
+        public boolean getWhite() {
+            return white != null && white;
+        }
+
+        public long getWide() {
+            return wide;
+        }
+
+        public static CardArt read(Object $json) {
+            Map<String, Object> $fields = Json.object($json);
+            Object $raw0 = Json.need($fields, "high", "CardArt");
+            Object $raw1 = Json.need($fields, "images", "CardArt");
+            Object $raw2 = Json.need($fields, "left", "CardArt");
+            Object $raw3 = Json.need($fields, "top", "CardArt");
+            Object $raw4 = Json.at($fields, "white");
+            Object $raw5 = Json.need($fields, "wide", "CardArt");
+            return new CardArt(
+                    Json.asLong($raw0),
+                    Json.list($raw1, $x0 -> Image.read($x0)),
+                    Json.asLong($raw2),
+                    Json.asLong($raw3),
+                    $raw4 == null ? null : Boolean.valueOf(Json.asBool($raw4)),
+                    Json.asLong($raw5));
+        }
+
+        @Override
+        public void write(StringBuilder $out) {
+            $out.append('{');
+            int $count = 0;
+            $count = Json.key($out, $count, "high");
+            $out.append(high);
+            $count = Json.key($out, $count, "images");
+            $out.append('[');
+            for (int $i0 = 0; $i0 < images.size(); $i0++) {
+                if ($i0 > 0) {
+                    $out.append(',');
+                }
+                images.get($i0).write($out);
+            }
+            $out.append(']');
+            $count = Json.key($out, $count, "left");
+            $out.append(left);
+            $count = Json.key($out, $count, "top");
+            $out.append(top);
+            if (white != null) {
+                $count = Json.key($out, $count, "white");
+                $out.append(white);
+            }
+            $count = Json.key($out, $count, "wide");
+            $out.append(wide);
+            $out.append('}');
+        }
+    }
+
     /** One change a device reads. */
     public abstract static class Change implements Wire {
         public static Change read(Object $json) {
@@ -17017,6 +17118,7 @@ public final class Contract {
     /** One title in a section. */
     public static final class Tile implements Wire {
         private final List<Badge> badges;
+        private final CardArt card;
         private final EpisodeRef episode;
         private final List<Image> images;
         private final String name;
@@ -17024,8 +17126,9 @@ public final class Contract {
         private final List<String> tags;
         private final TitleKey title;
 
-        public Tile(List<Badge> badges, EpisodeRef episode, List<Image> images, String name, Long percent, List<String> tags, TitleKey title) {
+        public Tile(List<Badge> badges, CardArt card, EpisodeRef episode, List<Image> images, String name, Long percent, List<String> tags, TitleKey title) {
             this.badges = badges;
+            this.card = card;
             this.episode = episode;
             this.images = images;
             this.name = name;
@@ -17044,6 +17147,15 @@ public final class Contract {
 
         public Badge getBadges(int $index) {
             return badges.get($index);
+        }
+
+        /** The chosen artwork for wide cards, when the catalogue has one. */
+        public boolean hasCard() {
+            return card != null;
+        }
+
+        public CardArt getCard() {
+            return card == null ? null : card;
         }
 
         public boolean hasEpisode() {
@@ -17098,20 +17210,22 @@ public final class Contract {
         public static Tile read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
             Object $raw0 = Json.at($fields, "badges");
-            Object $raw1 = Json.at($fields, "episode");
-            Object $raw2 = Json.at($fields, "images");
-            Object $raw3 = Json.need($fields, "name", "Tile");
-            Object $raw4 = Json.at($fields, "percent");
-            Object $raw5 = Json.at($fields, "tags");
-            Object $raw6 = Json.need($fields, "title", "Tile");
+            Object $raw1 = Json.at($fields, "card");
+            Object $raw2 = Json.at($fields, "episode");
+            Object $raw3 = Json.at($fields, "images");
+            Object $raw4 = Json.need($fields, "name", "Tile");
+            Object $raw5 = Json.at($fields, "percent");
+            Object $raw6 = Json.at($fields, "tags");
+            Object $raw7 = Json.need($fields, "title", "Tile");
             return new Tile(
                     $raw0 == null ? null : Json.list($raw0, $x0 -> Badge.read($x0)),
-                    $raw1 == null ? null : EpisodeRef.read($raw1),
-                    $raw2 == null ? null : Json.list($raw2, $x0 -> Image.read($x0)),
-                    Json.asText($raw3),
-                    $raw4 == null ? null : Long.valueOf(Json.asLong($raw4)),
-                    $raw5 == null ? null : Json.list($raw5, $x0 -> Json.asText($x0)),
-                    TitleKey.read($raw6));
+                    $raw1 == null ? null : CardArt.read($raw1),
+                    $raw2 == null ? null : EpisodeRef.read($raw2),
+                    $raw3 == null ? null : Json.list($raw3, $x0 -> Image.read($x0)),
+                    Json.asText($raw4),
+                    $raw5 == null ? null : Long.valueOf(Json.asLong($raw5)),
+                    $raw6 == null ? null : Json.list($raw6, $x0 -> Json.asText($x0)),
+                    TitleKey.read($raw7));
         }
 
         @Override
@@ -17128,6 +17242,10 @@ public final class Contract {
                     badges.get($i0).write($out);
                 }
                 $out.append(']');
+            }
+            if (card != null) {
+                $count = Json.key($out, $count, "card");
+                card.write($out);
             }
             if (episode != null) {
                 $count = Json.key($out, $count, "episode");

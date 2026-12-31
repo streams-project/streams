@@ -4,9 +4,9 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 246 messages in the contract, 211 with a validator, 769 fields read.
-// Rules: required 386, bounds 3, closed 2, value 1.
-// Declared losses: 49 repeated fields refuse absence today and cannot on a
+// 247 messages in the contract, 212 with a validator, 776 fields read.
+// Rules: required 390, bounds 3, closed 2, value 1.
+// Declared losses: 50 repeated fields refuse absence today and cannot on a
 // proto3 wire.
 
 use crate::contract as c;
@@ -526,6 +526,29 @@ pub fn capability_card(m: &c::CapabilityCard) -> Result<(), Refused> {
     }
     if m.storage_bytes.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.CapabilityCard.storage_bytes"));
+    }
+    Ok(())
+}
+
+/// `contract.v1.CardArt`.
+///
+/// # Errors
+/// The first rule the message breaks, naming the field.
+pub fn card_art(m: &c::CardArt) -> Result<(), Refused> {
+    for item in &m.images {
+        image(item)?;
+    }
+    if m.left.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.CardArt.left"));
+    }
+    if m.top.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.CardArt.top"));
+    }
+    if m.wide.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.CardArt.wide"));
+    }
+    if m.high.is_none() {
+        return Err(Refused::new(Rule::Required, "contract.v1.CardArt.high"));
     }
     Ok(())
 }
@@ -3188,6 +3211,9 @@ pub fn tile(m: &c::Tile) -> Result<(), Refused> {
     }
     if let Some(inner) = &m.episode {
         episode_ref(inner)?;
+    }
+    if let Some(inner) = &m.card {
+        card_art(inner)?;
     }
     Ok(())
 }
