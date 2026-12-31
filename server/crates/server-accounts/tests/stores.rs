@@ -144,3 +144,14 @@ async fn changing_a_pin_during_verification_invalidates_the_result() {
     replacement.unwrap();
     assert_eq!(attempt, Err(StoreError::Unavailable));
 }
+
+#[tokio::test]
+async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit() {
+    let (store, one, two) = both().await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_kids_profile_told_again_that_it_is_one_keeps_its_limit(&both).await;
+}

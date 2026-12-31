@@ -290,3 +290,15 @@ async fn passkey_cleanup_removes_expired_challenges_and_account_deletion_cascade
         .unwrap();
     assert_eq!(remaining().await.unwrap(), vec![vec![3]]);
 }
+
+#[tokio::test]
+async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit() {
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_kids_profile_told_again_that_it_is_one_keeps_its_limit(&both).await;
+}

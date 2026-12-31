@@ -11,7 +11,7 @@ use server_domain::pin::{PinCheck, PinOutcome};
 use server_domain::profile::{AVATAR_MAX_CHARS, starting_profiles};
 use server_domain::{
     AccountId, AccountStore, Consent, DeviceCard, DeviceCodeRow, DeviceSession, NewAccount,
-    Profile, ProfileKind, ProfilePatch, StoreError, hash_token,
+    Profile, ProfileKind, ProfileLimitsRow, ProfilePatch, StoreError, hash_token,
 };
 
 /// The time these bodies run at. Any fixed time will do: nothing here reads a real clock.
@@ -564,4 +564,48 @@ pub async fn s39_a_picture_name_at_the_limit_is_kept(both: &Both<'_>) {
         .await
         .expect("the longest picture name the column takes");
     assert_eq!(after.avatar, name);
+}
+
+/// Saying again that a profile is a Kids one changes nothing about it. Only a profile that becomes
+/// one starts at the Kids limit.
+///
+/// # Panics
+/// When the store refuses, or the limit moved.
+pub async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit(both: &Both<'_>) {
+    let again = ProfilePatch {
+        kind: Some(ProfileKind::Kids),
+        ..ProfilePatch::default()
+    };
+    let limits = |age_limit: &str| ProfileLimitsRow {
+        age_limit: age_limit.to_owned(),
+        blocked_names: Vec::new(),
+    };
+    let rows = both.store.profiles_of(both.one).await.expect("profiles");
+    let kids = rows.iter().find(|row| row.auto_kids).expect("Kids").id;
+    let set = both.store.set_limits(both.one, kids, &limits("U")).await;
+    set.expect("a limit");
+    let patched = both.store.update_profile(both.one, kids, &again).await;
+    assert_eq!(patched.expect("a change").age_limit, "U");
+
+    let grown = Profile {
+        id: new_profile_id(),
+        account: both.one,
+        name: String::from("Growing down"),
+        avatar: String::from("default"),
+        kind: ProfileKind::Adult,
+        is_main: false,
+        auto_kids: false,
+        has_pin: false,
+        sort_order: 3,
+        age_limit: String::from("18"),
+        maturity: String::from("adult"),
+        blocked_names: Vec::new(),
+    };
+    both.store.insert_profile(&grown, 5).await.expect("a row");
+    let patched = both.store.update_profile(both.one, grown.id, &again).await;
+    let patched = patched.expect("a change");
+    assert_eq!(
+        (patched.age_limit.as_str(), patched.maturity.as_str()),
+        ("PG", "older_kids")
+    );
 }

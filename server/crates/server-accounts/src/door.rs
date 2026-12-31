@@ -738,7 +738,9 @@ impl Door {
         {
             return Err(DoorError::BadValue("avatar"));
         }
-        if let Some(kind) = patch.kind.filter(|kind| *kind != row.kind) {
+        // A kind that is said again is no change, so it needs no proof and moves nothing.
+        patch.kind = patch.kind.filter(|kind| *kind != row.kind);
+        if let Some(kind) = patch.kind {
             self.require_step_up(member)?;
             if kind == ProfileKind::Kids && row.is_main {
                 return Err(DoorError::Refused("main_profile_kids"));

@@ -422,9 +422,24 @@ heard!("s", "id")
             ProfileKind::Kids => "older_kids",
             ProfileKind::Adult => "adult",
         });
+        // Read before the kind is written: only a profile that becomes a Kids one starts at the
+        // Kids limit, and one that is told so again keeps its own.
+        if patch.kind == Some(ProfileKind::Kids) {
+            sqlx::query(
+                "update profile_limits l set age_limit = 'PG' from profiles p \
+                 where l.profile_id = p.id and p.id = $1 and p.user_id = $2 and p.kind <> $3",
+            )
+            .bind(id.0)
+            .bind(account.0)
+            .bind(ProfileKind::Kids.word())
+            .execute(&mut *tx)
+            .await
+            .map_err(fail)?;
+        }
         let done = sqlx::query(concat!(
             "update profiles set name = coalesce($3, name), avatar = coalesce($4, avatar), \
-             kind = coalesce($5, kind), maturity = coalesce($6, maturity), updated_at = now() \
+             maturity = case when kind = $5 then maturity else coalesce($6, maturity) end, \
+             kind = coalesce($5, kind), updated_at = now() \
              where id = $1 and user_id = $2 returning ",
             heard!("a", "user_id")
         ))
@@ -439,13 +454,6 @@ heard!("s", "id")
         .map_err(fail)?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound);
-        }
-        if patch.kind == Some(ProfileKind::Kids) {
-            sqlx::query("update profile_limits set age_limit = 'PG' where profile_id = $1")
-                .bind(id.0)
-                .execute(&mut *tx)
-                .await
-                .map_err(fail)?;
         }
         tx.commit().await.map_err(fail)?;
         self.profile(account, id).await?.ok_or(StoreError::NotFound)

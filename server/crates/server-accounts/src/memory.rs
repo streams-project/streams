@@ -322,7 +322,7 @@ impl AccountStore for MemoryStore {
         if let Some(avatar) = &patch.avatar {
             row.avatar.clone_from(avatar);
         }
-        if let Some(kind) = patch.kind {
+        if let Some(kind) = patch.kind.filter(|kind| *kind != row.kind) {
             row.kind = kind;
             if kind == ProfileKind::Kids {
                 row.maturity = String::from("older_kids");
