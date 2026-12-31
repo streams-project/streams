@@ -5392,4 +5392,176 @@ mod tests {
             "brand mark must stay to the left of the wordmark in Arabic: icon_x={icon_x} text_x={text_x}\n{svg}"
         );
     }
+
+    #[test]
+    fn twenty_five_row_home_culls_offscreen_rows_and_matches_drawings() {
+        use contract::core_msg::{RouteTarget, ScreenBody, Target, View};
+        use contract::screen::{Nav, Screen, ScreenName};
+        use desktop::{Surface, Turn, WIRE};
+        use std::time::Instant;
+
+        let art_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("repo root")
+            .join(".tmp/speed7");
+        let hero_url = format!("file://{}", art_dir.join("hero.png").display());
+        let card_url = format!("file://{}", art_dir.join("card.png").display());
+        let poster_url = format!("file://{}", art_dir.join("poster.png").display());
+        let with_art = art_dir.join("hero.png").is_file();
+
+        let img_json = |role: &str, url: &str| {
+            if with_art {
+                format!(r#"[{{"role":"{role}","url":"{url}"}}]"#)
+            } else {
+                String::from("[]")
+            }
+        };
+
+        let mut sections = Vec::with_capacity(26);
+        sections.push(format!(
+            r#"{{"id":"hero","kind":"hero","tiles":[{{"title":"movie:1","name":"Breakwater Signal","images":{},"tags":["Drama"]}}]}}"#,
+            img_json("backdrop", &hero_url)
+        ));
+        for row_idx in 0..25u32 {
+            let (kind, role, url, extra_fn): (&str, &str, &str, fn(u32) -> String) = match row_idx {
+                0 => ("continue", "backdrop", &card_url, |_| String::from(r#","percent":45"#)),
+                1 => ("ranked", "poster", &poster_url, |i| {
+                    format!(r#","badges":[{{"kind":"ranked","rank":{}}}]"#, i + 1)
+                }),
+                _ => ("row", "backdrop", &card_url, |i| {
+                    if i == 0 {
+                        String::from(r#","badges":[{"kind":"new"}]"#)
+                    } else {
+                        String::new()
+                    }
+                }),
+            };
+            let count = if row_idx == 1 { 10 } else { 12 };
+            let tiles: Vec<String> = (0..count)
+                .map(|i| {
+                    let id = 100 + row_idx * 20 + i;
+                    let imgs = img_json(role, url);
+                    format!(
+                        r#"{{"title":"movie:{id}","name":"Row {row_idx} Film {i}","images":{imgs}{}}}"#,
+                        extra_fn(i)
+                    )
+                })
+                .collect();
+            sections.push(format!(
+                r#"{{"id":"row-{row_idx}","kind":"{kind}","title":"Collection {}","tiles":[{}]}}"#,
+                row_idx + 1,
+                tiles.join(",")
+            ));
+        }
+
+        let screen_json = format!(
+            r#"{{"name":"home","ttl_s":60,"sections":[{}]}}"#,
+            sections.join(",")
+        );
+        let screen: Screen = serde_json::from_str(&screen_json).expect("25-row home screen");
+        let nav: Nav = serde_json::from_str(
+            r#"{"ttl_s":60,"items":[
+                {"id":"home","label":"Home","screen":"home"},
+                {"id":"series","label":"Series","screen":"series"},
+                {"id":"films","label":"Films","screen":"films"},
+                {"id":"mine","label":"My List","screen":"mine"}
+            ]}"#,
+        )
+        .expect("nav");
+
+        let mut surface = Surface::new();
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("page"),
+            body: WIRE.write(&screen).expect("wire screen").0.into(),
+            stale: false,
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("nav"),
+            body: WIRE.write(&nav).expect("wire nav").0.into(),
+            stale: false,
+        });
+        surface.apply(&turn);
+
+        let window = Window::new(1440.0, 900.0).with_scale(2.0);
+        let palette = Palette::load("");
+
+        let measure = |surface: &Surface, label: &str| -> (usize, usize, Vec<f64>) {
+            let mut buf = String::with_capacity(64 * 1024);
+            // Warm up once before timing.
+            let scene = surface.draw(window);
+            scene_to_painter_json_into(&mut buf, &scene, &palette, None, false);
+            let parts = scene.parts.len();
+            let bytes = buf.len();
+            let verbose = std::env::var("SPEED7_TAG").is_ok();
+            let mut runs_us = Vec::with_capacity(5);
+            const FRAMES: usize = 50;
+            for run in 1..=5 {
+                let start = Instant::now();
+                for _ in 0..FRAMES {
+                    let s = surface.draw(window);
+                    scene_to_painter_json_into(&mut buf, &s, &palette, None, false);
+                }
+                let us = start.elapsed().as_secs_f64() * 1_000_000.0 / FRAMES as f64;
+                runs_us.push(us);
+                if verbose {
+                    eprintln!(
+                        "SPEED7 {label} run={run}: parts={parts} bytes={bytes} us_per_frame={us:.1}"
+                    );
+                }
+            }
+            (parts, bytes, runs_us)
+        };
+
+        let (rest_parts, rest_bytes, _) = measure(&surface, "rest");
+        if let Ok(tag) = std::env::var("SPEED7_TAG") {
+            let out_dir = art_dir.clone();
+            let painter_dir = out_dir.join("painter");
+            let scene = surface.draw(window);
+            write_png(
+                &out_dir.join(format!("{tag}-rest.png")),
+                &scene,
+                &palette,
+                &painter_dir,
+            )
+            .expect("write rest png");
+        }
+
+        surface.wheel(window, 2800.0);
+        let (scrolled_parts, scrolled_bytes, _) = measure(&surface, "scrolled");
+        if let Ok(tag) = std::env::var("SPEED7_TAG") {
+            let out_dir = art_dir;
+            let painter_dir = out_dir.join("painter");
+            let scene = surface.draw(window);
+            write_png(
+                &out_dir.join(format!("{tag}-scrolled.png")),
+                &scene,
+                &palette,
+                &painter_dir,
+            )
+            .expect("write scrolled png");
+        }
+
+        assert!(
+            rest_parts < 140 && rest_bytes < 45_000,
+            "25-row Home at rest must cull off-screen rows (got parts={rest_parts}, bytes={rest_bytes})"
+        );
+        assert!(
+            scrolled_parts < 220 && scrolled_bytes < 70_000,
+            "25-row Home scrolled must cull off-screen rows (got parts={scrolled_parts}, bytes={scrolled_bytes})"
+        );
+    }
 }

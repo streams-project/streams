@@ -68,14 +68,62 @@ pub(super) fn address(title: TitleKey) -> String {
     )
 }
 
+/// Fingerprint of every input that can change a title page's laid-out height, so `travel` reuses
+/// the height computed by `draw` without running `panel` a second time per scroll step.
+fn travel_key(surface: &Surface, window: super::Window, detail: &TitleDetail) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut h = DefaultHasher::new();
+    window.wide.to_bits().hash(&mut h);
+    window.high.to_bits().hash(&mut h);
+    surface.lang.hash(&mut h);
+    surface.rtl.hash(&mut h);
+    surface.words.len().hash(&mut h);
+    detail.title.hash(&mut h);
+    detail.overview.hash(&mut h);
+    detail.genres.hash(&mut h);
+    detail.cast.hash(&mut h);
+    detail.made_by.hash(&mut h);
+    detail.seasons.len().hash(&mut h);
+    detail.more_like_this.len().hash(&mut h);
+    let open_num = surface.season_open(detail);
+    open_num.hash(&mut h);
+    surface.detail_season_menu_open.hash(&mut h);
+    if let Some(season) = surface
+        .detail_season
+        .as_ref()
+        .filter(|s| s.number == open_num)
+    {
+        season.number.hash(&mut h);
+        season.episodes.len().hash(&mut h);
+        let still_px = window.drawn_px(STILL.0);
+        for ep in &season.episodes {
+            ep.overview.hash(&mut h);
+            super::browse::image_for_width(&ep.images, &EPISODE_ART, still_px)
+                .is_some()
+                .hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 /// How far the panel can be scrolled in this window: all of it that does not fit.
 pub(super) fn travel(surface: &Surface, window: super::Window) -> f64 {
     let Some(detail) = &surface.detail else {
         return 0.0;
     };
+    let key = travel_key(surface, window, detail);
+    if let Some((cached_key, cached_travel)) = surface.detail_travel_cache.get()
+        && cached_key == key
+    {
+        return cached_travel;
+    }
     // The same layout that draws it, so the two cannot disagree about how tall it is.
     let mut scratch = Scene::new(surface.face(), window);
-    panel(surface, &mut scratch, detail).0
+    let travel = panel(surface, &mut scratch, detail).0;
+    surface.detail_travel_cache.set(Some((key, travel)));
+    travel
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
@@ -83,6 +131,9 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let from = scene.parts.len();
     scene.arrives = Some(address(detail.title));
     let (travel, menu) = panel(surface, scene, detail);
+    surface
+        .detail_travel_cache
+        .set(Some((travel_key(surface, scene.window, detail), travel)));
     let down = surface.detail_down.clamp(0.0, travel);
     for part in &mut scene.parts[from..] {
         part.rect.y -= down;
@@ -113,9 +164,16 @@ fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
     picture_with_role(images, roles).map(|(url, _)| url)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TITLE_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Lay the page out from its top, and say how far it can be scrolled and where an open season
 /// picker sits.
 fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> (f64, Option<Rect>) {
+    #[cfg(test)]
+    TITLE_LAYOUTS.with(|count| count.set(count.get() + 1));
     let window = scene.window;
     let column = COLUMN.min(sizes::content(window.wide));
     let inside = Rect::new((window.wide - column) / 2.0, 0.0, column, 0.0);
@@ -967,6 +1025,67 @@ mod tests {
         assert!(
             !surface.detail_season_menu_open,
             "clicking outside must close the season menu"
+        );
+    }
+
+    #[test]
+    fn title_page_lays_out_once_per_scroll_step() {
+        use contract::core_msg::Target;
+        use contract::screen::{Episode, Season, SeasonSummary, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        let window = super::super::Window::new(1440.0, 900.0);
+        let mut surface = super::super::Surface::new();
+        super::super::tests::route(&mut surface, Target::Title);
+        surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Tv, 117).expect("valid tv key"),
+            name: String::from("Breakwater"),
+            year: Some(2025),
+            overview: Some(String::from("An episodic thriller.")),
+            age: None,
+            genres: vec![String::from("Drama")],
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: vec![SeasonSummary {
+                number: 1,
+                episode_count: 20,
+            }],
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        surface.detail_season_num = Some(1);
+        surface.detail_season = Some(Season {
+            number: 1,
+            name: None,
+            episodes: (1..=20)
+                .map(|n| Episode {
+                    number: n,
+                    name: format!("Episode {n}"),
+                    overview: Some(String::from("A signal arrives from across the bay.")),
+                    runtime_min: Some(45),
+                    images: Vec::new(),
+                    percent: None,
+                })
+                .collect(),
+        });
+
+        // Initial frame lays out the title page once.
+        let _ = surface.draw(window);
+        TITLE_LAYOUTS.with(|c| c.set(0));
+        for _ in 0..5 {
+            surface.wheel(window, 120.0);
+            let _ = surface.draw(window);
+        }
+        let layouts = TITLE_LAYOUTS.with(|c| c.get());
+        assert_eq!(
+            layouts, 5,
+            "5 scroll steps (wheel + draw) must lay out the title page once per step, got {layouts}"
         );
     }
 }

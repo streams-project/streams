@@ -428,6 +428,9 @@ pub struct Surface {
     down: f64,
     /// How far the title page over it is scrolled, in pixels.
     detail_down: f64,
+    /// Last computed title scroll travel for `(layout_fingerprint, travel)` so wheel ticks reuse
+    /// the height measured during draw instead of laying the whole page out twice per scroll step.
+    detail_travel_cache: Cell<Option<(u64, f64)>>,
     search: search::Search,
     /// The page Search, Settings or Help was opened from, and how far down it was.
     came_from: Option<(String, f64)>,
@@ -561,6 +564,7 @@ impl Surface {
             new_kids: false,
             down: 0.0,
             detail_down: 0.0,
+            detail_travel_cache: Cell::new(None),
             search: search::Search::default(),
             came_from: None,
             under: None,
