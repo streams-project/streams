@@ -1,9 +1,10 @@
-//! A title's own page: its picture across the window, melting into the page, and everything there is
-//! to say and do in one column under it. It has no bar over the picture, only the way back.
+//! A title's pop-up window over the page it was opened from: 930 wide (never wider than the page
+//! less 48 each side), 32 under the top, surface ground over 70% black, 16:9 picture fading into
+//! the surface, 48 inside edge, sticky 36 round cross, More Like This three across.
 //!
-//! The Mac's page (`MacTitle.swift`) and the web's in a wide window (`apps/web/style.css`,
-//! `.panel`), number for number. It is laid out whole, as tall as what it holds, and scrolled by
-//! moving all of it: the window is what cuts it off.
+//! The web's pop-up (`apps/web/style.css`, `@media (min-width: 960px)`) and the Mac's
+//! (`MacTitle.swift`), number for number. Laid out whole and scrolled inside the window while the
+//! page behind stays drawn and still.
 
 use contract::command::Command;
 use contract::core_msg::Action;
@@ -13,50 +14,75 @@ use contract::{EpisodeRef, TitleKey, TitleKind};
 use super::browse::length;
 use super::letters::{lines_of, wide_of};
 use super::peek::{self, GREY};
-use super::scene::{Corner, Glyph, Ink, Part, Rect, Scene, ScrimDir, Stretch, Ticket, Touch};
-use super::{Ask, LocalMove, Surface, report, sizes};
+use super::scene::{Corner, Glyph, Ink, Over, Part, Rect, Scene, ScrimDir, Stretch, Ticket, Touch};
+use super::{Ask, LocalMove, Surface, report};
 
-/// The column everything stands in, and the air under the last of it.
-const COLUMN: f64 = 1080.0;
-const FOOT: f64 = 56.0;
-/// The most of the window the picture takes, and the least it is ever tall.
-const ART_MOST: f64 = 0.74;
-const ART_LEAST: f64 = 360.0;
-/// The shade on the picture: how much of it the leading one and the lower one reach over.
-const SHADE_BESIDE: (f64, f64) = (0.80, 0.72);
-const SHADE_UNDER: f64 = 0.66;
+/// Maximum pop-up width and minimum margin on each side of the window.
+const PANEL_WIDE: f64 = 930.0;
+const OUTER_SIDE: f64 = 48.0;
+/// Room above the pop-up at rest and below it when scrolled to the foot.
+const PANEL_TOP: f64 = 32.0;
+const PANEL_BOTTOM: f64 = 32.0;
+/// Inside horizontal padding and bottom foot padding of the pop-up body.
+const INSIDE: f64 = 48.0;
+const FOOT: f64 = 48.0;
+/// Round close cross: 36 diameter, 16 from the top and trailing edge, 18 glyph.
+const CLOSE_SIZE: f64 = 36.0;
+const CLOSE_INSET: f64 = 16.0;
+const CLOSE_GLYPH: f64 = 18.0;
+/// Backdrop scrim opacity over the page behind.
+const SCRIM_ALPHA: f64 = 0.70;
+/// How much of the 16:9 picture the bottom fade into `surface` reaches over.
+const SHADE_UNDER: f64 = 0.56;
 /// Under the controls, which stand on the picture, and from the picture's foot to the facts.
-const UNDER_CONTROLS: f64 = 22.0;
-const TO_FACTS: f64 = 6.0;
+const UNDER_CONTROLS: f64 = 28.0;
+const TO_FACTS: f64 = 12.0;
 /// The play button, each disc beside it, and what is between them.
-const PLAY: f64 = 48.0;
-const DISC: f64 = 44.0;
+const PLAY: f64 = 44.0;
+const PLAY_TEXT: f64 = 16.0;
+const DISC: f64 = 40.0;
 const BESIDE_PLAY: f64 = 12.0;
 const BETWEEN: f64 = 8.0;
-/// From the picture's foot to the flag across from them.
-const FLAG_FOOT: f64 = 24.0;
+/// From the picture's foot to the flag across from them (centred with the Play button).
+const FLAG_FOOT: f64 = 30.0;
 /// The title's own lettering, or its name: the type, and its line.
-const LETTERING: (f64, f64) = (420.0, 132.0);
-const NAME: (f64, f64) = (56.0, 66.0);
-const NAME_WIDE: f64 = 820.0;
-const OVER_CONTROLS: f64 = 24.0;
+const LETTERING: (f64, f64) = (380.0, 120.0);
+const NAME: (f64, f64) = (44.0, 52.0);
+const NAME_WIDE: f64 = 620.0;
+const OVER_CONTROLS: f64 = 20.0;
 /// From one section to the next, and a heading: its type and its box.
-const SECTION: f64 = 44.0;
+const SECTION: f64 = 36.0;
 const HEADING: (f64, f64) = (24.0, 29.5);
 /// A line of body text: its type and its box.
 const BODY: (f64, f64) = (16.0, 26.0);
 /// The facts: the share the story takes, and what is between it and the kinds.
-const STORY: (f64, f64) = (0.64, 40.0);
+const STORY: (f64, f64) = (0.62, 32.0);
 /// An episode: the room its number takes, its picture, the air over and under it, and its words.
-const NUMBER: f64 = 58.0;
-const STILL: (f64, f64) = (176.0, 99.0);
-const EPISODE_AIR: f64 = 18.0;
-const WORDS: (f64, f64) = (20.0, 640.0);
+const NUMBER: f64 = 48.0;
+const STILL: (f64, f64) = (136.0, 76.5);
+const EPISODE_AIR: f64 = 16.0;
+const WORDS: (f64, f64) = (16.0, 560.0);
 /// The titles like this one: how many across, and what is between them.
-const LIKE: (f64, f64) = (4.0, 16.0);
+const LIKE: (f64, f64) = (3.0, 16.0);
+
+/// Pop-up motion matching `title-popup.md` and `apps/web/style.css`.
+const OPEN_SCALE_MS: u32 = 300;
+const CLOSE_MS: u32 = 250;
+const OPEN_FADE_MS: u32 = 117;
+const SCRIM_IN_MS: u32 = 300;
+const SCALE_FROM: f64 = 0.8;
+const EASE_SCALE: [f64; 4] = [0.21, 0.0, 0.07, 1.0];
+const EASE_SCRIM: [f64; 4] = [0.25, 0.1, 0.35, 1.0];
+const EASE_LINEAR: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
 
 const ART: [ImageRole; 3] = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
 const EPISODE_ART: [ImageRole; 3] = [ImageRole::Still, ImageRole::Backdrop, ImageRole::Poster];
+
+/// Pop-up width for a window of width `wide`: 930 max, never wider than `wide - 96`.
+#[must_use]
+pub(super) fn panel_wide(wide: f64) -> f64 {
+    (wide - 2.0 * OUTER_SIDE).clamp(240.0, PANEL_WIDE)
+}
 
 /// The page of this title.
 pub(super) fn address(title: TitleKey) -> String {
@@ -79,9 +105,35 @@ pub(super) fn travel(surface: &Surface, window: super::Window) -> f64 {
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
-    // The ground under everything is already there, and does not move.
+    let window = scene.window;
+    // Trap clicks, Tab focus and VoiceOver strictly inside the pop-up while the page behind stays drawn.
+    scene.trap_modal();
+
+    let scrim_from = scene.parts.len();
+    scene.add(
+        Part::plate(
+            Rect::new(0.0, 0.0, window.wide, window.high),
+            Ink::Black,
+            Corner::Square,
+        )
+        .opacity(SCRIM_ALPHA)
+        .touched(Touch::Does(Ask::Local(LocalMove::CloseTitle)))
+        .saying(surface.text("say.close")),
+    );
+    scene.overs.push(Over {
+        key: String::from("title-scrim"),
+        first: scrim_from,
+        count: 1,
+        about: (window.wide / 2.0, window.high / 2.0),
+        from: 1.0,
+        moves: (0, 0),
+        fades: (SCRIM_IN_MS, CLOSE_MS),
+        curves: (EASE_SCRIM, EASE_LINEAR),
+        moving: EASE_LINEAR,
+        shadow: false,
+    });
+
     let from = scene.parts.len();
-    scene.arrives = Some(address(detail.title));
     let travel = panel(surface, scene, detail);
     let down = surface.detail_down.clamp(0.0, travel);
     for part in &mut scene.parts[from..] {
@@ -90,34 +142,77 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     if let Some(thumb) = &mut scene.thumb {
         thumb.y -= down;
     }
-    // The way back stays where it is, whatever runs under it.
-    let y = (sizes::BAR_HIGH - DISC) / 2.0;
-    let says = surface.text("common.back");
-    let ask = Ask::Local(LocalMove::CloseTitle);
-    let x = sizes::margin(scene.window.wide);
-    disc(scene, x, y, Glyph::Back, says, ask);
+
+    // Round 36 cross, 16 from the top and trailing edge of the pop-up, always reachable while scrolling.
+    let card = scene.parts[from].rect;
+    let close = Rect::new(
+        card.right() - CLOSE_INSET - CLOSE_SIZE,
+        (card.y + CLOSE_INSET).max(CLOSE_INSET),
+        CLOSE_SIZE,
+        CLOSE_SIZE,
+    );
+    scene.add(
+        Part::plate(close, Ink::Surface, Corner::Button)
+            .touched(Touch::Does(Ask::Local(LocalMove::CloseTitle)))
+            .saying(surface.text("say.close")),
+    );
+    let glyph_inset = (CLOSE_SIZE - CLOSE_GLYPH) / 2.0;
+    scene.add(Part::glyph(
+        Rect::new(
+            close.x + glyph_inset,
+            close.y + glyph_inset,
+            CLOSE_GLYPH,
+            CLOSE_GLYPH,
+        ),
+        Ink::Text,
+        Glyph::Close,
+    ));
+
     peek::rating(surface, scene, detail);
     report::draw(surface, scene, report::About::Title(detail.title));
-}
 
-/// The widest picture of the first of these roles that has one, and its role.
-fn picture_with_role(images: &[Image], roles: &[ImageRole]) -> Option<(String, ImageRole)> {
-    super::browse::image_with_role(images, roles)
+    let still = surface.reduce_motion;
+    scene.overs.push(Over {
+        key: String::from("title-panel"),
+        first: from,
+        count: scene.parts.len() - from,
+        about: (card.x + card.wide / 2.0, card.y.max(0.0)),
+        from: if still { 1.0 } else { SCALE_FROM },
+        moves: if still {
+            (0, 0)
+        } else {
+            (OPEN_SCALE_MS, CLOSE_MS)
+        },
+        fades: (OPEN_FADE_MS, CLOSE_MS),
+        curves: (EASE_LINEAR, EASE_LINEAR),
+        moving: EASE_SCALE,
+        shadow: true,
+    });
 }
 
 fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
-    picture_with_role(images, roles).map(|(url, _)| url)
+    super::browse::image_with_role(images, roles).map(|(url, _)| url)
 }
 
-/// Lay the page out from its top, and say how far it can be scrolled.
+/// Lay the pop-up out from `PANEL_TOP`, its card plate first, and say how far it can be scrolled.
 fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
     let window = scene.window;
-    let column = COLUMN.min(sizes::content(window.wide));
-    let inside = Rect::new((window.wide - column) / 2.0, 0.0, column, 0.0);
-    let art = (window.wide * 9.0 / 16.0).min((window.high * ART_MOST).max(ART_LEAST));
-    head(surface, scene, detail, art, inside);
+    let wide = panel_wide(window.wide);
+    let x = (window.wide - wide) / 2.0;
+    let art = wide * 9.0 / 16.0;
+    let card_idx = scene.parts.len();
+    // Placeholder height; written in once the body height is known. Clicking inside the pop-up
+    // stops at this plate instead of closing through the dark scrim behind it.
+    let card_top = Rect::new(x, PANEL_TOP, wide, art);
+    scene.add(
+        Part::plate(card_top, Ink::Surface, Corner::Panel)
+            .touched(Touch::Does(Ask::Local(LocalMove::Noop))),
+    );
 
-    let mut y = art + TO_FACTS;
+    let inside = Rect::new(x + INSIDE, PANEL_TOP, (wide - 2.0 * INSIDE).max(120.0), 0.0);
+    head(surface, scene, detail, card_top, inside);
+
+    let mut y = PANEL_TOP + art + TO_FACTS;
     y += facts(surface, scene, detail, inside, y);
     // An open menu hangs over what is under it, so it is drawn last.
     let mut menu = None;
@@ -140,51 +235,48 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
         y += like_this(scene, &detail.more_like_this, inside, y);
     }
     let foot = menu.map_or(y, |pick| season_menu(surface, scene, detail, pick).max(y));
-    (foot + FOOT - window.high).max(0.0)
+    let card_bottom = foot + FOOT;
+    scene.parts[card_idx].rect.high = card_bottom - PANEL_TOP;
+    (card_bottom + PANEL_BOTTOM - window.high).max(0.0)
 }
 
-/// The picture, the title's name on it and the one row of controls.
-fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, inside: Rect) {
-    let wide = scene.window.wide;
-    let all = Rect::new(0.0, 0.0, wide, art);
-    if let Some((url, role)) = picture_with_role(&detail.images, &ART) {
+/// The 16:9 picture at the top of the pop-up, the title's lettering/name and the row of controls.
+fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, all: Rect, inside: Rect) {
+    let art = all.high;
+    scene.add(Part::plate(all, Ink::Raised, Corner::PanelHead));
+    if let Some((url, role)) = super::browse::image_for_width(
+        &detail.images,
+        &ART,
+        scene.window.drawn_px(all.wide),
+    ) {
         // Held by its top: faces are up there. Poster-only art fits whole (`contain`).
         scene.add(
-            Part::picture(all, Corner::Square, url)
+            Part::picture(all, Corner::PanelHead, url)
                 .keeping(0.0)
                 .fitted(role == ImageRole::Poster)
                 .saying(detail.name.clone()),
         );
     }
-    let (strength, reach) = SHADE_BESIDE;
-    scene.add(Part::scrim(
-        Rect::new(0.0, 0.0, wide * reach, art),
-        Ink::Background,
-        Corner::Square,
-        ScrimDir::LeftToRight,
-        strength,
-        0.0,
-    ));
-    // It goes 1 px past the picture, so the last row of that is covered however the edge falls on
-    // the screen's own pixels.
+    // Smooth fade into the pop-up's `surface` ground; extends 1 px past the picture's foot so no
+    // hairline appears on fractional display scales.
     let under = art * SHADE_UNDER;
     scene.add(Part::scrim(
-        Rect::new(0.0, art - under, wide, under + 1.0),
-        Ink::Background,
+        Rect::new(all.x, all.bottom() - under, all.wide, under + 1.0),
+        Ink::Surface,
         Corner::Square,
         ScrimDir::BottomToTop,
         1.0,
         0.0,
     ));
 
-    let controls = art - UNDER_CONTROLS - PLAY;
+    let controls = all.bottom() - UNDER_CONTROLS - PLAY;
     let foot = controls - OVER_CONTROLS;
     if let Some(url) = picture(&detail.images, &[ImageRole::Logo]) {
         let (across, high) = LETTERING;
         let rect = Rect::new(inside.x, foot - high, across.min(inside.wide), high);
         scene.add(Part::lettering(rect, url, detail.name.clone()));
     } else {
-        let size = (wide * 0.06).clamp(28.0, NAME.0);
+        let size = (all.wide * 0.05).clamp(28.0, NAME.0);
         let line = size * NAME.1 / NAME.0;
         let across = NAME_WIDE.min(inside.wide);
         let rows = lines_of(&detail.name, size, 800, across, 2);
@@ -204,10 +296,10 @@ fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, in
     }
 
     let mut x = main_button(surface, scene, detail, inside.x, controls) + BESIDE_PLAY;
-    let controls = controls + (PLAY - DISC) / 2.0;
+    let disc_y = controls + (PLAY - DISC) / 2.0;
     let title = detail.title;
     let mut next = || {
-        let rect = Rect::new(x, controls, DISC, DISC);
+        let rect = Rect::new(x, disc_y, DISC, DISC);
         x += DISC + BETWEEN;
         rect
     };
@@ -232,14 +324,14 @@ fn head(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, art: f64, in
         let says = surface.text("report.problem");
         let about = report::About::Title(title);
         let ask = Ask::Local(LocalMove::Report(report::ReportMove::Open(about)));
-        let foot = art - FLAG_FOOT - DISC;
+        let foot = all.bottom() - FLAG_FOOT - DISC;
         disc(scene, inside.right() - DISC, foot, Glyph::Flag, says, ask);
     }
 }
 
 /// Play, or the reminder for a title that is not out yet. Gives back where it ends.
 fn main_button(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, x: f64, y: f64) -> f64 {
-    let (size, weight) = (17.0, 600);
+    let (size, weight) = (PLAY_TEXT, 600);
     let coming = detail.available_from.as_ref();
     let (word, ask) = if coming.is_some() {
         let word = if detail.reminder_set {
@@ -267,11 +359,11 @@ fn main_button(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, x: f6
     };
     let word = surface.text(word);
     let long = wide_of(&word, size, weight);
-    // The hero's own button: 28 at each end, less the 4 a mark has round it inside its own box.
+    let icon = 24.0;
     let at = if coming.is_some() {
         28.0
     } else {
-        24.0 + 24.0 + 8.0
+        24.0 + icon + 8.0
     };
     let button = Rect::new(x, y, at + long + 28.0, PLAY);
     scene.add(
@@ -281,7 +373,7 @@ fn main_button(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, x: f6
     );
     if coming.is_none() {
         scene.add(Part::glyph(
-            Rect::new(x + 24.0, y + 12.0, 24.0, 24.0),
+            Rect::new(x + 24.0, y + (PLAY - icon) / 2.0, icon, icon),
             Ink::Background,
             Glyph::Play,
         ));
@@ -637,7 +729,7 @@ fn episode(
     if let Some(minutes) = episode.runtime_min {
         let long = length(surface, minutes);
         let wide = wide_of(&long, 14.0, 400) + 4.0;
-        name_wide -= wide + 20.0;
+        name_wide -= wide + WORDS.0;
         let rect = Rect::new(words_at + words_wide - wide, top, wide, 20.0);
         scene.add(Part::words(rect, Ink::Muted, long, 14.0, 400).ending());
     }
@@ -745,49 +837,41 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// How long a title's page takes to fade in from the page's own ground.
-    const ARRIVES_MS: u32 = 117;
     use crate::surfaces::reading::{flat, source};
 
-    /// The web draws this page in a wide window, and its sheet states every number of it: each is
-    /// written here from this file's own, so neither can move alone.
+    /// The web draws this pop-up in a wide window, and its sheet states every number of it: each
+    /// is written here from this file's own, so neither can move alone.
     #[test]
     fn the_web_s_sheet_draws_the_same_title_page() {
         let css = flat(&source("apps/web/style.css"));
         let page = css
-            .split_once(".scrim { padding: 0; background: var(--background); }")
-            .expect("the title page of a wide window")
+            .split_once("html:has(.scrim:not(.leaving)) { overflow: hidden; }")
+            .expect("the title pop-up of a wide window")
             .1;
         let px = |n: f64| format!("{n}px");
-        assert!(css.contains("@keyframes arrive { from { opacity: 0; } }"));
-        let painter = source("apps/desktop/src/main.rs");
-        assert!(painter.contains(&format!(
-            "arrivalSeconds = {}",
-            f64::from(ARRIVES_MS) / 1000.0
-        )));
+        let scrim_pct = (SCRIM_ALPHA * 100.0).round() as u32;
         for says in [
-            format!("(100% - {}) / 2", px(COLUMN)),
+            format!("padding: 0 {};", px(OUTER_SIDE)),
+            format!("margin: {} auto;", px(PANEL_TOP)),
+            format!("background: rgb(0 0 0 / {scrim_pct}%);"),
+            format!("width: min({}, 100%);", px(PANEL_WIDE)),
+            "border-radius: var(--radius-panel); background: var(--surface);".to_owned(),
             format!(
-                "height: min(56.25vw, max({}, {}vh))",
-                px(ART_LEAST),
-                ART_MOST * 100.0
+                "top: {0}; inset-inline: auto; z-index: 5; display: grid; place-items: center; width: {1}; height: {1}; margin-top: {0}; margin-bottom: -{2}; margin-inline: auto {0};",
+                px(CLOSE_INSET),
+                px(CLOSE_SIZE),
+                px(CLOSE_INSET + CLOSE_SIZE)
             ),
+            format!("width: {0}; height: {0};", px(CLOSE_GLYPH)),
+            "aspect-ratio: 16 / 9;".to_owned(),
+            format!("transparent {}%);", (SHADE_UNDER * 100.0).round() as u32),
+            format!("padding: 0 {} {};", px(INSIDE), px(UNDER_CONTROLS)),
             format!(
-                "top: {}; inset-inline: var(--edge)",
-                px((sizes::BAR_HIGH - DISC) / 2.0)
+                "bottom: {}; inset-inline-end: {}; width: {2}; height: {2};",
+                px(FLAG_FOOT),
+                px(INSIDE),
+                px(DISC)
             ),
-            format!(
-                "width: {0}; height: {0}; background: rgb(128 128 128 / {1}%)",
-                px(DISC),
-                GREY * 100.0
-            ),
-            format!(
-                "transparent {}%), linear-gradient(to right",
-                SHADE_UNDER * 100.0
-            ),
-            format!("transparent {}%);", SHADE_BESIDE.1 * 100.0),
-            format!("padding: 0 var(--beside) {};", px(UNDER_CONTROLS)),
-            format!(".title-report {{ bottom: {};", px(FLAG_FOOT)),
             format!(
                 "max-width: {}; font-size: {}; line-height: {};",
                 px(NAME_WIDE),
@@ -801,14 +885,17 @@ mod tests {
             ),
             format!(".row-of-buttons {{ margin-top: {}; }}", px(OVER_CONTROLS)),
             format!(
-                "min-height: {}; margin-inline-end: {};",
+                "min-height: {}; margin-inline-end: {}; padding: 0 28px; font-size: {};",
                 px(PLAY),
-                px(BESIDE_PLAY - BETWEEN)
+                px(BESIDE_PLAY - BETWEEN),
+                px(PLAY_TEXT)
             ),
+            format!("& .disc {{ width: {0}; height: {0}; }}", px(DISC)),
             format!(
-                "gap: {}; padding: {} var(--beside) {};",
+                "gap: {}; padding: {} {} {};",
                 px(SECTION),
                 px(TO_FACTS),
+                px(INSIDE),
                 px(FOOT)
             ),
             format!("line-height: {};", px(HEADING.1)),
@@ -820,19 +907,378 @@ mod tests {
             ),
             format!(
                 "minmax(0, {}fr) minmax(0, {}fr)",
-                STORY.0 * 100.0,
-                100.0 - STORY.0 * 100.0
+                (STORY.0 * 100.0).round() as u32,
+                ((1.0 - STORY.0) * 100.0).round() as u32
             ),
             format!("gap: {}; padding-bottom: 0;", px(STORY.1)),
-            format!("padding: {0} {0} {0} 0;", px(EPISODE_AIR)),
+            format!(
+                "padding-block: {0}; padding-inline: 0 {0};",
+                px(EPISODE_AIR)
+            ),
             format!(".episode-number {{ width: {};", px(NUMBER)),
             format!(".episode-thumb {{ width: {};", px(STILL.0)),
             format!("margin-inline-start: {};", px(WORDS.0)),
             format!("max-width: {};", px(WORDS.1)),
-            format!("animation: arrive {ARRIVES_MS}ms linear;"),
+            format!(
+                "modal-in-scale {OPEN_SCALE_MS}ms cubic-bezier({}, {}, {}, {}) backwards, modal-in-fade {OPEN_FADE_MS}ms linear backwards",
+                EASE_SCALE[0], EASE_SCALE[1], EASE_SCALE[2], EASE_SCALE[3]
+            ),
+            format!(
+                "modal-scrim-in {SCRIM_IN_MS}ms cubic-bezier({}, {}, {}, {}) backwards",
+                EASE_SCRIM[0], EASE_SCRIM[1], EASE_SCRIM[2], EASE_SCRIM[3]
+            ),
+            format!(
+                "modal-out-scale {CLOSE_MS}ms cubic-bezier({}, {}, {}, {}) forwards, modal-out-fade {CLOSE_MS}ms linear forwards",
+                EASE_SCALE[0], EASE_SCALE[1], EASE_SCALE[2], EASE_SCALE[3]
+            ),
         ] {
             assert!(page.contains(&says), "the web's sheet does not say: {says}");
         }
+        assert!(css.contains(&format!("transform: scale({SCALE_FROM});")));
+    }
+
+    #[test]
+    fn popup_holds_page_behind_without_rebuilding_restores_focus_and_scroll_and_supports_back() {
+        use crate::host::{Turn, WIRE};
+        use crate::surfaces::{Face, Window};
+        use contract::core_msg::{RouteTarget, SessionState, SessionView, Target, View};
+        use contract::screen::{NavItem, Screen, ScreenName, Section, SectionKind};
+
+        let window = Window::new(1440.0, 900.0);
+        let mut surface = Surface::new();
+        let make_tile = |id: u32, name: &str| Tile {
+            title: TitleKey::new(TitleKind::Movie, id).unwrap(),
+            name: name.to_owned(),
+            images: vec![
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: format!("https://img.example/w500/{id}.jpg"),
+                    width: Some(500),
+                },
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: format!("https://img.example/w1280/{id}.jpg"),
+                    width: Some(1280),
+                },
+            ],
+            tags: Vec::new(),
+            badges: Vec::new(),
+            percent: None,
+            episode: None,
+        };
+        let rows: Vec<Section> = (0..6_u32)
+            .map(|r| Section {
+                id: format!("row-{r}"),
+                kind: SectionKind::Row,
+                title: Some(format!("Row {r}")),
+                notice: None,
+                tiles: (1..=6_u32)
+                    .map(|c| make_tile(r * 10 + c, &format!("Film {r}-{c}")))
+                    .collect(),
+                cursor: None,
+            })
+            .collect();
+        let screen = Screen {
+            name: ScreenName::Films,
+            sections: rows,
+            cursor: None,
+            ttl_s: 60,
+            refresh_on: Vec::new(),
+        };
+        let mut init = Turn::default();
+        init.views.push(View {
+            session: Some(SessionView {
+                state: SessionState::SignedIn,
+                user_id: Some(String::from("u1")),
+                profile: Some(String::from("p1")),
+                email: None,
+                scope: None,
+                expires_at_ms: None,
+                ended: None,
+            }),
+            route: Some(RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Films),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        init.pages.push(contract::core_msg::ScreenBody {
+            request: String::from("films"),
+            body: WIRE.write(&screen).unwrap(),
+            stale: false,
+        });
+        surface.nav = vec![
+            NavItem {
+                id: String::from("home"),
+                screen: ScreenName::Home,
+                genre: None,
+                label: String::from("Home"),
+            },
+            NavItem {
+                id: String::from("films"),
+                screen: ScreenName::Films,
+                genre: None,
+                label: String::from("Films"),
+            },
+        ];
+        surface.apply(&init);
+        surface.wheel(window, 260.0);
+        let held_down = surface.down;
+        assert!(held_down > 200.0);
+
+        // Initial layout of Films builds the rows once.
+        let browse_scene = surface.draw(window);
+        assert_eq!(surface.browse_layout_count(), 1);
+        let target_tile_idx = browse_scene
+            .parts
+            .iter()
+            .position(|p| p.says == "Film 1-2" && p.touch.is_some())
+            .expect("target tile on Films");
+        let tile_rect = browse_scene.parts[target_tile_idx].rect;
+
+        // Click the tile to open Movie 12.
+        let asks = surface.click(
+            window,
+            tile_rect.x + tile_rect.wide / 2.0,
+            tile_rect.y + tile_rect.high / 2.0,
+        );
+        assert_eq!(asks, vec![Ask::Go(String::from("/title/movie-12"))]);
+        let layouts_before_open = surface.browse_layout_count();
+
+        let route_title = |id: u32| Turn {
+            views: vec![View {
+                route: Some(RouteTarget {
+                    target: Target::Title,
+                    screen: None,
+                    genre: None,
+                    title: Some(TitleKey::new(TitleKind::Movie, id).unwrap()),
+                    episode: None,
+                    code: None,
+                    next: None,
+                }),
+                ..View::default()
+            }],
+            ..Turn::default()
+        };
+        surface.apply(&route_title(12));
+        let detail_a = TitleDetail {
+            title: TitleKey::new(TitleKind::Movie, 12).unwrap(),
+            name: String::from("Film 1-2"),
+            year: Some(2026),
+            overview: Some(String::from("First movie.")),
+            age: None,
+            genres: vec![String::from("Drama")],
+            cast: vec![String::from("Actor A")],
+            made_by: vec![String::from("Director A")],
+            images: vec![
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: String::from("https://img.example/w500/12.jpg"),
+                    width: Some(500),
+                },
+                Image {
+                    role: ImageRole::Backdrop,
+                    url: String::from("https://img.example/w1280/12.jpg"),
+                    width: Some(1280),
+                },
+            ],
+            seasons: Vec::new(),
+            runtime_min: Some(110),
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: vec![
+                make_tile(99, "Like One"),
+                make_tile(100, "Like Two"),
+                make_tile(101, "Like Three"),
+            ],
+        };
+        let mut detail_turn = Turn::default();
+        detail_turn.replies.push(crate::host::Reply {
+            request: String::from("surface.detail:movie:12"),
+            status: 200,
+            elapsed_ms: 5,
+            body: WIRE.write(&detail_a).unwrap().as_bytes().to_vec(),
+        });
+        surface.apply(&detail_turn);
+
+        // Opening and scrolling the pop-up MUST NOT rebuild the rows behind it.
+        let modal_scene = surface.draw(window);
+        assert_eq!(
+            surface.browse_layout_count(),
+            layouts_before_open,
+            "opening title pop-up must not re-layout rows behind"
+        );
+        // Page behind (Films rows) is still drawn under the 70% black scrim, and not reachable by Tab.
+        assert!(modal_scene.says("Row 0"));
+        assert!(modal_scene.says("Film 1-2"));
+        assert_eq!(modal_scene.overs.len(), 2);
+        assert_eq!(modal_scene.overs[0].key, "title-scrim");
+        assert_eq!(modal_scene.overs[1].key, "title-panel");
+        assert_eq!(modal_scene.overs[1].from, SCALE_FROM);
+        // Panel is 930 wide, centered at x=255, y=32.
+        let card = modal_scene.parts[modal_scene.overs[1].first].rect;
+        assert_eq!(card.wide, 930.0);
+        assert_eq!(card.x, 255.0);
+        assert_eq!(card.y, 32.0);
+        // Right-sized backdrop for 930 wide chooses w1280 (not w500).
+        let pic_urls: Vec<&str> = modal_scene
+            .parts[modal_scene.overs[1].first..]
+            .iter()
+            .filter_map(|p| match &p.mark {
+                super::super::scene::Mark::Picture { url } => Some(url.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pic_urls[0], "https://img.example/w1280/12.jpg");
+        // Tab stays strictly inside the modal (no browse parts before scrim are reachable).
+        let scrim_idx = modal_scene.overs[0].first;
+        assert!(
+            modal_scene.parts[..scrim_idx].iter().all(|p| !p.reachable()),
+            "nothing behind the modal may be Tab-reachable"
+        );
+        // Scroll the modal; page behind scroll stays untouched and rows are not rebuilt.
+        surface.wheel(window, 120.0);
+        let scrolled_scene = surface.draw(window);
+        assert_eq!(surface.browse_layout_count(), layouts_before_open);
+        assert_eq!(surface.down, held_down);
+        // Close button stays pinned at y >= 16 while scrolled.
+        let close_part = scrolled_scene
+            .parts
+            .iter()
+            .rev()
+            .find(|p| p.touch == Some(Touch::Does(Ask::Local(LocalMove::CloseTitle))))
+            .expect("close button");
+        assert!(close_part.rect.y >= CLOSE_INSET - 0.01);
+        assert_eq!(close_part.rect.wide, CLOSE_SIZE);
+
+        // Clicking a More Like This title replaces the pop-up content; Back returns to Film 1-2.
+        let mlt_asks = surface.does(Ask::Go(String::from("/title/movie-99")));
+        assert_eq!(mlt_asks, vec![Ask::Go(String::from("/title/movie-99"))]);
+        surface.apply(&route_title(99));
+        let back_asks = surface.key("Back");
+        assert_eq!(back_asks, vec![Ask::Go(String::from("/title/movie-12"))]);
+        surface.apply(&route_title(12));
+
+        // Clicking the dark scrim outside the 930 panel closes straight to Films (the page behind).
+        let films_addr = contract::address::of_screen(ScreenName::Films, None);
+        let scrim_asks = surface.click(window, 20.0, 200.0);
+        assert_eq!(scrim_asks, vec![Ask::Go(films_addr.clone())]);
+        // Applying the return route restores Films scroll and returns focus to the opener tile.
+        let mut back_turn = Turn::default();
+        back_turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Screen,
+                screen: Some(ScreenName::Films),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        surface.apply(&back_turn);
+        assert_eq!(surface.face(), Face::Browse);
+        assert!((surface.down - held_down).abs() < 0.01);
+        assert_eq!(surface.focus, Some(target_tile_idx));
+        let after_close = surface.draw(window);
+        assert_eq!(surface.browse_layout_count(), layouts_before_open);
+        assert!(after_close.parts[target_tile_idx].focused);
+
+        // Re-open via tile and close via Escape: also returns straight to Films with scroll & focus held.
+        surface.does(Ask::Go(String::from("/title/movie-12")));
+        surface.apply(&route_title(12));
+        surface.apply(&detail_turn);
+        let esc_asks = surface.key("Escape");
+        assert_eq!(esc_asks, vec![Ask::Go(films_addr)]);
+        surface.apply(&back_turn);
+        assert!((surface.down - held_down).abs() < 0.01);
+        assert_eq!(surface.focus, Some(target_tile_idx));
+
+        // Reduce Motion keeps fades only (scale stays 1.0, move duration 0).
+        surface.set_reduce_motion(true);
+        surface.apply(&route_title(12));
+        surface.apply(&detail_turn);
+        let reduced = surface.draw(window);
+        assert_eq!(reduced.overs[1].from, 1.0);
+        assert_eq!(reduced.overs[1].moves, (0, 0));
+        assert_eq!(reduced.overs[1].fades, (OPEN_FADE_MS, CLOSE_MS));
+    }
+
+    #[test]
+    fn opening_title_directly_requests_home_behind_and_mirrors_in_rtl() {
+        use crate::host::Turn;
+        use crate::surfaces::Window;
+        use contract::core_msg::{RouteTarget, SessionState, SessionView, Target, View};
+
+        let mut surface = Surface::new();
+        let mut turn = Turn::default();
+        turn.views.push(View {
+            session: Some(SessionView {
+                state: SessionState::SignedIn,
+                user_id: Some(String::from("u1")),
+                profile: Some(String::from("p1")),
+                email: None,
+                scope: None,
+                expires_at_ms: None,
+                ended: None,
+            }),
+            route: Some(RouteTarget {
+                target: Target::Title,
+                screen: None,
+                genre: None,
+                title: Some(TitleKey::new(TitleKind::Movie, 77).unwrap()),
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        let asks = surface.apply(&turn);
+        assert!(
+            asks.iter().any(|a| matches!(a, Ask::Read { path, .. } if path == "/v1/screens/home")),
+            "direct /title/... must fetch Home behind it; got {asks:?}"
+        );
+
+        // RTL mirrors the cross to the top-left of the pop-up.
+        surface.rtl = true;
+        surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Movie, 77).unwrap(),
+            name: String::from("Signal"),
+            year: Some(2026),
+            overview: None,
+            age: None,
+            genres: Vec::new(),
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: Vec::new(),
+            runtime_min: Some(90),
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        let window = Window::new(1440.0, 900.0);
+        let scene = surface.draw(window);
+        let card = scene.parts[scene.overs[1].first].rect;
+        let close = scene
+            .parts
+            .iter()
+            .rev()
+            .find(|p| p.touch == Some(Touch::Does(Ask::Local(LocalMove::CloseTitle))))
+            .expect("close button in RTL");
+        assert!((close.rect.x - (card.x + CLOSE_INSET)).abs() < 0.01);
     }
 
     #[test]
