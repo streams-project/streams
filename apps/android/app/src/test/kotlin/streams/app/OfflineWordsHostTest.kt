@@ -170,7 +170,7 @@ class OfflineWordsHostTest {
                 .setLang("ar")
                 .setDir(TextDirection.TEXT_DIRECTION_RTL)
                 .build()
-            host.applyStrings(arStrings, "Streams")
+            host.applyStrings(arStrings, "Acme")
 
             assertTrue("Arabic offline words must load on demand", arLoadedLatch.await(3, TimeUnit.SECONDS))
             assertNotEquals("Profile language offline words must load off main thread", mainThreadName, arThread.get())
@@ -185,7 +185,7 @@ class OfflineWordsHostTest {
 
             // Region tag ar-EG falls back to cached ar without re-reading ar.json.
             val arReadsBeforeRegion = opened.count { it == "ar" }
-            host.applyStrings(Strings.newBuilder().setLang("ar-EG").setDir(TextDirection.TEXT_DIRECTION_RTL).build(), "Streams")
+            host.applyStrings(Strings.newBuilder().setLang("ar-EG").setDir(TextDirection.TEXT_DIRECTION_RTL).build(), "Acme")
             val regionDeadline = System.currentTimeMillis() + 3_000
             while ("ar-eg" !in opened && System.currentTimeMillis() < regionDeadline) {
                 Thread.sleep(10)
@@ -195,7 +195,7 @@ class OfflineWordsHostTest {
             assertEquals("Cached ar.json must not be re-read for ar-EG", arReadsBeforeRegion, opened.count { it == "ar" })
 
             // Unknown language falls back to cached English.
-            host.applyStrings(Strings.newBuilder().setLang("zz").setDir(TextDirection.TEXT_DIRECTION_LTR).build(), "Streams")
+            host.applyStrings(Strings.newBuilder().setLang("zz").setDir(TextDirection.TEXT_DIRECTION_LTR).build(), "Acme")
             val fallbackDeadline = System.currentTimeMillis() + 3_000
             while (host.seen.value.offlineWords["error.no_server"] != enBook.getValue("error.no_server") && System.currentTimeMillis() < fallbackDeadline) {
                 Thread.sleep(10)
