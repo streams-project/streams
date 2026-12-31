@@ -8,7 +8,7 @@ import { Seen } from '../../ports/Ports';
 import { SKIP_ALL } from './Heard';
 import { ICON_BACK } from './Icons';
 import { Drawing, Drawn } from './Drawn';
-import { sized, word, wordFor } from './Words';
+import { lead, sized, word, wordFor } from './Words';
 import {
   argb, BACK, brandFont, CORNER_BUTTON, CORNER_CARD, INK, JOIN, MUTED, round,
 } from './Theme';
@@ -73,7 +73,7 @@ export struct Say {
       .fontColor(this.ink)
       .lineHeight(lineOf(sized(this.seen, this.type)) + this.gap)
       .margin({ top: -this.gap / 2, bottom: -this.gap / 2 })
-      .textAlign(this.sits)
+      .textAlign(this.sits === TextAlign.Start ? lead(this.seen, this.words) : this.sits)
       .maxLines(this.most)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
   }
@@ -152,15 +152,16 @@ export struct LightButton {
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(sized(this.seen, PRESS_TYPE))
         .fontWeight(FontWeight.Bold)
-        .fontColor(argb(BACK, this.on ? 1 : OFF))
+        .fontColor(BACK)
         .maxLines(1)
     }
     .constraintSize({ minHeight: LIGHT_HIGH })
     .padding({ start: LengthMetrics.vp(LIGHT_SIDE), end: LengthMetrics.vp(LIGHT_SIDE) })
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(argb(INK, this.on ? 1 : OFF))
+    .backgroundColor(INK)
     .borderRadius(round(CORNER_BUTTON, LIGHT_HIGH))
+    .opacity(this.on ? 1 : OFF)
     .enabled(this.on)
     .onClick(() => this.go())
     .accessibilityGroup(true)
@@ -183,7 +184,7 @@ export struct FinishButton {
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(sized(this.seen, PRESS_TYPE))
         .fontWeight(FontWeight.Bold)
-        .fontColor(argb(BACK, this.on ? 1 : OFF))
+        .fontColor(BACK)
         .textAlign(TextAlign.Center)
         .opacity(this.working ? 0 : 1)
       if (this.working) {
@@ -197,8 +198,9 @@ export struct FinishButton {
     .width('100%')
     .constraintSize({ minHeight: PRESS_HIGH })
     .padding({ start: LengthMetrics.vp(PRESS_SIDE), end: LengthMetrics.vp(PRESS_SIDE) })
-    .backgroundColor(argb(INK, this.on ? 1 : OFF))
+    .backgroundColor(INK)
     .borderRadius(round(CORNER_BUTTON, PRESS_HIGH))
+    .opacity(this.on ? 1 : OFF)
     .enabled(this.on && !this.working)
     .onClick(() => this.go())
     .accessibilityGroup(true)

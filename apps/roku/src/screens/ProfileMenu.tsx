@@ -19,7 +19,8 @@ import { COLOUR, ROUND, SCREEN_HIGH, SCREEN_WIDE, across, lineStart } from "../n
 import { black, faceColour, white } from "../parts";
 import type { Shell } from "../ports";
 import { KEY, say, sayBoth } from "../words";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 function AvatarBox(props: {
   person: Profile | null;

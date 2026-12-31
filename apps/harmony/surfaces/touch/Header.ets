@@ -12,7 +12,7 @@ import { Profile } from '../../contract/contract';
 import { Face } from './Face';
 import { Pictures, Seen } from '../../ports/Ports';
 import { Art } from './Pictures';
-import { fill, number, word } from './Words';
+import { fill, lead, number, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
   ACCENT, argb, BLACK, brandFont, CHIP_INK, CORNER_BUTTON, CORNER_CHIP, CORNER_CHIP_END, INK, JOIN, round,
@@ -145,6 +145,7 @@ export struct TopBar {
         .accessibilityLevel(this.back ? 'auto' : SKIP_ALL)
 
         Text(this.name)
+          .textAlign(lead(this.seen, this.name))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(PAGE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)

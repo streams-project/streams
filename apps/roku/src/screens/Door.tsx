@@ -19,7 +19,8 @@ import type { Pictures, Shell } from "../ports";
 import { textWide } from "../type";
 import { KEY, say } from "../words";
 import { FactsLine, Pill, pillWide } from "./Parts";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
 type DoorStop = "home" | "tab" | "top_sign_in" | "help" | "sign_in" | "join" | "watch";
 

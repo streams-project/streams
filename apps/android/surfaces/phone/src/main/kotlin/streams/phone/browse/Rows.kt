@@ -1,6 +1,15 @@
 package streams.phone
 
 import streams.ports.text
+import android.graphics.Matrix
+import android.graphics.Paint as NativePaint
+import android.graphics.Path as NativePath
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +71,7 @@ import contract.v1.SectionKind
 import contract.v1.Tile
 import streams.shared.Accent
 import streams.shared.Art
+import streams.shared.BrandFont
 import streams.shared.PhoneBack as Back
 import streams.shared.Corner
 import streams.shared.Plate
@@ -284,56 +293,25 @@ fun SectionRow(
 }
 
 /**
- * Top 10 row item: draws a large outlined rank numeral (80-100 dp high) beside the tile,
- * with the poster tile overlapping the numeral on top. Digits follow the language.
+ * Top 10 row item: a large outlined place beside the tile, its foot on the tile's and its end behind
+ * the tile's edge (reference: 178.3 wide, the place's box 59.3). The place is the same drawing in
+ * every language, 1 to 10; what the tile says of it is in the language's own digits.
  */
 @Composable
-private fun RankedTileCard(
+internal fun RankedTileCard(
     rank: Int,
     tile: Tile,
     words: Map<String, String>,
     open: () -> Unit,
 ) {
-    val rankText = number(rank)
-    val isDoubleDigit = rank >= 10
-    val extraWide = if (isDoubleDigit) 34.dp else 26.dp
-    val itemWide = TileWide + extraWide
-    val numeralWide = if (isDoubleDigit) 68.dp else 48.dp
-    val numeralHigh = 92.dp
+    val beside = TileWide * 0.498f
 
     Box(
-        modifier = Modifier.size(itemWide, TileHigh),
+        modifier = Modifier.size(TileWide + beside, TileHigh),
         contentAlignment = Alignment.BottomStart,
     ) {
-        // Large outlined rank numeral at start. One numeral is drawn twice over itself, as a fill
-        // and as a stroke, so read as it stands it is said twice. It is decoration: the place is
-        // part of what the tile itself says.
-        Box(
-            modifier = Modifier
-                .width(numeralWide)
-                .height(numeralHigh)
-                .decoration(),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val strokeWidthPx = with(LocalDensity.current) { 3.dp.toPx() }
-            Text(
-                text = rankText,
-                fontSize = 90.sp,
-                fontWeight = FontWeight.Black,
-                color = Color(0xFF1E1E1E),
-                maxLines = 1,
-            )
-            Text(
-                text = rankText,
-                fontSize = 90.sp,
-                fontWeight = FontWeight.Black,
-                style = LocalTextStyle.current.copy(
-                    drawStyle = Stroke(width = strokeWidthPx),
-                ),
-                color = Color(0xFF9E9E9E),
-                maxLines = 1,
-            )
-        }
+        // Decoration: the place is part of what the tile itself says.
+        RankNumeral(rank, Modifier.size(beside + TileWide * 0.16f, TileHigh * 0.62f).decoration())
 
         // Poster Tile at end, on top of numeral. It carries the place, since the numeral does not.
         Box(modifier = Modifier.align(Alignment.BottomEnd)) {
@@ -343,9 +321,40 @@ private fun RankedTileCard(
                 percent = null,
                 words = words,
                 open = open,
-                says = words["say.ranked"].orEmpty().fill("rank", rankText).fill("title", tile.name),
+                says = words["say.ranked"].orEmpty().fill("rank", number(rank)).fill("title", tile.name),
             )
         }
+    }
+}
+
+/**
+ * The place as an outline, dark inside, in the brand's own face, drawn as wide as it needs and no
+ * wider than its box: two digits are drawn closer. It ends at the side its tile stands on.
+ */
+@Composable
+internal fun RankNumeral(rank: Int, modifier: Modifier) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val face by LocalFontFamilyResolver.current.resolve(BrandFont, FontWeight.ExtraBold)
+    Canvas(modifier) {
+        val figure = NativePath()
+        val pen = NativePaint().apply { typeface = face as? Typeface; textSize = 200f }
+        val text = rank.toString()
+        pen.getTextPath(text, 0, text.length, 0f, 0f, figure)
+        // The face builds a 4 out of parts that lie over one another; only its edge is drawn.
+        figure.op(figure, NativePath.Op.UNION)
+        val own = RectF().also { figure.computeBounds(it, true) }
+        if (own.isEmpty) return@Canvas
+        val line = 2.dp.toPx()
+        val up = (size.height - line * 2) / own.height()
+        val along = minOf(up, (size.width - line * 2) / own.width())
+        val place = Matrix().apply {
+            setTranslate(-own.left, -own.top)
+            postScale(along, up)
+            postTranslate(if (rtl) line else size.width - line - own.width() * along, line)
+        }
+        figure.transform(place)
+        drawPath(figure.asComposePath(), Back)
+        drawPath(figure.asComposePath(), Color.White.copy(alpha = 0.55f), style = Stroke(line, join = StrokeJoin.Round))
     }
 }
 

@@ -75,8 +75,6 @@ object PhoneTokens {
     val TILE_WIDTH: Dp = 119.dp
     val TILE_HEIGHT: Dp = 166.6.dp
     val TILE_GAP: Dp = 6.dp
-    val RANK_EXTRA: Dp = 26.dp
-    val RANK_EXTRA_TWO: Dp = 34.dp
     val CONTINUE_PLAY_DISC: Dp = 40.dp
     val CONTINUE_PLAY_ICON: Dp = 18.dp
     val CONTINUE_PROGRESS_HEIGHT: Dp = 3.dp

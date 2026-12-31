@@ -264,6 +264,17 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(assetNames(found), [])
     }
 
+    func testThePlaceIsDrawnInTheSameFiguresInEveryLanguage() {
+        let before = Speaking.digits
+        defer { Speaking.digits = before }
+        for digits in ["latn", "arab", "arabext"] {
+            Speaking.digits = digits
+            XCTAssertEqual((1...10).map(rankFigures), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], digits)
+        }
+        Speaking.digits = "arab"
+        XCTAssertEqual(number(10), "\u{0661}\u{0660}", "everything else keeps the language's digits")
+    }
+
     /// A ranked tile says its place as well as its name, and the numeral drawn beside it is not
     /// read a second time.
     func testARankedTileSaysItsPlaceAndTheNumeralIsNotRead() {

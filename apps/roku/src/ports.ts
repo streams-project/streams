@@ -27,8 +27,18 @@ import type {
   Screen,
   TitleDetail,
   Track,
+  Command,
+  Rating,
 } from "./contract";
 import type { Tier } from "./tier";
+
+/** A change the viewer made and the server did not take, with the words that say why. */
+export interface Unsaved {
+  command: Command;
+  /** What stood before: whether a title was in the list or had a reminder, or its rating. Nothing for the others. */
+  was: boolean | Rating | null;
+  why: string;
+}
 
 /**
  * What a screen sees. A port of `Ports.kt:175-211`, with the fields the screens in this folder
@@ -101,6 +111,8 @@ export interface Seen {
   /** Most recent localized notice/error message, with monotonic counter `notices`. */
   notice: string | null;
   notices: number;
+  /** The last change that was not taken. Gone at the next change, and on the next page. */
+  unsaved: Unsaved | null;
   /** Unread notifications count for the top bar bell badge (`/v1/notifications/count`). */
   unreadNotifications: number;
 }
@@ -135,6 +147,7 @@ export const NOTHING_SEEN: Seen = {
   device: null,
   notice: null,
   notices: 0,
+  unsaved: null,
   unreadNotifications: 0,
 };
 
@@ -246,6 +259,15 @@ export interface Launch {
   parameters(): Record<string, string>;
 }
 
+/** What this app and this Roku are, as the firmware names them. Empty when it does not say. */
+export interface Machine {
+  readonly appVersion: string;
+  readonly software: string;
+  readonly model: string;
+}
+
+export const NO_MACHINE: Machine = { appVersion: "", software: "", model: "" };
+
 /**
  * The one way out of a screen. A port of the `Shell` of `Ports.kt:213-243`, cut to what the screens
  * in this folder call.
@@ -264,6 +286,9 @@ export interface Shell {
   swap(address: string): void;
 
   back(): void;
+
+  /** The profiles as the server now has them, after one was added, changed or removed. */
+  keepProfiles(profiles: Profile[]): void;
 
   /** A command or an effect for the rules to carry out. */
   act(action: Action): void;

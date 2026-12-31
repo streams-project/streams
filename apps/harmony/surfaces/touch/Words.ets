@@ -44,6 +44,27 @@ export function sized(seen: Seen, type: number): number {
   return Number.isNaN(asked) ? type : type * Math.max(0.8, Math.min(1.4, asked));
 }
 
+/** Which way these words run: 1 from the right, -1 from the left, 0 with no letters of their own. */
+export function runs(text: string): number {
+  // A name set inside a sentence does not decide for the sentence.
+  const own = text.replace(/\u2068[^\u2069]*\u2069/g, '');
+  const first = own.search(/[A-Za-z\u00C0-\u024F\u0370-\u052F\u0590-\u08FF\u0900-\u1FFF\u3040-\uD7FF\uFB1D-\uFDFF\uFE70-\uFEFC]/);
+  if (first < 0) {
+    return 0;
+  }
+  const letter = own.charAt(first);
+  return (letter >= '\u0590' && letter <= '\u08FF') || (letter >= '\uFB1D' && letter <= '\uFEFC') ? 1 : -1;
+}
+
+/**
+ * The side a line of words begins on: the page's. `TextAlign.Start` is the start of the words
+ * themselves, so a film's name in Latin letters would stand on the far side of an Arabic page.
+ */
+export function lead(seen: Seen, text: string): TextAlign {
+  const way = runs(text);
+  return way === 0 || (way > 0) === seen.rtl ? TextAlign.Start : TextAlign.End;
+}
+
 /** The word for a key that only the run knows, such as the reason a server gives. */
 export function wordFor(seen: Seen, key: string): string {
   const found = seen.words[key];

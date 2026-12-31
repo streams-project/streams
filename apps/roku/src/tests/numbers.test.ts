@@ -7,6 +7,9 @@
 
 // Four levels up from `src/tests/`, not three: `apps/roku/src/tests` -> `apps/roku/src` ->
 // `apps/roku` -> `apps` -> the repository root, which is where `brand.json` is.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import brand from "../../../../brand.json";
 import { rankMark } from "../icons";
 import {
@@ -27,7 +30,10 @@ import {
   PAGE_EDGE,
   POSTER_AHEAD_X,
   RANK_GAP,
+  RANK_HIGH,
   RANK_ROOM,
+  RANK_WIDE,
+  rankPicture,
   RANKED_GUTTER,
   RANKED_LEAD,
   RANKED_STEP,
@@ -54,7 +60,9 @@ describe("a row's rhythm", () => {
   it("widens a ranked row by the rank gutter and leaves room for the outlined numeral", () => {
     expect(RANKED_STEP - TILE_WIDE).toBe(RANKED_GUTTER);
     expect(RANKED_STEP).toBeGreaterThan(STEP);
-    expect(RANK_ROOM + RANK_GAP).toBe(RANKED_LEAD);
+    expect(RANK_ROOM + RANK_GAP).toBe(RANKED_GUTTER);
+    // The first figure stands on the screen as the others do in their gutter.
+    expect(RANKED_LEAD - RANK_GAP - RANK_ROOM).toBeGreaterThan(0);
   });
 
   it("scales the open card logo box proportionally from the hero logo box", () => {
@@ -63,12 +71,27 @@ describe("a row's rhythm", () => {
     expect(OPEN_MARK_HIGH).toBe(Math.round((TITLE_LOGO.maxHigh * CARD_WIDE) / heroWide));
   });
 
-  it("resolves pre-rasterized rank marks for 1..10 across digit scripts and rejects out-of-range", () => {
-    expect(rankMark(1, "latn")).toBe("pkg:/images/ranks/1.png");
-    expect(rankMark(10, "arab")).toBe("pkg:/images/ranks/arab-10.png");
-    expect(rankMark(5, "arabext")).toBe("pkg:/images/ranks/arabext-5.png");
-    expect(rankMark(0, "latn")).toBeNull();
-    expect(rankMark(11, "latn")).toBeNull();
+  it("resolves pre-rasterized rank marks for 1..10, the same in every language, and rejects out-of-range", () => {
+    expect(rankMark(1)).toBe("pkg:/images/ranks/1.png");
+    expect(rankMark(10)).toBe("pkg:/images/ranks/10.png");
+    expect(rankMark(0)).toBeNull();
+    expect(rankMark(11)).toBeNull();
+    // Ten drawings and no others: a second set for a language's own digits must not come back.
+    const drawn = readdirSync(join(__dirname, "..", "..", "pkg", "images", "ranks")).sort();
+    expect(drawn).toEqual(Array.from({ length: 10 }, (_, i) => `${i + 1}.png`).sort());
+  });
+
+  it("draws every figure whole, inside its gutter and up against its tile", () => {
+    for (let rank = 1; rank <= 10; rank++) {
+      const file = readFileSync(join(__dirname, "..", "..", "pkg", "images", "ranks", `${rank}.png`));
+      // The size a PNG states of itself.
+      const says = (at: number): number => file[at + 2]! * 256 + file[at + 3]!;
+      expect([rank, says(16), says(20)]).toEqual([rank, RANK_WIDE[rank - 1], RANK_HIGH]);
+      expect(RANK_WIDE[rank - 1]!).toBeLessThanOrEqual(RANK_ROOM);
+      const plain = rankPicture(rank, 500, false);
+      expect(plain.x + plain.wide).toBe(500 + RANK_ROOM);
+      expect(rankPicture(rank, 500, true).x).toBe(500);
+    }
   });
 
   it("keeps the open card and a closed tile the same shape within a twentieth", () => {

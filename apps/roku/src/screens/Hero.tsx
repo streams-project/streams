@@ -20,13 +20,14 @@ import { Show, createMemo } from "@roku-sdk/solid";
 import { wide } from "../art";
 import type { Tile, TitleDetail } from "../contract";
 import { facts as factsOf } from "../facts";
-import { BUTTON_GAP, HERO, HERO_NAME, SHADE, heroLogo, heroStack, shadeTop } from "../hero";
+import { BUTTON_GAP, HERO, HERO_NAME, SHADE, headHigh, heroLogo, heroStack, shadeTop } from "../hero";
 import { ICON, icon } from "../icons";
 import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO, across, lineStart } from "../numbers";
 import { badgeHigh, black, white } from "../parts";
+import { lineGap } from "../type";
 import { KEY, say } from "../words";
 import { FactsLine, Pill, TileBadges, pillWide } from "./Parts";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 export function Hero(props: {
   lead: Tile;
@@ -139,12 +140,14 @@ export function Hero(props: {
             text={props.lead.name}
             translation={[inCard(HERO.inset, HERO.column), stack().head]}
             width={HERO.column}
+            height={headHigh(false)}
             horizAlign={lineStart(rtl())}
+            vertAlign="bottom"
             maxLines={2}
             wrap={true}
-            font={scaledFont("xlarge", true, scale())}
+            font={scaledFont(HERO_NAME.size, true, scale())}
             color={COLOUR.text}
-            lineSpacing={HERO_NAME.line - HERO_NAME.size}
+            lineSpacing={lineGap(HERO_NAME.size, HERO_NAME.line, scale())}
           />
         }
       >
@@ -181,9 +184,9 @@ export function Hero(props: {
         horizAlign={lineStart(rtl())}
         maxLines={STORY_LINES}
         wrap={true}
-        font={scaledFont("medium", false, scale())}
+        font={scaledFont(STORY_SIZE, false, scale())}
         color={COLOUR.text}
-        lineSpacing={STORY_LINE - STORY_SIZE}
+        lineSpacing={lineGap(STORY_SIZE, STORY_LINE, scale())}
       />
       <Show
         when={props.eligible !== false}

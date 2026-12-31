@@ -59,6 +59,90 @@ export function faceColour(person?: { kids?: boolean } | null): string {
   return person?.kids === true ? COLOUR.join : COLOUR.accent;
 }
 
+/** The corner of a face plate, a share of its side like the art it holds. */
+export function faceRound(size: number): number {
+  return Math.round(size * 0.16);
+}
+
+/** Chinese, Japanese and Korean letters, each as wide as the type is high. */
+const WIDE_LETTER = /[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+
+/**
+ * How wide the Kids plate on a face of `size` is. It follows the word, which runs from two letters
+ * to eight among the languages, and stays inside the face. (`ProfileRow.kt`)
+ */
+export function kidsPlateWide(word: string, size: number): number {
+  let drawn = 0;
+  for (const letter of Array.from(word)) drawn += WIDE_LETTER.test(letter) ? 26 : 17;
+  return Math.min(size - 8, drawn + 16);
+}
+
+/** The panel of letters. (`parts/Keyboard.kt`) */
+export const LETTERS = {
+  top: 302,
+  wide: 722,
+  high: 476,
+  insetX: 30,
+  insetY: 29,
+  key: 63,
+  step: 66,
+  icon: 34,
+  pillY: 356,
+  pillHigh: 62,
+  pillWide: 327,
+  doneX: 331,
+} as const;
+
+/** The heading of a page and the line under it. (`PageHead.kt`) */
+export const PAGE_HEAD = { y: 74, size: 44, helpY: 148, help: 30, wide: 1000 } as const;
+
+/** The pages of a profile. (`Menu.kt`, `EditSteps.kt`, `PinPanel.kt`) */
+export const PROFILE_PAGE = {
+  menuY: 397,
+  lineHigh: 63,
+  lineStep: 69,
+  ageX: 157,
+  ageY: 690,
+  /** Under a menu of five lines. */
+  ageLowY: 750,
+  ageWide: 900,
+  doneY: 897,
+  face: 194,
+  pinTop: 180,
+  lockTop: 240,
+  nameUnderFace: 194 + 24,
+  promptUnderFace: 194 + 24 + 66 + 14,
+  boxesUnderPrompt: 194 + 24 + 66 + 14 + 48 + 36,
+  boxesUnderName: 194 + 24 + 66 + 40,
+  box: 96,
+  boxGap: 16,
+} as const;
+
+/** The profile on the right of a page that changes it. (`ProfileCard.kt`) */
+export const PROFILE_CARD = {
+  face: 300,
+  faceX: 1237,
+  faceY: 336,
+  textX: 1085,
+  textY: 676,
+  textWide: 600,
+  underY: 748,
+  small: 122,
+  cornerY: 70,
+  cornerWide: 702,
+} as const;
+
+/** The rows of pictures a profile can wear. (`PictureRows.kt`) */
+export const PICTURES = {
+  x: 395,
+  y: 260,
+  tile: 243,
+  across: 270,
+  down: 311,
+  ahead: 6,
+  rowsShown: 3,
+} as const;
+
 /** Fallback colours when only a raw certificate label arrives without a server-picked tone. */
 export function ageInkOfLabel(label: string): AgeInk {
   switch (label.trim().toUpperCase()) {
@@ -183,6 +267,11 @@ export function white(hundredths: number): string {
   return `${COLOUR.text.slice(0, -2)}${share(hundredths)}`;
 }
 
+/** A colour of the brand at this many hundredths of its strength. */
+export function seeThrough(colour: string, hundredths: number): string {
+  return `${colour.slice(0, -2)}${share(hundredths)}`;
+}
+
 /**
  * How tall a badge comes to: its word plus the room above and below it. A plate drawn shorter than
  * its word clips it, so this is a derivation and never a number of its own.
@@ -192,7 +281,7 @@ export function badgeHigh(): number {
 }
 
 /**
- * How wide a badge plate must be so `SmallBoldSystemFont` (24 px bold on FHD Roku) never clips
+ * How wide a badge plate must be so the small bold face (24 high) never clips
  * short labels like "New" or "#4" or wide glyphs in any of the 18 interface languages.
  */
 export function badgePlateWide(word: string, scale = "1"): number {
@@ -206,8 +295,6 @@ export function badgePlateWide(word: string, scale = "1"): number {
 
 /** Settings layout matching `Settings.kt` and `Settings.swift`: boxless rows, white pill focus. */
 export const SETTINGS_LAYOUT = {
-  headingY: 60,
-  introY: 126,
   firstLine: 262,
   railX: 130 - 36, // SUB_EDGE - MENU_WORDS (`Menu.kt:33`)
   railWide: 480,
@@ -270,11 +357,13 @@ export const HELP_LAYOUT = {
   railRowHigh: 63,
   railStep: 69, // 63 + 6 gap (`Menu.kt:43`)
   railIconX: 33,
+  railIcon: 34, // `Menu.kt`
   railWordsX: 90, // `Menu.kt:42`
   paneX: 720,
   paneY: 136,
   paneWide: 1040,
   hintWide: 900,
+  factValue: 28,
   factHeadToValue: 48, // Android Material 3 48 ref-px line height (`GetHelp.kt:61`)
   factStep: 118, // 48 head + 48 value + 22 bottom padding (`GetHelp.kt:60-64`)
 } as const;
@@ -290,6 +379,20 @@ export type HelpLineId =
   | "check"
   | "reload"
   | "sign_out";
+
+/**
+ * The lines of Get Help for this viewer: Member and Sign Out need an account, and Settings is not
+ * offered to a Kids profile (`GetHelp.kt:80-88`, `GetHelp.swift:90-97`).
+ */
+export function helpLinesOf(signedIn: boolean, kids: boolean): HelpLineId[] {
+  const out: HelpLineId[] = ["back"];
+  if (signedIn) out.push("member");
+  out.push("device", "network", "centre");
+  if (signedIn && !kids) out.push("settings");
+  out.push("contact", "check", "reload");
+  if (signedIn) out.push("sign_out");
+  return out;
+}
 
 export interface HelpFact {
   readonly head: string;

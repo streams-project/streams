@@ -20,23 +20,27 @@
 import { Tween } from "@roku-sdk/components";
 import { For, Show, createMemo, untrack, type JSX } from "@roku-sdk/solid";
 
-import type { AgeMark, Badge, TitleDetail } from "../contract";
+import type { AgeMark, Badge, Profile, TitleDetail } from "../contract";
 import { badgeWords } from "../badges";
 import { ageOf, facts as factsOf, factsWithoutAge } from "../facts";
-import { COLOUR, ROUND, across, alongLine } from "../numbers";
+import { COLOUR, MENU_LINE, ROUND, SUB_EDGE, across, alongLine, lineStart } from "../numbers";
+import { icon } from "../icons";
 import {
   AGE_TICKET,
   BADGE,
   FACTS,
+  PAGE_HEAD,
   PILL,
   ageInkOf,
   badgeHigh,
   badgePlateWide,
   black,
+  faceColour,
+  faceRound,
 } from "../parts";
-import { textWide, laidOut } from "../type";
+import { laidOut, textWide, typeFactor } from "../type";
 import { KEY } from "../words";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 /**
  * Smoothly animates a group's `translation` on the Roku render thread via RSG 2.0 `<Tween>`.
@@ -79,9 +83,8 @@ export function SlideGroup(props: {
  * The dots carry no word, so they are drawn and never announced: a line that spoke them would read
  * "Drama dot 2024 dot one hour forty-one minutes".
  */
-export function ageTicketWide(label: string, scale = "1"): number {
-  const n = Number(scale);
-  const factor = Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
+export function ageTicketWide(label: string, scale = "1", size: number = AGE_TICKET.type): number {
+  const factor = typeFactor(scale) * (size / AGE_TICKET.type);
   return Math.max(
     Math.round(AGE_TICKET.minWide * factor),
     Math.round(textWide(label, AGE_TICKET.type) * factor) + Math.round(AGE_TICKET.beside * factor) * 2,
@@ -98,14 +101,14 @@ export function AgeTicket(props: {
   mark: AgeMark;
   x: number;
   y: number;
+  /** The size of its word: every other measure of the ticket follows from it. */
+  size?: number;
   scale?: string;
 }) {
   const colours = () => ageInkOf(props.mark);
-  const factor = (): number => {
-    const n = Number(props.scale ?? "1");
-    return Number.isFinite(n) && n > 1 ? Math.min(n, 1.35) : 1;
-  };
-  const wide = (): number => ageTicketWide(props.label, props.scale);
+  const size = (): number => props.size ?? AGE_TICKET.type;
+  const factor = (): number => typeFactor(props.scale) * (size() / AGE_TICKET.type);
+  const wide = (): number => ageTicketWide(props.label, props.scale, size());
   const high = (): number => Math.round(AGE_TICKET.high * factor());
   const capW = (): number => Math.round(AGE_TICKET.capWide * factor());
   const midW = (): number => Math.max(0, wide() - capW() * 2);
@@ -161,7 +164,7 @@ export function AgeTicket(props: {
         horizAlign="center"
         vertAlign="center"
         maxLines={1}
-        font={scaledFont("small", true, props.scale)}
+        font={scaledFont(size(), true, props.scale)}
         color={colours().ink}
       />
     </group>
@@ -336,11 +339,147 @@ export function Pill(props: {
           height={PILL.high}
           horizAlign={props.icon === undefined ? "center" : props.rtl === true ? "right" : "left"}
           vertAlign="center"
-          font={scaledFont("medium", true, props.scale)}
+          font={scaledFont(PILL.size, true, props.scale)}
           color={ink()}
         />
       </group>
     </Show>
+  );
+}
+
+/** A profile's picture, or its first letter on its plate until there is one. */
+export function ProfileFace(props: {
+  person: Pick<Profile, "name" | "avatar" | "kids">;
+  size: number;
+  pictureOf: (url: string | null | undefined) => string | null;
+  scale: string;
+}) {
+  return (
+    <group>
+      <rectangle
+        width={props.size}
+        height={props.size}
+        color={faceColour(props.person)}
+        effect={<effect borderRadius={faceRound(props.size)} />}
+      />
+      <Show
+        when={props.pictureOf(props.person.avatar)}
+        keyed
+        fallback={
+          <label
+            text={(props.person.name || "•").slice(0, 1).toUpperCase()}
+            width={props.size}
+            height={props.size}
+            horizAlign="center"
+            vertAlign="center"
+            font={scaledFont(props.size > 130 ? "xlarge" : "large", true, props.scale)}
+            color={COLOUR.text}
+          />
+        }
+      >
+        {(url: string) => (
+          <poster
+            width={props.size}
+            height={props.size}
+            loadWidth={props.size}
+            loadHeight={props.size}
+            loadDisplayMode="scaleToZoom"
+            shaderCompatible={true}
+            effect={<effect borderRadius={faceRound(props.size)} />}
+            uri={url}
+          />
+        )}
+      </Show>
+    </group>
+  );
+}
+
+/** The heading of a page, and the line under it. (`PageHead.kt`) */
+export function PageHead(props: { title: string; help: string; rtl: boolean; scale: string; wide?: number; quiet?: boolean }) {
+  const wide = (): number => props.wide ?? PAGE_HEAD.wide;
+  return (
+    <group>
+      <label
+        text={props.title}
+        translation={[across(SUB_EDGE, wide(), props.rtl), PAGE_HEAD.y]}
+        width={wide()}
+        horizAlign={lineStart(props.rtl)}
+        maxLines={1}
+        font={scaledFont(PAGE_HEAD.size, true, props.scale)}
+        color={COLOUR.text}
+      />
+      <label
+        text={props.help}
+        translation={[across(SUB_EDGE, wide(), props.rtl), PAGE_HEAD.helpY]}
+        width={wide()}
+        horizAlign={lineStart(props.rtl)}
+        maxLines={2}
+        wrap={true}
+        font={scaledFont(PAGE_HEAD.help, false, props.scale)}
+        color={props.quiet === true ? COLOUR.muted : COLOUR.text}
+      />
+    </group>
+  );
+}
+
+export interface MenuLine {
+  word: string;
+  icon?: string;
+}
+
+/** Rows of words. The one in focus is a white pill. (`Menu.kt`) */
+export function Menu(props: {
+  lines: MenuLine[];
+  at: number;
+  x: number;
+  y: number;
+  wide: number;
+  rtl: boolean;
+  scale: string;
+}) {
+  const wordsX = () => (props.lines.some((one) => one.icon !== undefined) ? MENU_LINE.wordsX : 36);
+  const wordsWide = () => props.wide - wordsX() - MENU_LINE.wordsEnd;
+  return (
+    <For each={props.lines}>
+      {(line: MenuLine, idx: () => number) => {
+        const on = () => idx() === props.at;
+        const ink = () => (on() ? COLOUR.background : COLOUR.text);
+        return (
+          <group translation={[across(props.x, props.wide, props.rtl), props.y + idx() * (MENU_LINE.high + MENU_LINE.gap)]}>
+            <Show when={on()}>
+              <rectangle
+                width={props.wide}
+                height={MENU_LINE.high}
+                color={COLOUR.focus}
+                effect={<effect borderRadius={ROUND.button(MENU_LINE.high)} />}
+              />
+            </Show>
+            <Show when={line.icon} keyed>
+              {(name: string) => (
+                <poster
+                  width={MENU_LINE.icon}
+                  height={MENU_LINE.icon}
+                  translation={[across(MENU_LINE.iconX, MENU_LINE.icon, props.rtl, props.wide), Math.round((MENU_LINE.high - MENU_LINE.icon) / 2)]}
+                  blendColor={ink()}
+                  uri={icon(name)}
+                />
+              )}
+            </Show>
+            <label
+              text={line.word}
+              translation={[across(wordsX(), wordsWide(), props.rtl, props.wide), 0]}
+              width={wordsWide()}
+              height={MENU_LINE.high}
+              horizAlign={lineStart(props.rtl)}
+              vertAlign="center"
+              maxLines={1}
+              font={scaledFont("medium", on(), props.scale)}
+              color={ink()}
+            />
+          </group>
+        );
+      }}
+    </For>
   );
 }
 
@@ -422,7 +561,7 @@ export function TileBadges(props: {
                   horizAlign="center"
                   vertAlign="center"
                   maxLines={1}
-                  font={scaledFont("small", true, props.words[KEY.textScale])}
+                  font={scaledFont(BADGE.size, true, props.words[KEY.textScale])}
                   color={COLOUR.text}
                 />
               </group>

@@ -11,8 +11,12 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import java.util.Collections;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -109,5 +113,50 @@ public final class HeroAndCardOutlineTest {
         assertEquals(Ref.px(ctx, Round.CARD), oo.getRadius(), 0.5f);
         assertEquals("open card corner must be clipped", Color.MAGENTA, oDrawn.getPixel(0, 0));
         assertNotEquals("open card interior must be painted", Color.MAGENTA, oDrawn.getPixel(ow / 2, oh / 2));
+    }
+
+    @Test
+    public void rowTitleAndSynopsisAlignToLeadingEdgeInRightToLeft() {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Feed.Card card = new Feed.Card("tv:1", "Northern Harbour", "", "", new String[0]);
+        Feed.Row row = new Feed.Row("top10", "Top 10 Series Today", Feed.Row.Kind.RANKED,
+                Collections.singletonList(card));
+        Feed.Story story = new Feed.Story(new String[] {"Crime", "2026"},
+                "After a storm cuts off a quiet fishing port.", "");
+
+        RowsView.Open openRow = new RowsView.Open(ctx, solidSource(Color.BLACK));
+        openRow.show(row, 0, false);
+        openRow.tell(story);
+        openRow.mirror(true);
+
+        int rightAligned = 0;
+        for (int i = 0; i < openRow.getChildCount(); i++) {
+            View child = openRow.getChildAt(i);
+            if (child instanceof TextView) {
+                assertEquals("row TextView must align right in RTL",
+                        Gravity.RIGHT, ((TextView) child).getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+                rightAligned++;
+            } else if (child instanceof Cards.Open) {
+                ViewGroup openCard = (ViewGroup) child;
+                for (int j = 0; j < openCard.getChildCount(); j++) {
+                    View inner = openCard.getChildAt(j);
+                    if (inner instanceof TextView) {
+                        assertEquals("open card name must align right in RTL",
+                                Gravity.RIGHT, ((TextView) inner).getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+                        rightAligned++;
+                    }
+                }
+            }
+        }
+        assertTrue("expected title, story, and open-card name TextViews", rightAligned >= 3);
+
+        openRow.mirror(false);
+        for (int i = 0; i < openRow.getChildCount(); i++) {
+            View child = openRow.getChildAt(i);
+            if (child instanceof TextView) {
+                assertEquals("row TextView must align left in LTR",
+                        Gravity.LEFT, ((TextView) child).getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+            }
+        }
     }
 }

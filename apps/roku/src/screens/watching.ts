@@ -56,8 +56,73 @@ export function seekSeconds(last: number | undefined, toMs: number): number {
   return seconds === last ? seconds + 0.001 : seconds;
 }
 
+/** Where everything over the film stands, on a page of 1920 by 1080. (`Watch.kt`, `Moments.kt`, `TrackStrip.kt`) */
+export const PLAYER = {
+  spinner: 96,
+  top: { x: 120, step: 124, y: 112, size: 72, glyph: 46, wordY: 202, word: 28 },
+  name: { y: 96, right: 124, wide: 740, line: 48, size: 34 },
+  logo: { y: 446, wide: 440, high: 120 },
+  rate: { x: 122, y: 596, high: 62, inset: 22, glyph: 34, gap: 12, beside: 22, size: 28, hintY: 694 },
+  play: { x: 262, y: 874, size: 78, glyph: 48 },
+  clock: { x: 304, y: 889, wide: 160, high: 48, endX: 1548 },
+  bar: { x: 476, y: 910, wide: 1052, high: 6, knob: 20 },
+  live: { x: 356, y: 888, high: 48, barX: 492, barWide: 1036 },
+  strip: { x: 476, y: 958, high: 54, inset: 24, tick: 26, tickGap: 10, beside: 14, size: 24 },
+  moment: { right: 124, raised: 230, resting: 96, high: 72, inset: 40 },
+  age: { x: 96, y: 260, line: 6, gap: 22, high: 84, size: 38 },
+  cue: { wide: 1500, line: 50, across: 20, down: 8, raised: 220, resting: 70 },
+} as const;
+
+/** The panel of sounds and subtitles, 72 from each side of the page. (`TrackPanel.kt`) */
+export const PANEL = {
+  y: 96,
+  across: 44,
+  down: 36,
+  beside: 36,
+  inset: 24,
+  head: 56,
+  gap: 14,
+  rows: 93,
+  high: 64,
+  step: 72,
+  tickBox: 28,
+  tick: 24,
+} as const;
+
+/** The columns of that panel share its width as 0.9, 1.25 and 0.85. */
+export function panelColumns(speed: boolean): { col: 0 | 1 | 2; x: number; wide: number }[] {
+  const shares = speed ? [0.9, 1.25, 0.85] : [0.9, 1.25];
+  const whole = shares.reduce((sum, one) => sum + one, 0);
+  const room = 1920 - (72 + PANEL.across) * 2 - PANEL.beside * (shares.length - 1);
+  const wides = shares.map((one) => Math.floor((room * one) / whole));
+  const at = placesOf(wides, PANEL.beside);
+  return wides.map((wide, col) => ({ col: col as 0 | 1 | 2, x: 72 + PANEL.across + at[col]!, wide }));
+}
+
+/** Where each of these starts when they stand in a line, `gap` apart. */
+export function placesOf(wides: readonly number[], gap: number): number[] {
+  let x = 0;
+  return wides.map((wide) => {
+    const at = x;
+    x += wide + gap;
+    return at;
+  });
+}
+
+/** Where the answers of a question over the film start: 24 apart, together in the middle of the page. */
+export function pairPlaces(wides: readonly number[]): number[] {
+  const line = wides.reduce((sum, wide) => sum + wide, 0) + 24 * (wides.length - 1);
+  return placesOf(wides, 24).map((x) => Math.round((1920 - line) / 2) + x);
+}
+
+/** Where the knob stands on the line, which it never leaves. */
+export function knobAt(share: number): number {
+  const { wide, knob } = PLAYER.bar;
+  return Math.round(Math.min(wide - knob, Math.max(0, wide * share - knob / 2)));
+}
+
 /** How many lines of a column the sound and subtitles panel has room for. */
-export const PANEL_ROWS = 9;
+export const PANEL_ROWS = 10;
 
 /** How many lines are above the top of a column when the remote is on `row`. */
 export function panelPushed(row: number): number {
@@ -66,16 +131,17 @@ export function panelPushed(row: number): number {
 
 /** How the subtitle over the film is drawn. (`SideWords.swift`, `Subtitles.swift`) */
 export function cueLook(style: SubtitleStyle): {
-  font: "medium" | "large" | "xlarge";
+  size: number;
   /** The size against the middle one, for the room the words take. */
   grow: number;
   yellow: boolean;
   /** How dark the plate under the words is, in percent. */
   dark: number;
 } {
+  const grow = style.size === "0" ? 0.8 : style.size === "2" ? 1.3 : 1;
   return {
-    font: style.size === "0" ? "medium" : style.size === "2" ? "xlarge" : "large",
-    grow: style.size === "0" ? 0.8 : style.size === "2" ? 1.3 : 1,
+    size: Math.round(40 * grow),
+    grow,
     yellow: isYellow(style),
     dark: style.background === "black" ? 92 : 60,
   };

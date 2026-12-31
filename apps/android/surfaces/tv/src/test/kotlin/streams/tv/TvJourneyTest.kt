@@ -9,12 +9,16 @@ import java.io.FileOutputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import contract.Address
 import contract.v1.Cue
 import contract.v1.Episode
+import contract.v1.EpisodeRef
 import contract.v1.PlayState
 import contract.v1.PlayView
 import contract.v1.Profile
@@ -43,6 +47,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.ActionNextSubtitleFile
 import streams.ports.ActionPause
+import streams.ports.ActionPlay
 import streams.ports.ActionSelectText
 import streams.ports.ActionSetRate
 import streams.ports.ActionStop
@@ -328,22 +333,54 @@ class TvJourneyTest {
         assertEquals("t1", picked?.id)
     }
 
+    private fun failedFilm() = Seen(
+        words = book,
+        language = "en",
+        server = "http://box",
+        play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_FAILED)
+            .setTitle(requireNotNull(titleKey("tv:12"))).setEpisode(EpisodeRef.newBuilder().setSeason(2).setEpisode(3)).build(),
+    )
+
     @Test
-    fun `watch failed playback exposes actionable back pill and exits on OK`() {
-        val failedSeen = Seen(
-            words = book,
-            language = "en",
-            server = "http://box",
-            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_FAILED).setTitle(requireNotNull(titleKey("movie:12"))).build(),
-        )
-        val failedShell = Watching(failedSeen)
-        compose.setContent { Watch(failedShell, failedSeen) }
+    fun `a film that will not play opens on Try Again, which asks for the same episode`() {
+        val shell = Watching(failedFilm())
+        compose.setContent { Watch(shell, shell.seen.value) }
         compose.waitForIdle()
-        assertTrue("failed state must expose player.back control",
-            heard().any { it.label == book["player.back"] })
+        val offered = heard().filter { it.role == Role.Button }
+        assertEquals(listOf(book["problem.retry"], book["player.back"]), offered.map { it.label })
+        assertEquals("the remote starts on Try Again", listOf(true, false), offered.map { it.selected })
+        val here = heard().first { it.focusable }.label
+        assertTrue("why and where are both said: $here", here.contains(book.getValue("error.no_source")) && here.contains(book.getValue("problem.retry")))
         ok()
-        assertEquals(listOf(ActionStop), failedShell.acted)
-        assertEquals(listOf("back"), failedShell.went)
+        val play = shell.seen.value.play!!
+        assertEquals(listOf(ActionPlay(play.title, play.episode)), shell.acted)
+        assertEquals(emptyList<String>(), shell.went)
+    }
+
+    @Test
+    fun `a film that will not play is left from the Back beside Try Again`() {
+        val shell = Watching(failedFilm())
+        compose.setContent { Watch(shell, shell.seen.value) }
+        compose.waitForIdle()
+        right()
+        assertTrue(heard().first { it.focusable }.label.contains(book.getValue("player.back")))
+        ok()
+        assertEquals(listOf(ActionStop), shell.acted)
+        assertEquals(listOf("back"), shell.went)
+    }
+
+    @Test
+    fun `a second failure starts on Try Again again`() {
+        val shell = Watching(failedFilm())
+        compose.setContent { val now by shell.seen.collectAsState(); Watch(shell, now) }
+        compose.waitForIdle()
+        right()
+        val failed = shell.seen.value
+        shell.show(failed.copy(play = failed.play!!.toBuilder().setState(PlayState.PLAY_STATE_PLAYING).build()))
+        compose.waitForIdle()
+        shell.show(failed)
+        compose.waitForIdle()
+        assertTrue(heard().first { it.focusable }.label.contains(book.getValue("problem.retry")))
     }
 
     @Test

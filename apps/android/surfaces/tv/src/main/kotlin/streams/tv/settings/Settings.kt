@@ -144,7 +144,12 @@ fun Settings(shell: Shell, seen: Seen) {
         } else {
             audioLanguage?.takeIf { it.isNotEmpty() } ?: seen.language
         }
-        EditLanguage(words, list, current) { chosen ->
+        EditLanguage(
+            words,
+            list,
+            current,
+            heading = words[if (target == LanguageTarget.AUDIO) "settings.audio_language" else "settings.subtitle_language"].orEmpty(),
+        ) { chosen ->
             langPicker = null
             if (chosen != null) {
                 if (target == LanguageTarget.AUDIO) {

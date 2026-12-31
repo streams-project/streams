@@ -1,8 +1,8 @@
 // Seven-section TV Settings screen (`Settings.kt`, `apps/xbox/surfaces/remote/settings.h`, `android-tv.md`):
 // Playback, Languages, Subtitles (with live preview), History, Devices, Account (with password step-up),
-// and About. Kids profiles hide Devices and Account.
+// and About. A Kids profile is not offered the page (`focus.ts`, `helpLinesOf`); the page itself is the same for all.
 
-import { For, Show, createMemo, createSignal, onMount } from "@roku-sdk/solid";
+import { For, Show, createEffect, createMemo, createSignal, onMount, type JSX } from "@roku-sdk/solid";
 
 import { ROUTE } from "../api";
 import type { Account, Command, DeviceSession, Language, ProfileSettings } from "../contract";
@@ -13,7 +13,6 @@ import {
   decodeProfileSettings,
 } from "../decode";
 import { encodeConfirm } from "../encode";
-import { ICON, icon } from "../icons";
 import type { Word } from "../keys";
 import {
   COLOUR,
@@ -24,11 +23,11 @@ import {
   across,
   lineStart,
 } from "../numbers";
-import { LANGUAGE_GRID, SETTINGS_LAYOUT, black, white } from "../parts";
-import type { Shell } from "../ports";
+import { SETTINGS_LAYOUT, black, white } from "../parts";
+import type { Machine, Shell } from "../ports";
 import {
-  GRID_LINES,
   OFF,
+  SETTINGS_SECTIONS,
   SUBTITLE_YELLOW,
   gridStep,
   isYellow,
@@ -38,19 +37,14 @@ import {
   styleText,
   type SubtitleStyle,
 } from "./saved";
-import { KEY, momentWords, say, sayBoth } from "../words";
-import { Pill, pillWide } from "./Parts";
+import { KEY, momentWords, refusalKey, say, sayBoth } from "../words";
+import { LanguageGrid } from "./LanguageGrid";
+import { PageHead, Pill, pillWide } from "./Parts";
 import { SignIn } from "./SignIn";
-import { scaledFont, screenRemote } from "./remote";
+import { scaledFont } from "./TypeFace";
+import { screenRemote } from "./remote";
 
-type SectionId =
-  | "playback"
-  | "languages"
-  | "subtitles"
-  | "history"
-  | "devices"
-  | "account"
-  | "about";
+type SectionId = (typeof SETTINGS_SECTIONS)[number];
 
 type ConfirmKind =
   | { kind: "clear_history" }
@@ -64,7 +58,7 @@ type LanguageLine = "audio_language" | "subtitle_language";
 
 const DEFAULT_SETTINGS: ProfileSettings = { autoplay_next: true, autoplay_previews: true };
 
-export function Settings(props: { shell: Shell }) {
+export function Settings(props: { shell: Shell; machine: Machine }) {
   const [challenge, setChallenge] = createSignal(false);
   const [error, setError] = createSignal("");
   const [verified, setVerified] = createSignal(false);
@@ -80,7 +74,7 @@ export function Settings(props: { shell: Shell }) {
         setVerified(true);
         setChallenge(false);
       } else {
-        setError(say(props.shell.seen().words, status === 0 ? KEY.errorNoServer : KEY.errorSignIn));
+        setError(say(props.shell.seen().words, refusalKey(status, KEY.errorSignIn)));
       }
     });
   }
@@ -91,6 +85,7 @@ export function Settings(props: { shell: Shell }) {
       fallback={
         <SettingsView
           shell={props.shell}
+          machine={props.machine}
           verified={verified()}
           challenge={() => {
             setError("");
@@ -122,23 +117,11 @@ interface RightRow {
   onActivate: () => void;
 }
 
-function SettingsView(props: { shell: Shell; verified: boolean; challenge: () => void }) {
+function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean; challenge: () => void }) {
   const seen = () => props.shell.seen();
   const rtl = () => seen().rtl;
   const words = () => seen().words;
   const scale = () => words()[KEY.textScale] ?? "1";
-
-  const person = createMemo(() => {
-    const all = seen().profiles;
-    return all.find((p) => p.id === seen().active) ?? null;
-  });
-  const canManage = createMemo(() => person()?.kids === false);
-
-  const sections = createMemo<SectionId[]>(() =>
-    canManage()
-      ? ["playback", "languages", "subtitles", "history", "devices", "account", "about"]
-      : ["playback", "languages", "subtitles", "history", "about"],
-  );
 
   const [inPanel, setInPanel] = createSignal(false);
   const [secAt, setSecAt] = createSignal(props.verified ? 5 : 0);
@@ -156,13 +139,18 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   const [picking, setPicking] = createSignal<LanguageLine | null>(null);
   const [gridAt, setGridAt] = createSignal(0);
 
+  /** The settings as they stood before the last change, for when it is refused and nothing can be read. */
+  let settingsBefore: ProfileSettings | null = null;
+
   /** Draw the change and send that one setting: the server takes them one at a time. */
   function save(next: Partial<ProfileSettings>, key: SettingKey, value: string): void {
+    setStatusMessage(null);
+    settingsBefore = settings();
     setSettings({ ...settings(), ...next });
     props.shell.act({ action: "command", command: { command: "setting", key, value } });
   }
 
-  onMount(() => {
+  function readSettings(): void {
     props.shell.ask(ROUTE.profileSettings(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
@@ -172,6 +160,23 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         }
       }
     });
+  }
+
+  // A setting the server did not take goes back, and a history that was not cleared is not called so.
+  const unsaved = createMemo(() => seen().unsaved);
+  createEffect(() => {
+    const lost = unsaved();
+    if (lost === null) return;
+    const kept = settingsBefore;
+    if (lost.command.command === "setting") {
+      if (kept !== null) setSettings(kept);
+      readSettings();
+    }
+    setStatusMessage(lost.why);
+  });
+
+  onMount(() => {
+    readSettings();
     props.shell.ask(ROUTE.languages(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
@@ -181,26 +186,24 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         }
       }
     });
-    if (canManage()) {
-      props.shell.ask(ROUTE.account(), (status, body) => {
-        if (status >= 200 && status <= 299) {
-          try {
-            setAccount(decodeAccount(body));
-          } catch {
-            // Keep null.
-          }
+    props.shell.ask(ROUTE.account(), (status, body) => {
+      if (status >= 200 && status <= 299) {
+        try {
+          setAccount(decodeAccount(body));
+        } catch {
+          // Keep null.
         }
-      });
-      props.shell.ask(ROUTE.devices(), (status, body) => {
-        if (status >= 200 && status <= 299) {
-          try {
-            setDevices(decodeDeviceList(body).devices);
-          } catch {
-            // Keep empty.
-          }
+      }
+    });
+    props.shell.ask(ROUTE.devices(), (status, body) => {
+      if (status >= 200 && status <= 299) {
+        try {
+          setDevices(decodeDeviceList(body).devices);
+        } catch {
+          // Keep empty.
         }
-      });
-    }
+      }
+    });
   });
 
   function sectionLabel(id: SectionId): string {
@@ -224,7 +227,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
   }
 
   const currentSection = createMemo<SectionId>(() => {
-    const list = sections();
+    const list = SETTINGS_SECTIONS;
     return list[Math.min(secAt(), list.length - 1)] ?? "playback";
   });
 
@@ -396,19 +399,16 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         ];
 
       case "about":
-        // Not on a Kids profile, which has no Account section either.
-        return canManage()
-          ? [
-              {
-                id: "sign_out_everywhere",
-                label: say(w, KEY.settingsSignOutEverywhere),
-                onActivate: () => {
-                  setConfirmPick(1);
-                  setConfirming({ kind: "sign_out_everywhere" });
-                },
-              },
-            ]
-          : [];
+        return [
+          {
+            id: "sign_out_everywhere",
+            label: say(w, KEY.settingsSignOutEverywhere),
+            onActivate: () => {
+              setConfirmPick(1);
+              setConfirming({ kind: "sign_out_everywhere" });
+            },
+          },
+        ];
     }
   });
 
@@ -524,7 +524,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       }
     }
 
-    const list = sections();
+    const list = SETTINGS_SECTIONS;
     const cur = Math.min(secAt(), list.length - 1);
     switch (word) {
       case "back":
@@ -588,7 +588,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
     return [acc.first_name, acc.last_name].filter((s) => Boolean(s)).join(" ");
   };
 
-  const previewFont = (): string => {
+  const previewFont = (): JSX.Element => {
     const size = style().size;
     return scaledFont(size === "0" ? "small" : size === "2" ? "large" : "medium", false, scale());
   };
@@ -602,32 +602,20 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
     <group ref={ref}>
       <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
 
-      {/* Page head (`PageHead.kt` / `Settings.kt`: x 130, title y 60, intro y 126) */}
-      <label
-        text={say(words(), KEY.settingsTitle)}
-        translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
-        width={SCREEN_WIDE - SUB_EDGE * 2}
-        horizAlign={lineStart(rtl())}
-        font={scaledFont("large", true, scale())}
-        color={COLOUR.text}
+      {/* What was asked for and did not happen is said under the heading until the next move on. */}
+      <PageHead
+        title={say(words(), KEY.settingsTitle)}
+        help={statusMessage() ?? say(words(), KEY.settingsIntro)}
+        wide={SCREEN_WIDE - SUB_EDGE * 2}
+        rtl={rtl()}
+        scale={scale()}
       />
-      {/* What was asked for and did not happen is said here until the next move on. */}
-      <Show when={(statusMessage() ?? say(words(), KEY.settingsIntro)) !== ""}>
-        <label
-          text={statusMessage() ?? say(words(), KEY.settingsIntro)}
-          translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
-          width={SCREEN_WIDE - SUB_EDGE * 2}
-          horizAlign={lineStart(rtl())}
-          font={scaledFont("small", false, scale())}
-          color={COLOUR.muted}
-        />
-      </Show>
 
       {/* Left 7-section rail (`Menu.kt`: x = SUB_EDGE - 36, y = 262, width = 480, height = 63, step = 69) */}
       <group translation={[across(SETTINGS_LAYOUT.railX, SETTINGS_LAYOUT.railWide, rtl()), SETTINGS_LAYOUT.firstLine]}>
-        <For each={sections()}>
+        <For each={SETTINGS_SECTIONS}>
           {(sec: SectionId, idx: () => number) => {
-            const active = () => idx() === Math.min(secAt(), sections().length - 1);
+            const active = () => idx() === Math.min(secAt(), SETTINGS_SECTIONS.length - 1);
             const focused = () => active() && !inPanel();
             return (
               <group translation={[0, idx() * SETTINGS_LAYOUT.railStep]}>
@@ -687,7 +675,7 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
         <Show when={currentSection() === "about"}>
           <group translation={[SETTINGS_LAYOUT.rowInsetX, 0]}>
             <label
-              text={`${seen().brand}  ·  ${say(words(), KEY.helpAppVersion)}: 1.0`}
+              text={`${seen().brand}  ·  ${say(words(), KEY.helpAppVersion)}: ${props.machine.appVersion}`}
               width={SETTINGS_LAYOUT.paneWide - SETTINGS_LAYOUT.rowInsetX * 2}
               horizAlign={lineStart(rtl())}
               font={scaledFont("medium", false, scale())}
@@ -854,75 +842,20 @@ function SettingsView(props: { shell: Shell; verified: boolean; challenge: () =>
       <Show when={picking() !== null}>
         <group>
           <rectangle width={SCREEN_WIDE} height={SCREEN_HIGH} color={COLOUR.background} />
-          <label
-            text={say(words(), KEY.profileEdit)}
-            translation={[SUB_EDGE, SETTINGS_LAYOUT.headingY]}
-            width={SCREEN_WIDE - SUB_EDGE * 2}
-            horizAlign={lineStart(rtl())}
-            font={scaledFont("large", true, scale())}
-            color={COLOUR.text}
-          />
-          <label
-            text={say(words(), KEY.profileLanguageHelp)}
-            translation={[SUB_EDGE, SETTINGS_LAYOUT.introY]}
-            width={SCREEN_WIDE - SUB_EDGE * 2}
-            horizAlign={lineStart(rtl())}
-            font={scaledFont("small", false, scale())}
-            color={COLOUR.muted}
-          />
-          <For each={gridList()}>
-            {(one: Language, idx: () => number) => {
-              const on = () => idx() === gridAt();
-              const ink = () => (on() ? COLOUR.background : COLOUR.text);
-              const x = () => LANGUAGE_GRID.columns[Math.floor(idx() / GRID_LINES)] ?? LANGUAGE_GRID.columns[3];
-              const y = () => LANGUAGE_GRID.top + (idx() % GRID_LINES) * LANGUAGE_GRID.step;
-              return (
-                <group translation={[across(x(), LANGUAGE_GRID.wide, rtl()), y()]}>
-                  <Show when={on()}>
-                    <rectangle
-                      width={LANGUAGE_GRID.wide}
-                      height={LANGUAGE_GRID.high}
-                      color={COLOUR.focus}
-                      effect={<effect borderRadius={ROUND.button(LANGUAGE_GRID.high)} />}
-                    />
-                  </Show>
-                  <Show when={idx() === ticked()}>
-                    <poster
-                      width={LANGUAGE_GRID.tick}
-                      height={LANGUAGE_GRID.tick}
-                      translation={[
-                        across(LANGUAGE_GRID.tickX, LANGUAGE_GRID.tick, rtl(), LANGUAGE_GRID.wide),
-                        (LANGUAGE_GRID.high - LANGUAGE_GRID.tick) / 2,
-                      ]}
-                      blendColor={ink()}
-                      uri={icon(ICON.check)}
-                    />
-                  </Show>
-                  <label
-                    text={one.name}
-                    translation={[
-                      across(LANGUAGE_GRID.wordsX, LANGUAGE_GRID.wordsWide, rtl(), LANGUAGE_GRID.wide),
-                      0,
-                    ]}
-                    width={LANGUAGE_GRID.wordsWide}
-                    height={LANGUAGE_GRID.high}
-                    horizAlign={lineStart(rtl())}
-                    vertAlign="center"
-                    maxLines={1}
-                    font={scaledFont("medium", on(), scale())}
-                    color={ink()}
-                  />
-                </group>
-              );
-            }}
-          </For>
-          <Pill
-            word={say(words(), KEY.cancel)}
-            on={gridAt() >= gridList().length}
-            x={across(SUB_EDGE, pillWide(say(words(), KEY.cancel), null, scale()), rtl())}
-            y={LANGUAGE_GRID.cancelY}
-            scale={scale()}
+          <PageHead
+            title={say(words(), picking() === "subtitle_language" ? KEY.settingsSubtitleLanguage : KEY.settingsAudioLanguage)}
+            help={say(words(), KEY.profileLanguageHelp)}
+            wide={SCREEN_WIDE - SUB_EDGE * 2}
             rtl={rtl()}
+            scale={scale()}
+          />
+          <LanguageGrid
+            list={gridList()}
+            at={gridAt()}
+            ticked={ticked()}
+            words={words()}
+            rtl={rtl()}
+            scale={scale()}
           />
         </group>
       </Show>

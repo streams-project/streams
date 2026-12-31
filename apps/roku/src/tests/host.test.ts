@@ -35,6 +35,7 @@ import {
   SignedInSchema,
 } from "../../wire/contract/v1/account_pb";
 import { CommandBatchSchema } from "../../wire/contract/v1/command_pb";
+import { ErrorBodySchema } from "../../wire/contract/v1/error_pb";
 import { HelloSchema, StringsSchema } from "../../wire/contract/v1/hello_pb";
 import {
   MarksSchema,
@@ -99,11 +100,12 @@ const ANSWERS: [string, DescMessage][] = [
 ];
 
 /**
- * An answer's body: the JSON text said as protobuf for the route's message. An empty text is an
+ * An answer's body: the JSON text said as protobuf for the route's message, or for the error
+ * message when the server answered no. An empty text is an
  * empty body (an error status has nothing the host reads). A text that is not JSON is sent as the
  * bytes it is: the corrupt answer, which no protobuf reader should take for a page.
  */
-function bodyOf(address: string, text: string): Uint8Array {
+function bodyOf(address: string, status: number, text: string): Uint8Array {
   if (text === "") return new Uint8Array(0);
   let json: unknown;
   try {
@@ -111,6 +113,7 @@ function bodyOf(address: string, text: string): Uint8Array {
   } catch {
     return Uint8Array.from(Array.from(text, (one) => one.charCodeAt(0)));
   }
+  if (status >= 400) return encode(ErrorBodySchema, json);
   const route = ANSWERS.find(([part]) => address.indexOf(part) >= 0);
   if (route === undefined) throw new Error(`no message is known for ${address}`);
   return encode(route[1], json);
@@ -137,7 +140,7 @@ class FakeNetwork implements Network {
     for (const one of this.asked) {
       if (one.call.url.endsWith(ending) && !answered.has(one)) {
         answered.add(one);
-        one.done({ kind: "reply", status, body: bodyOf(one.call.url, text) });
+        one.done({ kind: "reply", status, body: bodyOf(one.call.url, status, text) });
         return true;
       }
     }
@@ -614,6 +617,39 @@ describe("when the server cannot be reached", () => {
   });
 });
 
+describe("a page the server answers no to", () => {
+  const TITLE = "/v1/titles/tv/101";
+  const refused = (code: string) => JSON.stringify({ build: "b1", code, label: `error.${code}` });
+
+  function atTitle(status: number, body: string): Made {
+    const all = running();
+    all.host.go("/title/tv-101");
+    expect(all.network.answer(TITLE, status, body)).toBe(true);
+    return all;
+  }
+
+  it("is not found when the title is not there, and says nothing about the connection", () => {
+    for (const body of ["", refused("not_found"), refused("no_longer_available")]) {
+      const all = atTitle(404, body);
+      expect(all.seen().route?.target).toBe("not_found");
+      expect(all.seen().lost).toBe(false);
+      expect(all.seen().reading).toBe(false);
+    }
+    expect(atTitle(410, refused("no_longer_available")).seen().route?.target).toBe("not_found");
+  });
+
+  it("goes to the profiles when one has to be chosen, and home when this one may not open it", () => {
+    expect(atTitle(403, refused("profile_required")).seen().route?.target).toBe("profiles");
+    expect(atTitle(403, refused("refused")).seen().route?.target).toBe("home");
+  });
+
+  it("is still a lost connection when the server failed", () => {
+    const all = atTitle(500, "");
+    expect(all.seen().lost).toBe(true);
+    expect(all.seen().route?.target).toBe("title");
+  });
+});
+
 describe("the words of the interface", () => {
   it("arrive by key, with the language and its direction", () => {
     const all = made({ ...LAUNCHED, [LANGUAGE_PARAMETER]: "ar" });
@@ -749,6 +785,88 @@ describe("a change the viewer made", () => {
       expect(op.command.command.value.watchSessionId).toBe("ws-roku-1");
       expect(Number(op.command.command.value.baseVersion)).toBe(3);
     }
+  });
+
+  /** Refuse the change now in flight, as often as the host asks. */
+  function refuseAll(all: ReturnType<typeof running>, status: number): void {
+    for (let i = 0; i < 3; i += 1) {
+      if (!(status === 0 ? all.network.nothing("/v1/commands") : all.network.answer("/v1/commands", status, ""))) return;
+      all.clock.pass();
+    }
+  }
+  const words = (): Record<string, string> => (JSON.parse(ENGLISH) as { texts: Record<string, string> }).texts;
+
+  it("is said when the server did not take it, with what stood before", () => {
+    const said: [number, string][] = [
+      [0, "error.no_server"],
+      [400, "error.try_again"],
+      [429, "error.rate_limited"],
+    ];
+    for (const [status, key] of said) {
+      const all = running();
+      expect(all.seen().unsaved).toBe(null);
+      all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
+      expect(all.seen().unsaved).toBe(null);
+      refuseAll(all, status);
+      expect(all.seen().unsaved).toEqual({
+        command: { command: "list", in_list: true, title: "movie:1001" },
+        was: false,
+        why: words()[key] ?? "",
+      });
+    }
+  });
+
+  it("goes back to the last value the server took, not to the one the page opened with", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "rate", rating: "up", title: "movie:1001" } });
+    all.network.answer("/v1/commands", 200, "");
+    all.host.act({ action: "command", command: { command: "rate", rating: "down", title: "movie:1001" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe("up");
+  });
+
+  it("puts a reminder back to what the title said", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "remind", on: true, title: "movie:1001" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe(false);
+    all.host.act({ action: "command", command: { command: "remind", on: true, title: "movie:1001" } });
+    all.network.answer("/v1/commands", 200, "");
+    all.host.act({ action: "command", command: { command: "remind", on: false, title: "movie:1001" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.was).toBe(true);
+  });
+
+  it("is not called refused when the viewer has changed it again since", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
+    all.host.act({ action: "command", command: { command: "list", in_list: false, title: "movie:1001" } });
+    all.network.answer("/v1/commands", 400, "");
+    expect(all.seen().unsaved).toBe(null);
+    all.network.answer("/v1/commands", 200, "");
+    expect(all.seen().unsaved).toBe(null);
+  });
+
+  it("is said once: the next change and the next page start clean", () => {
+    const all = running();
+    all.host.act({ action: "command", command: { command: "clear_history" } });
+    refuseAll(all, 400);
+    expect(all.seen().unsaved?.command.command).toBe("clear_history");
+    all.host.act({ action: "command", command: { command: "list", in_list: true, title: "movie:1001" } });
+    expect(all.seen().unsaved).toBe(null);
+    refuseAll(all, 400);
+    all.host.go(ADDRESS.SETTINGS);
+    expect(all.seen().unsaved).toBe(null);
+  });
+
+  it("says nothing about the place in a film, which nobody asked to save", () => {
+    const all = running();
+    all.host.act({
+      action: "command",
+      command: { command: "position", title: "movie:1001", position_s: 1, duration_s: 9, watch_session_id: "w" },
+    });
+    refuseAll(all, 0);
+    expect(all.seen().unsaved).toBe(null);
   });
 
   it("names an action this host cannot carry out rather than dropping it", () => {
@@ -1006,6 +1124,17 @@ describe("hello, visitor access, and profile tiers", () => {
     expect(all.network.paths()).toContain("https://streams.example/v1/profiles/p1/limits");
     all.network.answer("/v1/profiles/p1/limits", 200, LIMITS);
     expect(all.seen().tier).toBe("fifteen");
+  });
+
+  it("draws the profiles as they are after a change, and nobody is watching once theirs is gone", () => {
+    const all = running();
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id);
+    all.host.keepProfiles([MAIN_PROFILE, { ...KIDS_PROFILE, name: "Mia" }]);
+    expect(all.seen().profiles.map((one) => one.name)).toEqual([MAIN_PROFILE.name, "Mia"]);
+    expect(all.seen().active).toBe(KIDS_PROFILE.id);
+    all.host.keepProfiles([MAIN_PROFILE]);
+    expect(all.seen().active).toBeNull();
+    expect(all.seen().profiles.length).toBe(1);
   });
 
   it("drops stale profile limits after switching profiles or re-pointing the server", () => {

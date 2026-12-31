@@ -32,6 +32,27 @@ final class DoorTests: XCTestCase {
             "nav.home must never appear on Door"
         )
     }
+
+    func testOfflineDownloadsPillAppearsOnWaitingButNotOverDoorSignIn() {
+        let shell = PhoneDoorShell(withDownloads: true)
+        shell.seen.words = phoneWords
+        shell.seen.active = "p1"
+        shell.seen.route = RouteTarget.with { $0.target = .start }
+
+        let onDoor = heard(Phone(shell: shell), size: phone)
+        XCTAssertTrue(words(onDoor).contains(phoneWords["door.sign_in"]!))
+        XCTAssertFalse(
+            words(onDoor).contains(phoneWords["downloads.title"]!),
+            "Downloads pill must not cover Sign In on Door"
+        )
+
+        shell.seen.route = RouteTarget.with { $0.target = .wait }
+        let onWait = heard(Phone(shell: shell), size: phone)
+        XCTAssertTrue(
+            words(onWait).contains(phoneWords["downloads.title"]!),
+            "Downloads pill stays reachable while waiting offline"
+        )
+    }
 }
 
 /// A hello as a server answers it, with its one feature set the way the test says: `nil` leaves
@@ -92,8 +113,14 @@ private func findAccessibilityElement(in node: AnyObject, label: String) -> NSOb
 private final class PhoneDoorShell: Shell {
     let seen = Seen()
     let shown = ToldPictures()
+    private let kept: Downloads?
     private(set) var went: [String] = []
 
+    init(withDownloads: Bool = false) {
+        self.kept = withDownloads ? Room() : nil
+    }
+
+    var downloads: Downloads? { kept }
     var pictures: Pictures { shown }
     var player: Player { fatalError("no screen under test plays") }
     var reel: Reel { fatalError("no screen under test reels") }

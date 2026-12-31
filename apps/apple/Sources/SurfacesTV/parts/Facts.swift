@@ -32,8 +32,10 @@ private func facts(_ detail: TitleDetail, _ words: [String: String]) -> [String]
 /// The age mark as it is drawn: the label in the viewer's language and digits, and the colours read
 /// off the mark as sent, so a translated label never changes its colour (Facts.kt `ageOf`).
 func shownAge(_ detail: TitleDetail, _ words: [String: String]) -> AgeMark? {
-    guard detail.hasAge else { return nil }
-    let sent = detail.age
+    detail.hasAge ? shownAge(detail.age, words) : nil
+}
+
+func shownAge(_ sent: AgeMark, _ words: [String: String]) -> AgeMark {
     var shown = sent
     shown.tone = tone(AgeInk.of(sent))
     shown.label = words["age.\(sent.label)"] ?? number(sent.label)

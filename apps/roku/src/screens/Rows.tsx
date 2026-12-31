@@ -31,9 +31,10 @@ import {
   PROGRESS_HIGH,
   PROGRESS_INSET,
   RANK_HIGH,
-  RANK_ROOM,
+  rankPicture,
   RANK_TOP,
   ROUND,
+  ROW_NAME_SIZE,
   ROW_NAME_Y,
   SCREEN_WIDE,
   SLIDE_MS,
@@ -52,9 +53,10 @@ import {
   type Placed,
 } from "../numbers";
 import { badgeHigh, black, white } from "../parts";
+import { lineGap } from "../type";
 import { KEY } from "../words";
 import { FactsLine, SlideGroup, TileBadges } from "./Parts";
-import { scaledFont } from "./remote";
+import { scaledFont } from "./TypeFace";
 
 /** A grey that multiplies artwork down to the share of itself the Kotlin draws with an alpha. */
 const PASSED = "0x8c8c8cff";
@@ -96,18 +98,18 @@ function RankNumeral(props: {
   rank: number;
   x: number;
   y: number;
-  digits: string;
+  rtl: boolean;
   blend?: string;
 }) {
-  const uri = (): string | null => rankMark(props.rank, props.digits);
+  const uri = (): string | null => rankMark(props.rank);
+  const placed = () => rankPicture(props.rank, props.x, props.rtl);
   return (
     <Show when={uri()} keyed>
       {(src: string) => (
         <poster
-          width={RANK_ROOM}
+          width={placed().wide}
           height={RANK_HIGH}
-          translation={[props.x, props.y]}
-          loadDisplayMode="scaleToFit"
+          translation={[placed().x, props.y]}
           blendColor={props.blend ?? COLOUR.text}
           uri={src}
         />
@@ -248,7 +250,7 @@ function OpenCard(props: {
             width={CARD_NAME_WIDE}
             horizAlign={lineStart(props.rtl)}
             maxLines={1}
-            font={scaledFont("large", true, props.words[KEY.textScale])}
+            font={scaledFont(CARD_NAME_SIZE, true, props.words[KEY.textScale])}
             color={COLOUR.text}
           />
         }
@@ -312,7 +314,6 @@ export function OpenRow(props: {
   const openIndex = (): number => Math.max(0, Math.min(props.at, tiles().length - 1));
   const tile = (): Tile => tiles()[openIndex()]!;
   const ranked = (): boolean => props.section.kind === "ranked";
-  const digits = (): string => props.words[KEY.digits] ?? "latn";
   const places = createMemo(() => openRowPlaces(tiles().length, props.at, props.rtl, ranked()));
   const aheadTiles = createMemo(() => {
     const list = tiles();
@@ -334,7 +335,7 @@ export function OpenRow(props: {
         translation={[places().words.x, ROW_NAME_Y]}
         width={places().words.wide}
         horizAlign={places().words.side}
-        font={scaledFont("medium", true, props.words[KEY.textScale])}
+        font={scaledFont(ROW_NAME_SIZE, true, props.words[KEY.textScale])}
         color={COLOUR.text}
       />
       <Show when={behind()}>
@@ -343,9 +344,9 @@ export function OpenRow(props: {
             <Show when={placed().rankX !== undefined}>
               <RankNumeral
                 rank={rankOf(tiles()[placed().index]!, placed().index)}
+                rtl={props.rtl}
                 x={placed().rankX!}
                 y={RANK_TOP}
-                digits={digits()}
                 blend={PASSED}
               />
             </Show>
@@ -370,9 +371,9 @@ export function OpenRow(props: {
               <Show when={one().rankX !== undefined}>
                 <RankNumeral
                   rank={rankOf(aheadTile, one().index)}
+                  rtl={props.rtl}
                   x={one().rankX!}
                   y={RANK_TOP}
-                  digits={digits()}
                 />
               </Show>
               <Poster
@@ -390,9 +391,9 @@ export function OpenRow(props: {
       <Show when={places().cardRankX !== null}>
         <RankNumeral
           rank={rankOf(tile(), openIndex())}
+          rtl={props.rtl}
           x={places().cardRankX!}
           y={RANK_TOP}
-          digits={digits()}
         />
       </Show>
       <OpenCard
@@ -427,9 +428,9 @@ export function OpenRow(props: {
               horizAlign={lineStart(props.rtl)}
               maxLines={STORY_LINES}
               wrap={true}
-              font={scaledFont("medium", false, props.words[KEY.textScale])}
+              font={scaledFont(STORY_SIZE, false, props.words[KEY.textScale])}
               color={COLOUR.text}
-              lineSpacing={STORY_LINE - STORY_SIZE}
+              lineSpacing={lineGap(STORY_SIZE, STORY_LINE, props.words[KEY.textScale])}
             />
           </group>
         )}
@@ -451,7 +452,6 @@ export function NextRow(props: {
 }) {
   const tiles = (): Tile[] => props.section.tiles ?? [];
   const ranked = (): boolean => props.section.kind === "ranked";
-  const digits = (): string => props.words[KEY.digits] ?? "latn";
   const top = (): number => (props.high ? NEXT_ROW_TOP.underHero : NEXT_ROW_TOP.underCard);
   const name = (): number => (props.high ? NEXT_ROW_NAME_Y.underHero : NEXT_ROW_NAME_Y.underCard);
   const places = createMemo(() => nextRowPlaces(tiles().length, props.at, NEXT_POSTERS, props.rtl, ranked()));
@@ -475,7 +475,7 @@ export function NextRow(props: {
         translation={[PAGE_EDGE, name()]}
         width={SCREEN_WIDE - PAGE_EDGE * 2}
         horizAlign={lineStart(props.rtl)}
-        font={scaledFont("medium", true, props.words[KEY.textScale])}
+        font={scaledFont(ROW_NAME_SIZE, true, props.words[KEY.textScale])}
         color={COLOUR.muted}
       />
       <Show when={behind()}>
@@ -484,9 +484,9 @@ export function NextRow(props: {
             <Show when={placed().rankX !== undefined}>
               <RankNumeral
                 rank={rankOf(tiles()[placed().index]!, placed().index)}
+                rtl={props.rtl}
                 x={placed().rankX!}
                 y={top() + (RANK_TOP - POSTER_Y)}
-                digits={digits()}
                 blend={BELOW}
               />
             </Show>
@@ -510,9 +510,9 @@ export function NextRow(props: {
               <Show when={one().rankX !== undefined}>
                 <RankNumeral
                   rank={rankOf(rowTile, one().index)}
+                  rtl={props.rtl}
                   x={one().rankX!}
                   y={top() + (RANK_TOP - POSTER_Y)}
-                  digits={digits()}
                   blend={BELOW}
                 />
               </Show>

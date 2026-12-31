@@ -13,7 +13,7 @@ import {
   ICON_CAST, ICON_DOWNLOAD, ICON_PERSON, ICON_QUESTION,
 } from './Icons';
 import { DrawnMark, LineArrow, LineIcon, Mark, PageBar, PageSwitch, SECOND_INK } from './Parts';
-import { fill, word } from './Words';
+import { fill, lead, word } from './Words';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_FIELD, CORNER_PANEL,
   INK, JOIN, MUTED, PLATE, RAISED, round,
@@ -327,6 +327,7 @@ export struct SettingsScreen {
           Column({ space: SETTINGS_SECTION_GAP }) {
             if (this.statusMessage.length > 0) {
               Text(this.statusMessage)
+                .textAlign(lead(this.seen, this.statusMessage))
                 .fontFamily(brandFont(this.seen, 500))
                 .fontSize(NOTICE_DATE_TYPE)
                 .fontColor(JOIN)
@@ -540,6 +541,7 @@ export struct SettingsScreen {
   @Builder
   sectionTitle(title: string) {
     Text(title)
+      .textAlign(lead(this.seen, title))
       .fontFamily(brandFont(this.seen, 700))
       .fontSize(NOTICE_NAME_TYPE)
       .fontWeight(FontWeight.Bold)
@@ -554,6 +556,7 @@ export struct SettingsScreen {
       LineIcon({ icon: icon })
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
+          .textAlign(lead(this.seen, title))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -561,6 +564,7 @@ export struct SettingsScreen {
           .width('100%')
         if (subtitle.length > 0) {
           Text(subtitle)
+            .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
             .fontColor(SECOND_INK)
@@ -591,6 +595,7 @@ export struct SettingsScreen {
       LineIcon({ icon: icon })
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
+          .textAlign(lead(this.seen, title))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -598,6 +603,7 @@ export struct SettingsScreen {
           .width('100%')
         if (subtitle.length > 0) {
           Text(subtitle)
+            .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
             .fontColor(SECOND_INK)
@@ -627,6 +633,7 @@ export struct SettingsScreen {
       LineIcon({ icon: icon, colour: warn ? JOIN : INK })
       Column({ space: SETTINGS_SUB_GAP }) {
         Text(title)
+          .textAlign(lead(this.seen, title))
           .fontFamily(brandFont(this.seen, 700))
           .fontSize(NOTICE_NAME_TYPE)
           .fontWeight(FontWeight.Bold)
@@ -636,6 +643,7 @@ export struct SettingsScreen {
           .width('100%')
         if (subtitle.length > 0) {
           Text(subtitle)
+            .textAlign(lead(this.seen, subtitle))
             .fontFamily(brandFont(this.seen, 400))
             .fontSize(NOTICE_DATE_TYPE)
             .fontColor(warn ? argb(JOIN, 0.85) : SECOND_INK)
@@ -690,6 +698,7 @@ export struct SettingsScreen {
   stepUpCard() {
     Column({ space: ROW_GAP }) {
       Text(word(this.seen, 'settings.confirm_identity'))
+        .textAlign(lead(this.seen, word(this.seen, 'settings.confirm_identity')))
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(NOTICE_NAME_TYPE)
         .fontWeight(FontWeight.Bold)
@@ -792,6 +801,7 @@ export struct SettingsScreen {
       Column() {
         Column({ space: WIDE_BUTTON_GAP }) {
           Text(this.confirmQuestion())
+            .textAlign(lead(this.seen, this.confirmQuestion()))
             .fontFamily(brandFont(this.seen, 600))
             .fontSize(NOTICE_NAME_TYPE)
             .fontColor(INK)

@@ -7,7 +7,7 @@ import { Pictures, Seen, Shell } from '../../ports/Ports';
 import { BarAtFoot, phoneBar } from './BottomBar';
 import { Art } from './Pictures';
 import { isSeries, tall, titleAddress, watchAddress, wide } from './Pick';
-import { fill, word } from './Words';
+import { fill, lead, word } from './Words';
 import { SKIP_ALL } from './Heard';
 import {
   ACCENT, argb, BACK, BLACK, brandFont, CORNER_BUTTON, CORNER_CARD, CORNER_CHIP, INK, MUTED, PLATE,
@@ -362,6 +362,7 @@ export struct SearchScreen {
           .accessibilityText(word(this.seen, 'say.loading'))
       } else {
         Text(state === SearchState.Failed ? word(this.seen, 'error.try_again') : empty)
+          .textAlign(lead(this.seen, state === SearchState.Failed ? word(this.seen, 'error.try_again') : empty))
           .fontFamily(brandFont(this.seen))
           .fontSize(ROW_NAME_TYPE)
           .fontColor(MUTED)
@@ -388,6 +389,7 @@ export struct SearchScreen {
   recommended() {
     Stack({ alignContent: Alignment.Start }) {
       Text(this.offeredTitle.length > 0 ? this.offeredTitle : word(this.seen, 'search.recommended'))
+        .textAlign(lead(this.seen, this.offeredTitle.length > 0 ? this.offeredTitle : word(this.seen, 'search.recommended')))
         .fontFamily(brandFont(this.seen, 700))
         .fontSize(GRID_TITLE_TYPE)
         .fontWeight(FontWeight.Bold)
@@ -442,6 +444,7 @@ export struct SearchScreen {
         .borderRadius(CORNER_CARD)
         .clip(true)
         Text(tile.name)
+          .textAlign(lead(this.seen, tile.name))
           .layoutWeight(1)
           .fontFamily(brandFont(this.seen, 600))
           .fontColor(INK)

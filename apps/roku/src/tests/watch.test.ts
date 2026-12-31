@@ -2,7 +2,20 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Clock, Stop } from "../ports";
-import { PANEL_ROWS, SPEED_WORKS, Waiting, cueLook, panelPushed, seekSeconds, stillYes } from "../screens/watching";
+import {
+  PANEL,
+  PANEL_ROWS,
+  PLAYER,
+  SPEED_WORKS,
+  Waiting,
+  cueLook,
+  knobAt,
+  pairPlaces,
+  panelColumns,
+  panelPushed,
+  seekSeconds,
+  stillYes,
+} from "../screens/watching";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SCREEN = readFileSync(join(ROOT, "apps/roku/src/screens/Watch.tsx"), "utf8");
@@ -96,21 +109,90 @@ describe("the list of sound and subtitles", () => {
   });
 });
 
+describe("where the controls stand", () => {
+  const TV = "apps/android/surfaces/tv/src/main/kotlin/streams/tv/watch";
+  const kotlin = ["Watch.kt", "Moments.kt", "TrackStrip.kt", "TrackPanel.kt", "SideWords.kt"]
+    .map((name) => readFileSync(join(ROOT, TV, name), "utf8"))
+    .join("\n");
+
+  it("is where the other televisions have them", () => {
+    const { bar, play, clock, rate, top, strip, logo, age, moment, live, cue } = PLAYER;
+    for (const said of [
+      `val x = ${top.x} + index * ${top.step}`,
+      `.offset(x.ref, ${top.y}.ref)`,
+      `Modifier.size(${top.glyph}.ref)`,
+      `Modifier.offset((x - 90).ref, ${top.wordY}.ref)`,
+      `.offset(${play.x}.ref, ${play.y}.ref)`,
+      `Modifier.size(${play.glyph}.ref)`,
+      `.offset(344.ref, ${clock.y + 5}.ref).width(120.ref)`,
+      `Modifier.offset(${clock.endX}.ref, ${clock.y + 5}.ref)`,
+      `val barX = if (live) ${live.barX} else ${bar.x}`,
+      `val barW = if (live) ${live.barWide} else ${bar.wide}`,
+      `.offset(barX.ref, ${bar.y}.ref)`,
+      `.size(barW.ref, ${bar.high}.ref)`,
+      `Modifier.offset(${rate.x}.ref, ${rate.y}.ref)`,
+      `Modifier.offset(${rate.x}.ref, ${rate.hintY}.ref)`,
+      `Modifier.offset(${rate.x}.ref, ${logo.y}.ref).size(${logo.wide}.ref, ${logo.high}.ref)`,
+      `STRIP_X = ${strip.x}`,
+      `STRIP_Y = ${strip.y}`,
+      `Modifier.offset(${age.x}.ref, ${age.y}.ref).height(${age.high}.ref)`,
+      `end = ${moment.right}.ref, bottom = (if (raised) ${moment.raised} else ${moment.resting}).ref`,
+      `RAISED = ${cue.raised}`,
+      `RESTING = ${cue.resting}`,
+      `PANEL_PAD_V = ${PANEL.y}`,
+      `PANEL_INNER_H = ${PANEL.across}`,
+      `PANEL_INNER_V = ${PANEL.down}`,
+      `COL_GAP = ${PANEL.beside}`,
+      `ROW_HIGH = ${PANEL.high}`,
+      `ROW_GAP = ${PANEL.step - PANEL.high}`,
+    ]) {
+      expect({ said, there: kotlin.includes(said) }).toEqual({ said, there: true });
+    }
+    // The time ends 12 before the line, as Android's 344 and 120 do.
+    expect(clock.x + clock.wide).toBe(344 + 120);
+  });
+
+  it("keeps the knob on the line, and two answers in the middle of the page", () => {
+    expect(knobAt(0)).toBe(0);
+    expect(knobAt(0.5)).toBe(516);
+    expect(knobAt(1)).toBe(1032);
+    const [first, second] = pairPlaces([300, 200]);
+    expect(first).toBe(1920 - (second! + 200));
+    expect(second! - (first! + 300)).toBe(24);
+  });
+
+  it("marks what is chosen in the panel in white, as the menus do, and never in the accent", () => {
+    const panel = SCREEN.slice(SCREEN.indexOf("<Show when={panelOpen()}>"), SCREEN.indexOf("<Show when={asking()}>"));
+    expect(panel).toContain("item.active ? white(14)");
+    expect(panel).not.toContain("COLOUR.accent");
+  });
+
+  it("fits the panel's columns and lines inside it", () => {
+    for (const speed of [true, false]) {
+      const last = panelColumns(speed)[speed ? 2 : 1]!;
+      expect(last.x + last.wide).toBeLessThanOrEqual(1920 - 72 - PANEL.across);
+      expect(last.x + last.wide).toBeGreaterThan(1920 - 72 - PANEL.across - 4);
+    }
+    const foot = PANEL.y + PANEL.down + PANEL.rows + PANEL_ROWS * PANEL.step - (PANEL.step - PANEL.high);
+    expect(foot).toBeLessThanOrEqual(1080 - PANEL.y - PANEL.down);
+  });
+});
+
 describe("the subtitles over the film", () => {
   it("are drawn in the size, colour and background chosen in Settings", () => {
     expect(cueLook({ size: "1", color: "#ffffff", background: "none" })).toEqual({
-      font: "large",
+      size: 40,
       grow: 1,
       yellow: false,
       dark: 60,
     });
     expect(cueLook({ size: "0", color: "#ffff00", background: "black" })).toEqual({
-      font: "medium",
+      size: 32,
       grow: 0.8,
       yellow: true,
       dark: 92,
     });
-    expect(cueLook({ size: "2", color: "#ffffff", background: "none" }).font).toBe("xlarge");
+    expect(cueLook({ size: "2", color: "#ffffff", background: "none" }).size).toBe(52);
     expect(SCREEN).toContain("ROUTE.profileSettings()");
   });
 });

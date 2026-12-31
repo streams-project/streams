@@ -1,7 +1,17 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { HELP_LAYOUT, LOST_LAYOUT, NOTIFICATIONS_LAYOUT, SETTINGS_LAYOUT, helpPaneOf } from "../parts";
+import { machineOf } from "../adapters";
+import { ICON, icon } from "../icons";
+import {
+  HELP_LAYOUT,
+  LOST_LAYOUT,
+  NOTIFICATIONS_LAYOUT,
+  PAGE_HEAD,
+  SETTINGS_LAYOUT,
+  helpLinesOf,
+  helpPaneOf,
+} from "../parts";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const EN = JSON.parse(readFileSync(join(ROOT, "strings/en.json"), "utf8")) as Record<string, string>;
@@ -19,6 +29,32 @@ const BASE_INPUT = {
   supportEmail: "",
   checked: null,
 };
+
+describe("Get Help says what the app and the Roku are, and offers what the other televisions do", () => {
+  it("shows Member to a Kids profile, and keeps only Settings from it", () => {
+    const grown = helpLinesOf(true, false);
+    expect(grown).toEqual([
+      "back", "member", "device", "network", "centre", "settings", "contact", "check", "reload", "sign_out",
+    ]);
+    expect(helpLinesOf(true, true)).toEqual(grown.filter((line) => line !== "settings"));
+    expect(helpLinesOf(false, false)).toEqual(["back", "device", "network", "centre", "contact", "check", "reload"]);
+  });
+
+  it("names the version, system and model the firmware gives, and nothing when it gives none", () => {
+    const device = {
+      model: "4670X",
+      modelDisplayName: "Roku Express 4K+",
+      osVersion: { major: "16", minor: "0", revision: "4", build: "2981" },
+    };
+    expect(machineOf({ version: "1.0.1" }, device)).toEqual({
+      appVersion: "1.0.1",
+      software: "Roku OS 16.0.4",
+      model: "Roku Express 4K+",
+    });
+    expect(machineOf(null, { ...device, modelDisplayName: "" }).model).toBe("4670X");
+    expect(machineOf(null, null)).toEqual({ appVersion: "", software: "", model: "" });
+  });
+});
 
 describe("Get Help right pane matches Android TV and Apple TV without a surrounding box", () => {
   it("stacks Member, Device, and Network as bold-head + muted-value facts, never inline colons", () => {
@@ -114,6 +150,28 @@ describe("Get Help right pane matches Android TV and Apple TV without a surround
     const panelSlice = src.slice(panelStart, confirmStart);
     expect(panelSlice).not.toContain("COLOUR.surface");
     expect(panelSlice).not.toContain("return COLOUR.raised;");
+  });
+
+  it("heads Settings as every other page of its kind is headed", () => {
+    const kotlin = readFileSync(
+      join(ROOT, "apps/android/surfaces/tv/src/main/kotlin/streams/tv/parts/PageHead.kt"),
+      "utf8",
+    );
+    expect(kotlin).toContain(`${PAGE_HEAD.y}.ref), fontSize = ${PAGE_HEAD.size}.refType`);
+    expect(kotlin).toContain(`${PAGE_HEAD.helpY}.ref), fontSize = ${PAGE_HEAD.help}.refType`);
+    const src = readFileSync(join(ROOT, "apps/roku/src/screens/Settings.tsx"), "utf8");
+    expect(src.split("<PageHead").length - 1).toBe(2);
+  });
+
+  it("turns the arrows of a right to left page round, and no other icon", () => {
+    expect(icon(ICON.back, true)).toBe("pkg:/images/icons/back-rtl.png");
+    expect(icon(ICON.back)).toBe("pkg:/images/icons/back.png");
+    expect(icon(ICON.play, true)).toBe("pkg:/images/icons/play.png");
+    const drawn = readdirSync(join(ROOT, "apps/roku/pkg/images/icons"));
+    for (const name of [ICON.back, ICON.leave]) {
+      expect(drawn).toContain(`${name}-rtl.png`);
+    }
+    expect(readFileSync(join(ROOT, "apps/roku/src/screens/Help.tsx"), "utf8")).toContain("icon(ICON.back, rtl())");
   });
 
   it("draws full-width Notifications cards with full-card focus outline matching Android TV and Apple TV", () => {

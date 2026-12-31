@@ -14,7 +14,7 @@
 //   **standing**  it works for this run of the app and not between runs, and says so.
 //
 import type { DriverCommand, DriverEvent } from "./contract";
-import type { Clock, Launch, Pictures, Player, Stop, Store, VideoSurfacePort } from "./ports";
+import type { Clock, Launch, Machine, Pictures, Player, Stop, Store, VideoSurfacePort } from "./ports";
 
 /**
  * **Standing.** What this app keeps, for as long as this run of it lasts.
@@ -271,6 +271,26 @@ export class NoLaunch implements Launch {
   parameters(): Record<string, string> {
     return {};
   }
+}
+
+/** The fields read from the SDK's `AppInfo` and `DeviceInfo` (`@roku-sdk/interfaces`, `src/runtime`). */
+interface FirmwareApp {
+  version: string;
+}
+interface FirmwareDevice {
+  model: string;
+  modelDisplayName: string;
+  osVersion: { major: string; minor: string; revision: string; build: string };
+}
+
+/** **Written.** The app's own version from its manifest, and the Roku's model and system version. */
+export function machineOf(app: FirmwareApp | null, device: FirmwareDevice | null): Machine {
+  const os = device?.osVersion;
+  return {
+    appVersion: app?.version ?? "",
+    software: os === undefined ? "" : `Roku OS ${os.major}.${os.minor}.${os.revision}`,
+    model: device?.modelDisplayName || device?.model || "",
+  };
 }
 
 /** The parameters a run was given, for a caller that already has them. */
