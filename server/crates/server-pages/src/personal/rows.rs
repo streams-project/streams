@@ -1,5 +1,5 @@
 //! Rows made for one profile: Picked for You Today, Gems, Because You Watched, More Like, Watch Next, My List, Continue Watching and New Releases.
-use server_catalog::near::{Centre, Near};
+use server_catalog::near::{Centre, Near, Pick};
 
 use super::*;
 use crate::page::{ROW_DEPTH, SharedPagePool, Verdicts};
@@ -26,6 +26,13 @@ const PAGE_CENTRE_TITLES: usize = 4000;
 /// How far around a taste Picked for You Today looks, and Gems for You, which few titles pass.
 const PICKED_DEPTH: usize = 800;
 const GEMS_DEPTH: usize = 2500;
+/// The gems among the titles near a taste.
+const GEMS: Pick = Pick {
+    name: "gems",
+    test: is_gem,
+};
+/// More than adding up a score in single precision is ever off by.
+const ROUNDING: f32 = 1e-5;
 /// Titles that go on to be ranked by taste, best quality first, off a genre page.
 const RANKED: usize = 400;
 
@@ -202,7 +209,9 @@ impl<'a> PageContext<'a> {
         let score = |row: usize, likeness: f32, fit: f32| {
             likeness + fit + 0.25 * (quality[row] / 35.0).min(1.5)
         };
-        let mut found: Vec<(f32, u32)> = match choice.page {
+        let asked = vectors.asked(taste);
+        // The score by about how near a title is, its row, and its fit.
+        let mut about: Vec<(f32, usize, f32)> = match choice.page {
             Some(page) => page
                 .fits
                 .iter()
@@ -210,12 +219,12 @@ impl<'a> PageContext<'a> {
                 .filter(|(row, _)| {
                     !gems_only || catalog.get(&vectors.ids[*row]).is_some_and(is_gem)
                 })
-                .map(|(row, fit)| (score(*row, vectors.likeness(taste, *row), *fit), *row))
-                .map(|(score, row)| (score, vectors.ids[row]))
+                .map(|(row, fit)| (score(*row, asked.about(*row), *fit), *row, *fit))
                 .collect(),
             None => {
-                let gems: Option<fn(&CatalogItem) -> bool> = gems_only.then_some(is_gem);
-                let near = self.data.near(centre, taste, depth, gems);
+                let near = self
+                    .data
+                    .near(centre, taste, depth, gems_only.then_some(GEMS));
                 let mut near: Vec<(f32, u32, Near)> = near
                     .iter()
                     .filter(|one| allowed(one.row as usize))
@@ -235,10 +244,22 @@ impl<'a> PageContext<'a> {
                 }
                 near.into_iter()
                     .filter(|(_, _, one)| !one.likeness.is_nan())
-                    .map(|(_, key, one)| (score(one.row as usize, one.likeness, 0.0), key))
+                    .map(|(_, _, one)| (one.row as usize, one.likeness))
+                    .map(|(row, likeness)| (score(row, likeness, 0.0), row, 0.0))
                     .collect()
             }
         };
+        // Only a title that may be among the best is worth its exact score.
+        if about.len() > ROW_DEPTH {
+            let (_, last, _) =
+                about.select_nth_unstable_by(ROW_DEPTH - 1, |a, b| b.0.total_cmp(&a.0));
+            let least = last.0 - 2.0 * (asked.doubt() + ROUNDING);
+            about.retain(|one| one.0 >= least);
+        }
+        let mut found: Vec<(f32, u32)> = about
+            .into_iter()
+            .map(|(_, row, fit)| (score(row, asked.exactly(row), fit), vectors.ids[row]))
+            .collect();
         let best = |a: &(f32, u32), b: &(f32, u32)| {
             b.0.partial_cmp(&a.0)
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -543,7 +564,7 @@ impl<'a> PageContext<'a> {
         let taste = self.taste_of(&parts);
         // Picked for You Today and Gems for You look around the same point.
         if let (Some(taste), None) = (&taste, page) {
-            let gems = (GEMS_DEPTH, is_gem as fn(&CatalogItem) -> bool);
+            let gems = (GEMS_DEPTH, GEMS);
             self.data
                 .near_both(&Centre::of(&parts), taste, PICKED_DEPTH, gems);
         }

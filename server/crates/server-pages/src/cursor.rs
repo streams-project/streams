@@ -44,7 +44,13 @@ impl std::fmt::Debug for CursorKey {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    out
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
@@ -112,6 +118,13 @@ impl CursorKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_are_written_as_two_small_digits_each() {
+        assert_eq!(hex(&[0, 9, 10, 0x5f, 0xf0, 255]), "00090a5ff0ff");
+        let every: Vec<u8> = (0..=255).collect();
+        assert_eq!(unhex(&hex(&every)), Some(every));
+    }
 
     fn position() -> Position {
         Position {
