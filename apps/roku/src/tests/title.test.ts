@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { Episode, TitleDetail } from "../contract";
 import { MENU_LINE, REACTION_TIP, tipPlaces } from "../numbers";
+import { factsUnder } from "../type";
 import {
   EpisodesFocus,
   MoreLikeFocus,
@@ -69,6 +70,15 @@ describe("the numbers of the menu and of the word over a reaction", () => {
     // The point stays off the round end.
     expect(tipPlaces(80, 100, false)).toEqual({ x: 72, point: 88 });
     expect(tipPlaces(1920 - 122, 200, true)).toEqual({ x: 1920 - 72 - 200, point: 1920 - 114 - 16 });
+  });
+});
+
+describe("the head of a title's other pages", () => {
+  it("puts the facts under the name, however many lines it takes, or under the logo", () => {
+    expect(factsUnder(null, 640, 2, "1")).toBe(220);
+    expect(factsUnder("Low Tide", 640, 2, "1")).toBe(152);
+    expect(factsUnder("Northern Harbour", 440, 3, "1")).toBe(214);
+    expect(factsUnder("A name that is far too long for the room this page has to give it", 440, 3, "1")).toBe(276);
   });
 });
 

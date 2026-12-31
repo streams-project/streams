@@ -15,6 +15,8 @@
 // or from `brand.json`. What is held against something real is in `src/tests/type.test.ts`: the
 // column the bar's first tab word lands on, which the reference measured at x 642.
 
+import { SUB_NAME } from "./numbers";
+
 /** The four sizes of this surface, on a 1080 page. */
 export const TYPE = { small: 24, medium: 30, large: 42, xlarge: 60 } as const;
 export type Tier = keyof typeof TYPE;
@@ -85,11 +87,17 @@ const PROSE_PER_CHARACTER = 0.48;
  * About how many lines this text takes when wrapped at `wide`, word by word, capped at `most`. For
  * placing what follows a wrapped label, which a Roku label does not report.
  */
-export function wrappedLines(text: string, size: number, wide: number, most: number): number {
+export function wrappedLines(
+  text: string,
+  size: number,
+  wide: number,
+  most: number,
+  wideOf?: (text: string, size: number) => number,
+): number {
   const words = text.split(/\s+/).filter((w) => w !== "");
   if (words.length === 0) return 0;
   const proseWide = (s: string): number =>
-    Math.round(s.replace(INVISIBLE, "").length * size * PROSE_PER_CHARACTER);
+    wideOf?.(s, size) ?? Math.round(s.replace(INVISIBLE, "").length * size * PROSE_PER_CHARACTER);
   let lines = 1;
   let used = 0;
   const space = proseWide(" ");
@@ -103,4 +111,16 @@ export function wrappedLines(text: string, size: number, wide: number, most: num
     }
   }
   return Math.min(lines, most);
+}
+
+/** Where a sub-page of a title starts its name, how high its logo is, and the space before the facts. (`Episodes.kt`, `MoreLike.kt`) */
+export const SUB_HEAD = { y: 70, logoHigh: 130, gap: 20, heading: 40 } as const;
+
+/** Where the facts of a sub-page start: under the name, however many lines it takes, or under the logo. */
+export function factsUnder(name: string | null, wide: number, most: number, scale: string): number {
+  const high =
+    name === null
+      ? SUB_HEAD.logoHigh
+      : wrappedLines(name, typeSize(SUB_NAME.size, scale), wide, most, textWide) * SUB_NAME.line * typeFactor(scale);
+  return SUB_HEAD.y + Math.round(high) + SUB_HEAD.gap;
 }

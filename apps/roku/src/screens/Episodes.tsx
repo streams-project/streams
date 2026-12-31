@@ -26,7 +26,7 @@ import {
   lineStart,
 } from "../numbers";
 import { black, white } from "../parts";
-import { lineGap } from "../type";
+import { factsUnder, lineGap } from "../type";
 import type { Shell } from "../ports";
 import { EPISODES_LAYOUT, EpisodesFocus } from "../title";
 import { KEY, counted, fill, number as formatNumber, say } from "../words";
@@ -223,7 +223,7 @@ export function Episodes(props: {
         words={seen().words}
         language={seen().language}
         x={PAGE_EDGE}
-        y={EPISODES_LAYOUT.factsY}
+        y={factsUnder(mark() === null ? props.data.name : null, EPISODES_LAYOUT.leftWide, 2, scale())}
         rtl={rtl()}
         frame={SCREEN_WIDE}
       />
