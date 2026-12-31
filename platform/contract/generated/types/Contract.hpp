@@ -9280,6 +9280,8 @@ struct PlayAnswer {
     std::optional<bool> autoplay_next;
     /// Attempts removed by the capability card.
     std::int64_t dropped = 0;
+    /// The episode that plays: the one asked for, or the server's choice when none was. Absent for a film.
+    std::optional<EpisodeRef> episode;
     /// True when more attempts may arrive through `/v1/play/{id}/more`.
     bool more = false;
     /// The next episode in the server's order, across seasons. Absent on the last one.
@@ -9296,22 +9298,24 @@ struct PlayAnswer {
         const Json::Value* raw2 = Json::at(fields, "audio_default");
         const Json::Value* raw3 = Json::at(fields, "autoplay_next");
         const Json::Value* raw4 = Json::need(fields, "dropped", "PlayAnswer");
-        const Json::Value* raw5 = Json::need(fields, "more", "PlayAnswer");
-        const Json::Value* raw6 = Json::at(fields, "next_episode");
-        const Json::Value* raw7 = Json::need(fields, "play_id", "PlayAnswer");
-        const Json::Value* raw8 = Json::need(fields, "start_at_ms", "PlayAnswer");
-        const Json::Value* raw9 = Json::at(fields, "subtitle_default");
+        const Json::Value* raw5 = Json::at(fields, "episode");
+        const Json::Value* raw6 = Json::need(fields, "more", "PlayAnswer");
+        const Json::Value* raw7 = Json::at(fields, "next_episode");
+        const Json::Value* raw8 = Json::need(fields, "play_id", "PlayAnswer");
+        const Json::Value* raw9 = Json::need(fields, "start_at_ms", "PlayAnswer");
+        const Json::Value* raw10 = Json::at(fields, "subtitle_default");
         return PlayAnswer{
                 raw0 == nullptr ? std::optional<AgeCard>() : std::optional<AgeCard>(AgeCard::read(*raw0)),
                 Json::list<Attempt>(*raw1, [](const Json::Value& x0) { return Attempt::read(x0); }),
                 raw2 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw2)),
                 raw3 == nullptr ? std::optional<bool>() : std::optional<bool>(Json::as_bool(*raw3)),
                 Json::as_long(*raw4),
-                Json::as_bool(*raw5),
-                raw6 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw6)),
-                Json::as_text(*raw7),
-                Json::as_long(*raw8),
-                raw9 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw9))};
+                raw5 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw5)),
+                Json::as_bool(*raw6),
+                raw7 == nullptr ? std::optional<EpisodeRef>() : std::optional<EpisodeRef>(EpisodeRef::read(*raw7)),
+                Json::as_text(*raw8),
+                Json::as_long(*raw9),
+                raw10 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw10))};
     }
 
     void write(std::string& out) const {
@@ -9340,6 +9344,10 @@ struct PlayAnswer {
         }
         count = Json::key(out, count, "dropped");
         out += std::to_string(this->dropped);
+        if (this->episode.has_value()) {
+            count = Json::key(out, count, "episode");
+            (*this->episode).write(out);
+        }
         count = Json::key(out, count, "more");
         out += this->more ? "true" : "false";
         if (this->next_episode.has_value()) {
@@ -9465,6 +9473,7 @@ struct PlayEvents {
 
 /// Ask to play a title.
 struct PlayRequest {
+    /// Absent for a film. A series without one plays where this profile is in it, and the answer names the episode.
     std::optional<EpisodeRef> episode;
     TitleKey title;
 

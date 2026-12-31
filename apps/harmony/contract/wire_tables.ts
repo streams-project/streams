@@ -4547,6 +4547,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "bool",
       20,
       ""
+    ],
+    [
+      11,
+      "episode",
+      "message",
+      68,
+      "contract.v1.EpisodeRef"
     ]
   ],
   "contract.v1.PlayEvent": [

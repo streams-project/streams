@@ -97,6 +97,8 @@ impl From<&Attempt> for IssuedAttempt {
 #[derive(Clone, Debug)]
 pub struct PlayAsk {
     pub request: PlayRequest,
+    /// The episode is the server's choice. One seen to its end then starts from the top.
+    pub chosen: bool,
     pub card: Option<CapabilityCard>,
     pub budget_ms: Option<u32>,
     pub embeds: bool,
@@ -344,6 +346,10 @@ impl Play {
             return Err(PlayError::NoSource);
         }
         let start_at_ms = match member {
+            Some((scope, library)) if ask.chosen => library
+                .start_over_at_ms(scope.profile(), title, episode.clone())
+                .await
+                .unwrap_or(0),
             Some((scope, library)) => library
                 .start_at_ms(scope.profile(), title, episode.clone())
                 .await
@@ -393,6 +399,7 @@ impl Play {
             autoplay_next: settings.autoplay_next,
             dropped,
             more,
+            episode,
         };
         Ok(SafePlayAnswer::new(visible, attempts, extras))
     }
@@ -752,6 +759,7 @@ mod tests {
 
     fn ask() -> PlayAsk {
         PlayAsk {
+            chosen: false,
             request: PlayRequest {
                 title: TitleKey::new(TitleKind::Movie, 100).expect("a title"),
                 episode: None,

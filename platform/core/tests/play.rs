@@ -1168,3 +1168,84 @@ fn opening_a_source_while_already_paused_does_not_arm_the_start_deadline() {
         player_ops(&waited)
     );
 }
+
+/// Play on a series from a page that names no episode: the server picks one and says which, and
+/// from then on it is the episode of the play.
+#[test]
+fn the_episode_the_server_picked_is_the_episode_of_the_play() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/watch/tv/7"}))],
+    );
+    let asked: contract::play::PlayRequest = request_body(&out, "/v1/play");
+    assert_eq!(asked.episode, None);
+    let play = effect_id(&out, "/v1/play");
+    let answer = pb::<PlayAnswer>(json!({
+        "play_id": "p1",
+        "attempts": [attempt("one", FIRST, "g1")],
+        "start_at_ms": 61_000,
+        "episode": {"season": 2, "episode": 3},
+        "next_episode": {"season": 2, "episode": 4},
+        "dropped": 0,
+        "more": false,
+    }));
+    let picked = Some(contract::EpisodeRef {
+        season: 2,
+        episode: 3,
+    });
+    let out = step(&mut core, 7, http_done(&play, 200, Some(answer)));
+    assert_eq!(play_view(&out).episode, picked);
+    assert_eq!(player_ops(&out), [open(1, 61_000, FIRST)]);
+    assert!(
+        http_paths(&out).contains(&"/v1/subtitles?title=tv:7&episode=2:3".to_owned()),
+        "{out:?}"
+    );
+
+    step(&mut core, 8, driver(1, &json!({"kind": "first_frame"})));
+    let out = step(&mut core, 9, driver(1, &position(70_000, 1_920)));
+    assert!(
+        http_paths(&out).contains(&"/v1/play/p1/marks".to_owned()),
+        "a series has skip marks: {out:?}"
+    );
+    let out = step(&mut core, 10, action("a2", json!({"action": "stop"})));
+    let saved: contract::command::CommandBatch = request_body(&out, "/v1/commands");
+    let [op] = &saved.ops[..] else {
+        panic!("one position: {saved:?}");
+    };
+    let Command::Position { title, episode, .. } = &op.command else {
+        panic!("a position: {op:?}");
+    };
+    assert_eq!((title.to_string().as_str(), episode), ("tv:7", &picked));
+}
+
+/// A server from before this knew the field answers 400, and one that names no episode leaves the
+/// one that was asked for.
+#[test]
+fn a_server_that_does_not_name_the_episode_is_still_understood() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        action("a1", json!({"action": "play", "title": "tv:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let out = step(&mut core, 7, http_done(&play, 400, None));
+    assert_eq!(play_view(&out).state, PlayState::Failed);
+
+    let out = step(
+        &mut core,
+        8,
+        action(
+            "a2",
+            json!({"action": "play", "title": "tv:7", "episode": {"season": 1, "episode": 1}}),
+        ),
+    );
+    let out = episode_plays(&mut core, 9, &out, 1, 2);
+    let asked = contract::EpisodeRef {
+        season: 1,
+        episode: 1,
+    };
+    assert_eq!(play_view(&out).episode, Some(asked));
+}

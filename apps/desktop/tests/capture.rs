@@ -650,6 +650,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         autoplay_next: true,
         dropped: 0,
         more: false,
+        episode: None,
     }));
 
     let play_live_bytes = Arc::new(encode(&PlayAnswer {
@@ -677,6 +678,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         autoplay_next: false,
         dropped: 0,
         more: false,
+        episode: None,
     }));
 
     let subs_bytes = Arc::new(encode(&SubtitleList {

@@ -30,7 +30,8 @@
   "description": "Ask to play a title.",
   "properties": {
     "episode": {
-      "$ref": "#/$defs/EpisodeRef"
+      "$ref": "#/$defs/EpisodeRef",
+      "description": "Absent for a film. A series without one plays where this profile is in it, and the\nanswer names the episode."
     },
     "title": {
       "$ref": "#/$defs/TitleKey"

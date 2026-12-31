@@ -14,7 +14,8 @@ use server_accounts::{
 use server_api::{AppState, Config, Shared};
 use server_catalog::DataSlot;
 use server_catalog::sample::{
-    sample_trust, write_composed_sample, write_sample, write_sample_with_cards,
+    sample_trust, write_composed_sample, write_sample, write_sample_changed,
+    write_sample_with_cards,
 };
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{AccountId, AccountStore, ManualClock, NewAccount};
@@ -77,8 +78,18 @@ pub fn harness_play(finder: Arc<dyn server_play::Finder>) -> Harness {
 /// A server whose finder a test scripts, with extra configuration pairs.
 #[must_use]
 pub fn harness_play_with(finder: Arc<dyn server_play::Finder>, extra: &[(&str, &str)]) -> Harness {
+    harness_play_on(finder, extra, "")
+}
+
+/// The same, over a sample whose catalogue these statements changed.
+#[must_use]
+pub fn harness_play_on(
+    finder: Arc<dyn server_play::Finder>,
+    extra: &[(&str, &str)],
+    sql: &str,
+) -> Harness {
     let dir = folder("play");
-    let manifest = write_sample(&dir);
+    let manifest = write_sample_changed(&dir, sql);
     let mut settings = vec![
         ("FINDER_URLS", "http://unused.invalid"),
         ("FINDER_TOKEN", "unused"),

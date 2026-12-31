@@ -13697,18 +13697,20 @@ public final class Contract {
         private final String audioDefault;
         private final Boolean autoplayNext;
         private final long dropped;
+        private final EpisodeRef episode;
         private final boolean more;
         private final EpisodeRef nextEpisode;
         private final String playId;
         private final long startAtMs;
         private final String subtitleDefault;
 
-        public PlayAnswer(AgeCard ageCard, List<Attempt> attempts, String audioDefault, Boolean autoplayNext, long dropped, boolean more, EpisodeRef nextEpisode, String playId, long startAtMs, String subtitleDefault) {
+        public PlayAnswer(AgeCard ageCard, List<Attempt> attempts, String audioDefault, Boolean autoplayNext, long dropped, EpisodeRef episode, boolean more, EpisodeRef nextEpisode, String playId, long startAtMs, String subtitleDefault) {
             this.ageCard = ageCard;
             this.attempts = attempts;
             this.audioDefault = audioDefault;
             this.autoplayNext = autoplayNext;
             this.dropped = dropped;
+            this.episode = episode;
             this.more = more;
             this.nextEpisode = nextEpisode;
             this.playId = playId;
@@ -13758,6 +13760,15 @@ public final class Contract {
             return dropped;
         }
 
+        /** The episode that plays: the one asked for, or the server's choice when none was. Absent for a film. */
+        public boolean hasEpisode() {
+            return episode != null;
+        }
+
+        public EpisodeRef getEpisode() {
+            return episode == null ? null : episode;
+        }
+
         /** True when more attempts may arrive through `/v1/play/{id}/more`. */
         public boolean getMore() {
             return more;
@@ -13796,22 +13807,24 @@ public final class Contract {
             Object $raw2 = Json.at($fields, "audio_default");
             Object $raw3 = Json.at($fields, "autoplay_next");
             Object $raw4 = Json.need($fields, "dropped", "PlayAnswer");
-            Object $raw5 = Json.need($fields, "more", "PlayAnswer");
-            Object $raw6 = Json.at($fields, "next_episode");
-            Object $raw7 = Json.need($fields, "play_id", "PlayAnswer");
-            Object $raw8 = Json.need($fields, "start_at_ms", "PlayAnswer");
-            Object $raw9 = Json.at($fields, "subtitle_default");
+            Object $raw5 = Json.at($fields, "episode");
+            Object $raw6 = Json.need($fields, "more", "PlayAnswer");
+            Object $raw7 = Json.at($fields, "next_episode");
+            Object $raw8 = Json.need($fields, "play_id", "PlayAnswer");
+            Object $raw9 = Json.need($fields, "start_at_ms", "PlayAnswer");
+            Object $raw10 = Json.at($fields, "subtitle_default");
             return new PlayAnswer(
                     $raw0 == null ? null : AgeCard.read($raw0),
                     Json.list($raw1, $x0 -> Attempt.read($x0)),
                     $raw2 == null ? null : Json.asText($raw2),
                     $raw3 == null ? null : Boolean.valueOf(Json.asBool($raw3)),
                     Json.asLong($raw4),
-                    Json.asBool($raw5),
-                    $raw6 == null ? null : EpisodeRef.read($raw6),
-                    Json.asText($raw7),
-                    Json.asLong($raw8),
-                    $raw9 == null ? null : Json.asText($raw9));
+                    $raw5 == null ? null : EpisodeRef.read($raw5),
+                    Json.asBool($raw6),
+                    $raw7 == null ? null : EpisodeRef.read($raw7),
+                    Json.asText($raw8),
+                    Json.asLong($raw9),
+                    $raw10 == null ? null : Json.asText($raw10));
         }
 
         @Override
@@ -13841,6 +13854,10 @@ public final class Contract {
             }
             $count = Json.key($out, $count, "dropped");
             $out.append(dropped);
+            if (episode != null) {
+                $count = Json.key($out, $count, "episode");
+                episode.write($out);
+            }
             $count = Json.key($out, $count, "more");
             $out.append(more);
             if (nextEpisode != null) {
@@ -14074,6 +14091,7 @@ public final class Contract {
             this.title = title;
         }
 
+        /** Absent for a film. A series without one plays where this profile is in it, and the answer names the episode. */
         public boolean hasEpisode() {
             return episode != null;
         }

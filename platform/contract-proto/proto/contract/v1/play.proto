@@ -18,6 +18,8 @@ import "contract/v1/driver.proto";
 // id arrives with no kind, and no kind is the zero value.
 message PlayRequest {
   TitleKey title = 1 [(contract.constraints.v1.field) = {required: true}];
+  // Absent for a film. A series without one plays where this profile is in it, and the
+  // answer names the episode.
   optional EpisodeRef episode = 2;
 }
 
@@ -75,6 +77,9 @@ message PlayAnswer {
   optional uint32 dropped = 9 [(contract.constraints.v1.field) = {required: true}];
   // True when more attempts may arrive through `/v1/play/{id}/more`.
   optional bool more = 10 [(contract.constraints.v1.field) = {required: true}];
+  // The episode that plays: the one asked for, or the server's choice when none was.
+  // Absent for a film.
+  optional EpisodeRef episode = 11;
 }
 
 // Late attempts.

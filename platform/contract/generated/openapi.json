@@ -4726,6 +4726,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "episode": {
+            "$ref": "#/components/schemas/EpisodeRef",
+            "description": "The episode that plays: the one asked for, or the server's choice when none was. Absent\nfor a film."
+          },
           "more": {
             "description": "True when more attempts may arrive through `/v1/play/{id}/more`.",
             "type": "boolean"
@@ -4820,7 +4824,8 @@
         "description": "Ask to play a title.",
         "properties": {
           "episode": {
-            "$ref": "#/components/schemas/EpisodeRef"
+            "$ref": "#/components/schemas/EpisodeRef",
+            "description": "Absent for a film. A series without one plays where this profile is in it, and the\nanswer names the episode."
           },
           "title": {
             "$ref": "#/components/schemas/TitleKey"
@@ -9987,6 +9992,9 @@
                 },
                 "film": {
                   "externalValue": "../fixtures/2026-11-05/valid/PlayRequest.film.json"
+                },
+                "series": {
+                  "externalValue": "../fixtures/2026-11-05/valid/PlayRequest.series.json"
                 }
               },
               "schema": {
@@ -10003,6 +10011,9 @@
                 "examples": {
                   "basic": {
                     "externalValue": "../fixtures/2026-11-05/valid/PlayAnswer.basic.json"
+                  },
+                  "chosen_episode": {
+                    "externalValue": "../fixtures/2026-11-05/valid/PlayAnswer.chosen_episode.json"
                   },
                   "next_episode": {
                     "externalValue": "../fixtures/2026-11-05/valid/PlayAnswer.next_episode.json"

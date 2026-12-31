@@ -78,6 +78,7 @@ async fn s112_a_play_answers_ranked_attempts_with_where_to_start() {
     assert_eq!(answer.attempts.len(), 1);
     assert_eq!(answer.start_at_ms, 120_000, "C31");
     assert!(answer.autoplay_next, "S46");
+    assert_eq!(answer.episode, None, "a film has none");
     assert_eq!(finder.seen.lock().unwrap()[0].budget_ms, 8000);
     assert!(answer.age_card.is_some());
 }
@@ -134,17 +135,13 @@ async fn h57_a_bare_id_does_not_parse_and_an_unknown_title_is_gone() {
 }
 
 #[tokio::test]
-async fn c34_a_series_needs_an_episode_and_a_film_takes_none() {
+async fn c34_a_series_takes_an_episode_and_a_film_takes_none() {
     let finder = Arc::new(MemoryFinder::answering(found(&[
         "https://host.example/1.m3u8",
     ])));
     let server = harness_play(finder);
     let token = enter(&server, false).await;
     let series = format!("tv:{}", special::SHARED_ID);
-    assert_eq!(
-        play(&series).token(&token).on(&server.state).await.status,
-        StatusCode::BAD_REQUEST
-    );
     let film_episode = call(Method::POST, "/v1/play")
         .token(&token)
         .json(json!({ "title": "movie:100", "episode": { "season": 1, "episode": 1 } }))
@@ -157,6 +154,167 @@ async fn c34_a_series_needs_an_episode_and_a_film_takes_none() {
         .on(&server.state)
         .await;
     assert_eq!(good.status, StatusCode::OK, "{}", good.body);
+    assert_eq!(good.body["episode"], json!({ "season": 1, "episode": 2 }));
+}
+
+/// Saves how far this profile got in an episode of 3000 s.
+async fn watched(server: &Harness, token: &str, title: &str, episode: u32, position_s: u32) {
+    server.clock.advance_ms(1_000);
+    let sent = call(Method::POST, "/v1/commands")
+        .token(token)
+        .json(json!({ "ops": [{
+            "op_id": format!("{title}-{episode}-{position_s}"),
+            "command": "position",
+            "title": title,
+            "episode": { "season": 1, "episode": episode },
+            "position_s": position_s,
+            "duration_s": 3_000,
+        }] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        sent.body["answers"][0]["outcome"], "applied",
+        "{}",
+        sent.body
+    );
+}
+
+/// A finder with an answer for each of this many plays.
+fn finding(plays: usize) -> Arc<MemoryFinder> {
+    let finder = Arc::new(MemoryFinder::default());
+    for _ in 0..plays {
+        finder.push(found(&["https://host.example/1.m3u8"]));
+    }
+    finder
+}
+
+/// Play on a series is one request: the server picks the episode the title page would.
+#[tokio::test]
+async fn a_series_with_no_episode_plays_where_this_profile_is_in_it() {
+    let finder = finding(6);
+    let server = harness_play(finder.clone());
+    let token = enter(&server, false).await;
+    let series = format!("tv:{}", special::SHARED_ID);
+    let page = format!("/v1/titles/tv/{}", special::SHARED_ID);
+    // What was watched last, then the episode that plays and where it starts.
+    let steps = [
+        (None, 1, 0, "one never started plays its first episode"),
+        (Some((1, 600)), 1, 600_000, "the one in progress goes on"),
+        (Some((2, 900)), 2, 900_000, "the newest one in progress"),
+        (
+            Some((1, 2_880)),
+            2,
+            900_000,
+            "the next one, at its own place",
+        ),
+        (
+            Some((2, 2_880)),
+            1,
+            0,
+            "after the last, the first from the top",
+        ),
+        (Some((2, 5)), 2, 5_000, "and a second viewing goes on too"),
+    ];
+    for (last, episode, start_at_ms, why) in steps {
+        if let Some((episode, position_s)) = last {
+            watched(&server, &token, &series, episode, position_s).await;
+        }
+        let answer = play(&series).token(&token).on(&server.state).await;
+        assert_eq!(answer.status, StatusCode::OK, "{why}: {}", answer.body);
+        let chosen = json!({ "season": 1, "episode": episode });
+        assert_eq!(answer.body["episode"], chosen, "{why}");
+        assert_eq!(answer.body["start_at_ms"], start_at_ms, "{why}");
+        let next = (episode == 1).then(|| json!({ "season": 1, "episode": 2 }));
+        assert_eq!(answer.body.get("next_episode").cloned(), next, "{why}");
+        let asked = finder.seen.lock().unwrap().last().unwrap().episode.clone();
+        assert_eq!(json!(asked), chosen, "the finder looks for it: {why}");
+        // The button of the title page never names another episode than the one Play starts.
+        let page = get(&page).token(&token).on(&server.state).await;
+        if let Some(resume) = page.body.get("resume") {
+            assert_eq!(resume["episode"], chosen, "{why}");
+        }
+    }
+}
+
+/// One series starts at episode 5 and has a special before it, and one has no episodes.
+const ODD_SERIES: &str = "
+    UPDATE episodes SET episode_number = episode_number + 4 WHERE title_id = 105;
+    INSERT INTO seasons VALUES ('tv',105,0,'Specials','','','',1);
+    INSERT INTO episodes VALUES ('tv',105,0,1,'A Special','','','',20,0);
+    DELETE FROM episodes WHERE title_id = 114;
+    DELETE FROM seasons WHERE title_id = 114;";
+
+#[tokio::test]
+async fn the_first_episode_is_the_first_there_is_and_a_series_with_none_says_so() {
+    let finder = finding(1);
+    let open = [("ACCOUNTS_REQUIRED", "false"), ("VISITOR_TIER", "15")];
+    let server = common::harness_play_on(finder.clone(), &open, ODD_SERIES);
+    let first = play("tv:105").on(&server.state).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body["episode"], json!({ "season": 1, "episode": 5 }));
+    assert_eq!(first.body["start_at_ms"], 0);
+    let nothing = play("tv:114").on(&server.state).await;
+    assert_eq!(nothing.status, StatusCode::NOT_FOUND, "{}", nothing.body);
+    assert_eq!(nothing.code(), "no_source");
+    assert_eq!(finder.seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_series_with_no_episode_is_held_to_the_rules_before_one_is_picked() {
+    let finder = finding(2);
+    let for_kids = "UPDATE catalog SET genres = 'Kids' WHERE title_id = 9002 AND media_type = 'tv'";
+    let server = common::harness_play_on(finder.clone(), &[], for_kids);
+    let kids = enter(&server, true).await;
+    let refused = play("tv:102").token(&kids).on(&server.state).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(refused.code(), "refused");
+    let gone = play("tv:999999").token(&kids).on(&server.state).await;
+    assert_eq!(gone.code(), "no_longer_available");
+    assert!(finder.seen.lock().unwrap().is_empty());
+
+    let series = format!("tv:{}", special::SHARED_ID);
+    let allowed = play(&series).token(&kids).on(&server.state).await;
+    assert_eq!(allowed.status, StatusCode::OK, "{}", allowed.body);
+    assert_eq!(
+        allowed.body["episode"],
+        json!({ "season": 1, "episode": 1 })
+    );
+
+    // A guardian blocks the same series by its name.
+    let token = enter(&server, false).await;
+    let list = get("/v1/profiles").token(&token).on(&server.state).await;
+    let profiles = list.body["profiles"].as_array().unwrap();
+    let grown = profiles.iter().find(|p| p["kids"] == false).unwrap();
+    let limits = format!("/v1/profiles/{}/limits", grown["id"].as_str().unwrap());
+    let limited = call(Method::PUT, &limits)
+        .token(&token)
+        .json(json!({ "age_rating": "18", "blocked_titles": ["Twin Series"] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.body);
+    let blocked = play(&series).token(&token).on(&server.state).await;
+    assert_eq!(blocked.status, StatusCode::FORBIDDEN, "{}", blocked.body);
+    assert_eq!(finder.seen.lock().unwrap().len(), 1);
+}
+
+/// A viewer in the middle of a series is never sent back to its start by a file that will not read.
+#[tokio::test]
+async fn a_catalogue_that_will_not_read_picks_no_episode() {
+    let finder = finding(1);
+    let server = harness_play(finder.clone());
+    let token = enter(&server, false).await;
+    let series = format!("tv:{}", special::SHARED_ID);
+    watched(&server, &token, &series, 1, 2_990).await;
+    let file = server.dir.join("catalog.db");
+    std::fs::rename(&file, file.with_extension("away")).expect("moved away");
+    let answer = play(&series).token(&token).on(&server.state).await;
+    assert_eq!(
+        answer.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        answer.body
+    );
+    assert!(finder.seen.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

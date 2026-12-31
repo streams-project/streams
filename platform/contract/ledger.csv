@@ -110,7 +110,7 @@ S108,behaviour,carried,server,server titles,,
 S109,behaviour,changed,server,server titles,A bad file keeps the last good value. A missing file gives the default.,Who owns each piece of data
 S110,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
 S111,behaviour,carried,server,server index,,
-S112,behaviour,changed,server,server play,"POST /v1/play takes title and episode. The door knows device and profile, and the server reads title facts itself.",Play gate and ranking
+S112,behaviour,changed,server,server play,"POST /v1/play takes title and episode. The door knows device and profile, and the server reads title facts itself. A series without an episode plays where the title page would pick it up, else its first numbered episode, and the answer names the episode.",Play gate and ranking
 S113,behaviour,changed,server,server play,"One ranker on the server takes viewer language, original language and capability and prefers the adaptive master. Tie order is data. The client re-sort ends.",Play gate and ranking
 S114,behaviour,carried,server,server rules,,
 S115,behaviour,carried,server,server subtitles,,

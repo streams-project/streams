@@ -1042,6 +1042,7 @@ inline constexpr Field fields_197[] = {
     {8, "autoplay_next", Kind::Bool, 64, ""},
     {9, "dropped", Kind::Varint, 20, ""},
     {10, "more", Kind::Bool, 20, ""},
+    {11, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
 };
 inline constexpr Field fields_198[] = {
     {1, "name", Kind::Enum, 20, "contract.v1.PlayEventName"},
@@ -1716,7 +1717,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.PasswordSignIn", fields_194, 2},
     {"contract.v1.PhoneChange", fields_195, 1},
     {"contract.v1.PinSet", fields_196, 1},
-    {"contract.v1.PlayAnswer", fields_197, 10},
+    {"contract.v1.PlayAnswer", fields_197, 11},
     {"contract.v1.PlayEvent", fields_198, 7},
     {"contract.v1.PlayEvents", fields_199, 1},
     {"contract.v1.PlayRequest", fields_200, 2},

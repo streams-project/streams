@@ -128,13 +128,14 @@ struct Accepted {
 }
 
 impl PositionAsk {
-    /// True when its ids and duration are ones the server keeps.
+    /// True when its ids and duration are ones the server keeps. A series is only ever watched by
+    /// its episodes: a place without one would hide the place the viewer has.
     #[must_use]
     pub fn is_sound(&self) -> bool {
         let series = self.title.kind() == TitleKind::Tv;
         let session = self.watch_session_id.as_deref();
         self.duration_s > 0
-            && (series || self.episode.is_none())
+            && series == self.episode.is_some()
             && !session.is_some_and(|id| id.is_empty() || id.len() > WATCH_SESSION_MAX)
             && !matches!(self.intent, Some(PositionIntent::Unknown))
     }

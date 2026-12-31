@@ -4,7 +4,7 @@
 // does. Every line below comes from a field option in proto/contract/v1, so no
 // rule can be stated in one language and not another.
 //
-// 247 messages in the contract, 212 with a validator, 780 fields read.
+// 247 messages in the contract, 212 with a validator, 781 fields read.
 // Rules: required 390, bounds 3, closed 2, value 1.
 // Declared losses: 49 repeated fields refuse absence today and cannot on a
 // proto3 wire.
@@ -2605,6 +2605,9 @@ pub fn play_answer(m: &c::PlayAnswer) -> Result<(), Refused> {
     }
     if m.more.is_none() {
         return Err(Refused::new(Rule::Required, "contract.v1.PlayAnswer.more"));
+    }
+    if let Some(inner) = &m.episode {
+        episode_ref(inner)?;
     }
     Ok(())
 }

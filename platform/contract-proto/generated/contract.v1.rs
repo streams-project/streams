@@ -2712,6 +2712,8 @@ pub mod driver_event {
 pub struct PlayRequest {
     #[prost(message, optional, tag = "1")]
     pub title: ::core::option::Option<TitleKey>,
+    /// Absent for a film. A series without one plays where this profile is in it, and the
+    /// answer names the episode.
     #[prost(message, optional, tag = "2")]
     pub episode: ::core::option::Option<EpisodeRef>,
 }
@@ -2795,6 +2797,10 @@ pub struct PlayAnswer {
     /// True when more attempts may arrive through `/v1/play/{id}/more`.
     #[prost(bool, optional, tag = "10")]
     pub more: ::core::option::Option<bool>,
+    /// The episode that plays: the one asked for, or the server's choice when none was.
+    /// Absent for a film.
+    #[prost(message, optional, tag = "11")]
+    pub episode: ::core::option::Option<EpisodeRef>,
 }
 /// Late attempts.
 #[derive(Clone, PartialEq, ::prost::Message)]

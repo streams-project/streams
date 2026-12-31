@@ -1002,6 +1002,7 @@ pub struct PlayExtras {
     pub autoplay_next: bool,
     pub dropped: u32,
     pub more: bool,
+    pub episode: Option<EpisodeRef>,
 }
 
 impl SafePlayAnswer {
@@ -1019,6 +1020,7 @@ impl SafePlayAnswer {
             autoplay_next: extras.autoplay_next,
             dropped: extras.dropped,
             more: extras.more,
+            episode: extras.episode,
         })
     }
 }

@@ -1467,6 +1467,8 @@ export interface PlayAnswer {
   autoplay_next?: boolean;
   /** Attempts removed by the capability card. */
   dropped: number;
+  /** The episode that plays: the one asked for, or the server's choice when none was. Absent for a film. */
+  episode?: EpisodeRef;
   /** True when more attempts may arrive through `/v1/play/{id}/more`. */
   more: boolean;
   /** The next episode in the server's order, across seasons. Absent on the last one. */
@@ -1498,6 +1500,7 @@ export interface PlayEvents {
 
 /** Ask to play a title. */
 export interface PlayRequest {
+  /** Absent for a film. A series without one plays where this profile is in it, and the answer names the episode. */
   episode?: EpisodeRef;
   title: TitleKey;
 }

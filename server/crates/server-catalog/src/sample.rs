@@ -522,17 +522,24 @@ pub fn write_composed_sample(dir: &Path) -> PathBuf {
 /// A test folder or catalogue cannot be written.
 #[must_use]
 pub fn write_sample_with_cards(dir: &Path) -> PathBuf {
+    write_sample_changed(
+        dir,
+        "ALTER TABLE catalog ADD COLUMN card_art TEXT;
+         UPDATE catalog
+         SET card_art = '{\"picture\":\"/clean_' || id || '.jpg\",\"logo\":\"/mark_' || id || '.png\",\"at\":[60,540,320,180],\"white\":true}'
+         WHERE backdrop_path IS NOT NULL;",
+    )
+}
+
+/// The sample with its catalogue changed by these statements, for a title it does not have.
+///
+/// # Panics
+/// A test folder cannot be written, or the statements do not run.
+#[must_use]
+pub fn write_sample_changed(dir: &Path, sql: &str) -> PathBuf {
     let path = write_sample(dir);
     let conn = Connection::open(dir.join("catalog.db")).expect("sample catalogue");
-    conn.execute_batch("ALTER TABLE catalog ADD COLUMN card_art TEXT")
-        .expect("card_art column");
-    conn.execute(
-        "UPDATE catalog
-         SET card_art = '{\"picture\":\"/clean_' || id || '.jpg\",\"logo\":\"/mark_' || id || '.png\",\"at\":[60,540,320,180],\"white\":true}'
-         WHERE backdrop_path IS NOT NULL",
-        [],
-    )
-    .expect("card_art choices");
+    conn.execute_batch(sql).expect("the change");
     drop(conn);
     let text = std::fs::read(&path).expect("manifest");
     let mut manifest: DatasetManifest = serde_json::from_slice(&text).expect("manifest");
