@@ -328,6 +328,7 @@ export const KEY = {
   titleLengthMinutes: "title.length.minutes",
   titleMoreLike: "title.more_like",
   listAdd: "list.add",
+  rowContinueRemove: "row.continue.remove",
   remindMe: "remind.me",
   remindSet: "remind.set",
   listAdded: "list.added",

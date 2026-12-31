@@ -411,3 +411,18 @@ describe("who is in it and who made it", () => {
     expect(creditsOf(film({ cast: ["A"] }), {}, false)).toEqual([]);
   });
 });
+
+describe("a title partly watched", () => {
+  const begun = () => film({ resume: { position_s: 600 } });
+
+  it("has a line that takes it out of Continue Watching", () => {
+    expect(linesOf(begun())).toEqual(["play", "list", "remove"]);
+  });
+
+  it("is sent away by that line, which goes with it", () => {
+    const focus = new TitleFocus(begun(), 2);
+    expect(focus.press("ok")).toEqual({ kind: "remove" });
+    expect(focus.here).toBe("list");
+    expect(linesOf(begun(), null, undefined, focus.removed)).toEqual(["play", "list"]);
+  });
+});
