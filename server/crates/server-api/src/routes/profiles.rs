@@ -9,7 +9,7 @@ use contract::account::{
 };
 use contract::command::SettingKey;
 use contract::screen::ScreenName;
-use server_accounts::Door;
+use server_accounts::{Door, Member};
 use server_domain::profile::STARTING_AVATARS;
 use server_domain::{Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch};
 use server_rules::{Tier, Viewer};
@@ -83,6 +83,13 @@ pub async fn list(
     send(&headers, &ProfileList { profiles }, Keep::Never)
 }
 
+/// The Kids profile this session is inside, if it is inside one. The chooser opens over it, so
+/// what the chooser shows is still seen by a child.
+fn inside_kids<'a>(member: &Member, rows: &'a [Profile]) -> Option<&'a Profile> {
+    rows.iter()
+        .find(|row| Some(row.id) == member.active_profile() && row.kind == ProfileKind::Kids)
+}
+
 /// `GET /v1/profiles/{id}/feature`: one title for the picker, chosen for this profile's age.
 pub async fn feature(
     State(state): State<Shared>,
@@ -98,7 +105,15 @@ pub async fn feature(
     // The viewer is made from the whole row, as for the profile's own pages: the saved age limit
     // wins over the older level, a Kids profile never rises above PG, a limit that cannot be read
     // answers 503 rather than Adult, and a blocked title is not shown here either.
-    let viewer = Viewer::of_parts(&row.age_limit, &row.maturity, row.kind, &row.blocked_names)?;
+    let mut limits = row;
+    let mut blocked = row.blocked_names.clone();
+    if let Some(kids) = inside_kids(&member, &rows) {
+        if Tier::of_profile(kids)? < Tier::of_profile(row)? {
+            limits = kids;
+        }
+        blocked.extend_from_slice(&kids.blocked_names);
+    }
+    let viewer = Viewer::of_parts(&limits.age_limit, &limits.maturity, limits.kind, &blocked)?;
     let set = data(&state)?;
     let tile = state
         .pages
@@ -109,14 +124,18 @@ pub async fn feature(
 
 /// `GET /v1/profiles/gate`: up to three titles over the chooser, each with its line. The chooser
 /// shows to the whole account, so the titles keep to the most open tier among its grown up
-/// profiles, or among its Kids profiles when it has no other.
+/// profiles, or among its Kids profiles when it has no other. Over a Kids profile in use it keeps
+/// to that profile's own.
 pub async fn gate(
     State(state): State<Shared>,
     Caller(member): Caller,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let rows = deadline::store(door(&state)?.profiles(&member)).await?;
-    let tier = Tier::of_account(&rows).ok_or_else(|| ApiError::off("gate"))?;
+    let mut tier = Tier::of_account(&rows).ok_or_else(|| ApiError::off("gate"))?;
+    if let Some(kids) = inside_kids(&member, &rows) {
+        tier = tier.min(Tier::of_profile(kids)?);
+    }
     let set = data(&state)?;
     let answer = state.pages.gate(&set, tier, state.clock.now_ms());
     send_cleared(&headers, &answer, Keep::Never)
