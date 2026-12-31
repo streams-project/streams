@@ -437,6 +437,11 @@ button { cursor: pointer; border: 0; background: none; }
    to a size nothing was measured at. A waiting row's bar is one em of whichever of the three the
    window is at, so it follows this without a second number. */
 .row { padding: calc(var(--unit) * 4) 0;
+  /* Skip layout and paint for off-screen rows while keeping focus rings unclipped when visible.
+     Intrinsic block size covers the content box (heading + strip); .row padding adds outside it. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto calc((100vw - var(--edge) * 2 - var(--unit) * 2 * (var(--tile-across) - 1)) / var(--tile-across) * 0.5614 + 48px);
+  overflow-clip-margin: 8px;
   & h2 { padding: 0 var(--edge); margin-bottom: calc(var(--unit) * 1.5); font-size: 16px; line-height: 20.5px; font-weight: 500; }
 }
 @media (min-width: 600px) { .row h2 { font-size: 18px; line-height: normal; } }
