@@ -120,6 +120,20 @@ final class PagesTests: XCTestCase {
         }
     }
 
+    func testEmptyPinPlacesAreOutlinedAndTheNextOneIsBrighter() {
+        for typed in ["", "12"] {
+            let pad = PinPad(count: 4, words: visionWords, page: aPage, full: { _ in }, typed: .constant(typed))
+            guard let image = ImageRenderer(content: pad.background(Back)).cgImage,
+                  let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return XCTFail("No PIN pad") }
+            for index in typed.count..<4 {
+                let x = image.width / 2 + (index - 2) * 68 + 28
+                let rim = (0..<4).map { bytes[$0 * image.bytesPerRow + x * image.bitsPerPixel / 8 + 1] }.max()!
+                XCTAssertGreaterThan(rim, 100)
+                XCTAssertEqual(rim > 200, index == typed.count)
+            }
+        }
+    }
+
     func testEveryKeyOfThePinPadIsBigEnoughToLookAt() {
         let pad = PinPad(count: 4, words: visionWords, page: aPage, full: { _ in }, typed: .constant("12"))
         let found = heardAtLeast(pad, 12)

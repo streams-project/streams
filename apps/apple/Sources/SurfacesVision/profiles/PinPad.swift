@@ -30,6 +30,10 @@ struct PinPad: SwiftUI.View {
                 ForEach(0..<count, id: \.self) { at in
                     ZStack {
                         shapeOf(Round.field).fill(Raised)
+                            .overlay {
+                                let next = at == typed.count
+                                shapeOf(Round.field).strokeBorder(next ? Ink : Muted, lineWidth: next ? 2 : 1)
+                            }
                         if at < typed.count { Circle().fill(Ink).frame(width: 14, height: 14) }
                     }
                     .frame(width: 56, height: 56)
@@ -83,17 +87,19 @@ struct PinPage: SwiftUI.View {
     @State private var busy = false
 
     var body: some SwiftUI.View {
+        let short = page.height < 680
+        let face: CGFloat = short ? 92 : 124
         ZStack(alignment: .topLeading) {
             ScrollView {
-                VStack(spacing: 18) {
-                    Spacer(minLength: 36)
-                    ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: 124, cornerRadius: Round.face(124))
+                VStack(spacing: short ? 12 : 18) {
+                    Spacer(minLength: short ? 8 : 36)
+                    ProfileAvatar(pictures: shell.pictures, profile: person, server: seen.server, size: face, cornerRadius: Round.face(face))
                     Text(person.name).brand(page.of(46), 700).foregroundStyle(Ink).accessibilityAddTraits(.isHeader)
                     Text(refused ?? seen.say("profile.pin.enter")).brand(page.of(28)).foregroundStyle(refused == nil ? Muted : Ink)
                         .multilineTextAlignment(.center)
                     PinPad(count: count, words: seen.words, page: page, full: check, typed: $typed)
                         .disabled(busy)
-                    Spacer(minLength: 36)
+                    Spacer(minLength: short ? 8 : 36)
                 }
                 .padding(.horizontal, page.edge)
                 .frame(minHeight: page.height)
