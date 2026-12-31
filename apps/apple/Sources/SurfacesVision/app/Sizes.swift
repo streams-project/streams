@@ -46,11 +46,11 @@ public struct Page: Equatable, Sendable {
         return CGSize(width: wide, height: (wide * 3 / 2).rounded())
     }
 
-    /// The hero keeps the television's shape until the window is too low or too narrow for it.
+    /// Full-bleed hero across the top of the window, leaving the first row of cards clearly visible.
     public var hero: CGSize {
-        let shaped = inner * 767 / 1776
-        let words = of(460)
-        return CGSize(width: inner, height: max(words, min(shaped, height * 0.7)).rounded())
+        let rowRoom = (of(32) * 1.3).rounded() + titleGap + tile.height + 56
+        let ceiling = max(of(460), height - rowRoom)
+        return CGSize(width: width, height: min(max(of(480), (width * 0.39).rounded()), ceiling).rounded())
     }
 
     /// True where the words of a page no longer fit beside anything.
