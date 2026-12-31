@@ -13,7 +13,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions {
-        unitTests.isReturnDefaultValues = true
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "1536m"
+                System.getProperty("streams.bench.hlsDir")?.let { dir ->
+                    it.systemProperty("streams.bench.hlsDir", dir)
+                }
+                System.getProperty("streams.bench.label")?.let { label ->
+                    it.systemProperty("streams.bench.label", label)
+                }
+            }
+        }
     }
 }
 
@@ -35,4 +47,5 @@ dependencies {
 
     // How a secret's bytes sit in preferences (`SecretText`), on this machine's JVM.
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
 }

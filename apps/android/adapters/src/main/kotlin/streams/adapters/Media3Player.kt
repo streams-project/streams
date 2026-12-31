@@ -12,7 +12,10 @@ import androidx.media3.common.Player as Media
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -25,10 +28,26 @@ import streams.ports.Player
 
 private const val LIFT_MS = 240L
 
+/** Buffered media before start: halves start wait on slow links without causing stalls. */
+internal const val START_BUFFER_MS = 500
+
+/** Buffered media after a stall: held higher than start so shaky links recover cleanly. */
+internal const val REBUFFER_BUFFER_MS = 2_500
+
 /** Subtitle sizes against the toolkit's own default, for size 0, 1 and 2. */
 private val Sizes = listOf(0.8f, 1f, 1.3f)
 
 private data class Look(val size: Int, val color: String, val background: String)
+
+internal fun playerLoadControl(): LoadControl =
+    DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+            START_BUFFER_MS,
+            REBUFFER_BUFFER_MS,
+        )
+        .build()
 
 /**
  * The player port, on Media3. It reports facts, and the core picks every next step.
@@ -37,7 +56,12 @@ private data class Look(val size: Int, val color: String, val background: String
  * [DriverCommand.OpCase.CLOSE] so cold start pays zero decoder/Media3 initialization cost and exiting Watch
  * immediately returns hardware video codecs and Graphics buffers to the OS.
  */
-class Media3Player(context: Context) : Player {
+class Media3Player internal constructor(
+    context: Context,
+    private val renderersFactory: RenderersFactory?,
+) : Player {
+    constructor(context: Context) : this(context, null)
+
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val http = DefaultHttpDataSource.Factory()
@@ -118,8 +142,10 @@ class Media3Player(context: Context) : Player {
 
     private fun ensureEngine(): ExoPlayer {
         engine?.let { return it }
-        val built = ExoPlayer.Builder(app)
+        val builder = renderersFactory?.let { ExoPlayer.Builder(app, it) } ?: ExoPlayer.Builder(app)
+        val built = builder
             .setMediaSourceFactory(DefaultMediaSourceFactory(app).setDataSourceFactory(http))
+            .setLoadControl(playerLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
