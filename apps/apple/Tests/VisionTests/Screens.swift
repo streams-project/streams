@@ -68,28 +68,92 @@ let visionWords: [String: String] = [
     "badge.ranked": "#{rank}",
     "common.more_info": "More Info",
     "common.play": "Play",
+    "door.help": "Get Help",
+    "door.join": "Get Started",
+    "door.sign_in": "Sign In",
+    "door.trending": "Trending Now",
+    "error.no_server": "Cannot connect right now. Check your internet connection.",
+    "error.pin_wrong": "That PIN is not right.",
+    "error.rate_limited": "Too many tries. Wait a little while and try again.",
+    "error.try_again": "Busy right now. Try again in a moment.",
     "games.soon": "Games are on the way.",
     "list.add": "My List",
     "list.added": "In My List",
+    "menu.help": "Get Help",
+    "menu.settings": "Settings",
+    "menu.switch": "Switch Profiles",
     "mine.empty": "Titles you save, like or start will show up here.",
     "nav.films": "Films",
     "nav.home": "Home",
     "nav.search": "Search",
     "nav.series": "Series",
+    "notification.new_season": "New Season",
+    "notifications.title": "Notifications",
     "player.back": "Back",
+    "player.back_10": "Seek back 10 seconds",
     "player.down": "Not for me",
+    "player.forward_10": "Seek forward 10 seconds",
+    "player.full_screen": "Full screen",
     "player.love": "Love this!",
+    "player.next": "Next Episode",
     "player.next_subtitle": "Try another subtitle",
     "player.restart": "Start Over",
     "player.speed": "Playback speed",
     "player.up": "I like this",
+    "profile.edit": "Edit profile",
     "row.continue_watching": "Continue Watching",
     "row.my_list": "My List",
     "say.chosen": "Selected",
     "say.loading": "Loading",
+    "say.notifications_unread": "Notifications, {n} new",
     "say.pause": "Pause",
+    "say.pin": "Enter your PIN",
     "say.position": "{at} of {length}",
+    "say.profile_locked": "{name}, locked with a PIN",
+    "say.unread": "Not read yet",
     "say.watched_percent": "{percent}% watched",
+    "settings.about": "About",
+    "settings.account": "Account",
+    "settings.account_email": "Email",
+    "settings.account_name": "Name",
+    "settings.audio_language": "Audio language",
+    "settings.autoplay_next": "Autoplay next episode",
+    "settings.autoplay_previews": "Autoplay previews",
+    "settings.bg_black": "Black",
+    "settings.bg_none": "None",
+    "settings.clear_history": "Clear viewing history",
+    "settings.clear_history.ask": "Clear viewing history and My List for this profile?",
+    "settings.cleared": "Viewing history cleared.",
+    "settings.color_white": "White",
+    "settings.color_yellow": "Yellow",
+    "settings.device_current": "This TV",
+    "settings.device_remove": "Sign Out",
+    "settings.device_remove.ask": "Sign out this device?",
+    "settings.device_this": "This device",
+    "settings.devices": "Devices",
+    "settings.devices_sign_out_others": "Sign out of all other devices",
+    "settings.devices_sign_out_others.ask": "Sign out of all other devices?",
+    "settings.history": "Viewing History",
+    "settings.intro": "Change playback, language, subtitles and account options for this TV.",
+    "settings.intro_here": "Change playback, language, subtitles and account options for this device.",
+    "settings.languages": "Languages",
+    "settings.off": "Off",
+    "settings.on": "On",
+    "settings.pair_tv": "Sign in on TV",
+    "settings.playback": "Playback",
+    "settings.sign_out_everywhere": "Sign out everywhere",
+    "settings.sign_out_everywhere.ask": "Sign out of this TV and every other device?",
+    "settings.sign_out_everywhere.ask_here": "Sign out of this device and every other device?",
+    "settings.size_large": "Large",
+    "settings.size_medium": "Medium",
+    "settings.size_small": "Small",
+    "settings.subtitle_background": "Background",
+    "settings.subtitle_color": "Text colour",
+    "settings.subtitle_language": "Subtitle language",
+    "settings.subtitle_preview": "Sample subtitle text",
+    "settings.subtitle_size": "Text size",
+    "settings.subtitles": "Subtitles",
+    "settings.title": "Settings",
     "title.continue_episode": "Continue Episode {n}",
     "title.episodes_more": "Episodes & More",
     "title.length.both": "{hours} {minutes}",
@@ -252,26 +316,28 @@ func heardAtLeast<V: SwiftUI.View>(_ view: V, _ least: Int) -> [Heard] {
 // assembling its own and drifting from what the screens really draw.
 
 @MainActor
-func aNavBar() -> NavBar {
-    NavBar(
-        tabs: tabsOf([
-            NavItem(id: "home", label: "Home", screen: .home),
-            NavItem(id: "series", label: "Series", screen: .series),
-            NavItem(id: "films", label: "Films", screen: .films),
-        ]),
-        active: "home",
-        person: person("Ibrahim", "p1"),
-        words: visionWords,
-        go: { _ in }
-    )
+let aNav = [
+    NavItem(id: "home", label: "Home", screen: .home),
+    NavItem(id: "series", label: "Series", screen: .series),
+    NavItem(id: "films", label: "Films", screen: .films),
+]
+
+/// The bar's entries as this Mac draws them. The device's own bar is the system's and is not here.
+@MainActor
+func aBar() -> TabColumn {
+    TabColumn(entries: entriesOf(aNav, visionWords), chosen: "home", go: { _ in })
 }
 
 @MainActor
+func aTop(_ shell: NoShell) -> Top {
+    Top(shell: shell, seen: shell.seen, page: aPage)
+}
+
+let aPage = Page(windowWide, windowHigh)
+
+@MainActor
 func aHero(_ shell: NoShell) -> Hero {
-    Hero(
-        pictures: shell.shown, tile: tile("Sunfall", "movie:101"),
-        words: visionWords, width: windowWide, go: { _ in }
-    )
+    Hero(shell: shell, seen: shell.seen, store: DetailStore(), tile: tile("Sunfall", "movie:101"), page: aPage)
 }
 
 @MainActor
@@ -280,20 +346,28 @@ func aTile(_ shell: NoShell, percent: Int? = nil) -> TileCard {
         pictures: shell.shown,
         tile: tile("Salt Road", "tv:107", percent: percent),
         words: visionWords,
-        box: tileBox(windowWide),
+        page: aPage,
         open: { _ in }
     )
 }
 
 @MainActor
-func aTitleButtons(saved: Bool) -> TitleButtons {
-    let data = aTitle(series: true)
-    return TitleButtons(
-        data: data,
+func aTitleMenu(saved: Bool) -> TitleMenu {
+    TitleMenu(
+        data: aTitle(series: true),
         words: visionWords,
         playing: visionWords["title.play_episode"]!.fill("n", 1),
-        saved: saved,
-        play: {}, episodes: {}, list: {}
+        saved: saved, reminded: false, page: aPage,
+        play: {}, episodes: {}, more: {}, list: {}, remind: {}
+    )
+}
+
+/// The player's controls over a film half an hour in.
+@MainActor
+func aWatchPanel(_ shell: NoShell, playing: Bool = true) -> WatchPanel {
+    WatchPanel(
+        shell: shell, seen: shell.seen, page: aPage, name: "Harbour Light", at: shell.seen.positionMs, playing: playing,
+        leave: {}, next: {}, flip: {}, by: { _ in }, to: { _ in }, choose: { _ in }, full: {}
     )
 }
 

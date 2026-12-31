@@ -48,8 +48,9 @@ final class ReachTests: XCTestCase {
         }
     }
 
-    func testEveryControlOnTheNavBarIsBigEnoughToLookAt() {
-        check("NavBar", heardAtLeast(aNavBar(), 5), least: 5)
+    func testEveryControlOnTheBarAndTheTopIsBigEnoughToLookAt() {
+        check("Bar", heardAtLeast(aBar(), 4), least: 4)
+        check("Top", heardAtLeast(aTop(aBrowsingShell()), 2), least: 2)
     }
 
     func testEveryControlOnTheHeroIsBigEnoughToLookAt() {
@@ -60,7 +61,7 @@ final class ReachTests: XCTestCase {
     /// The title page's buttons and its three reactions. The reactions are where the small controls
     /// are: pictures with no words on them, which is the shape a target is most often too small in.
     func testEveryControlOnTheTitlePagePartsIsBigEnoughToLookAt() {
-        check("TitleButtons", heardAtLeast(aTitleButtons(saved: false), 3), least: 3)
+        check("TitleMenu", heardAtLeast(aTitleMenu(saved: false), 3), least: 3)
         check(
             "Reactions",
             heardAtLeast(Reactions(words: visionWords, chosen: .up, pick: { _ in }), 3),
@@ -76,8 +77,8 @@ final class ReachTests: XCTestCase {
     /// separate two targets lands on whichever the system guesses, and the viewer cannot correct it.
     func testNoTwoControlsAreCloserThanTheGuidanceAllows() {
         let parts: [(String, [Heard])] = [
-            ("NavBar", heardAtLeast(aNavBar(), 5)),
-            ("TitleButtons", heardAtLeast(aTitleButtons(saved: false), 3)),
+            ("Bar", heardAtLeast(aBar(), 4)),
+            ("TitleMenu", heardAtLeast(aTitleMenu(saved: false), 3)),
             ("Reactions", heardAtLeast(Reactions(words: visionWords, chosen: nil, pick: { _ in }), 3)),
         ]
         for (name, found) in parts {
@@ -125,35 +126,29 @@ final class ReachTests: XCTestCase {
             return XCTFail("no tile a reader can reach")
         }
         XCTAssertGreaterThanOrEqual(
-            drawn.frame.height, 2 * Reach.target,
+            drawn.frame.height, 2.5 * Reach.target - 1,
             "a tile came out \(drawn.frame.height) pt tall, under the floor its own width is derived from"
         )
+        XCTAssertEqual(drawn.frame.width, aPage.tile.width, accuracy: 1, "the tile is not as wide as the window's rule")
         XCTAssertEqual(
-            drawn.frame.width, tileWide(windowWide), accuracy: 1,
-            "the tile drawn is \(drawn.frame.width) pt, not the width the window rule gives"
-        )
-        // Taller than its still, and that is the design rather than a slip: the title's name is
-        // drawn under the picture at rest (`browse/Rows.swift`), so the control is the picture plus
-        // that line. What has to match the window rule is the width; the height has to be at least
-        // the still's, or no picture is being drawn at the size the rule asked for.
-        XCTAssertGreaterThan(
-            drawn.frame.height, tileHigh(windowWide),
-            "the tile is exactly its picture's height, so it draws no name"
+            drawn.frame.height, aPage.tile.height, accuracy: 1,
+            "the tile is not exactly its picture: the lettering stands on it, and nothing stands under it"
         )
     }
 
-    /// Every control on the player clears the minimum too, including the bar.
+    /// Every control on the player clears the minimum, and none stands on another.
     ///
-    /// The bar is the one that would slip: it is a 6 pt capsule drawn inside a row of clocks, and a
-    /// 6 pt control is one nobody can look at. What makes it reachable is the band around it, and
-    /// this is what says the band is still there.
+    /// Ten or more of them share one panel, which is the tightest place on this surface.
     func testEveryControlOnThePlayerIsBigEnoughToLookAt() {
-        let shell = aWatchingShell()
-        let bar = PositionBar(
-            words: visionWords, atMs: shell.seen.positionMs, lengthMs: shell.seen.lengthMs,
-            playing: true, flip: {}
-        )
-        check("PositionBar", heardAtLeast(bar, 1), least: 1)
+        let found = heardAtLeast(aWatchPanel(aWatchingShell()), 6)
+        check("WatchPanel", found, least: 6)
+        let controls = found.filter(\.isButton)
+        for (index, one) in controls.enumerated() {
+            for other in controls[(index + 1)...] {
+                let apart = hypot(one.frame.midX - other.frame.midX, one.frame.midY - other.frame.midY)
+                XCTAssertGreaterThanOrEqual(apart, Reach.between, "\(one.label) and \(other.label) are \(apart) pt apart")
+            }
+        }
     }
 }
 #endif
