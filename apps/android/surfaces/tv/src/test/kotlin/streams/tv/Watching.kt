@@ -13,6 +13,7 @@ import streams.ports.Player
 import streams.ports.Reel
 import streams.ports.Seen
 import streams.ports.Shell
+import streams.shared.HttpReply
 import streams.shared.parsing
 
 /**
@@ -145,13 +146,17 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
     /** What every change is answered with. Without one a change is refused in the open, as below. */
     var changesAnswered: Int? = null
 
+    /** For a test whose answer depends on what was sent, or has a body. Wins over [changesAnswered]. */
+    var changeAnswer: ((path: String) -> HttpReply)? = null
+
     /** The changes the screen sent, in order, as "DELETE /v1/devices". */
     val sent = mutableListOf<String>()
 
     override fun send(method: String, path: String, body: ByteArray, reply: (Int, ByteArray) -> Unit) {
-        val status = changesAnswered ?: error("a screen reading test reads, it never sends")
+        val answer = changeAnswer?.invoke(path)
+            ?: HttpReply(changesAnswered ?: error("a screen reading test reads, it never sends"), ByteArray(0))
         sent += "$method $path"
-        reply(status, ByteArray(0))
+        reply(answer.status, answer.body)
     }
     override fun keep(profile: Profile) = Unit
     override fun keepAll(profiles: List<Profile>) = Unit
