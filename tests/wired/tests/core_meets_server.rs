@@ -854,3 +854,168 @@ async fn a_layered_core_keeps_home_for_its_ttl() {
     drop(database);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Opens the address a Play button on a series opens, and gives back what the server answered.
+async fn press_play(host: &mut Host, address: &str) -> Value {
+    host.step(vec![json!({"type": "address", "address": "/browse"})])
+        .await;
+    host.sent.clear();
+    host.player.clear();
+    host.step(vec![json!({"type": "address", "address": address})])
+        .await;
+    // The report of the play before this one may go first. Nothing is read to find the episode.
+    let before_play = host.sent.iter().take_while(|line| *line != "POST /v1/play");
+    let read: Vec<&String> = before_play.filter(|line| line.starts_with("GET")).collect();
+    assert!(read.is_empty(), "asked first: {read:?}");
+    host.last_body("/v1/play")
+}
+
+/// Watches what is open up to this second of 3000 and leaves, as a viewer does.
+async fn watch_to(host: &mut Host, second: u64) {
+    let open = host.player.iter().rev().find(|cmd| cmd["op"] == "open");
+    let generation = open.expect("something is open")["generation"].clone();
+    let event =
+        |event: Value| json!({"type": "driver", "generation": generation.clone(), "event": event});
+    host.step(vec![
+        event(json!({"kind": "first_frame"})),
+        event(json!({"kind": "position", "time_ms": second * 1_000, "duration_ms": 3_000_000})),
+        json!({"type": "action", "action": {"action": "stop"}}),
+    ])
+    .await;
+    let saved = host.last_body("/v1/commands");
+    let outcomes: Vec<&Value> = saved["answers"]
+        .as_array()
+        .expect("answers")
+        .iter()
+        .collect();
+    assert!(
+        outcomes.iter().all(|answer| answer["outcome"] == "applied"),
+        "{saved}"
+    );
+}
+
+/// Play on a series with no episode in the address, the whole way: one request, the right
+/// episode, and the place saved under it for the next press.
+#[tokio::test]
+async fn play_on_a_series_starts_the_right_episode_in_one_request() {
+    let server_binary = built("server");
+    let finder_binary = built("finder-open-films");
+    let dir = std::env::temp_dir().join(format!("wired_series_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // The series with two episodes and a special, made one that a Kids profile may see.
+    let manifest = server_catalog::sample::write_sample_changed(
+        &dir,
+        "UPDATE catalog SET genres = 'Kids' WHERE title_id = 9002 AND media_type = 'tv'",
+    );
+    let keys = server_catalog::sample::write_sample_key(&dir);
+    let list: Vec<Value> = ["tv:9002", "tv:102"]
+        .map(|title| {
+            json!({"title": title, "url": "https://films.example/open-film.m3u8", "kind": "hls",
+                "licence": "CC0-1.0", "every_episode": true, "verified": true})
+        })
+        .to_vec();
+    let films = dir.join("films.json");
+    std::fs::write(&films, Value::from(list).to_string()).expect("the film list");
+    let database = migrated(&dir, &server_binary).await;
+    let (finder_port, server_port) = (free_port(), free_port());
+    let finder = start(
+        &finder_binary,
+        &[
+            ("FINDER_BIND", format!("127.0.0.1:{finder_port}")),
+            ("FINDER_SERVICE_TOKEN", String::from(TOKEN)),
+            ("FINDER_FILMS", films.to_string_lossy().into_owned()),
+        ],
+    );
+    let base = format!("http://127.0.0.1:{server_port}");
+    let server = start(
+        &server_binary,
+        &[
+            ("SERVER_LISTEN", format!("127.0.0.1:{server_port}")),
+            ("DATABASE_URL", database.url.clone()),
+            ("DATA_MANIFEST", manifest.to_string_lossy().into_owned()),
+            ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
+            ("ACCOUNTS_REQUIRED", String::from("false")),
+            ("VISITOR_TIER", String::from("15")),
+            ("FINDER_URLS", format!("http://127.0.0.1:{finder_port}")),
+            ("FINDER_TOKEN", String::from(TOKEN)),
+            ("BRAND_NAME", String::from("Wired")),
+        ],
+    );
+    wait_for(&format!("http://127.0.0.1:{finder_port}/v1/health")).await;
+    wait_for(&format!("{base}/v1/ready")).await;
+
+    let series = "/watch/tv/9002";
+    let episode = |number: u32| json!({"season": 1, "episode": number});
+    let mut host = Host::open(&base, "web", "desktop", "00112233445566778899aabbccddeeff");
+    host.step(Vec::new()).await;
+
+    // A visitor has no place in anything.
+    let answer = press_play(&mut host, series).await;
+    assert_eq!(answer["episode"], episode(1), "{answer}");
+    assert_eq!(host.view["play"]["episode"], episode(1));
+    let subtitles = "GET /v1/subtitles?title=tv:9002&episode=1:1".to_owned();
+    assert!(host.sent.contains(&subtitles), "{:?}", host.sent);
+
+    let (email, password) = ("viewer@example.test", "a-password-for-this-run");
+    let new = join(email, password);
+    host.request("join-1", HttpMethod::Post, "/v1/auth/signup", &new)
+        .await;
+    host.step(vec![json!({"type": "action", "action": {
+        "action": "sign_in", "email": email, "password": password,
+    }})])
+    .await;
+    host.step(vec![json!({"type": "action", "id": "list-1", "action": {
+        "action": "request", "method": "GET", "path": "/v1/profiles",
+    }})])
+    .await;
+    let profiles = host.last_body("/v1/profiles");
+    let enter = |kids: bool| {
+        let all = profiles["profiles"].as_array().expect("profiles");
+        let found = all.iter().find(|one| one["kids"] == kids);
+        let id = found.expect("the account came with both")["id"].clone();
+        json!({"type": "action", "action": {"action": "enter_profile", "profile": id}})
+    };
+    host.step(vec![enter(false)]).await;
+
+    // The second watched up to last time, then what the next press plays and where it starts.
+    let steps = [
+        (None, 1, 0, "never started"),
+        (Some(600), 1, 600_000, "in progress"),
+        (Some(2_990), 2, 0, "the first is finished"),
+        (Some(2_990), 1, 0, "all of it is finished"),
+    ];
+    for (watched, number, start_at_ms, why) in steps {
+        if let Some(second) = watched {
+            watch_to(&mut host, second).await;
+        }
+        let answer = press_play(&mut host, series).await;
+        assert_eq!(answer["episode"], episode(number), "{why}: {answer}");
+        assert_eq!(host.view["play"]["episode"], episode(number), "{why}");
+        let open = host.player.last().expect("the player was opened");
+        assert_eq!(open["start_at_ms"], start_at_ms, "{why}: {open}");
+        let next = answer.get("next_episode").cloned();
+        assert_eq!(next, (number == 1).then(|| episode(2)), "{why}");
+    }
+    watch_to(&mut host, 700).await;
+
+    // A Kids profile has its own place, and a series it may not see stays shut.
+    host.step(vec![enter(true)]).await;
+    let answer = press_play(&mut host, series).await;
+    assert_eq!(answer["episode"], episode(1), "{answer}");
+    assert_eq!(answer["start_at_ms"], 0, "not where the other profile is");
+    watch_to(&mut host, 300).await;
+    let refused = press_play(&mut host, "/watch/tv/102").await;
+    assert_eq!(refused["code"], "refused", "{refused}");
+    assert_eq!(host.view["play"]["state"], "failed");
+    assert!(
+        host.player.iter().all(|command| command["op"] != "open"),
+        "{:?}",
+        host.player
+    );
+    host.spoke_only_its_wire();
+
+    drop(server);
+    drop(finder);
+    drop(database);
+    let _ = std::fs::remove_dir_all(&dir);
+}
