@@ -144,6 +144,172 @@ void drawTrackPanel(Frame &frame, const WatchSceneView &view, const Context &ctx
     }
 }
 
+void drawEpisodesPanel(Frame &frame, const WatchSceneView &view, const Context &ctx) {
+    const auto &w = *view.watch;
+    const auto &play = w.play();
+    const auto &detail = *view.episodes_detail;
+    const auto &ep_state = *view.episodes;
+
+    // Full-screen 82% black scrim + bounded neutral rounded panel matching `TrackPanel`.
+    frame.fillRect(CanvasRect, 0.0f, paint::Ink::black(82), Role::Scrim);
+    constexpr float pad_h = static_cast<float>(paint::Corner::PAGE_EDGE); // 72
+    constexpr float pad_v = 96.0f;
+    Rect box{pad_h, pad_v, static_cast<float>(paint::Ref::W) - pad_h * 2.0f,
+             static_cast<float>(paint::Ref::H) - pad_v * 2.0f};
+    const float panel_r = static_cast<float>(paint::Corner::panel());
+    frame.fillRect(box, panel_r, paint::Ink::dim(paint::Ink::PLATE, 96), Role::Dialog);
+    frame.strokeRect(box, panel_r, paint::Ink::white(14), 2.0f);
+
+    const float ix = box.x + 44.0f;
+    const float iy = box.y + 36.0f;
+    const float iw = box.w - 88.0f;
+    const float ih = box.h - 72.0f;
+    constexpr float col_gap = 40.0f;
+    constexpr float season_w = 430.0f;
+    const float ep_x = ix + season_w + col_gap;
+    const float ep_w = iw - season_w - col_gap;
+
+    const bool in_seasons = ep_state.inSeasons();
+
+    // Left column: seasons rail with quiet white active heading/underline and pills.
+    frame.text({ix + 24.0f, iy + 4.0f, season_w - 48.0f, 44.0f}, word(ctx, "title.episodes"), 34.0f,
+               Weight::Bold, in_seasons ? kWhite : paint::Ink::white(68), 1, Align::Start,
+               VAlign::Center, true, false, Role::Heading);
+    frame.fillRect({ix, iy + 62.0f, season_w, 3.0f}, 1.5f,
+                   in_seasons ? kWhite : paint::Ink::white(14));
+
+    const float list_top = iy + 79.0f;
+    const float list_h = (iy + ih) - list_top;
+    constexpr float row_h = 64.0f;
+    constexpr float row_step = 72.0f;
+    const int visible_seasons = std::max(1, static_cast<int>(list_h / row_step));
+    const auto &seasons = detail.seasons;
+    const int s_target = in_seasons ? ep_state.line() : ep_state.chosen();
+    int s_first = std::max(0, s_target - visible_seasons + 2);
+    if (static_cast<int>(seasons.size()) <= visible_seasons) s_first = 0;
+
+    frame.pushClip({ix, list_top, season_w, list_h}, 0.0f);
+    for (int i = s_first; i < static_cast<int>(seasons.size()); ++i) {
+        const float ry = list_top + 6.0f + static_cast<float>(i - s_first) * row_step;
+        if (ry > iy + ih) break;
+        const bool on = in_seasons && (i == ep_state.line());
+        const bool chosen = (i == ep_state.chosen());
+        Rect pill{ix, ry, season_w, row_h};
+        if (on) {
+            frame.fillRect(pill, row_h * 0.5f, kWhite, Role::MenuItem, i, true);
+        } else if (chosen) {
+            frame.fillRect(pill, row_h * 0.5f, paint::Ink::white(14), Role::MenuItem, i, false);
+        }
+        const std::uint32_t fg = on ? paint::Ink::BACK : kWhite;
+        const auto &s = seasons[static_cast<std::size_t>(i)];
+        Span sn = frame.internInt(s.number);
+        Span s_lbl = frame.internFill(word(ctx, "title.season.number"), "{n}", frame.view(sn));
+        Span cn = frame.internInt(s.episode_count);
+        Span c_lbl = frame.internFill(word(ctx, "title.episodes.count"), "{n}", frame.view(cn));
+        frame.textSpan({ix + 28.0f, ry, 220.0f, row_h}, s_lbl, 28.0f,
+                       (on || chosen) ? Weight::Bold : Weight::Normal, fg, 1, Align::Start,
+                       VAlign::Center, true, false, (on || chosen) ? Role::None : Role::MenuItem,
+                       i);
+        if (!frame.view(c_lbl).empty()) {
+            frame.textSpan({ix + season_w - 28.0f - 150.0f, ry, 150.0f, row_h}, c_lbl, 22.0f,
+                           Weight::Normal, on ? paint::Ink::BACK : paint::Ink::MUTED, 1, Align::End,
+                           VAlign::Center, true, false);
+        }
+    }
+    frame.popClip();
+
+    // Right column: active season heading + scrollable episode cards.
+    Span active_sn = frame.internInt(ep_state.asking());
+    Span ep_head = frame.internFill(word(ctx, "title.season.number"), "{n}", frame.view(active_sn));
+    frame.textSpan({ep_x + 12.0f, iy + 4.0f, ep_w - 24.0f, 44.0f}, ep_head, 34.0f, Weight::Bold,
+                   !in_seasons ? kWhite : paint::Ink::white(68), 1, Align::Start, VAlign::Center,
+                   true, false, Role::Heading);
+    frame.fillRect({ep_x, iy + 62.0f, ep_w, 3.0f}, 1.5f,
+                   !in_seasons ? kWhite : paint::Ink::white(14));
+
+    const auto &eps = ep_state.episodes();
+    const int card = ep_state.card();
+    constexpr float still_w = 320.0f;
+    constexpr float still_h = 180.0f;
+    constexpr float card_step = 204.0f;
+    const float card_r = static_cast<float>(paint::Corner::card());
+
+    frame.pushClip({ep_x - 6.0f, list_top, ep_w + 12.0f, list_h}, 0.0f);
+    const int first_ep = std::max(0, card - 1);
+    const int last_ep = std::min(static_cast<int>(eps.size()) - 1, card + 4);
+    for (int i = first_ep; i <= last_ep; ++i) {
+        const float cy = list_top + 12.0f + static_cast<float>(i - card) * card_step;
+        if (cy + still_h < list_top || cy > iy + ih) continue;
+        const auto &ep = eps[static_cast<std::size_t>(i)];
+        const bool on = !in_seasons && (i == card);
+        const bool playing_now = play.has_episode && play.episode.season == ep_state.holding() &&
+                                 play.episode.episode == ep.number;
+        const int pct = ep.has_percent ? std::clamp(ep.percent, 0, 100) : 0;
+
+        Rect still_r{ep_x, cy, still_w, still_h};
+        frame.pushClip(still_r, card_r);
+        frame.fillRect(still_r, card_r, paint::Ink::RAISED, Role::Tile, i, on);
+        if (!ep.still.empty()) {
+            frame.picture(still_r, ep.still, Crop::Cover, 0.0f, 1.0f, paint::Ink::RAISED,
+                          Role::None, i);
+        }
+        const GradientStop foot[2] = {{0.5f, 0u}, {1.0f, paint::Ink::black(70)}};
+        frame.linearGradient(still_r, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, foot, 2, Role::Scrim);
+
+        Span ep_num = frame.internInt(ep.number);
+        Span ep_lbl = frame.internFill(word(ctx, "title.episode"), "{n}", frame.view(ep_num));
+        const float lbl_bottom = pct > 0 ? 18.0f : 12.0f;
+        frame.textSpan({still_r.x + 16.0f, still_r.bottom() - lbl_bottom - 30.0f, still_r.w - 32.0f,
+                        30.0f},
+                       ep_lbl, 22.0f, Weight::Medium, kWhite, 1, Align::Start, VAlign::Bottom, true,
+                       false);
+        if (pct > 0) {
+            constexpr float ph = 6.0f;
+            frame.fillRect({still_r.x, still_r.bottom() - ph, still_r.w, ph}, 0.0f,
+                           paint::Ink::white(28), Role::ProgressTrack);
+            const float fw = std::max(12.0f, std::round(still_r.w * static_cast<float>(pct) / 100.0f));
+            frame.fillRect({still_r.x, still_r.bottom() - ph, fw, ph}, 0.0f, kWhite,
+                           Role::ProgressFill);
+        }
+        frame.popClip();
+
+        if (on) {
+            frame.strokeRect(still_r, card_r, kWhite, 4.0f, Role::FocusRing, i, true);
+        }
+
+        const float wx = ep_x + still_w + 28.0f;
+        const float ww = ep_w - still_w - 36.0f;
+        float wy = cy + 12.0f;
+        float title_x = wx;
+        if (playing_now) {
+            frame.icon({wx, wy + 5.0f, 24.0f, 24.0f}, IconId::Check, kWhite, false, Role::Icon, i);
+            title_x += 34.0f;
+        }
+        frame.text({title_x, wy, ww - (title_x - wx), 36.0f}, ep.name, 28.0f, Weight::Bold, kWhite,
+                   1, Align::Start, VAlign::Top, true, false, Role::Heading, i);
+        wy += 42.0f;
+        if (!ep.overview.empty()) {
+            frame.text({wx, wy, ww, 66.0f}, ep.overview, 22.0f, Weight::Normal,
+                       paint::Ink::white(80), 2, Align::Start, VAlign::Top, true, false,
+                       Role::Body, i);
+            wy += 72.0f;
+        }
+        if (ep.runtime_min > 0) {
+            Span rm = frame.internInt(ep.runtime_min);
+            std::string_view pat = word(ctx, ep.runtime_min == 1 ? "title.length.minutes.one"
+                                                                 : "title.length.minutes.many");
+            Span rt = !pat.empty() ? frame.internFill(pat, "{n}", frame.view(rm))
+                                   : frame.internFill(word(ctx, "title.length.minutes"), "{m}",
+                                                      frame.view(rm));
+            if (!frame.view(rt).empty()) {
+                frame.textSpan({wx, wy, ww, 30.0f}, rt, 22.0f, Weight::Normal, paint::Ink::MUTED, 1,
+                               Align::Start, VAlign::Top, true, false, Role::Body, i);
+            }
+        }
+    }
+    frame.popClip();
+}
+
 } // namespace
 
 void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ctx) {
@@ -176,8 +342,11 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
         return;
     }
 
-    // 2. Controls overlay when shown and track panel is closed (`Watch.kt:579-620`).
-    if (w.shown() && !w.panel().open()) {
+    const bool episodes_open = (view.episodes != nullptr && view.episodes_detail != nullptr);
+    const bool overlay_open = w.panel().open() || episodes_open;
+
+    // 2. Controls overlay when shown and no panel is open (`Watch.kt:579-620`).
+    if (w.shown() && !overlay_open) {
         // 4-stop top & bottom gradient shade (`Watch.kt:112-117`).
         const GradientStop shade[4] = {
             {0.0f, paint::Ink::black(55)},
@@ -201,6 +370,7 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
             IconId ic = IconId::Back;
             if (ctrls[static_cast<std::size_t>(i)] == Control::Restart) ic = IconId::Restart;
             else if (ctrls[static_cast<std::size_t>(i)] == Control::Next) ic = IconId::Next;
+            else if (ctrls[static_cast<std::size_t>(i)] == Control::Episodes) ic = IconId::Episodes;
             frame.icon({x + (W::TOP_SIZE - 46.0f) * 0.5f,
                         static_cast<float>(W::TOP_Y) + (W::TOP_SIZE - 46.0f) * 0.5f, 46.0f, 46.0f},
                        ic, on ? paint::Ink::BACK : kWhite, false,
@@ -370,7 +540,7 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
     }
 
     // 3. Age card, Moment pill (Skip Intro / Skip Recap / Next Episode), and live subtitles.
-    if (!w.panel().open()) {
+    if (!overlay_open) {
         std::string age_lbl = w.age();
         if (!age_lbl.empty()) {
             // `Moments.kt:57-68`: 6px Accent bar at (96, 260, h=84) + AgeTicket(38px).
@@ -411,9 +581,11 @@ void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ct
         }
     }
 
-    // 4. Full three-column TrackPanel (`TrackPanel.kt`).
+    // 4. Full three-column TrackPanel (`TrackPanel.kt`) or in-player Episodes panel.
     if (w.panel().open()) {
         drawTrackPanel(frame, view, ctx);
+    } else if (episodes_open) {
+        drawEpisodesPanel(frame, view, ctx);
     }
 
     // 5. "Are you still watching?" modal (`Moments.kt:71-81`).

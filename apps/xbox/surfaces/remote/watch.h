@@ -107,7 +107,7 @@ enum class State : std::uint8_t {
 enum class Reach : std::uint8_t { Top, Rate, Bar, Tracks };
 
 // The icons at the top left of the player. `Watch.kt:87`, `Watch.swift:18`.
-enum class Control : std::uint8_t { Back, Restart, Next };
+enum class Control : std::uint8_t { Back, Restart, Next, Episodes };
 
 // The three rating pills shown while paused, in left-to-right order. `Watch.kt:120-124`.
 enum class Rate : std::uint8_t { Down, Up, Love };
@@ -274,6 +274,8 @@ enum class Did : std::uint8_t {
     Rate,
     // The viewer asked to cycle to another sidecar subtitle file (`ActionNextSubtitleFile`).
     NextSubtitleFile,
+    // The viewer asked to open the in-player Episodes picker for a series.
+    Episodes,
 };
 
 // The first window in `windows` whose `kind` is in `kinds` and that holds `position_ms`, or
@@ -399,6 +401,15 @@ public:
     // Clears the accumulated seek aim once `SeekCatchUpMs` has elapsed. `Watch.kt:305-311`.
     void settleSeek() { has_aim_ = false; }
 
+    // Clears the player clock before the next source reports a real position/duration so a fresh
+    // VOD open is not treated as a zero-duration live stream.
+    void resetClock() {
+        has_clock_ = false;
+        position_ms_ = 0;
+        length_ms_ = 0;
+        has_aim_ = false;
+    }
+
     const Play &play() const { return play_; }
     std::int64_t positionMs() const { return position_ms_; }
     std::int64_t lengthMs() const { return length_ms_; }
@@ -433,6 +444,15 @@ public:
     bool hasRating() const { return has_rating_; }
     Rate rating() const { return rating_; }
     void setRating(bool has_rating, Rate rating);
+
+    bool hasEpisodes() const { return has_episodes_; }
+    void setHasEpisodes(bool has_episodes) { has_episodes_ = has_episodes; }
+    void resetFocus() {
+        zone_ = Reach::Bar;
+        top_ = 0;
+        shown_ = true;
+        has_aim_ = false;
+    }
 
     const TrackPanel &panel() const { return panel_; }
     TrackPanel &panel() { return panel_; }
@@ -484,6 +504,7 @@ private:
     int rate_ = FirstRate;
     bool has_rating_ = false;
     Rate rating_ = Rate::Up;
+    bool has_episodes_ = false;
     int stay_ = 0;
     int track_ = 0;
     bool has_aim_ = false;

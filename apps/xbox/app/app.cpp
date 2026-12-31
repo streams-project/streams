@@ -390,6 +390,7 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         play_view_ = pv;
         watch_play_ = streams::reading::playOf(pv);
         if (detail_.has_value() && detail_->title.value == pv.title.value) {
+            watch_detail_ = streams::reading::detailOf(*detail_, config_.screen_wide);
             watch_play_.name = detail_->name;
             watch_title_logo_ = streams::reading::logo(detail_->images);
             watch_backdrop_ = streams::reading::wide(detail_->images, config_.screen_wide);
@@ -399,9 +400,11 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
             watch_text_.clear();
             watch_loaded_subtitle_file_.clear();
             watch_ = streams::watch::Watch(watch_play_);
+            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
             watch_last_shown_ = watch_.shown();
         } else {
             watch_.arrived(watch_play_);
+            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
         }
         fetchWatchSubtitlesIfNeeded(now_ms, mono_ms);
         syncWatchControlsTimers(now_ms, mono_ms);
@@ -523,7 +526,7 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
             effect.player.kind == PlayerOp::Kind::Close) {
             watch_audio_.clear();
             watch_text_.clear();
-            watch_.tick(0, 0);
+            watch_.resetClock();
             if (effect.player.kind == PlayerOp::Kind::Open) {
                 watch_generation_ = effect.player.generation;
             } else {
@@ -623,6 +626,8 @@ void App::keepScreenBody(const std::string &path, const std::string &body, std::
             detail_ = std::move(*det);
             syncTitlePage(now_ms, mono_ms);
             if (play_view_.has_value() && detail_->title.value == play_view_->title.value) {
+                watch_detail_ = streams::reading::detailOf(*detail_, config_.screen_wide);
+                watch_.setHasEpisodes(!watch_detail_.seasons.empty());
                 watch_play_.name = detail_->name;
                 watch_title_logo_ = streams::reading::logo(detail_->images);
                 watch_backdrop_ = streams::reading::wide(detail_->images, config_.screen_wide);
@@ -2021,6 +2026,13 @@ void App::enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms) {
 void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
     watch_hdr_ = false;
     watch_.settleSeek();
+    watch_.setHasEpisodes(false);
+    watch_detail_ = {};
+    watch_episodes_.reset();
+    watch_episodes_seasons_.clear();
+    watch_episodes_open_ = false;
+    watch_episodes_resume_ = false;
+    ++watch_episodes_generation_;
     if (session_scope_.has_value()) {
         ask("/v1/profiles/me/settings",
             whileCurrent(route_generation_,
@@ -2052,6 +2064,8 @@ void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto det = bridge_->decodeTitleDetail(body)) {
                             detail_ = *det;
+                            watch_detail_ = streams::reading::detailOf(*det, config_.screen_wide);
+                            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
                             watch_play_.name = det->name;
                             watch_title_logo_ = streams::reading::logo(det->images);
                             watch_backdrop_ =
@@ -2071,6 +2085,8 @@ void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
                 }),
                 now_ms, mono_ms);
         } else {
+            watch_detail_ = streams::reading::detailOf(*detail_, config_.screen_wide);
+            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
             watch_title_logo_ = streams::reading::logo(detail_->images);
             watch_backdrop_ = streams::reading::wide(detail_->images, config_.screen_wide);
             watch_play_.name = detail_->name;
@@ -2110,6 +2126,53 @@ void App::fetchWatchSubtitlesIfNeeded(std::int64_t now_ms, std::int64_t mono_ms)
         now_ms, mono_ms);
 }
 
+void App::fetchWatchEpisodeSeasonIfNeeded(std::int64_t now_ms, std::int64_t mono_ms) {
+    if (!watch_episodes_open_ || !watch_episodes_.has_value()) return;
+    const std::int64_t season_num = watch_episodes_->asking();
+    if (watch_episodes_->holding() == season_num) return;
+    if (auto it = watch_episodes_seasons_.find(season_num); it != watch_episodes_seasons_.end()) {
+        watch_episodes_->arrived(season_num, it->second);
+        outbox_.needs_redraw = true;
+        return;
+    }
+    const std::string tkey = !watch_.play().title.empty()
+                                 ? watch_.play().title
+                                 : (route_.has_value() && route_->title.has_value()
+                                        ? *route_->title
+                                        : std::string());
+    if (tkey.empty()) return;
+    ask("/v1/titles/" + titlePathFromKey(tkey) + "/seasons/" + std::to_string(season_num),
+        whileCurrent(watch_episodes_generation_,
+        [this, season_num](int status, const std::string &body, ReplyTime) {
+            if (!watch_episodes_open_ || !watch_episodes_.has_value()) return;
+            if (status >= 200 && status <= 299 && bridge_) {
+                if (auto sd = bridge_->decodeSeason(body); sd && sd->number == season_num) {
+                    auto eps = streams::reading::episodesOf(*sd, config_.screen_wide);
+                    watch_episodes_seasons_[season_num] = eps;
+                    if (watch_episodes_->asking() == season_num) {
+                        watch_episodes_->arrived(season_num, eps);
+                    }
+                    outbox_.needs_redraw = true;
+                }
+            }
+        }),
+        now_ms, mono_ms);
+}
+
+void App::closeWatchEpisodes(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms) {
+    const bool should_resume = resume_playback && watch_episodes_resume_;
+    watch_episodes_open_ = false;
+    watch_episodes_resume_ = false;
+    ++watch_episodes_generation_;
+    if (should_resume && watch_.paused()) {
+        CoreActionMsg a;
+        a.kind = CoreActionMsg::Kind::Unpause;
+        act(std::move(a), now_ms, mono_ms);
+    }
+    syncWatchControlsTimers(now_ms, mono_ms);
+    outbox_.needs_redraw = true;
+}
+
 void App::syncWatchControlsTimers(std::int64_t /*now_ms*/, std::int64_t /*mono_ms*/) {
     if (watch_.shown() != watch_last_shown_) {
         watch_last_shown_ = watch_.shown();
@@ -2118,7 +2181,7 @@ void App::syncWatchControlsTimers(std::int64_t /*now_ms*/, std::int64_t /*mono_m
         lift.lift_share = watch_.wordsLift();
         outbox_.player.push_back(lift);
     }
-    if (watch_.shown() && !watch_.paused() && !watch_.panel().open()) {
+    if (watch_.shown() && !watch_.paused() && !watchOverlayOpen()) {
         setTimer(kTimerWatchHide, streams::watch::ShownMs);
     } else {
         cancelTimer(kTimerWatchHide);
@@ -3258,6 +3321,37 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
 }
 
 void App::pressWatch(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (watch_episodes_open_ && watch_episodes_.has_value()) {
+        const auto ep_did = watch_episodes_->press(word);
+        switch (ep_did) {
+        case streams::title::Did::Moved:
+            fetchWatchEpisodeSeasonIfNeeded(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+            break;
+        case streams::title::Did::Went:
+            closeWatchEpisodes(true, now_ms, mono_ms);
+            break;
+        case streams::title::Did::Watch: {
+            const auto req = watch_episodes_->play();
+            if (req.episode && req.known) {
+                const std::string path = titlePathFromKey(watch_.play().title);
+                closeWatchEpisodes(false, now_ms, mono_ms);
+                watch_.resetFocus();
+                swap(std::string(contract::Address::watch) + path + "/" +
+                         std::to_string(req.season) + "/" + std::to_string(req.number),
+                     now_ms, mono_ms);
+            }
+            break;
+        }
+        default:
+            if (word == streams::remote::Word::Back) {
+                closeWatchEpisodes(true, now_ms, mono_ms);
+            }
+            break;
+        }
+        return;
+    }
+
     const auto did = watch_.press(word, words_);
     switch (did) {
     case streams::watch::Did::Moved:
@@ -3342,6 +3436,29 @@ void App::pressWatch(streams::remote::Word word, std::int64_t now_ms, std::int64
         CoreActionMsg a;
         a.kind = CoreActionMsg::Kind::NextSubtitleFile;
         act(std::move(a), now_ms, mono_ms);
+        syncWatchControlsTimers(now_ms, mono_ms);
+        outbox_.needs_redraw = true;
+        break;
+    }
+    case streams::watch::Did::Episodes: {
+        if (watch_detail_.seasons.empty()) break;
+        watch_episodes_resume_ = !watch_.paused();
+        if (watch_episodes_resume_) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Pause;
+            act(std::move(a), now_ms, mono_ms);
+        }
+        streams::title::Detail ep_detail = watch_detail_;
+        if (watch_.play().has_episode) {
+            ep_detail.has_resume = true;
+            ep_detail.resume_episode = true;
+            ep_detail.resume_season = watch_.play().episode.season;
+            ep_detail.resume_number = watch_.play().episode.episode;
+        }
+        watch_episodes_.emplace(ep_detail);
+        watch_episodes_open_ = true;
+        ++watch_episodes_generation_;
+        fetchWatchEpisodeSeasonIfNeeded(now_ms, mono_ms);
         syncWatchControlsTimers(now_ms, mono_ms);
         outbox_.needs_redraw = true;
         break;
@@ -3510,7 +3627,9 @@ const streams::scene::Frame &App::render(std::int64_t /*now_ms*/, std::int64_t m
         streams::scene::buildWatchScene(
             frame_,
             {&watch_, &watch_audio_, &watch_text_, watch_title_logo_, watch_backdrop_,
-             watch_sub_style_},
+             watch_sub_style_,
+             (watch_episodes_open_ && watch_episodes_.has_value()) ? &watch_detail_ : nullptr,
+             (watch_episodes_open_ && watch_episodes_.has_value()) ? &*watch_episodes_ : nullptr},
             ctx_);
         break;
     case ActiveScreen::Problem:

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../surfaces/remote/settings.h"
+#include "../surfaces/remote/title.h"
 #include "../surfaces/remote/watch.h"
 #include "scene.h"
 
@@ -23,6 +24,9 @@ struct WatchSceneView {
     // Optional preview still/backdrop when no live video surface is underneath.
     std::string_view video_frame;
     streams::settings::SubtitlePreviewSpec subtitle_style{};
+    // Optional in-player Episodes picker overlay for series playback.
+    const streams::title::Detail *episodes_detail = nullptr;
+    const streams::title::Episodes *episodes = nullptr;
 };
 
 void buildWatchScene(Frame &frame, const WatchSceneView &view, const Context &ctx);

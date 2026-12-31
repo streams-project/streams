@@ -122,6 +122,7 @@ const char *controlKey(Control control) {
         case Control::Back: return "player.back";
         case Control::Restart: return "player.restart";
         case Control::Next: return "player.next";
+        case Control::Episodes: return "title.episodes";
     }
     return "player.back";
 }
@@ -631,6 +632,9 @@ std::vector<Control> Watch::controls() const {
         if (play_.has_next_episode) {
             out.push_back(Control::Next);
         }
+        if (has_episodes_) {
+            out.push_back(Control::Episodes);
+        }
     }
     return out;
 }
@@ -895,6 +899,8 @@ Did Watch::press(Word word, const Words &words) {
                         case Control::Next:
                             next_episode_ = play_.next_episode;
                             return Did::Next;
+                        case Control::Episodes:
+                            return has_episodes_ ? Did::Episodes : Did::Nothing;
                     }
                     return Did::Nothing;
                 default:

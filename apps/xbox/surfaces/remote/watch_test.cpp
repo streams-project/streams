@@ -598,6 +598,17 @@ int main(int argc, char **argv) {
            "VOD stream restores Skip Intro moment pill");
         ok(player.press(Word::Right, book) == Did::Seek && player.seekToMs() == 55000,
            "VOD stream restores Left/Right seeking");
+
+        // In-player Episodes control appears on VOD series when seasons are available,
+        // and stays hidden on live streams.
+        player.setHasEpisodes(true);
+        ok(player.controls().size() == 4 && player.controls()[3] == Control::Episodes,
+           "VOD series with seasons adds Episodes to top controls");
+        ok(press(player, "URRRO", book) == Did::Episodes,
+           "OK on Episodes top control requests Did::Episodes");
+        player.tick(45000, 0);
+        ok(player.controls().size() == 1 && player.controls()[0] == Control::Back,
+           "live stream still omits Episodes from top controls");
     }
 
     if (failures > 0) {

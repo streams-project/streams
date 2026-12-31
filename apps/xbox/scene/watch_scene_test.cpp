@@ -154,6 +154,12 @@ int main() {
         {"player.still", "Are you still watching?"},
         {"player.still.yes", "Continue watching"},
         {"player.still.no", "Exit"},
+        {"title.episodes", "Episodes"},
+        {"title.season.number", "Season {n}"},
+        {"title.episodes.count", "{n} episodes"},
+        {"title.episode", "Episode {n}"},
+        {"title.length.minutes.one", "{n} minute"},
+        {"title.length.minutes.many", "{n} minutes"},
         {"error.no_source", "Cannot play right now"},
     };
     Context ctx{&words, "http://127.0.0.1:18080", "en", "Example", "2026-12-30", false, 0};
@@ -255,6 +261,51 @@ int main() {
             }
         }
         assert(found_panel && saw_white_kept_row && saw_white_check);
+    }
+
+    // In-player Episodes panel: bounded neutral Dialog with season rail, episode cards,
+    // runtime, and zero blue accent fills/strokes/icons.
+    {
+        streams::title::Detail detail;
+        detail.key = "tv:20";
+        detail.name = "Star Show";
+        detail.seasons = {{1, 2}};
+        streams::title::Episodes ep_state(detail);
+        ep_state.arrived(1, {
+            {1, "Pilot", {}, "Opening chapter.", true, 50, 48},
+            {2, "Orbit", {}, "Second chapter.", false, 0, 51},
+        });
+        play.has_episode = true;
+        play.episode = {1, 1};
+        w.arrived(play);
+        w.panel().close();
+        frame.reset();
+        WatchSceneView ep_view{&w, &audio, &text, {}, {}, {34, kWhite, 0u}, &detail, &ep_state};
+        buildWatchScene(frame, ep_view, ctx);
+        assert(clipsAndOpacityBalanced(frame));
+        auto isBlueAccent = [](std::uint32_t argb) {
+            const int r = static_cast<int>((argb >> 16) & 0xFFu);
+            const int b = static_cast<int>(argb & 0xFFu);
+            const int a = static_cast<int>((argb >> 24) & 0xFFu);
+            return a > 0 && (b - r) > 24;
+        };
+        bool found_dialog = false;
+        bool saw_pilot = false;
+        bool saw_orbit = false;
+        bool saw_runtime = false;
+        bool saw_focus_ring = false;
+        for (const auto &c : frame.commands()) {
+            if (c.role == Role::Dialog) found_dialog = true;
+            if (found_dialog) assert(!isBlueAccent(c.color));
+            if (c.role == Role::FocusRing && c.focused) saw_focus_ring = true;
+            if (c.kind == Kind::Text) {
+                auto txt = frame.view(c.span);
+                if (txt == "Pilot") saw_pilot = true;
+                if (txt == "Orbit") saw_orbit = true;
+                if (txt == "48 minutes") saw_runtime = true;
+            }
+        }
+        assert(found_dialog && saw_pilot && saw_orbit && saw_runtime && saw_focus_ring);
     }
 
     // Still watching modal.

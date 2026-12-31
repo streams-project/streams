@@ -209,7 +209,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             }
 
             const bool watch = app_->videoActive();
-            const bool show_subtitles = watch && !app_->watch().panel().open();
+            const bool show_subtitles = watch && !app_->watchOverlayOpen();
             const bool new_picture = video_.takeFrameUpdate(show_subtitles);
             const bool artwork_due = next_artwork_retry_ && mono_ms >= *next_artwork_retry_;
             if (frame_schedule_.shouldDraw(visible_, app_->animating(mono_ms),

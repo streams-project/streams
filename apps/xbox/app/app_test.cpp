@@ -306,6 +306,8 @@ public:
 
 private:
     int seq_ = 0;
+    int watch_season_ = 1;
+    int watch_episode_ = 1;
 
     void handleAddress(const std::string &addr, CoreOutMsg &out) {
         if (!out.view.has_value()) out.view.emplace();
@@ -380,10 +382,25 @@ private:
             CoreRoute r;
             r.target = "watch";
             r.title = "tv:20";
+            int season = 1;
+            int ep = 1;
+            // Parse `/watch/tv/20/<season>/<episode>` when present.
+            const std::size_t s_pos = addr.find("/tv/20/");
+            if (s_pos != std::string::npos) {
+                const std::string tail = addr.substr(s_pos + 7);
+                const std::size_t slash = tail.find('/');
+                if (slash != std::string::npos) {
+                    season = std::stoi(tail.substr(0, slash));
+                    ep = std::stoi(tail.substr(slash + 1));
+                }
+            }
+            watch_season_ = season;
+            watch_episode_ = ep;
             out.view->route = r;
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"playing\",\"title\":\"tv:20\","
-                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+                "\"episode\":{\"season\":" + std::to_string(season) +
+                ",\"episode\":" + std::to_string(ep) + "},\"windows\":[]}"));
             CoreEffect open;
             open.kind = CoreEffect::Kind::Player;
             open.player.kind = PlayerOp::Kind::Open;
@@ -440,12 +457,14 @@ private:
             if (!out.view.has_value()) out.view.emplace();
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"paused\",\"title\":\"tv:20\","
-                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+                "\"episode\":{\"season\":" + std::to_string(watch_season_) +
+                ",\"episode\":" + std::to_string(watch_episode_) + "},\"windows\":[]}"));
         } else if (a.kind == CoreActionMsg::Kind::Unpause) {
             if (!out.view.has_value()) out.view.emplace();
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"playing\",\"title\":\"tv:20\","
-                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+                "\"episode\":{\"season\":" + std::to_string(watch_season_) +
+                ",\"episode\":" + std::to_string(watch_episode_) + "},\"windows\":[]}"));
         }
     }
 
@@ -472,7 +491,10 @@ std::string sampleStringsJson(bool rtl = false) {
            "\"signin.remote\":\"Use Remote\",\"signin.email\":\"Email\","
            "\"signin.password\":\"Password\",\"common.back\":\"Back\","
            "\"common.next\":\"Next\",\"common.play\":\"Play\","
-           "\"title.episodes_more\":\"Episodes & More\",\"title.more_like\":\"More Like This\","
+           "\"title.episodes\":\"Episodes\",\"title.episodes_more\":\"Episodes & More\","
+           "\"title.more_like\":\"More Like This\","
+           "\"title.length.minutes.one\":\"{n} minute\",\"title.length.minutes.many\":\"{n} minutes\","
+           "\"player.back\":\"Back\",\"player.restart\":\"Start Over\",\"player.next\":\"Next Episode\","
            "\"list.add\":\"Add to My List\",\"list.added\":\"In My List\","
            "\"title.season.number\":\"Season {n}\",\"title.episodes.count\":\"{n} Episodes\","
            "\"title.episode\":\"Episode {n}\",\"title.play_episode\":\"Play Episode {n}\","
@@ -813,6 +835,51 @@ int main() {
            !mediaTrackIndex("2", 2) && !mediaTrackIndex("1x", 2) &&
            !mediaTrackIndex(std::nullopt, 2),
        "native selection IDs identify in-range tracks and Off has no index");
+
+    // Gap 5: in-player Episodes picker pauses playback, lists episodes, Back resumes, and
+    // selecting another episode swaps playback directly to that episode.
+    {
+        auto frameHasText = [](const streams::scene::Frame &fr, std::string_view needle) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && fr.view(c.span) == needle) return true;
+            }
+            return false;
+        };
+        // Navigate from Bar up to Top controls and find the Episodes control.
+        app.press(Word::Up, 1700000000000LL + t, t);
+        bool saw_episodes_ctrl = false;
+        for (int step = 0; step < 5; ++step) {
+            if (frameHasText(app.render(1700000000000LL + t, t), "Episodes")) {
+                saw_episodes_ctrl = true;
+                break;
+            }
+            app.press(Word::Right, 1700000000000LL + t, t);
+        }
+        ok(saw_episodes_ctrl, "series playback offers an Episodes control in Watch");
+
+        // Open the in-player Episodes picker -> pauses video and fetches season episodes.
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        const auto &ep_frame = app.render(1700000000000LL + t, t);
+        ok(app.watch().paused() && frameHasText(ep_frame, "Pilot") &&
+               frameHasText(ep_frame, "Orbit"),
+           "opening in-player Episodes pauses playback and renders the season's episodes");
+
+        // Back closes the picker and resumes playback without leaving Watch.
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Watch && !app.watch().paused(),
+           "Back closes in-player Episodes and resumes playback");
+
+        // Re-open picker, move to episode 2 (Orbit), and press OK -> switches to S1:E2.
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        app.press(Word::Down, 1700000000000LL + t, t);
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Watch && app.watch().play().has_episode &&
+               app.watch().play().episode.season == 1 && app.watch().play().episode.episode == 2,
+           "picking episode 2 inside Watch switches playback directly to S1:E2");
+    }
 
     // Pause in Watch
     app.press(Word::Ok, 1700000000000LL + t, t);
