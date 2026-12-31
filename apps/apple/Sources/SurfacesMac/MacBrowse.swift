@@ -98,6 +98,9 @@ struct MacBrowseView: SwiftUI.View {
     @FocusState private var genreAt: String?
     /// The keys have moved in the list, so it shows where they stand.
     @State private var genreKeyed = false
+    /// Vertical travel direction for ahead-of-viewport card prefetching.
+    @State private var scrollingDown = true
+    @State private var lastScrollDown: CGFloat = 0
 
     var body: some SwiftUI.View {
         let isGames = seen.route?.screen == .games
@@ -215,9 +218,15 @@ struct MacBrowseView: SwiftUI.View {
                                 if section.kind == .notice && section.hasNotice {
                                     noticeCard(section.notice, layout: layout)
                                 } else {
-                                    let next = rows.dropFirst(index + 1).first { $0.kind != .notice }
+                                    let ahead = scrollingDown
+                                        ? Array(rows.dropFirst(index + 1).lazy.filter {
+                                            $0.kind != .notice && $0.kind != .ranked
+                                        }.prefix(3))
+                                        : Array(rows.prefix(index).reversed().lazy.filter {
+                                            $0.kind != .notice && $0.kind != .ranked
+                                        }.prefix(3))
                                     MacRow(shell: shell, seen: seen, section: section, layout: layout,
-                                           nextTiles: next?.kind == .ranked ? [] : Array(next?.tiles.prefix(layout.across) ?? []))
+                                           nextTiles: ahead.flatMap { $0.tiles.prefix(layout.across) })
                                 }
                             }
                         }
@@ -244,6 +253,13 @@ struct MacBrowseView: SwiftUI.View {
                                 )
                                 Color.clear
                                     .preference(key: MacScrolled.self, value: minY < -8)
+                                    .onChange(of: down) { _, next in
+                                        let delta = next - lastScrollDown
+                                        if abs(delta) > 8 {
+                                            scrollingDown = delta > 0
+                                            lastScrollDown = next
+                                        }
+                                    }
                                     .onChange(of: needMore, initial: true) { _, near in
                                         if near { Task { await loadMore(activeScreen: activeScreen) } }
                                     }
@@ -763,7 +779,7 @@ struct MacRow: SwiftUI.View {
                 Color.clear.task(id: requests, priority: .utility) {
                     guard !requests.isEmpty else { return }
                     // Give visible tiles the first opportunity to ask their picture port.
-                    try? await Task.sleep(for: .milliseconds(120))
+                    try? await Task.sleep(for: .milliseconds(50))
                     guard !Task.isCancelled else { return }
                     for request in requests {
                         shell.pictures.warm(request.picture)

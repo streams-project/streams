@@ -10,9 +10,14 @@ import XCTest
 private final class WideCardPictures: Pictures, @unchecked Sendable {
     private let lock = NSLock()
     private var reads: [Want] = []
+    private let cached: [String: NSImage]
     var wants: [Want] { lock.withLock { reads } }
 
-    func kept(_ want: Want) -> Ports.Picture? { nil }
+    init(cached: [String: NSImage] = [:]) { self.cached = cached }
+
+    func kept(_ want: Want) -> Ports.Picture? {
+        cached[want.url].map { .painted($0) }
+    }
     func warm(_ want: Want, done: @escaping () -> Void) { done() }
     func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
         lock.withLock { reads.append(want) }
@@ -22,6 +27,71 @@ private final class WideCardPictures: Pictures, @unchecked Sendable {
 }
 
 final class MacWideCards: XCTestCase {
+    @MainActor
+    func testTheFirstFrameDrawsBothCachedLayersOrNeither() throws {
+        let box = CGSize(width: 128, height: 72)
+        var art = CardArt()
+        art.picture = "file:///w{width}/backdrop"
+        art.logo = "file:///w{width}/logo"
+        art.left = 500
+        art.top = 300
+        art.wide = 250
+        art.high = 400
+        var tile = Tile(name: "", title: TitleKey(kind: .movie, id: 12))
+        tile.card = art
+        let requests = try XCTUnwrap(MacCardRequests(art, box: box, scale: 1))
+        func swatch(_ ink: NSColor) -> NSImage {
+            NSImage(size: CGSize(width: 12, height: 12), flipped: false) { rect in
+                ink.setFill()
+                rect.fill()
+                return true
+            }
+        }
+        let red = swatch(.red)
+        let green = swatch(.green)
+        for (cached, expected) in [([requests.picture.url: red, requests.lettering.url: green], 2),
+                                   ([requests.picture.url: red], 0),
+                                   ([requests.lettering.url: green], 0)] {
+            let pictures = WideCardPictures(cached: cached)
+            let renderer = ImageRenderer(content: MacWideCard(pictures: pictures, tile: tile, box: box, page: 1440)
+                .environment(\.displayScale, 1))
+            renderer.scale = 1
+            let frame = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            let backdrop = try XCTUnwrap(frame.colorAt(x: 16, y: 36)?.usingColorSpace(NSColorSpace.deviceRGB))
+            let logo = try XCTUnwrap(frame.colorAt(x: 80, y: 36)?.usingColorSpace(NSColorSpace.deviceRGB))
+            let layers = (backdrop.redComponent > 0.75 ? 1 : 0) + (logo.greenComponent > 0.75 ? 1 : 0)
+            XCTAssertEqual(layers, expected)
+            if expected == 2 {
+                XCTAssertTrue(pictures.wants.isEmpty, "Cached layers should draw on the first frame without fetching")
+            }
+        }
+    }
+
+    func testCompactCardArtResolvesStandardAndCustomWidths() throws {
+        var art = CardArt()
+        art.picture = "https://images.example/w{width}/clean.jpg"
+        art.logo = "https://images.example/w{width}/mark.png"
+        art.left = 100
+        art.top = 200
+        art.wide = 300
+        art.high = 200
+
+        let box = CGSize(width: 263, height: 148)
+        let normal = try XCTUnwrap(MacCardRequests(art, box: box, scale: 1))
+        XCTAssertEqual(normal.picture.url, "https://images.example/w500/clean.jpg")
+        XCTAssertEqual(normal.lettering.url, "https://images.example/w92/mark.png")
+
+        let retina = try XCTUnwrap(MacCardRequests(art, box: box, scale: 2))
+        XCTAssertEqual(retina.picture.url, "https://images.example/w780/clean.jpg")
+        XCTAssertEqual(retina.lettering.url, "https://images.example/w185/mark.png")
+
+        art.pictureWidths = [780, 1280]
+        art.logoWidths = [154, 300]
+        let custom = try XCTUnwrap(MacCardRequests(art, box: box, scale: 1))
+        XCTAssertEqual(custom.picture.url, "https://images.example/w780/clean.jpg")
+        XCTAssertEqual(custom.lettering.url, "https://images.example/w154/mark.png")
+    }
+
     func testAWideCardTakesTheCleanPictureAtItsOwnWidth() throws {
         let images = [
             Contract.Image(role: .poster, url: "poster"),

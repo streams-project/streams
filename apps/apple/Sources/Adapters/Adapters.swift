@@ -82,11 +82,13 @@ public enum ThisDevice {
 /// decode and a size behind it and none of that belongs to a surface either.
 public final class UrlNetwork: Network, @unchecked Sendable {
     private let session: URLSession
+    private let compactCardArt: Bool
     private let monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "network.monitor")
     private var isOnline: Bool = true
 
-    public init() {
+    public init(compactCardArt: Bool = false) {
+        self.compactCardArt = compactCardArt
         let config = URLSessionConfiguration.default
         self.session = URLSession(configuration: config)
     }
@@ -115,6 +117,13 @@ public final class UrlNetwork: Network, @unchecked Sendable {
         request.timeoutInterval = Double(call.deadlineMs) / 1000.0
         for (key, value) in call.headers {
             request.setValue(value, forHTTPHeaderField: key)
+        }
+        let cardPath = url.path.hasPrefix("/v1/screens/")
+            || url.path.hasPrefix("/v1/more/")
+            || url.path == "/v1/search"
+            || (url.path.hasPrefix("/v1/titles/") && !url.path.contains("/seasons/"))
+        if compactCardArt && cardPath {
+            request.setValue("compact", forHTTPHeaderField: "client-card-art")
         }
         // The media type is the core's, in `call.headers`: this host's handle sends protobuf.
         request.httpBody = call.body

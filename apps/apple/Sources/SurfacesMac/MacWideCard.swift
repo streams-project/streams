@@ -89,10 +89,22 @@ struct MacCardRequests: Hashable {
 
     init?(_ art: CardArt, box: CGSize, scale: CGFloat) {
         let logoBox = Self.logoRect(art, in: box).size
-        guard let picture = PictureKind.wide.request(in: art.images, box: box, scale: scale),
-              let letteringURL = logo(art.images, pixels: pictureWidth(logoBox.width, scale)) else { return nil }
+        let letteringPixels = pictureWidth(logoBox.width, scale)
+        let pictureURL = art.hasPicture ? Self.url(art.picture, widths: art.pictureWidths,
+            standard: [500, 780, 1280], pixels: pictureWidth(box.width, scale)) : nil
+        guard let picture = pictureURL.map({ wanted($0, box, scale) })
+                    ?? PictureKind.wide.request(in: art.images, box: box, scale: scale),
+              let letteringURL = (art.hasLogo ? Self.url(art.logo, widths: art.logoWidths,
+                  standard: [45, 92, 154, 185, 300, 500], pixels: letteringPixels) : nil)
+                    ?? logo(art.images, pixels: letteringPixels) else { return nil }
         self.picture = picture
         lettering = wanted(letteringURL, logoBox, scale)
+    }
+
+    private static func url(_ template: String, widths: [UInt32], standard: [UInt32], pixels: Int) -> String? {
+        let sizes = (widths.isEmpty ? standard : widths).filter { $0 != 0 }
+        guard let width = sizes.filter({ Int($0) >= pixels }).min() ?? sizes.max() else { return nil }
+        return template.replacingOccurrences(of: "{width}", with: String(width))
     }
 
     static func logoRect(_ art: CardArt, in box: CGSize) -> CGRect {

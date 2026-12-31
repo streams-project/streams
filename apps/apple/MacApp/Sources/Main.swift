@@ -156,7 +156,7 @@ struct MacApp: App {
         let store: Store = isolatedStateDir.map { FileStore(directory: URL(fileURLWithPath: $0)) } ?? FileStore()
         let avPlayer = AvPlayer()
         let host = CoreHost.Host(
-            network: UrlNetwork(),
+            network: UrlNetwork(compactCardArt: true),
             secrets: secrets,
             store: store,
             player: avPlayer,
