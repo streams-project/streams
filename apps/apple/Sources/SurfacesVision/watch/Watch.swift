@@ -66,8 +66,7 @@ struct Watch: SwiftUI.View {
     @State private var detail: TitleDetail?
     @State private var rated: Rating?
     @State private var aim: Int64?
-    @State private var volume = 100
-    @State private var muted = false
+    @State private var sound = Loudness()
     @State private var look = SubtitleStyleConfig.standard
     @Environment(\.accessibilityVoiceOverEnabled) private var reader
     @Environment(\.accessibilityReduceMotion) private var still
@@ -117,6 +116,8 @@ struct Watch: SwiftUI.View {
             try? await Task.sleep(nanoseconds: UInt64(shownFor * 1e9))
             if !Task.isCancelled { shown = false }
         }
+        // One player serves every film and keeps its own level, so it is told the one shown here.
+        .onAppear { applyVolume() }
         .onChange(of: shown, initial: true) { _, now in shell.player.lift(now ? 0.16 : 0) }
         .task(id: play?.title) { await read(play?.title) }
         .task {
@@ -200,15 +201,15 @@ struct Watch: SwiftUI.View {
             VStack(alignment: .leading, spacing: 0) {
                 if shown {
                     WatchTop(
-                        words: seen.words, page: page, volume: volume, muted: muted, leave: leave,
+                        words: seen.words, page: page, level: sound.level, leave: leave,
                         toggleMute: {
-                            muted.toggle()
+                            sound.flip()
                             applyVolume()
                             wake()
                         },
-                        setVolume: { next in
-                            volume = next
-                            muted = next == 0
+                        setVolume: { next, settled in
+                            sound.slide(to: next)
+                            if settled { sound.rest() }
                             applyVolume()
                             wake()
                         }
@@ -281,8 +282,7 @@ struct Watch: SwiftUI.View {
     }
 
     private func applyVolume() {
-        let level = muted ? 0 : volume
-        shell.player.command(DriverCommand.with { $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(level) } })
+        shell.player.command(DriverCommand.with { $0.volume = DriverCommand.Volume.with { $0.percent = UInt32(sound.level) } })
     }
 
     #if os(visionOS)

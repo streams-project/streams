@@ -32,6 +32,20 @@ import Stand
 /// glass leaves the text readable against a real room, and that a bar drawn inline is the right
 /// answer where an ornament exists.
 
+/// A player that plays nothing and keeps what it was told.
+final class ToldPlayer: Player {
+    private(set) var told: [DriverCommand] = []
+    /// Every loudness asked for, in order.
+    var levels: [Int] { told.compactMap { if case .volume(let level) = $0.op { Int(level.percent) } else { nil } } }
+    func command(_ given: DriverCommand) { told.append(given) }
+    func listen(_ report: @escaping (Int64, DriverEvent) -> Void) {}
+    func picture(_ context: Any) -> Any { UIView() }
+    func now() -> Int64 { 0 }
+    func lift(_ share: Float) {}
+    func wordsLook(size: Int, color: String, background: String) {}
+    func shutdown() {}
+}
+
 /// Answers the `Shell` port and records nothing. A screen reader never presses a control, so no
 /// test here needs an answer back; the two calls that would reply answer at once with nothing,
 /// because a stub that keeps its reply forever leaves a screen's `.task` suspended, and a screen
@@ -44,7 +58,8 @@ final class NoShell: Shell {
     /// real read of one would come to anyway.
     let shown = ToldPictures()
     var pictures: Pictures { shown }
-    var player: Player { fatalError("no screen under test plays") }
+    let played = ToldPlayer()
+    var player: Player { played }
     var reel: Reel { fatalError("no screen under test reels") }
     func retry() {}
     func go(_ address: String) {}
@@ -390,8 +405,8 @@ func aWatchBar(_ shell: NoShell, playing: Bool = true, page: Page = aPage) -> Wa
 
 /// The player's top Close and Volume controls.
 @MainActor
-func aWatchTop(_ shell: NoShell, page: Page = aPage, volume: Int = 80, muted: Bool = false) -> WatchTop {
-    WatchTop(words: shell.seen.words, page: page, volume: volume, muted: muted, leave: {}, toggleMute: {}, setVolume: { _ in })
+func aWatchTop(_ shell: NoShell, page: Page = aPage, level: Int = 80) -> WatchTop {
+    WatchTop(words: shell.seen.words, page: page, level: level, leave: {}, toggleMute: {}, setVolume: { _, _ in })
 }
 
 /// A shell with a film playing, for the player's own screen.

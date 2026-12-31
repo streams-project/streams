@@ -52,18 +52,39 @@ struct TimelineLine: SwiftUI.View {
     }
 }
 
+/// How loud the film is, and the level it comes back to after silence.
+///
+/// A line pulled to zero passes every level on its way, so what it passes is not kept: only where it
+/// rests above zero is.
+struct Loudness: Equatable {
+    private(set) var level = 100
+    private var kept = 100
+
+    /// The line under a moving pinch.
+    mutating func slide(to next: Int) { level = min(100, max(0, next)) }
+
+    /// The pinch let go.
+    mutating func rest() { if level > 0 { kept = level } }
+
+    /// The speaker: silence, or the last level that could be heard.
+    mutating func flip() {
+        rest()
+        level = level > 0 ? 0 : kept
+    }
+}
+
 /// Top-leading Close button and top-trailing Volume pill over the film while controls are shown.
 struct WatchTop: SwiftUI.View {
     let words: [String: String]
     let page: Page
-    let volume: Int
-    let muted: Bool
+    /// The level the player was last told, 0 to 100.
+    let level: Int
     let leave: () -> Void
     let toggleMute: () -> Void
-    let setVolume: (Int) -> Void
+    /// A new level, and true when the viewer has settled on it.
+    let setVolume: (Int, Bool) -> Void
 
     var body: some SwiftUI.View {
-        let level = muted ? 0 : volume
         let speaker = level == 0 ? "icon_muted" : level <= 50 ? "icon_speaker_low" : "icon_speaker"
         let soundWord = words[level == 0 ? "player.unmute" : "player.audio"] ?? ""
         let levelText = "\(number(level))%"
@@ -104,16 +125,16 @@ struct WatchTop: SwiftUI.View {
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { touch in
-                setVolume(Int((min(1, max(0, touch.location.x / wide)) * 100).rounded()))
-            })
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { touch in setVolume(Int((min(1, max(0, touch.location.x / wide)) * 100).rounded()), false) }
+                .onEnded { touch in setVolume(Int((min(1, max(0, touch.location.x / wide)) * 100).rounded()), true) })
         }
         .frame(height: Reach.target)
         .accessibilityElement()
         .accessibilityLabel(label)
         .accessibilityValue(value)
         .accessibilityAdjustableAction { way in
-            setVolume(min(100, max(0, level + (way == .increment ? 10 : -10))))
+            setVolume(level + (way == .increment ? 10 : -10), true)
         }
     }
 }
