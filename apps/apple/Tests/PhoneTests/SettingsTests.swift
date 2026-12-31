@@ -85,6 +85,27 @@ final class SettingsTests: XCTestCase {
 
     // MARK: - What is kept
 
+    func testASettingsRefreshDoesNotUndoANewerChoice() async {
+        let shell = stand()
+        let path = "/v1/profiles/me/settings"
+        let initial = body(ProfileSettings.with { $0.autoplayNext = true })
+        shell.answers["GET " + path] = (200, initial)
+        shell.answers["PATCH " + path] = (200, Data())
+        let held = Held()
+        await held.readSettings(shell)
+
+        let asked = expectation(description: "refresh began")
+        var answer: ((Int, Data) -> Void)?
+        shell.holdAnswer[path] = { reply in answer = reply; asked.fulfill() }
+        let refresh = Task { await held.readSettings(shell) }
+        await fulfillment(of: [asked], timeout: 2)
+        held.change(shell, { $0.autoplayNext = false }, refused: { XCTFail("write refused") })
+        answer?(200, initial)
+        await refresh.value
+
+        XCTAssertEqual(held.settings.value?.autoplayNext, false)
+    }
+
     func testARefusedSettingGoesBackToWhatItWas() async {
         let shell = stand()
         shell.answers["GET /v1/profiles/me/settings"] = (200, body(ProfileSettings.with { $0.autoplayNext = true }))
@@ -303,6 +324,7 @@ final class AnsweringShell: Shell {
     let seen = Seen()
     let shown = ToldPictures()
     var answers: [String: (Int, Data)] = [:]
+    var holdAnswer: [String: (@escaping (Int, Data) -> Void) -> Void] = [:]
     private(set) var sent: [Sent] = []
     private(set) var went: [String] = []
     private(set) var acted: [Action] = []
@@ -317,6 +339,7 @@ final class AnsweringShell: Shell {
     func back() {}
     func act(_ action: Action) { acted.append(action) }
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
+        if let hold = holdAnswer[path] { hold(reply); return }
         let (status, body) = answers["GET " + (path.split(separator: "?").first.map(String.init) ?? path)] ?? (0, Data())
         reply(status, body)
     }
