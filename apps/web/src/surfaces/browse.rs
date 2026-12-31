@@ -112,7 +112,7 @@ struct Keyed<K, V> {
     value: V,
 }
 
-type RowTileEntry = Keyed<contract::TitleKey, (Option<u32>, bool, Tile)>;
+type RowTileEntry = Keyed<contract::TitleKey, (Option<u32>, bool, bool, Tile)>;
 type SectionEntry = Keyed<(String, String), (usize, Section)>;
 
 /// Reconcile `next` against `prev`, keeping the previous revision when `id` and `value` are
@@ -836,6 +836,7 @@ pub(super) fn Card(
     /// Load above-the-fold posters eagerly so the first row paints before off-screen rows.
     #[prop(default = false)]
     eager: bool,
+    #[prop(optional)] ahead: bool,
     /// Takes it out of its row, on a title that is being watched.
     #[prop(default = None)]
     remove: Option<Callback<()>>,
@@ -909,7 +910,9 @@ pub(super) fn Card(
                 {move || {
                     if chosen.get() && let Some(card) = selection.get_value() {
                         return view! {
-                            <ChosenCard card=card name=name.clone() pixels=target.get() loading=loading/>
+                            <ChosenCard card=card name=name.clone() pixels=target.get()
+                                loading=if ahead { "eager" } else { loading }
+                                priority=if eager { "high" } else if ahead { "low" } else { "auto" }/>
                         }.into_any();
                     }
                     match picture.get().filter(|(url, _)| failed_url.get().as_deref() != Some(url.as_str())) {
@@ -992,7 +995,7 @@ pub(super) fn Card(
 /// A Continue Watching tile: the art with its progress, and the two controls the phone draws under
 /// it. `browse/Rows.kt:306-410`.
 #[component]
-fn ContinueCard(tile: Tile) -> impl IntoView {
+fn ContinueCard(tile: Tile, eager: bool, ahead: bool) -> impl IntoView {
     let shared = expect_context::<Shared>();
     let menu = RwSignal::new(false);
     let gone = RwSignal::new(false);
@@ -1008,7 +1011,7 @@ fn ContinueCard(tile: Tile) -> impl IntoView {
     view! {
         {move || (!gone.get()).then(|| { let tile = tile.clone(); let details = details.clone(); view! {
             <div class="going">
-                <Card tile=tile remove=Some(Callback::new(move |()| remove()))/>
+                <Card tile=tile eager=eager ahead=ahead remove=Some(Callback::new(move |()| remove()))/>
                 <div class="going-row">
                     <button
                         class="plain"
@@ -1451,8 +1454,9 @@ fn Row(
                             .enumerate()
                             .map(|(place, tile)| {
                                 let eager = row_index == 0 && place < 6;
+                                let ahead = row_index > 0 && place < 6;
                                 let rank = tile_rank(ranked, place, &tile);
-                                (tile.title, (rank, eager, tile))
+                                (tile.title, (rank, eager, ahead, tile))
                             })
                             .collect();
                         let mut rev = tile_gen.get_value();
@@ -1503,11 +1507,11 @@ fn Row(
                             let:entry
                         >
                             {
-                                let (rank, eager, tile) = entry.value;
+                                let (rank, eager, ahead, tile) = entry.value;
                                 if going {
-                                    view! { <ContinueCard tile=tile/> }.into_any()
+                                    view! { <ContinueCard tile=tile eager=eager ahead=ahead/> }.into_any()
                                 } else {
-                                    view! { <Card tile=tile rank=rank eager=eager/> }.into_any()
+                                    view! { <Card tile=tile rank=rank eager=eager ahead=ahead/> }.into_any()
                                 }
                             }
                         </For>
@@ -2022,7 +2026,9 @@ pub fn Browse() -> impl IntoView {
         }) else {
             return;
         };
-        let needed = rows_needed(y, vw, vh, has_hero);
+        // Keep the rows immediately below the viewport in the DOM at low image priority.
+        // Previously visited rows stay mounted, so reversing direction reuses those requests.
+        let needed = rows_needed(y, vw, vh, has_hero) + if vw >= 960.0 { 3 } else { 1 };
         if needed > reveal.try_get_untracked().unwrap_or(usize::MAX) {
             let _ = reveal.try_set(needed);
         }
@@ -2036,7 +2042,7 @@ pub fn Browse() -> impl IntoView {
         );
         depth.start();
         reveal.set(INITIAL_ROWS);
-        idle_reveal.set_value(Timeout::set(0, raise_reveal));
+        idle_reveal.set_value(Timeout::set(50, raise_reveal));
     });
     on_window(leptos::ev::resize, move |_| raise_reveal());
     on_window(leptos::ev::scroll, move |_| {

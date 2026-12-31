@@ -141,6 +141,69 @@ pub const fn says_its_name(role: ImageRole) -> bool {
     matches!(role, ImageRole::Poster)
 }
 
+fn reveal_pair_if_complete(
+    pair_ref: NodeRef<leptos::html::Span>,
+    backdrop_ref: NodeRef<leptos::html::Img>,
+    logo_ref: NodeRef<leptos::html::Img>,
+) {
+    let Some(pair) = pair_ref.get_untracked() else {
+        return;
+    };
+    let complete = |image: web_sys::HtmlImageElement| image.complete() && image.natural_width() > 0;
+    if backdrop_ref.get_untracked().is_some_and(complete)
+        && logo_ref.get_untracked().is_some_and(complete)
+    {
+        // Direct class update so cached pairs paint on the first frame without waiting on
+        // a reactive Effect, decode promise, or macrotask load event.
+        let _ = pair.set_attribute("class", "card-pair ready");
+    }
+}
+
+struct SyncRef<E: leptos::html::ElementType> {
+    node: NodeRef<E>,
+    pair_ref: NodeRef<leptos::html::Span>,
+    backdrop_ref: NodeRef<leptos::html::Img>,
+    logo_ref: NodeRef<leptos::html::Img>,
+    after_microtask: bool,
+}
+
+impl<E: leptos::html::ElementType> Clone for SyncRef<E> {
+    fn clone(&self) -> Self {
+        Self {
+            node: self.node,
+            pair_ref: self.pair_ref,
+            backdrop_ref: self.backdrop_ref,
+            logo_ref: self.logo_ref,
+            after_microtask: self.after_microtask,
+        }
+    }
+}
+
+impl<E> leptos::tachys::html::node_ref::NodeRefContainer<E> for SyncRef<E>
+where
+    E: leptos::html::ElementType + 'static,
+    E::Output: 'static,
+    NodeRef<E>: leptos::tachys::html::node_ref::NodeRefContainer<E>,
+{
+    fn load(self, el: &web_sys::Element) {
+        self.node.load(el);
+        let (pair_ref, backdrop_ref, logo_ref) = (self.pair_ref, self.backdrop_ref, self.logo_ref);
+        reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref);
+        if self.after_microtask {
+            wasm_bindgen_futures::spawn_local(async move {
+                // HTML "update the image data" populates `complete` and `naturalWidth` from
+                // the memory cache in a stable-state microtask after `src` is set; re-checking
+                // on the following microtask reveals cached pairs before the first frame paints.
+                let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
+                    &wasm_bindgen::JsValue::UNDEFINED,
+                ))
+                .await;
+                reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref);
+            });
+        }
+    }
+}
+
 /// The two files of a chosen card are revealed by the same state change. Both elements occupy
 /// their final boxes while loading so the browser can load near rows without shifting layout.
 #[component]
@@ -149,14 +212,19 @@ pub(super) fn ChosenCard(
     name: String,
     pixels: u32,
     loading: &'static str,
+    #[prop(default = "auto")] priority: &'static str,
     #[prop(optional)] fallback_pixels: Option<u32>,
 ) -> impl IntoView {
     let picks = |pixels| {
-        let (picture, _) = image_for_width(&card.images, &[ImageRole::Backdrop], pixels)?;
+        let select = |role, pixels| {
+            card.compact_url(role, pixels)
+                .filter(|url| safe_image_url(url).is_some())
+                .or_else(|| image_for_width(&card.images, &[role], pixels).map(|(url, _)| url))
+        };
+        let picture = select(ImageRole::Backdrop, pixels)?;
         let lettering_px = (u64::from(pixels) * u64::from(card.wide)).div_ceil(1000);
-        let (logo, _) = image_for_width(
-            &card.images,
-            &[ImageRole::Logo],
+        let logo = select(
+            ImageRole::Logo,
             u32::try_from(lettering_px).unwrap_or(u32::MAX),
         )?;
         Some((picture, logo))
@@ -165,9 +233,8 @@ pub(super) fn ChosenCard(
     let fallback = fallback_pixels
         .and_then(picks)
         .filter(|urls| Some(urls) != chosen.as_ref());
-    let chosen_status = RwSignal::new((false, false, chosen.is_none()));
-    let fallback_status = RwSignal::new((false, false, fallback.is_none()));
-    let ready = |status: (bool, bool, bool)| status.0 && status.1 && !status.2;
+    let chosen_failed = RwSignal::new(chosen.is_none());
+    let fallback_failed = RwSignal::new(fallback.is_none());
     let style = format!(
         "left:{}%;top:{}%;width:{}%;height:{}%",
         f64::from(card.left) / 10.0,
@@ -192,36 +259,34 @@ pub(super) fn ChosenCard(
                     </filter>
                 </svg>
             })}
-            {[(fallback, fallback_status), (chosen, chosen_status)].into_iter().filter_map(|(urls, status)| {
+            {[(fallback, fallback_failed), (chosen, chosen_failed)].into_iter().filter_map(|(urls, failed)| {
                 let (picture, logo) = urls?;
+                let pair_ref = NodeRef::<leptos::html::Span>::new();
                 let backdrop_ref = NodeRef::<leptos::html::Img>::new();
                 let logo_ref = NodeRef::<leptos::html::Img>::new();
-                // A decoded image can already be available when the node is attached.
-                backdrop_ref.on_load(move |img| {
-                    if img.complete() && img.natural_width() > 0 {
-                        let _ = status.try_update(|state| state.0 = true);
-                    }
-                });
-                logo_ref.on_load(move |img| {
-                    if img.complete() && img.natural_width() > 0 {
-                        let _ = status.try_update(|state| state.1 = true);
-                    }
-                });
                 let style = style.clone();
                 let filter_style = white.then(|| filter_ref.clone());
                 Some(view! {
-                    <span class="card-pair" class:ready=move || ready(status.get())>
-                        <img class="card-img" node_ref=backdrop_ref src=picture alt="" loading=loading decoding="sync"
-                            on:load=move |_| status.update(|state| state.0 = true)
-                            on:error=move |_| status.update(|state| state.2 = true)/>
-                        <img class="card-lettering" node_ref=logo_ref src=logo alt="" loading=loading decoding="sync"
+                    <span class="card-pair" node_ref=SyncRef {
+                        node: pair_ref, pair_ref, backdrop_ref, logo_ref, after_microtask: false
+                    }>
+                        <img class="card-img" alt="" loading=loading fetchpriority=priority decoding="async"
+                            on:load=move |_| reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref)
+                            on:error=move |_| failed.set(true) src=picture
+                            node_ref=SyncRef {
+                                node: backdrop_ref, pair_ref, backdrop_ref, logo_ref, after_microtask: false
+                            }/>
+                        <img class="card-lettering" alt="" loading=loading fetchpriority=priority decoding="async"
                             style=style style:filter=filter_style
-                            on:load=move |_| status.update(|state| state.1 = true)
-                            on:error=move |_| status.update(|state| state.2 = true)/>
+                            on:load=move |_| reveal_pair_if_complete(pair_ref, backdrop_ref, logo_ref)
+                            on:error=move |_| failed.set(true) src=logo
+                            node_ref=SyncRef {
+                                node: logo_ref, pair_ref, backdrop_ref, logo_ref, after_microtask: true
+                            }/>
                     </span>
                 })
             }).collect_view()}
-            {move || (chosen_status.get().2 && fallback_status.get().2)
+            {move || (chosen_failed.get() && fallback_failed.get())
                 .then(|| view! { <span class="card-name chosen-card-name">{name.clone()}</span> })}
         </span>
     }
