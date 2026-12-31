@@ -56,8 +56,8 @@ public struct Page: Equatable, Sendable {
     /// The longest line of a title page's story and credits.
     public var story: CGFloat { min(of(900), inner) }
 
-    /// Keep the middle half of a wide backdrop clear for faces.
-    public var heroStory: CGFloat { narrow ? inner : min(of(520), max(260, width / 4 - edge)) }
+    /// The longest line of a hero's story.
+    public var heroStory: CGFloat { narrow ? inner : min(of(860), inner * 0.62) }
 
     /// True where the words of a page no longer fit beside anything.
     public var narrow: Bool { width < 900 }

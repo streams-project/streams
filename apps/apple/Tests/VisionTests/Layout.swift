@@ -65,9 +65,9 @@ final class LayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(rowBottom, page.height - 24, "the first row's cards do not show clearly under the hero")
     }
 
-    func testHomeKeepsTheCentreOfThePictureAndTheNextHeadingClear() {
+    func testHomeKeepsTheWideStoryAndTheNextHeadingClear() {
         let page = Page(windowWide, windowHigh)
-        XCTAssertLessThanOrEqual(page.edge + page.heroStory, page.width / 4)
+        XCTAssertGreaterThanOrEqual(page.heroStory, 570, "The synopsis should fit across the shaded side")
         let heading = page.of(32) * 1.2
         let next = page.hero.height + 12 + heading + titleGap + page.tile.height + rowGap
         XCTAssertTrue(next >= page.height || next + heading <= page.height, "Only part of the next heading fits")

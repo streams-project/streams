@@ -121,13 +121,13 @@ struct Hero: SwiftUI.View {
                     .brand(page.of(28))
                     .lines(page.of(28), page.of(37))
                     .foregroundStyle(InkSoft)
-                    .lineLimit(page.narrow ? 3 : 4, reservesSpace: detail == nil)
+                    .lineLimit(3, reservesSpace: detail == nil)
                     .frame(maxWidth: words, alignment: .leading)
                 HStack(spacing: 16) {
-                    Pill(word: seen.say("common.play"), icon: "icon_play", first: true, compact: !page.narrow, page: page) {
+                    Pill(word: seen.say("common.play"), icon: "icon_play", first: true, page: page) {
                         shell.go(tile.isSeries ? titleAddress(tile.title) : watchAddress(tile.title))
                     }
-                    Pill(word: seen.say("common.more_info"), icon: "icon_info", compact: !page.narrow, page: page) {
+                    Pill(word: seen.say("common.more_info"), icon: "icon_info", page: page) {
                         shell.go(titleAddress(tile.title))
                     }
                 }

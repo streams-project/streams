@@ -55,7 +55,10 @@ final class ReachTests: XCTestCase {
 
     func testEveryControlOnTheHeroIsBigEnoughToLookAt() {
         let shell = aBrowsingShell()
-        check("Hero", heardWhenDrawn(aHero(shell), shell, pictures: 1), least: 2)
+        let found = heardWhenDrawn(aHero(shell), shell, pictures: 1)
+        check("Hero", found, least: 2)
+        XCTAssertGreaterThanOrEqual(saying(found, "Play")?.frame.width ?? 0, 130)
+        XCTAssertGreaterThanOrEqual(saying(found, "More Info")?.frame.width ?? 0, 180)
     }
 
     /// The title page's buttons and its three reactions. The reactions are where the small controls
