@@ -2,6 +2,7 @@ package streams.shared
 
 import com.google.protobuf.MessageLite
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -18,9 +19,15 @@ suspend fun Shell.read(path: String): ByteArray? = suspendCancellableCoroutine {
     ask(path) { status, body -> if (waiting.isActive) waiting.resume(good(status, body)) }
 }
 
+/**
+ * Where [read] parses an answer: off the main thread. A test puts it on the thread that answers, because
+ * `waitForIdle` knows nothing of another one and would look at the page before the answer reached it.
+ */
+var parsing: CoroutineDispatcher = Dispatchers.Default
+
 /** A read, parsed off the main thread, or nothing when the read or the parse failed. */
 suspend fun <T : MessageLite> Shell.read(path: String, parse: (ByteArray) -> T): T? =
-    read(path)?.let { body -> withContext(Dispatchers.Default) { readOrNull { parse(body) } } }
+    read(path)?.let { body -> withContext(parsing) { readOrNull { parse(body) } } }
 
 data class HttpReply(val status: Int, val body: ByteArray)
 
