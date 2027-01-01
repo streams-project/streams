@@ -311,7 +311,11 @@ impl Core {
             .as_deref()
             .filter(|active| here != Some(*active));
         let row = moved.and_then(|active| list.profiles.iter().find(|row| row.id == active));
-        let Some(row) = row else { return };
+        let Some(row) = row else {
+            // Said again, because whoever had a batch refused waits to hear whose turn it is.
+            out.view.session = Some(self.session.view());
+            return;
+        };
         self.entered(now, row.id.clone(), row.kids, out);
     }
 

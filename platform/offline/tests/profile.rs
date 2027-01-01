@@ -2,9 +2,10 @@
 //! none reaches another profile.
 
 use contract::Body;
-use contract::account::{ProfileEntered, SignedIn};
+use contract::account::{ProfileEntered, ProfileList, SignedIn};
 use contract::command::CommandBatch;
 use contract::core_msg::{CoreIn, CoreInTag, CoreOut, EffectBody, Event, EventBody, StoreOp};
+use contract::error::ErrorBody;
 use contract::kept::KeptCommand;
 use contract::version::WireDate;
 use core_rules::wire::Wired;
@@ -14,6 +15,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const COMMANDS: &str = "/v1/commands";
+const PROFILES: &str = "/v1/profiles";
 
 /// A host with a store and no network of its own: a test answers each request.
 struct Host {
@@ -164,6 +166,17 @@ impl Host {
         batch.ops.into_iter().map(|op| op.op_id).collect()
     }
 
+    fn conflict(&mut self, path: &str) {
+        let error = pb::<ErrorBody>(json!({"code": "conflict", "label": "error.try_again",
+            "build": "b"}));
+        self.answer(path, 409, Some(error));
+    }
+
+    fn list_in(&mut self, active: &str) {
+        let list = json!({"profiles": [row("p1"), row("p2")], "active": active});
+        self.answer(PROFILES, 200, Some(pb::<ProfileList>(list)));
+    }
+
     /// The host wakes the machine when it asked to be woken, and never later than this.
     fn until(&mut self, at: u64, done: impl Fn(&Self) -> bool) {
         while !done(self) {
@@ -195,4 +208,34 @@ fn a_press_made_during_a_switch_and_a_renewal_is_kept_for_its_own_profile() {
     host.let_in("p1");
     host.until(host.at + 5_000, |host| host.waits(COMMANDS) == 1);
     assert_eq!(host.batch(), [op]);
+}
+
+#[test]
+fn a_refused_batch_goes_again_once_its_own_profile_is_the_one_in_use() {
+    let mut host = Host::inside_p1();
+    host.add_to_list();
+    host.until(host.at + 5_000, |host| host.waits(COMMANDS) == 1);
+    let ops = host.batch();
+    // Switched away from outside. The first look at where the session is fails.
+    host.answer(PROFILES, 200, None);
+    host.conflict(COMMANDS);
+    host.answer(PROFILES, 503, None);
+    host.until(host.at + 5_000, |host| host.waits(PROFILES) == 1);
+    assert_eq!(host.waits(COMMANDS), 0, "nobody knows yet whose it is");
+    // And back again, so the profile here never changed.
+    host.list_in("p1");
+    host.until(host.at + 5_000, |host| host.waits(COMMANDS) == 1);
+    assert_eq!(host.batch(), ops, "the same ops under the same ids");
+
+    // Refused over and over it does not hammer.
+    let mut waits = Vec::new();
+    for _ in 0..8 {
+        host.conflict(COMMANDS);
+        let from = host.at;
+        host.list_in("p1");
+        host.until(host.at + 61_000, |host| host.waits(COMMANDS) == 1);
+        waits.push(host.at - from);
+    }
+    assert!(waits.iter().all(|wait| *wait >= 1_999), "{waits:?}");
+    assert!(waits.is_sorted(), "{waits:?}");
 }

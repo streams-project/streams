@@ -528,6 +528,14 @@ impl<S: Step> Layer<S> {
         }
         self.owner.clone_from(&session.user_id);
         if session.scope == self.scope {
+            // The core says so again once it is sure of the profile: a batch refused for that goes
+            // again, a little later each time it is refused.
+            if let Some(scope) = session.scope.as_deref()
+                && self.queue.idle()
+                && self.queue.has_ops(scope)
+            {
+                self.queue.failed(mono_ms);
+            }
             return;
         }
         self.scope.clone_from(&session.scope);

@@ -1455,3 +1455,15 @@ fn a_pick_does_not_wait_for_a_question_nobody_answers() {
         (0, vec![Some("p2")])
     );
 }
+
+#[test]
+fn a_question_answered_with_the_same_profile_says_so() {
+    // The layer around the core sends its refused batch again when it hears this.
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![another_profile("b1")]);
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p1"))]);
+    assert_eq!(in_profile(&out).as_deref(), Some("p1"));
+    assert_eq!(http_paths(&out), [""; 0], "and nothing is loaded for it");
+}
