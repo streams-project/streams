@@ -46,6 +46,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -298,9 +299,17 @@ internal fun trackName(track: Track, language: String, fallback: String = ""): S
         fallback = fallback,
     )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
+    // The player keeps left to right in every language: its timeline and seek buttons follow the
+    // film. What is read over it goes back to the page's own direction.
+    val page = LocalLayoutDirection.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Film(shell, seen, tv, page) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun Film(shell: Shell, seen: Seen, tv: Boolean, page: LayoutDirection) {
     val words = seen.words
     val play = seen.play
     var woke by remember { mutableIntStateOf(1) }
@@ -325,7 +334,6 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
     var dragHudNonce by remember { mutableIntStateOf(0) }
     var brightnessOverridden by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val layoutDirection = LocalLayoutDirection.current
     val focus = remember { FocusRequester() }
     val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     var exploring by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
@@ -1392,45 +1400,47 @@ fun Watch(shell: Shell, seen: Seen, tv: Boolean) {
             }
         }
 
-        val episodeDetail = detail
-        if (showEpisodes && !locked && !failed && !stillAsking && play != null && episodeDetail != null) {
-            WatchEpisodes(shell, seen, episodeDetail, play.episode) { resume ->
-                showEpisodes = false
-                if (resume && resumeAfterEpisodes) shell.act(ActionUnpause)
-                resumeAfterEpisodes = false
-                woke += 1
-            }
-        }
-
-        // Audio & Subtitle track picker modal sheet
-        if (showTracks && !locked) {
-            TrackPickerSheet(
-                shell = shell,
-                seen = seen,
-                onDismiss = {
-                    showTracks = false
+        CompositionLocalProvider(LocalLayoutDirection provides page) {
+            val episodeDetail = detail
+            if (showEpisodes && !locked && !failed && !stillAsking && play != null && episodeDetail != null) {
+                WatchEpisodes(shell, seen, episodeDetail, play.episode) { resume ->
+                    showEpisodes = false
+                    if (resume && resumeAfterEpisodes) shell.act(ActionUnpause)
+                    resumeAfterEpisodes = false
                     woke += 1
-                },
-            )
-        }
-
-        if (showReport && !locked) {
-            ReportSheet(shell, seen) {
-                showReport = false
-                woke += 1
+                }
             }
-        }
 
-        // Playback speed picker modal sheet
-        if (showSpeed && !locked) {
-            SpeedPickerSheet(
-                shell = shell,
-                seen = seen,
-                onDismiss = {
-                    showSpeed = false
+            // Audio & Subtitle track picker modal sheet
+            if (showTracks && !locked) {
+                TrackPickerSheet(
+                    shell = shell,
+                    seen = seen,
+                    onDismiss = {
+                        showTracks = false
+                        woke += 1
+                    },
+                )
+            }
+
+            if (showReport && !locked) {
+                ReportSheet(shell, seen) {
+                    showReport = false
                     woke += 1
-                },
-            )
+                }
+            }
+
+            // Playback speed picker modal sheet
+            if (showSpeed && !locked) {
+                SpeedPickerSheet(
+                    shell = shell,
+                    seen = seen,
+                    onDismiss = {
+                        showSpeed = false
+                        woke += 1
+                    },
+                )
+            }
         }
     }
 }
