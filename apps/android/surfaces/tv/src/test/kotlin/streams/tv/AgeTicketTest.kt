@@ -206,9 +206,11 @@ class AgeTicketTest {
         assertTrue("a ticket is never narrower than it is meant to be", hero.width >= hero.textSize * 2.4f - 1)
         keep("android-tv-home-hero-1920x1080.png")
 
-        repeat(3) { if (shell.asks.none { ask -> ask == "/v1/titles/movie/2" }) press(KeyEvent.KEYCODE_DPAD_DOWN) }
         // Pink for 16+ is what the server says of an Israeli reader's mark, and not what the label would rank as.
+        // It is read while the hero is still up (`FirstLook.kt`), and drawn when the remote is on the row.
         shell.tell(2, mark("16+", AgeTone.AGE_TONE_PINK))
+        assertNull("the row's ticket is not on the hero", ticket("16+"))
+        repeat(3) { if (ticket("16+") == null) press(KeyEvent.KEYCODE_DPAD_DOWN) }
         val first = requireNotNull(ticket("16+")) { "no ticket on the row" }
         assertEquals(AgeInk.PINK.fill, fillOf(first))
         val at = IntArray(2).also(first::getLocationInWindow)
