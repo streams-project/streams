@@ -361,16 +361,15 @@ impl Net {
         core::mem::take(&mut self.held)
     }
 
+    /// A parked batch is not: it waits for a switch to end, so it is not in the way of one.
     fn on_its_way(&self, named: fn(&Request) -> bool) -> bool {
         self.pending.values().any(|sent| named(&sent.request))
-            || self.held.iter().any(|held| named(&held.request))
+            || (self.held.iter()).any(|held| !held.parked && named(&held.request))
     }
 
-    /// True while the server may still get, or have got, a batch it has not answered. One that waits
-    /// for a switch to end is not in its way.
+    /// True while the server may still get, or have got, a batch it has not answered.
     pub(crate) fn sending_batch(&self) -> bool {
-        self.pending.values().any(|sent| sent.request.is_batch())
-            || (self.held.iter()).any(|held| !held.parked && held.request.is_batch())
+        self.on_its_way(Request::is_batch)
     }
 
     /// True while the server is asked which profile the session is in.
@@ -405,10 +404,7 @@ impl Net {
 
     /// Forget everything that belongs to the session that ended.
     pub(crate) fn forget_session(&mut self) {
-        self.held.clear();
         // A renewal takes no token and still belongs to the session: its answer would open it again.
-        self.pending.retain(|_, pending| {
-            !pending.request.takes_token() && pending.request.purpose != Purpose::Refresh
-        });
+        self.forget(|request| request.takes_token() || request.purpose == Purpose::Refresh);
     }
 }
