@@ -824,3 +824,72 @@ fn a_read_made_in_the_profile_that_was_left_is_told_to_nobody() {
         assert_eq!(mine.map(|reply| reply.status), Some(200), "its own read");
     }
 }
+
+fn let_in(profile: &str) -> Vec<u8> {
+    let entered = format!(
+        r#"{{"profile":{{"id":"{profile}","name":"A","kids":false,"main":true,
+        "has_pin":false}},"home":"home"}}"#
+    );
+    let entered: contract::account::ProfileEntered =
+        serde_json::from_str(&entered).expect("an entry");
+    WIRE.write(&entered).expect("written").0
+}
+
+/// The page of one profile and the answer that lets the next one in wait in the inbox together. A
+/// surface takes every view before every page, so a page left in would be drawn after the switch.
+#[test]
+fn a_page_that_comes_with_the_switch_is_not_handed_on() {
+    let seen = Seen::default();
+    let network = Waiting::default();
+    let mut host = host(Box::new(network.clone()), &seen, true);
+    host.step(Vec::new());
+    let act = |action| Event {
+        id: None,
+        body: EventBody::Action { action },
+    };
+    let enter = |profile: &str| {
+        act(Action::EnterProfile {
+            profile: profile.to_owned(),
+            pin: None,
+        })
+    };
+    host.step(vec![act(Action::SignIn {
+        email: String::from("someone@example.test"),
+        password: String::from("a password"),
+    })]);
+    network.answer("/v1/auth/password", signed_in());
+    host.drain();
+    host.step(vec![enter("p1")]);
+    network.answer("/v1/profiles/p1/enter", let_in("p1"));
+    host.drain();
+
+    for page_first in [true, false] {
+        host.step(vec![enter("p2")]);
+        let switch = || network.answer("/v1/profiles/p2/enter", let_in("p2"));
+        let page = || network.answer("/v1/screens/home", PAGE.to_vec());
+        if page_first {
+            page();
+            switch();
+        } else {
+            switch();
+            page();
+        }
+        let turn = host.drain();
+        let last = turn
+            .views
+            .iter()
+            .rev()
+            .find_map(|view| view.session.as_ref());
+        assert_eq!(
+            last.and_then(|session| session.profile.as_deref()),
+            Some("p2")
+        );
+        assert!(turn.pages.is_empty(), "page first: {page_first}");
+        // Its own page is handed on, and back in the first profile the next round begins.
+        network.answer("/v1/screens/home", PAGE.to_vec());
+        assert_eq!(host.drain().pages.len(), 1);
+        host.step(vec![enter("p1")]);
+        network.answer("/v1/profiles/p1/enter", let_in("p1"));
+        host.drain();
+    }
+}

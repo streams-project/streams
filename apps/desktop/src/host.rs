@@ -487,7 +487,7 @@ impl Host {
 
     fn apply(&mut self, out: CoreOut, turn: &mut Turn) -> Vec<Event> {
         let CoreOut {
-            effects,
+            mut effects,
             view,
             next_wake_ms,
             ..
@@ -507,6 +507,13 @@ impl Host {
                 if next_scope != self.last_session_scope {
                     self.last_session_scope = next_scope;
                     self.close_local_file();
+                    // A surface takes every view before every page. What was handed on up to here,
+                    // in this step too, was asked for in the scope that is left: the next one's
+                    // pages are asked for by this step and come in a later one.
+                    turn.pages.clear();
+                    effects.retain(|effect| {
+                        !matches!(&effect.body, EffectBody::View { body: Some(_), .. })
+                    });
                 }
             }
             turn.views.push(view);
