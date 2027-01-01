@@ -51,6 +51,13 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, ErrorCode::Refused, label)
     }
 
+    /// The session is in another profile than this request was meant for. The app reads the
+    /// session again and carries on there, so a viewer seldom sees the words.
+    #[must_use]
+    pub fn another_profile() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::Conflict, "try_again")
+    }
+
     /// A feature this deployment left off.
     #[must_use]
     pub fn off(feature: &str) -> Self {

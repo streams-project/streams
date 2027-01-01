@@ -599,6 +599,7 @@ impl ProtoWire for ProfileList {
     fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
         Ok(p::ProfileList {
             profiles: map_slice(&self.profiles, Profile::to_proto)?,
+            active: self.active.clone(),
         })
     }
 
@@ -606,6 +607,7 @@ impl ProtoWire for ProfileList {
         v::profile_list(&wire)?;
         Ok(Self {
             profiles: map_vec(wire.profiles, Profile::from_proto)?,
+            active: wire.active,
         })
     }
 }

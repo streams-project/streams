@@ -8,11 +8,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, Response, StatusCode};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
-use server_accounts::{AuthService, Door, MemoryAuth, MemoryStore, StepUpMethod, new_account_id};
+use server_accounts::{
+    AuthService, Door, KeptAccounts, MemoryAuth, MemoryStore, StepUpMethod, new_account_id,
+};
 use server_api::{AppState, Config, Shared};
 use server_catalog::DataSlot;
 use server_catalog::sample::{
-    sample_trust, write_composed_sample, write_sample, write_sample_with_cards,
+    sample_trust, write_composed_sample, write_sample, write_sample_changed,
+    write_sample_with_cards,
 };
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{AccountId, AccountStore, ManualClock, NewAccount};
@@ -39,6 +42,9 @@ pub struct Harness {
     pub dir: PathBuf,
     /// The rows behind the door, for a test that reads what a route wrote.
     pub store: Arc<MemoryStore>,
+    /// The library rows behind what the server keeps of them: a write here is one another server
+    /// made, and this one has not heard of it yet.
+    pub books: Arc<MemoryLibrary>,
 }
 
 /// Time the tests start at. After the sample's build time.
@@ -75,8 +81,18 @@ pub fn harness_play(finder: Arc<dyn server_play::Finder>) -> Harness {
 /// A server whose finder a test scripts, with extra configuration pairs.
 #[must_use]
 pub fn harness_play_with(finder: Arc<dyn server_play::Finder>, extra: &[(&str, &str)]) -> Harness {
+    harness_play_on(finder, extra, "")
+}
+
+/// The same, over a sample whose catalogue these statements changed.
+#[must_use]
+pub fn harness_play_on(
+    finder: Arc<dyn server_play::Finder>,
+    extra: &[(&str, &str)],
+    sql: &str,
+) -> Harness {
     let dir = folder("play");
-    let manifest = write_sample(&dir);
+    let manifest = write_sample_changed(&dir, sql);
     let mut settings = vec![
         ("FINDER_URLS", "http://unused.invalid"),
         ("FINDER_TOKEN", "unused"),
@@ -124,7 +140,8 @@ fn make(
     // One clock in the test server: the double stamps its audit rows with the same scripted
     // clock the door prunes by, as Postgres stamps them with the clock the database prunes by.
     let rows = Arc::new(MemoryStore::with_clock(clock.clone()));
-    let store: Arc<dyn AccountStore> = rows.clone();
+    // In front of the rows what the real server has in front of Postgres.
+    let store: Arc<dyn AccountStore> = Arc::new(KeptAccounts::new(rows.clone()));
     let mut door = Door::new(store, clock.clone(), DEFAULT_LIMITS);
     if let Some(auth) = auth {
         door = door.with_auth(auth);
@@ -137,9 +154,9 @@ fn make(
     settings.extend_from_slice(pairs);
     // In front of it what the real server has in front of Postgres, so every test here also asks
     // whether an answer kept from before was right to use again.
-    let books: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
-    let books: Arc<dyn LibraryStore> = Arc::new(KeptLibrary::new(books, 1 << 20));
-    let library = Library::new(books, clock.clone());
+    let books = Arc::new(MemoryLibrary::default());
+    let kept: Arc<dyn LibraryStore> = Arc::new(KeptLibrary::new(Arc::new(books.clone()), 1 << 20));
+    let library = Library::new(kept, clock.clone());
     let mut state = AppState::new(
         Config::from_pairs(&settings),
         Some(door.clone()),
@@ -153,6 +170,7 @@ fn make(
         clock,
         dir,
         store: rows,
+        books,
     }
 }
 

@@ -82,6 +82,11 @@ pub const CLIENT_HEADERS: &[(&str, &str)] = &[
     ("Client-Os", "The operating system."),
 ];
 
+/// The profile a request is meant for, on routes that act for the profile in use. It picks
+/// nothing: when the session is in another profile the server answers `conflict`, and has read and
+/// changed nothing. Without it the profile in use is the one meant.
+pub const PROFILE_HEADER: &str = "client-profile";
+
 const fn read(
     path: &'static str,
     name: &'static str,

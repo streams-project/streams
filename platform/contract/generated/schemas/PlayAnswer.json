@@ -186,6 +186,10 @@
       "minimum": 0,
       "type": "integer"
     },
+    "episode": {
+      "$ref": "#/$defs/EpisodeRef",
+      "description": "The episode that plays: the one asked for, or the server's choice when none was. Absent\nfor a film."
+    },
     "more": {
       "description": "True when more attempts may arrive through `/v1/play/{id}/more`.",
       "type": "boolean"

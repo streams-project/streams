@@ -135,20 +135,31 @@ impl Door {
             .await
     }
 
-    /// Sign in an account after WebAuthn passkey assertion verification.
+    /// Sign in an account after WebAuthn passkey assertion verification. Only a passkey that
+    /// `checked` who the person is counts as a step up: a key that asks for a touch proves that
+    /// somebody holds it, and opens a session with no such power, as a device code does.
     ///
     /// # Errors
     /// `RateLimited` past the meter, `Refused` when unknown, `Unavailable` in an outage.
     pub async fn passkey_sign_in(
         &self,
         account: AccountId,
+        checked: bool,
         from: Origin<'_>,
     ) -> Result<SignedIn, DoorError> {
         self.meter_call(from.address)?;
         let identity = self.auth()?.identity(account).await?;
-        let signed = self
-            .sign_in(identity, from.device, StepUpMethod::Password)
-            .await?;
+        let signed = if checked {
+            self.sign_in(identity, from.device, StepUpMethod::Password)
+                .await?
+        } else {
+            let (session, tokens) = self.open_device_session(account, from.device).await?;
+            SignedIn {
+                identity,
+                session,
+                tokens,
+            }
+        };
         self.store().log_event(account, "passkey_sign_in").await?;
         Ok(signed)
     }
@@ -293,8 +304,7 @@ impl Door {
         }
     }
 
-    /// Set a new password with a recovery code, with no old password. Every session ends. The
-    /// account is named so the caller can also end the tokens that are verified without a row.
+    /// Set a new password with a recovery code, with no old password. Every session ends.
     ///
     /// # Errors
     /// `Refused` for a bad code, `BadValue` for a short password.
@@ -304,7 +314,7 @@ impl Door {
         code: &str,
         password: &str,
         address: &str,
-    ) -> Result<AccountId, DoorError> {
+    ) -> Result<(), DoorError> {
         self.meter_sign_in(email, address)?;
         if (password.chars().count() as u32) < self.limits().password_min {
             return Err(DoorError::BadValue("password"));
@@ -314,8 +324,7 @@ impl Door {
         let who = self
             .slow_wrong_codes(address, self.auth()?.take_recovery(email.trim(), code))
             .await?;
-        self.credential_changed(who.account, None, password).await?;
-        Ok(who.account)
+        self.credential_changed(who.account, None, password).await
     }
 
     /// The one way a password is set. The service is asked about the password before anything
@@ -545,7 +554,7 @@ impl Door {
     /// `StepUpRequired`, or `BadValue` for a short password.
     pub async fn change_password(&self, member: &Member, password: &str) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         if (password.chars().count() as u32) < self.limits().password_min {
             return Err(DoorError::BadValue("password"));
         }
@@ -561,7 +570,7 @@ impl Door {
     /// `StepUpRequired`, or `BadValue` for a bad shape.
     pub async fn change_email(&self, member: &Member, email: &str) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         if !email_shape_ok(email) {
             return Err(DoorError::BadValue("email"));
         }
@@ -582,7 +591,7 @@ impl Door {
     /// `StepUpRequired`, or `BadValue` for a bad number.
     pub async fn change_phone(&self, member: &Member, phone: &str) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         let limits = self.limits();
         let digits = phone_digits(phone) as u32;
         if !(limits.phone_digits_min..=limits.phone_digits_max).contains(&digits) {
@@ -600,7 +609,7 @@ impl Door {
     /// `StepUpRequired`.
     pub async fn delete_account(&self, member: &Member) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         self.auth()?.delete(member.account()).await?;
         Ok(self.store().delete_account(member.account()).await?)
     }
@@ -628,7 +637,7 @@ impl Door {
         to_email: &str,
     ) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         // The holder's own answer about moving a profile, which the column has carried since the
         // first migration and nothing read. A move takes a profile's whole library, settings,
         // taste and blocked names to another account holder, so the one column designed to stop

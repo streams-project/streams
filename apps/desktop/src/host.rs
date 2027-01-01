@@ -9,10 +9,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use contract::Body;
+use contract::api::PROFILE_HEADER;
 use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
     BodyTarget, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event, EventBody,
-    LayerConfig, RouteTarget, ScreenBody, SecretOp, StoreOp, TimerOp, View,
+    HttpMethod, LayerConfig, RouteTarget, ScreenBody, SecretOp, StoreOp, TimerOp, View,
 };
 use contract::error::Notice;
 use core_rules::{Step, Wire};
@@ -182,6 +183,8 @@ enum Back {
     Event(Event),
     Page(ScreenBody),
     Reply(Reply),
+    /// The answer to a read made for a profile, and the scope that was in use.
+    ReplyIn(Option<String>, Reply),
     Wake,
 }
 
@@ -395,15 +398,30 @@ impl Host {
     fn run(&mut self, back: Vec<Back>) -> Turn {
         let mut turn = Turn::default();
         let mut events = Vec::new();
+        let mut asked = Vec::new();
         for message in back {
             match message {
                 Back::Event(event) => events.push(event),
                 Back::Page(page) => turn.pages.push(page),
                 Back::Reply(reply) => turn.replies.push(reply),
+                Back::ReplyIn(scope, reply) => asked.push((scope, reply)),
                 Back::Wake => {}
             }
         }
         self.pump(events, &mut turn);
+        // Judged after the step, which may have entered another profile: what was read for the one
+        // before is nobody's, so whoever asked hears that no answer came.
+        for (scope, reply) in asked {
+            turn.replies.push(if scope == self.last_session_scope {
+                reply
+            } else {
+                Reply {
+                    status: 0,
+                    body: Vec::new(),
+                    ..reply
+                }
+            });
+        }
         turn
     }
 
@@ -469,7 +487,7 @@ impl Host {
 
     fn apply(&mut self, out: CoreOut, turn: &mut Turn) -> Vec<Event> {
         let CoreOut {
-            effects,
+            mut effects,
             view,
             next_wake_ms,
             ..
@@ -489,6 +507,13 @@ impl Host {
                 if next_scope != self.last_session_scope {
                     self.last_session_scope = next_scope;
                     self.close_local_file();
+                    // A surface takes every view before every page. What was handed on up to here,
+                    // in this step too, was asked for in the scope that is left: the next one's
+                    // pages are asked for by this step and come in a later one.
+                    turn.pages.clear();
+                    effects.retain(|effect| {
+                        !matches!(&effect.body, EffectBody::View { body: Some(_), .. })
+                    });
                 }
             }
             turn.views.push(view);
@@ -517,6 +542,9 @@ impl Host {
                 ..
             } => {
                 let carried_token = headers.contains_key("Authorization");
+                // A read made for a profile, and the scope it was made in.
+                let asked_in = (method == HttpMethod::Get && headers.contains_key(PROFILE_HEADER))
+                    .then(|| self.last_session_scope.clone());
                 let call = Call {
                     method,
                     url: format!("{}{path}", self.server),
@@ -532,6 +560,12 @@ impl Host {
                         let elapsed_ms =
                             u32::try_from(sent_at.elapsed().as_millis()).unwrap_or(u32::MAX);
                         for message in messages(id, to, carried_token, elapsed_ms, answer) {
+                            let message = match (message, &asked_in) {
+                                (Back::Reply(reply), Some(scope)) => {
+                                    Back::ReplyIn(scope.clone(), reply)
+                                }
+                                (message, _) => message,
+                            };
                             let _ = back.send(message);
                         }
                     }),
@@ -786,7 +820,7 @@ mod tests {
                     assert_eq!(one.id.as_deref(), Some("ask-1"));
                     event = Some(one.body);
                 }
-                Back::Wake => {}
+                Back::ReplyIn(..) | Back::Wake => {}
             }
         }
         (page, reply, event)

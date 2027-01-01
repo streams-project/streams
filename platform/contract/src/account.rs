@@ -194,6 +194,9 @@ wire! {
 
     pub struct ProfileList {
         pub profiles: Vec<Profile>,
+        /// The profile this session is in, as the server has it. Absent when it is in none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub active: Option<String>,
     }
 
     pub struct ProfileCreate {

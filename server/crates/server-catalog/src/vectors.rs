@@ -29,43 +29,60 @@ pub struct VectorStore {
 const MOST_SCANNED: usize = 100_000;
 /// Rows a scan reads for the work the index does for each neighbour it is asked for (measured).
 const ROWS_PER_NEIGHBOUR: usize = 40;
-/// What the longest value of an asked vector becomes. With rows of up to 127 a value, no sum of a
-/// row passes 32 bits below 65,000 values a row.
-const ASKED_SCALE: f32 = 16_384.0;
-/// Further than a packed row's likeness is ever from its exact one. Rounding to a byte moves it by
-/// less than a thousandth as a rule. A row this close to the last one wanted is compared exactly.
-const DOUBT: f32 = 0.006;
+/// What 1 becomes in a packed value. Both vectors are one long at most, so by Cauchy and Schwarz no
+/// sum of products, nor any part of one, passes this squared: a quarter of what 32 bits hold.
+const ONE: f32 = 32_767.0;
+/// A little over one: what a unit vector may measure after its values were rounded to 16 bits.
+const UNIT: f32 = 1.01;
 
-/// The rows once more in a byte a value, to find which are near without unpacking any.
+/// The rows once more as whole numbers of one scale, to find which are near without unpacking any.
 struct Packed {
-    values: Vec<i8>,
-    /// What one step of a row's bytes is worth. 0 for a placeholder row, which is never found.
-    steps: Vec<f32>,
+    values: Vec<i16>,
+    /// The rows that are no placeholder.
+    held: Vec<bool>,
+    /// No row was moved further than this by the rounding.
+    moved: f32,
+}
+
+/// How far rounding moves a vector.
+fn moved(values: &[f32]) -> f32 {
+    let off = |x: &f32| (x - f32::from(packed(*x)) / ONE).powi(2);
+    values.iter().map(off).sum::<f32>().sqrt()
+}
+
+fn packed(value: f32) -> i16 {
+    (value * ONE).round() as i16
 }
 
 impl Packed {
-    fn of(rows: &[f16], dims: usize) -> Self {
+    /// None when a row is longer than one, which these sums have no room for.
+    fn of(rows: &[f16], dims: usize) -> Option<Self> {
+        let dims = dims.max(1);
         let mut values = Vec::with_capacity(rows.len());
-        let mut steps = Vec::with_capacity(rows.len() / dims.max(1));
-        for row in rows.chunks_exact(dims.max(1)) {
-            let longest = row.iter().map(|x| x.to_f32().abs()).fold(0.0, f32::max);
-            let step = longest / 127.0;
-            values.extend(row.iter().map(|x| {
-                if step > 0.0 {
-                    (x.to_f32() / step).round() as i8
-                } else {
-                    0
-                }
-            }));
-            steps.push(step);
+        let mut held = Vec::with_capacity(rows.len() / dims);
+        let mut unpacked = vec![0.0; dims];
+        let mut furthest = 0.0_f32;
+        for row in rows.chunks_exact(dims) {
+            row.convert_to_f32_slice(&mut unpacked);
+            let long = unpacked.iter().map(|x| x * x).sum::<f32>();
+            if long > UNIT || unpacked.iter().any(|x| x.abs() > 1.0) {
+                return None;
+            }
+            values.extend(unpacked.iter().map(|x| packed(*x)));
+            furthest = furthest.max(moved(&unpacked));
+            held.push(unpacked.iter().any(|x| *x != 0.0));
         }
-        Self { values, steps }
+        Some(Self {
+            values,
+            held,
+            moved: furthest,
+        })
     }
 }
 
 /// The sum of the products. By position and 32 at a time: written with iterators the compiler
 /// calls a function for every few values, and this is the loop every search spends its time in.
-fn packed_dot(row: &[i8], asked: &[i16]) -> i32 {
+fn packed_dot(row: &[i16], asked: &[i16]) -> i32 {
     const TOGETHER: usize = 32;
     let (row, row_rest) = row.as_chunks::<TOGETHER>();
     let (asked, asked_rest) = asked.as_chunks::<TOGETHER>();
@@ -81,6 +98,45 @@ fn packed_dot(row: &[i8], asked: &[i16]) -> i32 {
         sum += i32::from(*x) * i32::from(*y);
     }
     sum
+}
+
+/// A vector to compare rows with, packed as they are.
+pub struct Asked<'v> {
+    store: &'v VectorStore,
+    exact: &'v [f32],
+    /// The rows it is compared with and its own values, or none where only the exact way is there.
+    short: Option<(&'v Packed, Vec<i16>)>,
+    /// What one step of a packed sum is worth.
+    step: f32,
+    /// Further than a packed likeness is ever from the exact one.
+    doubt: f32,
+}
+
+impl Asked<'_> {
+    /// How far [`Asked::about`] may be from [`Asked::exactly`].
+    #[must_use]
+    pub const fn doubt(&self) -> f32 {
+        self.doubt
+    }
+
+    /// The likeness of a row, right to within the doubt.
+    #[must_use]
+    pub fn about(&self, row: usize) -> f32 {
+        let dims = self.store.dims;
+        match &self.short {
+            Some((rows, asked)) => {
+                let row = &rows.values[row * dims..(row + 1) * dims];
+                packed_dot(row, asked) as f32 * self.step
+            }
+            None => self.exactly(row),
+        }
+    }
+
+    /// [`VectorStore::likeness`].
+    #[must_use]
+    pub fn exactly(&self, row: usize) -> f32 {
+        self.store.likeness(self.exact, row)
+    }
 }
 
 impl VectorStore {
@@ -112,7 +168,9 @@ impl VectorStore {
             "Vectors loaded: {n} x {dims} dims (f16, {} MB)",
             data.len() * 2 / 1_048_576
         );
-        let packed = (n <= MOST_SCANNED).then(|| Packed::of(&data, dims));
+        let packed = (n <= MOST_SCANNED)
+            .then(|| Packed::of(&data, dims))
+            .flatten();
         Self {
             data,
             ids,
@@ -129,61 +187,84 @@ impl VectorStore {
         self.packed.is_some() && self.n_vecs <= k.saturating_mul(ROWS_PER_NEIGHBOUR)
     }
 
-    /// The rows nearest to `query` by a scan of every row, about the nearest first. For each number
-    /// in `depths`, which rise, the first so many are exactly the nearest so many. The last number
-    /// is how many there are. None for a set too large to scan or a query of another width.
+    /// This vector, ready to be compared with many rows.
     #[must_use]
-    pub fn scan(&self, query: &[f32], depths: &[usize]) -> Option<Vec<u32>> {
-        let packed = self.packed.as_ref()?;
+    pub fn asked<'v>(&'v self, query: &'v [f32]) -> Asked<'v> {
+        let long = query.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let rows = self.packed.as_ref();
+        let rows = rows.filter(|_| query.len() == self.dims && long > 0.0 && long.is_finite());
+        let unit: Vec<f32> = query.iter().map(|x| x / long).collect();
+        // By Cauchy and Schwarz a sum of products changes by no more than one vector was moved
+        // times the length of the other, for each of the two. The rest is for adding up in single
+        // precision.
+        let doubt = rows.map_or(0.0, |rows| {
+            let summing = self.dims as f32 * f32::EPSILON;
+            long * (UNIT * UNIT * (rows.moved + moved(&unit)) + summing)
+        });
+        Asked {
+            store: self,
+            exact: query,
+            short: rows.map(|rows| (rows, unit.iter().map(|x| packed(*x)).collect())),
+            step: long / (ONE * ONE),
+            doubt,
+        }
+    }
+
+    /// The rows nearest to `query` by a scan of every row, each with about its likeness (see
+    /// [`Asked::about`]). For each number in `depths`, which rise, the first so many are exactly
+    /// the nearest so many, in no order that means anything. The last number is how many there
+    /// are. None for a set too large to scan or a query of another width.
+    #[must_use]
+    pub fn scan(&self, query: &[f32], depths: &[usize]) -> Option<Vec<(u32, f32)>> {
+        let rows = self.packed.as_ref()?;
         if query.len() != self.dims {
             return None;
         }
-        let deepest = *depths.last()?;
-        let longest = query.iter().map(|x| x.abs()).fold(0.0, f32::max);
-        let scale = if longest > 0.0 {
-            ASKED_SCALE / longest
-        } else {
-            0.0
-        };
-        let asked: Vec<i16> = query.iter().map(|x| (x * scale).round() as i16).collect();
-        let back = if scale > 0.0 { scale.recip() } else { 0.0 };
-        let rows = packed.values.chunks_exact(self.dims.max(1));
-        let mut found: Vec<(f32, u32)> = (0u32..)
-            .zip(rows.zip(&packed.steps))
-            .filter(|(_, (_, step))| **step > 0.0)
-            .map(|(at, (row, step))| (packed_dot(row, &asked) as f32 * step * back, at))
+        let asked = self.asked(query);
+        let mut found: Vec<(u32, f32)> = (0u32..)
+            .zip(&rows.held)
+            .filter(|(_, held)| **held)
+            .map(|(at, _)| (at, asked.about(at as usize)))
             .collect();
-        let nearer = |a: &(f32, u32), b: &(f32, u32)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
-        if found.len() > deepest {
-            let (_, first_out, _) = found.select_nth_unstable_by(deepest, nearer);
-            let least = first_out.0 - DOUBT;
-            found.retain(|one| one.0 >= least);
+        // The deepest first, and each within the one before it: the nearest few are among the
+        // nearest many, and moving them must not move a row out of those.
+        let mut settled = found.len();
+        for (at, depth) in depths.iter().rev().enumerate() {
+            self.settle(&asked, &mut found[..settled], *depth);
+            settled = settled.min(*depth);
+            if at == 0 {
+                found.truncate(settled);
+            }
         }
-        found.sort_unstable_by(nearer);
-        for depth in depths {
-            self.settle(query, &mut found, *depth);
-        }
-        found.truncate(deepest);
-        Some(found.into_iter().map(|(_, at)| at).collect())
+        Some(found)
     }
 
     /// Put exactly the nearest `depth` of `found` first: those too close to the last of them to
-    /// tell by their packed rows are ordered by the exact numbers.
-    fn settle(&self, query: &[f32], found: &mut [(f32, u32)], depth: usize) {
+    /// tell by their packed rows are told apart by the exact numbers.
+    fn settle(&self, asked: &Asked<'_>, found: &mut [(u32, f32)], depth: usize) {
         if depth == 0 || depth >= found.len() {
             return;
         }
-        let last = found[depth - 1].0;
-        let from = found.partition_point(|one| one.0 > last + DOUBT);
-        let to = found.partition_point(|one| one.0 >= last - DOUBT);
-        let Some(close) = found.get_mut(from..to) else {
-            return;
-        };
-        for one in close.iter_mut() {
-            one.0 = self.likeness(query, one.1 as usize);
+        let nearer = |a: &(u32, f32), b: &(u32, f32)| b.1.total_cmp(&a.1);
+        let (_, last, _) = found.select_nth_unstable_by(depth - 1, nearer);
+        // Both that one and another may be off by the doubt.
+        let (last, apart) = (last.1, 2.0 * asked.doubt());
+        let mut close: Vec<(f32, u32, f32)> = Vec::new();
+        let (mut near, mut far) = (Vec::with_capacity(found.len()), Vec::new());
+        for &(row, about) in found.iter() {
+            if about > last + apart {
+                near.push((row, about));
+            } else if about >= last - apart {
+                close.push((asked.exactly(row as usize), row, about));
+            } else {
+                far.push((row, about));
+            }
         }
-        let key = |one: &(f32, u32)| self.ids[one.1 as usize];
-        close.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| key(a).cmp(&key(b))));
+        let key = |row: u32| self.ids[row as usize];
+        close.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| key(a.1).cmp(&key(b.1))));
+        near.extend(close.into_iter().map(|(_, row, about)| (row, about)));
+        near.append(&mut far);
+        found.copy_from_slice(&near);
     }
 
     /// The stored f16 row of vector `i`.
@@ -197,7 +278,10 @@ impl VectorStore {
     #[inline]
     #[must_use]
     pub fn get_f32(&self, i: usize) -> Vec<f32> {
-        self.row(i).iter().map(|x| x.to_f32()).collect()
+        let row = self.row(i);
+        let mut out = vec![0.0; row.len()];
+        row.convert_to_f32_slice(&mut out);
+        out
     }
 
     /// What [`cosine_sim`] says of `query` and row `i`, to the last bit, without unpacking the row.
@@ -286,7 +370,7 @@ impl VectorStore {
     /// True when row `i` is the all zero placeholder of a failed embedding.
     #[must_use]
     pub fn is_zero_row(&self, i: usize) -> bool {
-        self.row(i).iter().all(|x| x.to_f32() == 0.0)
+        self.row(i).iter().all(|x| x.to_bits() & 0x7fff == 0)
     }
 }
 
@@ -463,11 +547,18 @@ mod tests {
                     rows.collect()
                 };
                 let (ours, theirs) = (
-                    set(&mut found[..depth].iter().copied()),
+                    set(&mut found[..depth].iter().map(|one| one.0)),
                     set(&mut exact[..depth].iter().map(|one| one.1)),
                 );
                 assert_eq!(ours, theirs, "the first {depth}");
             }
+        }
+        let query = vector();
+        let asked = store.asked(&query);
+        assert!(asked.doubt() > 0.0 && asked.doubt() < 0.0005);
+        for (row, about) in store.scan(&query, &[rows * 2]).unwrap() {
+            let apart = (about - asked.exactly(row as usize)).abs();
+            assert!(apart <= asked.doubt() / 2.0, "row {row} is {apart} off");
         }
         assert_eq!(store.scan(&vector(), &[rows * 2]).unwrap().len(), rows - 1);
         assert!(store.scan(&[1.0], &[5]).is_none());

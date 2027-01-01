@@ -290,3 +290,70 @@ async fn passkey_cleanup_removes_expired_challenges_and_account_deletion_cascade
         .unwrap();
     assert_eq!(remaining().await.unwrap(), vec![vec![3]]);
 }
+
+#[tokio::test]
+async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit() {
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_kids_profile_told_again_that_it_is_one_keeps_its_limit(&both).await;
+}
+
+/// A profile is deleted from one device while another makes it a Kids one. Both hold the profile's
+/// row before anything that hangs on it, so one waits for the other and neither is thrown out.
+#[tokio::test]
+async fn a_profile_made_a_kids_one_and_deleted_at_once_ends_in_neither_error() {
+    let db = database::fresh().await;
+    let (store, one, _) = both(&db.pool).await;
+    let rows = store.profiles_of(one).await.expect("the profiles");
+    let mut grown = rows[0].clone();
+    grown.id = server_accounts::new_profile_id();
+    (grown.name, grown.is_main) = (String::from("Tom"), false);
+    store.insert_profile(&grown, 5).await.expect("a profile");
+
+    // The deletion's first step, taken apart so the change comes between it and the rest.
+    let mut deleting = db.pool.begin().await.expect("begin");
+    sqlx::query("select 1 from profiles where id = $1 for update")
+        .bind(grown.id.0)
+        .execute(&mut *deleting)
+        .await
+        .expect("the row");
+    let patch = server_domain::ProfilePatch {
+        kind: Some(server_domain::ProfileKind::Kids),
+        ..Default::default()
+    };
+    let (changed, deleted) = tokio::join!(store.update_profile(one, grown.id, &patch), async {
+        let waiting = "select count(*) from pg_stat_activity where wait_event_type = 'Lock'";
+        while sqlx::query_scalar::<_, i64>(waiting)
+            .fetch_one(&db.pool)
+            .await
+            .expect("a count")
+            == 0
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let done = sqlx::query("delete from profiles where id = $1")
+            .bind(grown.id.0)
+            .execute(&mut *deleting)
+            .await;
+        deleting.commit().await.and(done.map(|_| ()))
+    });
+    deleted.expect("the deletion goes through");
+    assert_eq!(changed.err(), Some(server_domain::StoreError::NotFound));
+}
+
+#[tokio::test]
+async fn a_profile_that_moved_takes_no_pin_from_the_account_it_left() {
+    let db = database::fresh().await;
+    let (store, one, two) = both(&db.pool).await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_profile_that_moved_takes_no_pin_from_the_account_it_left(&both).await;
+}

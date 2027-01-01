@@ -32,7 +32,8 @@ pub(crate) trait Saves: Send + Sync + 'static {
 #[async_trait]
 impl Saves for Arc<dyn LibraryStore> {
     async fn save(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
-        self.report(asks, now_ms).await
+        let reported = self.report(asks, now_ms).await?;
+        Ok(reported.into_iter().map(|one| one.outcome).collect())
     }
 }
 

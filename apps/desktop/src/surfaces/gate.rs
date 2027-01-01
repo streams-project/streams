@@ -584,7 +584,10 @@ mod tests {
         let mut turn = Turn::default();
         turn.views.push(View {
             gate: Some(GateView { ask: true }),
-            profiles: Some(ProfileList { profiles }),
+            profiles: Some(ProfileList {
+                profiles,
+                active: None,
+            }),
             ..View::default()
         });
         surface.apply(&turn);
@@ -807,6 +810,7 @@ mod tests {
             200,
             WIRE.write(&ProfileList {
                 profiles: full.map(|name| a_profile(name, false, false)).to_vec(),
+                active: None,
             })
             .expect("list")
             .0,

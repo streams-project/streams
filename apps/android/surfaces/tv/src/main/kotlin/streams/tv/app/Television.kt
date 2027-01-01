@@ -44,7 +44,7 @@ fun Television(shell: Shell) {
     // Share the configured disk/memory Coil image cache on TV, before any AsyncImage composes.
     installLoader()
     val seen by shell.seen.collectAsStateWithLifecycle()
-    val search = remember { SearchState() }
+    val search = rememberSearch(seen.active)
     val pages = remember { HashMap<String, Any>() }
     val opening = remember { OpeningState() }
     // Whether this run has been past the profile chooser, so Back there returns rather than leaves.

@@ -499,6 +499,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
     ];
     let profiles_bytes = Arc::new(encode(&ProfileList {
         profiles: profiles.clone(),
+        active: None,
     }));
     let entered_bytes = Arc::new(encode(&ProfileEntered {
         profile: profiles[0].clone(),
@@ -650,6 +651,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         autoplay_next: true,
         dropped: 0,
         more: false,
+        episode: None,
     }));
 
     let play_live_bytes = Arc::new(encode(&PlayAnswer {
@@ -677,6 +679,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         autoplay_next: false,
         dropped: 0,
         more: false,
+        episode: None,
     }));
 
     let subs_bytes = Arc::new(encode(&SubtitleList {

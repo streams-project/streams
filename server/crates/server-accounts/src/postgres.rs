@@ -422,9 +422,28 @@ heard!("s", "id")
             ProfileKind::Kids => "older_kids",
             ProfileKind::Adult => "adult",
         });
+        // The profile's row is held before its limits, the order a deletion takes them in, or the
+        // two could wait for each other. Its kind is read here because only a profile that becomes
+        // a Kids one starts at the Kids limit, and one that is told so again keeps its own.
+        let was: String = sqlx::query_scalar(
+            "select kind from profiles where id = $1 and user_id = $2 for no key update",
+        )
+        .bind(id.0)
+        .bind(account.0)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(fail)?;
+        if patch.kind == Some(ProfileKind::Kids) && was != ProfileKind::Kids.word() {
+            sqlx::query("update profile_limits set age_limit = 'PG' where profile_id = $1")
+                .bind(id.0)
+                .execute(&mut *tx)
+                .await
+                .map_err(fail)?;
+        }
         let done = sqlx::query(concat!(
             "update profiles set name = coalesce($3, name), avatar = coalesce($4, avatar), \
-             kind = coalesce($5, kind), maturity = coalesce($6, maturity), updated_at = now() \
+             maturity = case when kind = $5 then maturity else coalesce($6, maturity) end, \
+             kind = coalesce($5, kind), updated_at = now() \
              where id = $1 and user_id = $2 returning ",
             heard!("a", "user_id")
         ))
@@ -439,13 +458,6 @@ heard!("s", "id")
         .map_err(fail)?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound);
-        }
-        if patch.kind == Some(ProfileKind::Kids) {
-            sqlx::query("update profile_limits set age_limit = 'PG' where profile_id = $1")
-                .bind(id.0)
-                .execute(&mut *tx)
-                .await
-                .map_err(fail)?;
         }
         tx.commit().await.map_err(fail)?;
         self.profile(account, id).await?.ok_or(StoreError::NotFound)
@@ -551,8 +563,28 @@ heard!("s", "id")
         Ok(outcome)
     }
 
-    async fn set_pin(&self, profile: ProfileId, hash: Option<String>) -> StoreResult<()> {
+    async fn set_pin(
+        &self,
+        account: AccountId,
+        profile: ProfileId,
+        hash: Option<String>,
+    ) -> StoreResult<()> {
         let mut tx = self.pool.begin().await.map_err(fail)?;
+        // First, and it holds the row: a profile that moved to another account since it was looked
+        // up gets no PIN from the one it left.
+        let done = sqlx::query(concat!(
+            "update profiles set has_pin = $2 where id = $1 and user_id = $3 returning ",
+            heard!("p", "id")
+        ))
+        .bind(profile.0)
+        .bind(hash.is_some())
+        .bind(account.0)
+        .execute(&mut *tx)
+        .await
+        .map_err(fail)?;
+        if done.rows_affected() == 0 {
+            return Err(StoreError::NotFound);
+        }
         match &hash {
             Some(hash) => {
                 sqlx::query(
@@ -574,15 +606,6 @@ heard!("s", "id")
                     .map_err(fail)?;
             }
         }
-        sqlx::query(concat!(
-            "update profiles set has_pin = $2 where id = $1 returning ",
-            heard!("p", "id")
-        ))
-        .bind(profile.0)
-        .bind(hash.is_some())
-        .execute(&mut *tx)
-        .await
-        .map_err(fail)?;
         tx.commit().await.map_err(fail)
     }
 
@@ -612,17 +635,23 @@ heard!("s", "id")
         Ok(())
     }
 
-    async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()> {
-        sqlx::query(concat!(
-            "update device_sessions set consent_personal = $2 where id = $1 returning ",
+    async fn set_consent(
+        &self,
+        session: SessionId,
+        consent: Consent,
+    ) -> StoreResult<Option<ProfileId>> {
+        let row = sqlx::query(concat!(
+            "update device_sessions set consent_personal = $2 where id = $1 \
+             returning active_profile, ",
             heard!("s", "id")
         ))
         .bind(session.0)
         .bind(consent.personal)
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await
         .map_err(fail)?;
-        Ok(())
+        let profile: Option<uuid::Uuid> = row.try_get("active_profile").map_err(fail)?;
+        Ok(profile.map(ProfileId))
     }
 
     async fn log_event(&self, account: AccountId, event: &str) -> StoreResult<()> {

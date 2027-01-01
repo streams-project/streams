@@ -1,10 +1,9 @@
 //! The core, the server and the finder, each the real thing, as one system. The core goes through
 //! the same boundary a device host calls, and every request it asks for goes over a real socket.
 
+mod processes;
+
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use contract::Body;
@@ -12,7 +11,7 @@ use contract::account::{
     DeviceCardAnswer, DeviceCode, DeviceDecision, DeviceTokenAnswer, Done, ProfileEntered,
     ProfileList, SignUp, SignedIn,
 };
-use contract::command::CommandAnswer;
+use contract::command::{Changes, CommandAnswer};
 use contract::core_msg::{
     Action, BodyTarget, CoreConfig, CoreIn, CoreInTag, CoreOut, Effect, EffectBody, Event,
     EventBody, HttpMethod, NoAnswerReason,
@@ -28,75 +27,10 @@ use core_rules::Wire;
 use core_rules::net::route_of;
 use core_rules::wire::Wired;
 use kit_core::boundary::Boundary;
+use processes::{built, free_port, migrated, start, wait_for};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "a-service-token-for-this-run-only";
-
-struct Running(Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-    listener.local_addr().expect("address").port()
-}
-
-fn built(name: &str) -> PathBuf {
-    static BUILT: OnceLock<()> = OnceLock::new();
-    let test = std::env::current_exe().expect("this test");
-    let binary = test
-        .parent()
-        .and_then(Path::parent)
-        .expect("the profile folder")
-        .join(name);
-    if std::env::var_os("WIRED_BINARIES_READY").is_some() && binary.is_file() {
-        return binary;
-    }
-    BUILT.get_or_init(|| {
-        let status = Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "--quiet",
-                "--locked",
-                "-p",
-                "server",
-                "-p",
-                "finder-open-films",
-            ])
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "the binaries build");
-    });
-    binary
-}
-
-fn start(binary: &Path, pairs: &[(&str, String)]) -> Running {
-    let mut command = Command::new(binary);
-    command
-        .env_clear()
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    for (name, value) in pairs {
-        command.env(name, value);
-    }
-    Running(command.spawn().expect("the process starts"))
-}
-
-async fn wait_for(url: &str) {
-    let began = Instant::now();
-    while reqwest::get(url).await.is_err() {
-        assert!(
-            began.elapsed() < Duration::from_secs(30),
-            "{url} did not answer"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
 
 /// A host in the plainest form: it drives the real ABI 2 C boundary over protobuf,
 /// performs every effect for real, and writes down what it saw.
@@ -122,6 +56,9 @@ struct Host {
     store: BTreeMap<String, Body>,
     /// Method and path of each request, by effect id, so a kept page can be read.
     asked: BTreeMap<String, (HttpMethod, String)>,
+    /// The next answer from an address that ends like this never arrives, though the server did
+    /// what it was asked.
+    lose: Option<&'static str>,
     view: Value,
     wake: Option<u64>,
 }
@@ -166,6 +103,7 @@ impl Host {
             media: Vec::new(),
             store: BTreeMap::new(),
             asked: BTreeMap::new(),
+            lose: None,
             view: json!({}),
             wake: None,
         }
@@ -309,9 +247,14 @@ impl Host {
                 if let Some(body) = body {
                     request = request.body(body.0);
                 }
-                let answer = match request.send().await {
-                    Ok(answer) => answer,
-                    Err(_) => {
+                let answer = request.send().await;
+                let lost = self.lose.is_some_and(|end| path.ends_with(end));
+                if lost {
+                    self.lose = None;
+                }
+                let answer = match answer {
+                    Ok(answer) if !lost => answer,
+                    _ => {
                         results.push(Event {
                             id: Some(id),
                             body: EventBody::HttpFailed {
@@ -434,6 +377,8 @@ impl Host {
                         let target = self.view["route"]["target"].as_str().unwrap_or("");
                         let path = match target {
                             "title" => "/v1/titles/movie/0",
+                            // The menu is kept beside the page, and both may come at once.
+                            _ if Screen::decode_proto(body.body.as_bytes()).is_err() => "/v1/nav",
                             _ => "/v1/screens/home",
                         };
                         let page = self.read(HttpMethod::Get, path, 200, body.body.as_bytes());
@@ -462,6 +407,7 @@ fn proto_value(name: &str, bytes: &[u8]) -> Value {
         };
     }
     read!(
+        Changes,
         CommandAnswer,
         DeviceCardAnswer,
         DeviceCode,
@@ -479,28 +425,6 @@ fn proto_value(name: &str, bytes: &[u8]) -> Value {
         SignedIn,
         TitleDetail,
     )
-}
-
-/// A real database, migrated from nothing by the server's own command.
-async fn migrated(dir: &Path, server: &Path) -> launcher::postgres::Postgres {
-    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("database");
-    let bin = launcher::postgres::install(&cache)
-        .await
-        .expect("the database installs");
-    let database = launcher::postgres::Postgres::start(&bin, &dir.join("db/data"), free_port())
-        .expect("the database starts");
-    let migrated = Command::new(server)
-        .arg("migrate")
-        .env_clear()
-        .env("DATABASE_URL", &database.url)
-        .output()
-        .expect("the server runs");
-    assert!(
-        migrated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&migrated.stderr)
-    );
-    database
 }
 
 /// The first title key anywhere in a page.
@@ -941,4 +865,244 @@ async fn a_layered_core_keeps_home_for_its_ttl() {
     drop(_server);
     drop(database);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Opens the address a Play button on a series opens, and gives back what the server answered.
+async fn press_play(host: &mut Host, address: &str) -> Value {
+    host.step(vec![json!({"type": "address", "address": "/browse"})])
+        .await;
+    host.sent.clear();
+    host.player.clear();
+    host.step(vec![json!({"type": "address", "address": address})])
+        .await;
+    // The report of the play before this one may go first. Nothing is read to find the episode.
+    let before_play = host.sent.iter().take_while(|line| *line != "POST /v1/play");
+    let read: Vec<&String> = before_play.filter(|line| line.starts_with("GET")).collect();
+    assert!(read.is_empty(), "asked first: {read:?}");
+    host.last_body("/v1/play")
+}
+
+/// Watches what is open up to this second of 3000 and leaves, as a viewer does.
+async fn watch_to(host: &mut Host, second: u64) {
+    let open = host.player.iter().rev().find(|cmd| cmd["op"] == "open");
+    let generation = open.expect("something is open")["generation"].clone();
+    let event =
+        |event: Value| json!({"type": "driver", "generation": generation.clone(), "event": event});
+    host.step(vec![
+        event(json!({"kind": "first_frame"})),
+        event(json!({"kind": "position", "time_ms": second * 1_000, "duration_ms": 3_000_000})),
+        json!({"type": "action", "action": {"action": "stop"}}),
+    ])
+    .await;
+    let saved = host.last_body("/v1/commands");
+    let outcomes: Vec<&Value> = saved["answers"]
+        .as_array()
+        .expect("answers")
+        .iter()
+        .collect();
+    assert!(
+        outcomes.iter().all(|answer| answer["outcome"] == "applied"),
+        "{saved}"
+    );
+}
+
+/// Play on a series with no episode in the address, the whole way: one request, the right
+/// episode, and the place saved under it for the next press.
+#[tokio::test]
+async fn play_on_a_series_starts_the_right_episode_in_one_request() {
+    let server_binary = built("server");
+    let finder_binary = built("finder-open-films");
+    let dir = std::env::temp_dir().join(format!("wired_series_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // The series with two episodes and a special, made one that a Kids profile may see.
+    let manifest = server_catalog::sample::write_sample_changed(
+        &dir,
+        "UPDATE catalog SET genres = 'Kids' WHERE title_id = 9002 AND media_type = 'tv'",
+    );
+    let keys = server_catalog::sample::write_sample_key(&dir);
+    let list: Vec<Value> = ["tv:9002", "tv:102"]
+        .map(|title| {
+            json!({"title": title, "url": "https://films.example/open-film.m3u8", "kind": "hls",
+                "licence": "CC0-1.0", "every_episode": true, "verified": true})
+        })
+        .to_vec();
+    let films = dir.join("films.json");
+    std::fs::write(&films, Value::from(list).to_string()).expect("the film list");
+    let database = migrated(&dir, &server_binary).await;
+    let (finder_port, server_port) = (free_port(), free_port());
+    let finder = start(
+        &finder_binary,
+        &[
+            ("FINDER_BIND", format!("127.0.0.1:{finder_port}")),
+            ("FINDER_SERVICE_TOKEN", String::from(TOKEN)),
+            ("FINDER_FILMS", films.to_string_lossy().into_owned()),
+        ],
+    );
+    let base = format!("http://127.0.0.1:{server_port}");
+    let server = start(
+        &server_binary,
+        &[
+            ("SERVER_LISTEN", format!("127.0.0.1:{server_port}")),
+            ("DATABASE_URL", database.url.clone()),
+            ("DATA_MANIFEST", manifest.to_string_lossy().into_owned()),
+            ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
+            ("ACCOUNTS_REQUIRED", String::from("false")),
+            ("VISITOR_TIER", String::from("15")),
+            ("FINDER_URLS", format!("http://127.0.0.1:{finder_port}")),
+            ("FINDER_TOKEN", String::from(TOKEN)),
+            ("BRAND_NAME", String::from("Wired")),
+        ],
+    );
+    wait_for(&format!("http://127.0.0.1:{finder_port}/v1/health")).await;
+    wait_for(&format!("{base}/v1/ready")).await;
+
+    let series = "/watch/tv/9002";
+    let episode = |number: u32| json!({"season": 1, "episode": number});
+    let mut host = Host::open(&base, "web", "desktop", "00112233445566778899aabbccddeeff");
+    host.step(Vec::new()).await;
+
+    // A visitor has no place in anything.
+    let answer = press_play(&mut host, series).await;
+    assert_eq!(answer["episode"], episode(1), "{answer}");
+    assert_eq!(host.view["play"]["episode"], episode(1));
+    let subtitles = "GET /v1/subtitles?title=tv:9002&episode=1:1".to_owned();
+    assert!(host.sent.contains(&subtitles), "{:?}", host.sent);
+
+    let (email, password) = ("viewer@example.test", "a-password-for-this-run");
+    let new = join(email, password);
+    host.request("join-1", HttpMethod::Post, "/v1/auth/signup", &new)
+        .await;
+    host.step(vec![json!({"type": "action", "action": {
+        "action": "sign_in", "email": email, "password": password,
+    }})])
+    .await;
+    host.step(vec![json!({"type": "action", "id": "list-1", "action": {
+        "action": "request", "method": "GET", "path": "/v1/profiles",
+    }})])
+    .await;
+    let profiles = host.last_body("/v1/profiles");
+    let enter = |kids: bool| {
+        let all = profiles["profiles"].as_array().expect("profiles");
+        let found = all.iter().find(|one| one["kids"] == kids);
+        let id = found.expect("the account came with both")["id"].clone();
+        json!({"type": "action", "action": {"action": "enter_profile", "profile": id}})
+    };
+    host.step(vec![enter(false)]).await;
+
+    // The second watched up to last time, then what the next press plays and where it starts.
+    let steps = [
+        (None, 1, 0, "never started"),
+        (Some(600), 1, 600_000, "in progress"),
+        (Some(2_990), 2, 0, "the first is finished"),
+        (Some(2_990), 1, 0, "all of it is finished"),
+    ];
+    for (watched, number, start_at_ms, why) in steps {
+        if let Some(second) = watched {
+            watch_to(&mut host, second).await;
+        }
+        let answer = press_play(&mut host, series).await;
+        assert_eq!(answer["episode"], episode(number), "{why}: {answer}");
+        assert_eq!(host.view["play"]["episode"], episode(number), "{why}");
+        let open = host.player.last().expect("the player was opened");
+        assert_eq!(open["start_at_ms"], start_at_ms, "{why}: {open}");
+        let next = answer.get("next_episode").cloned();
+        assert_eq!(next, (number == 1).then(|| episode(2)), "{why}");
+    }
+    watch_to(&mut host, 700).await;
+
+    // A Kids profile has its own place, and a series it may not see stays shut.
+    host.step(vec![enter(true)]).await;
+    let answer = press_play(&mut host, series).await;
+    assert_eq!(answer["episode"], episode(1), "{answer}");
+    assert_eq!(answer["start_at_ms"], 0, "not where the other profile is");
+    watch_to(&mut host, 300).await;
+    let refused = press_play(&mut host, "/watch/tv/102").await;
+    assert_eq!(refused["code"], "refused", "{refused}");
+    assert_eq!(host.view["play"]["state"], "failed");
+    assert!(
+        host.player.iter().all(|command| command["op"] != "open"),
+        "{:?}",
+        host.player
+    );
+    host.spoke_only_its_wire();
+
+    drop(server);
+    drop(finder);
+    drop(database);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The server switches the profile and the answer is lost on the way. What was done before stays
+/// with the profile it was done in, and the device finds out which one it is in.
+#[tokio::test]
+async fn a_switch_whose_answer_is_lost_moves_nobodys_list() {
+    let server_binary = built("server");
+    let dir = std::env::temp_dir().join(format!("wired_lost_{}_proto", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let manifest = server_catalog::sample::write_sample(&dir);
+    let keys = server_catalog::sample::write_sample_key(&dir);
+    let database = migrated(&dir, &server_binary).await;
+    let port = free_port();
+    let base = format!("http://127.0.0.1:{port}");
+    let _server = start(
+        &server_binary,
+        &[
+            ("SERVER_LISTEN", format!("127.0.0.1:{port}")),
+            ("DATABASE_URL", database.url.clone()),
+            ("DATA_MANIFEST", manifest.to_string_lossy().into_owned()),
+            ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
+            ("BRAND_NAME", String::from("Wired")),
+        ],
+    );
+    wait_for(&format!("{base}/v1/ready")).await;
+    let mut host = Host::layered(&base, "00112233445566778899aabbccddeeff", 4_000_000);
+    host.step(Vec::new()).await;
+    let (email, password) = ("lost@example.test", "a-password-for-this-run");
+    let join = join(email, password);
+    host.request("join", HttpMethod::Post, "/v1/auth/signup", &join)
+        .await;
+    host.step(vec![json!({"type": "action", "action": {
+        "action": "sign_in", "email": email, "password": password,
+    }})])
+    .await;
+    let id = |host: &Host, kids: bool| {
+        let all = host.view["profiles"]["profiles"]
+            .as_array()
+            .expect("profiles");
+        let found = all.iter().find(|row| row["kids"] == kids);
+        found.expect("a profile")["id"].clone()
+    };
+    let (main, kids) = (id(&host, false), id(&host, true));
+    let enter = |profile: &Value| json!({"type": "action", "action": {"action": "enter_profile", "profile": profile}});
+    host.step(vec![enter(&main)]).await;
+    assert_eq!(host.view["session"]["profile"], main);
+
+    // Pressed while the switch is on its way, so it belongs to the profile that is left.
+    host.lose = Some("/enter");
+    let press = json!({"type": "action", "action": {"action": "command", "command": {
+        "command": "list", "title": "movie:106", "in_list": true,
+    }}});
+    host.step(vec![enter(&kids), press]).await;
+    let pool = sqlx::PgPool::connect(&database.url).await.expect("a pool");
+    let lists = async || {
+        let sql = "select profile_id::text from title_state where in_list";
+        let rows: Vec<String> = sqlx::query_scalar(sql)
+            .fetch_all(&pool)
+            .await
+            .expect("lists");
+        rows
+    };
+    // Past the wait a change makes before it is sent.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    host.step(Vec::new()).await;
+    assert_eq!(
+        lists().await,
+        [""; 0],
+        "in the list of the profile entered after it"
+    );
+    assert_eq!(host.view["session"]["profile"], kids, "where it is now");
+
+    host.step(vec![enter(&main)]).await;
+    host.step(Vec::new()).await;
+    assert_eq!(lists().await, [main.as_str().expect("an id")]);
 }

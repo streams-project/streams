@@ -104,6 +104,29 @@ async fn limits_set_on_another_server_hold_once_heard() {
 }
 
 #[tokio::test]
+async fn a_signed_token_reads_its_session_once_and_again_after_a_write_elsewhere() {
+    let two = two().await;
+    let member = two.here.member(&two.access).await.unwrap();
+    let (session, account) = (member.session_id(), member.account());
+    two.here.member_known(session, account).await.unwrap();
+    two.store.set_down(true);
+    assert!(two.here.member_known(session, account).await.is_ok());
+    assert_eq!(
+        two.here.member_known(session, new_account_id()).await,
+        Err(DoorError::Unavailable { retry_after_s: 5 }),
+        "a kept row answers for its own account only"
+    );
+    two.store.set_down(false);
+    let there = two.there.member(&two.access).await.unwrap();
+    two.there.sign_out(&there, false).await.unwrap();
+    two.kept.wrote_session(session);
+    assert_eq!(
+        two.here.member_known(session, account).await,
+        Err(DoorError::Unauthorized)
+    );
+}
+
+#[tokio::test]
 async fn nothing_is_kept_while_other_servers_are_not_heard() {
     let two = two().await;
     assert!(two.here.member(&two.access).await.is_ok());

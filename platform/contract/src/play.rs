@@ -53,6 +53,8 @@ wire! {
     /// Ask to play a title.
     pub struct PlayRequest {
         pub title: TitleKey,
+        /// Absent for a film. A series without one plays where this profile is in it, and the
+        /// answer names the episode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub episode: Option<EpisodeRef>,
     }
@@ -117,6 +119,10 @@ wire! {
         pub dropped: u32,
         /// True when more attempts may arrive through `/v1/play/{id}/more`.
         pub more: bool,
+        /// The episode that plays: the one asked for, or the server's choice when none was. Absent
+        /// for a film.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub episode: Option<EpisodeRef>,
     }
 
     /// Late attempts.

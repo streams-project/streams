@@ -310,6 +310,12 @@ impl Queue {
         !self.in_flight.is_empty()
     }
 
+    /// True when nothing is on its way and no time is set to send.
+    #[must_use]
+    pub const fn idle(&self) -> bool {
+        !self.sending() && self.flush_at.is_none()
+    }
+
     /// True when ops of this scope wait to go.
     #[must_use]
     pub fn has_ops(&self, scope: &str) -> bool {

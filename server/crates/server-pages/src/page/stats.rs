@@ -31,24 +31,35 @@ pub fn entry_noise(session: &str, idx: usize) -> f32 {
 }
 
 /// The genre most of a row's titles carry (at least 40 percent of them), empty when no genre leads.
-pub(crate) fn dominant_genre(catalog: &CatalogMap, row: &Row) -> String {
-    let mut counts: HashMap<&str, usize> = HashMap::default();
-    for i in row.items.iter().filter_map(|item| catalog.get(&item.id)) {
-        for g in i.genres.iter().take(3) {
-            *counts.entry(g.as_str()).or_insert(0) += 1;
+fn dominant_genre<'c>(catalog: &'c CatalogMap, row: &Row) -> &'c str {
+    let titles = row.items.iter().filter_map(|item| catalog.get(&item.id));
+    let genres = titles.flat_map(|title| title.genres.iter().take(3).map(Word::as_str));
+    leading(genres, row.items.len())
+}
+
+/// The word said most, the first by name of two said as often, or none said for two in five of
+/// this many.
+fn leading<'w>(words: impl Iterator<Item = &'w str>, many: usize) -> &'w str {
+    // Few genres, and nearly always one copy of each name: comparing addresses finds it.
+    let mut counts: Vec<(&str, usize)> = Vec::with_capacity(24);
+    for word in words {
+        let same = counts.iter().position(|(one, _)| std::ptr::eq(*one, word));
+        match same.or_else(|| counts.iter().position(|(one, _)| *one == word)) {
+            Some(at) => counts[at].1 += 1,
+            None => counts.push((word, 1)),
         }
     }
     counts
         .into_iter()
-        .filter(|(_, n)| *n * 5 >= row.items.len() * 2)
+        .filter(|(_, n)| *n * 5 >= many * 2)
         .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0)))
-        .map(|(g, _)| g.to_string())
+        .map(|(g, _)| g)
         .unwrap_or_default()
 }
 
 /// Reorders rows (looking ahead at most eight rows) so that a row's leading genre differs from that of the three rows before it whenever the following rows allow; the order is otherwise kept.
 pub(crate) fn spread_by_genre(catalog: &CatalogMap, rows: Vec<Row>) -> Vec<Row> {
-    let dom: Vec<String> = rows.iter().map(|r| dominant_genre(catalog, r)).collect();
+    let dom: Vec<&str> = rows.iter().map(|r| dominant_genre(catalog, r)).collect();
     let mut slots: Vec<Option<Row>> = rows.into_iter().map(Some).collect();
     let mut left: Vec<usize> = (0..slots.len()).collect();
     let mut out: Vec<Row> = Vec::with_capacity(left.len());
@@ -123,4 +134,21 @@ pub(crate) fn majority_genre<'a>(genres_iter: impl Iterator<Item = &'a [Word]>) 
         .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0)))
         .map_or("Drama", |(g, _)| g)
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::leading;
+
+    #[test]
+    fn the_genre_most_titles_have_leads_and_only_from_two_in_five() {
+        // The same word at another address is the same word.
+        let drama = String::from("Drama");
+        let words = ["Drama", "Comedy", "War", drama.as_str(), "Comedy"];
+        assert_eq!(leading(words.into_iter(), 5), "Comedy", "the first by name");
+        let more = words.into_iter().chain([drama.as_str()]);
+        assert_eq!(leading(more.clone(), 7), "Drama");
+        assert_eq!(leading(more, 8), "", "three of eight is too few");
+        assert_eq!(leading([].into_iter(), 0), "");
+    }
 }

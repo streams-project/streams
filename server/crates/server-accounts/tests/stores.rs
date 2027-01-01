@@ -130,7 +130,7 @@ async fn changing_a_pin_during_verification_invalidates_the_result() {
     let limiter = shared_bcrypt_limiter();
     let old = limiter.hash("1234", 4).await.unwrap();
     let new = limiter.hash("4567", 4).await.unwrap();
-    store.set_pin(id, Some(old)).await.unwrap();
+    store.set_pin(one, id, Some(old)).await.unwrap();
     let check = PinCheck {
         pin: Some("1234"),
         now_ms: 1,
@@ -139,8 +139,30 @@ async fn changing_a_pin_during_verification_invalidates_the_result() {
     let (attempt, replacement) = tokio::join!(
         biased;
         store.pin_attempt(id, check),
-        store.set_pin(id, Some(new)),
+        store.set_pin(one, id, Some(new)),
     );
     replacement.unwrap();
     assert_eq!(attempt, Err(StoreError::Unavailable));
+}
+
+#[tokio::test]
+async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit() {
+    let (store, one, two) = both().await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_kids_profile_told_again_that_it_is_one_keeps_its_limit(&both).await;
+}
+
+#[tokio::test]
+async fn a_profile_that_moved_takes_no_pin_from_the_account_it_left() {
+    let (store, one, two) = both().await;
+    let both = Both {
+        store: &store,
+        one,
+        two,
+    };
+    conformance::a_profile_that_moved_takes_no_pin_from_the_account_it_left(&both).await;
 }

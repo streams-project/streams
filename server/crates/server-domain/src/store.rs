@@ -57,6 +57,16 @@ pub trait AccountStore: Send + Sync {
     async fn session_by_access(&self, hash: &TokenHash) -> StoreResult<Option<DeviceSession>>;
     /// One session by id.
     async fn session(&self, id: SessionId) -> StoreResult<Option<DeviceSession>>;
+    /// One session of an account, to say who is asking. A store may answer from memory as long as
+    /// nothing it wrote or heard of touched the row, so a rotation of tokens reads `session`.
+    async fn known_session(
+        &self,
+        account: AccountId,
+        id: SessionId,
+    ) -> StoreResult<Option<DeviceSession>> {
+        let found = self.session(id).await?;
+        Ok(found.filter(|session| session.account == account))
+    }
     /// Write only the token fields and last seen of a session, and only while the row still holds
     /// the two refresh hashes that were read. Each field group has its own write, so a refresh
     /// racing a profile change or a consent change loses neither. `false` means another refresh of
@@ -105,8 +115,14 @@ pub trait AccountStore: Send + Sync {
     /// Run a PIN check under the row lock. `decide` is `pin::decide`; the store writes its answer.
     async fn pin_attempt(&self, profile: ProfileId, check: PinCheck<'_>)
     -> StoreResult<PinOutcome>;
-    /// Store a PIN hash, or clear it with `None`. Keeps `has_pin` in step.
-    async fn set_pin(&self, profile: ProfileId, hash: Option<String>) -> StoreResult<()>;
+    /// Store a PIN hash, or clear it with `None`, while the profile is this account's. Keeps
+    /// `has_pin` in step.
+    async fn set_pin(
+        &self,
+        account: AccountId,
+        profile: ProfileId,
+        hash: Option<String>,
+    ) -> StoreResult<()>;
     /// Write age limit and blocked names. Only the step up command reaches this.
     async fn set_limits(
         &self,
@@ -114,8 +130,13 @@ pub trait AccountStore: Send + Sync {
         profile: ProfileId,
         limits: &ProfileLimitsRow,
     ) -> StoreResult<()>;
-    /// Set consent on one session.
-    async fn set_consent(&self, session: SessionId, consent: Consent) -> StoreResult<()>;
+    /// Set consent on one session, and name the profile it is in, as the row says in that same
+    /// write.
+    async fn set_consent(
+        &self,
+        session: SessionId,
+        consent: Consent,
+    ) -> StoreResult<Option<ProfileId>>;
     /// Add a row to the audit log.
     async fn log_event(&self, account: AccountId, event: &str) -> StoreResult<()>;
     /// The newest audit rows of an account.

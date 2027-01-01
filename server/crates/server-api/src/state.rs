@@ -12,8 +12,8 @@ use contract::screen::ScreenName;
 use moka::sync::Cache;
 use server_accounts::mail::MailSender;
 use server_accounts::{
-    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, Member, MemoryWebAuthnStore, ProfileScope,
-    RevocationCache, RevocationSyncSource, SystemClock, WebAuthnStore,
+    DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, MemoryWebAuthnStore, RevocationCache,
+    RevocationSyncSource, SystemClock, WebAuthnStore,
 };
 use server_catalog::DataSlot;
 use server_domain::session::IssuedTokens;
@@ -28,6 +28,8 @@ use tokio::sync::Semaphore;
 
 use crate::answer::CachedSlice;
 use crate::config::Config;
+use crate::deadline;
+use crate::error::ApiResult;
 use crate::live::LiveFile;
 use crate::metrics::RouteMetrics;
 use crate::pressed::Pressed;
@@ -46,17 +48,6 @@ const HOST_PENALTIES_DEBOUNCE: Duration = Duration::from_secs(5);
 /// Maximum cached anonymous browse slices and their TTL.
 const BROWSE_CACHE_MAX: u64 = 512;
 const BROWSE_CACHE_TTL: Duration = Duration::from_secs(30);
-/// Maximum cached `ht1`-verified profile scopes and their TTL.
-const SCOPE_CACHE_MAX: u64 = 16_384;
-const SCOPE_CACHE_TTL: Duration = Duration::from_secs(60);
-
-/// Epoch-validated [`ProfileScope`] + [`Member`] cached for zero-DB `ht1` authenticated reads.
-#[derive(Clone, Debug)]
-pub(crate) struct CachedScope {
-    pub member: Member,
-    pub scope: ProfileScope,
-}
-
 #[derive(Clone, Debug)]
 struct PenaltySnapshot {
     fetched_at: Instant,
@@ -106,11 +97,6 @@ pub struct AppState {
     pub reuse: Reuse,
     /// Compressed bodies by what they hold.
     pub(crate) pressed: Pressed,
-    /// Bounded, epoch-keyed `ProfileScope` cache for zero-DB `ht1` authenticated requests.
-    pub(crate) scope_cache: Cache<(AccountId, ProfileId, SessionId, u64), CachedScope>,
-    /// Bounded mapping from `SessionId` -> `(AccountId, ProfileId, permission_epoch)` for `ht1`
-    /// tokens signed prior to `POST /v1/profiles/{id}/enter`.
-    pub(crate) session_profiles: Cache<SessionId, (AccountId, ProfileId, u64)>,
     /// Off with no subtitle source.
     pub subtitles: Option<Subtitles>,
     /// Off with no DRM licence server.
@@ -229,14 +215,6 @@ impl AppState {
                 .build(),
             reuse: Reuse::default(),
             pressed: Pressed::default(),
-            scope_cache: Cache::builder()
-                .max_capacity(SCOPE_CACHE_MAX)
-                .time_to_live(SCOPE_CACHE_TTL)
-                .build(),
-            session_profiles: Cache::builder()
-                .max_capacity(SCOPE_CACHE_MAX)
-                .time_to_live(SCOPE_CACHE_TTL)
-                .build(),
             subtitles,
             drm,
             mail: None,
@@ -382,11 +360,13 @@ impl AppState {
         let Some((ring, cache)) = &self.hybrid_auth else {
             return;
         };
+        // A token made on a guess may be too old for the next server. The plain one it would
+        // stand in for always holds, so that one goes out when nobody can say.
         let epoch = match &self.revocation_sync {
-            Some(sync) => sync
-                .account_epoch(account)
-                .await
-                .unwrap_or_else(|_| cache.account_epoch(account)),
+            Some(sync) => match deadline::store(epoch_of(sync.as_ref(), account)).await {
+                Ok(epoch) => epoch,
+                Err(_) => return,
+            },
             None => cache.account_epoch(account),
         };
         let now = self.clock.now_ms();
@@ -401,109 +381,57 @@ impl AppState {
         }
     }
 
-    /// Immediately revoke one session in the local `RevocationCache` and evict its cached scope.
+    /// Refuse this session from here on with no read at all. Every other server, and this one
+    /// after a restart, refuses it because its row is gone.
     pub fn revoke_session_now(&self, session: SessionId) {
         if let Some((_, cache)) = &self.hybrid_auth {
             cache.revoke_session(session, self.clock.now_ms());
         }
-        self.invalidate_session_scope(session);
     }
 
-    /// Look up the last cached active profile for `session` if it belongs to `(account, epoch)`.
-    #[must_use]
-    pub fn cached_session_profile(
-        &self,
-        session: SessionId,
-        account: AccountId,
-        epoch: u64,
-    ) -> Option<ProfileId> {
-        self.session_profiles
-            .get(&session)
-            .filter(|(a, _, e)| *a == account && *e == epoch)
-            .map(|(_, p, _)| p)
-    }
-
-    /// Look up the last cached active profile for `session` belonging to `account` across epochs.
-    #[must_use]
-    pub fn cached_session_profile_for_account(
-        &self,
-        session: SessionId,
-        account: AccountId,
-    ) -> Option<ProfileId> {
-        self.session_profiles
-            .get(&session)
-            .filter(|(a, _, _)| *a == account)
-            .map(|(_, p, _)| p)
-    }
-
-    pub(crate) fn cached_profile_scope(
-        &self,
-        account: AccountId,
-        profile: ProfileId,
-        session: SessionId,
-        epoch: u64,
-    ) -> Option<CachedScope> {
-        self.scope_cache.get(&(account, profile, session, epoch))
-    }
-
-    pub(crate) fn store_profile_scope(
-        &self,
-        session: SessionId,
-        account: AccountId,
-        epoch: u64,
-        member: Member,
-        scope: ProfileScope,
-    ) {
-        let profile = scope.profile();
-        self.session_profiles
-            .insert(session, (account, profile, epoch));
-        self.scope_cache.insert(
-            (account, profile, session, epoch),
-            CachedScope { member, scope },
-        );
-    }
-
-    /// Evict any cached `ProfileScope` for `session` (called on `enter`, `set_consent`, sign-out).
-    pub fn invalidate_session_scope(&self, session: SessionId) {
-        if let Some((account, profile, epoch)) = self.session_profiles.get(&session) {
-            self.scope_cache
-                .invalidate(&(account, profile, session, epoch));
-        }
-        self.session_profiles.invalidate(&session);
-    }
-
-    /// Immediately bump an account's `permission_epoch` in the authoritative sync source (when set)
-    /// and in the local `RevocationCache`.
-    pub async fn bump_account_epoch_now(&self, account: AccountId) {
+    /// Make every signed token of this account lapse now, so its devices ask for one that was
+    /// made after the change.
+    ///
+    /// # Errors
+    /// Busy, when the database did not take it: only this server would know then, so the change
+    /// is not reported as done.
+    pub async fn bump_account_epoch_now(&self, account: AccountId) -> ApiResult<()> {
         let Some((_, cache)) = &self.hybrid_auth else {
-            return;
+            return Ok(());
         };
         let next = match &self.revocation_sync {
-            Some(sync) => sync
-                .bump_account_epoch(account)
-                .await
-                .unwrap_or_else(|_| cache.account_epoch(account).saturating_add(1)),
+            Some(sync) => {
+                deadline::store(async {
+                    let bumped = sync.bump_account_epoch(account).await;
+                    bumped.map_err(|_| DoorError::Unavailable { retry_after_s: 2 })
+                })
+                .await?
+            }
             None => cache.account_epoch(account).saturating_add(1),
         };
         cache.bump_account_epoch(account, next, self.clock.now_ms());
+        Ok(())
     }
 
     /// Verify `claims.permission_epoch` against the authoritative sync source on fail-closed DB checks.
     ///
     /// # Errors
     /// Returns `DoorError::Unavailable` if sync lookup fails, or `DoorError::Unauthorized` if revoked.
-    pub async fn check_db_epoch_ok(&self, claims: &HybridClaims) -> Result<(), DoorError> {
+    pub async fn check_db_epoch_ok(&self, claims: &HybridClaims) -> ApiResult<()> {
         if let Some(sync) = &self.revocation_sync {
-            let db_epoch = sync
-                .account_epoch(claims.account_id)
-                .await
-                .map_err(|_| DoorError::Unavailable { retry_after_s: 2 })?;
+            let db_epoch = deadline::store(epoch_of(sync.as_ref(), claims.account_id)).await?;
             if claims.permission_epoch < db_epoch {
-                return Err(DoorError::Unauthorized);
+                return Err(DoorError::Unauthorized.into());
             }
         }
         Ok(())
     }
+}
+
+/// The oldest epoch a signed token of this account may carry, as the database has it.
+async fn epoch_of(sync: &dyn RevocationSyncSource, account: AccountId) -> Result<u64, DoorError> {
+    let epoch = sync.account_epoch(account).await;
+    epoch.map_err(|_| DoorError::Unavailable { retry_after_s: 2 })
 }
 
 /// Page builds at once: the machine's threads, less one for everything else.

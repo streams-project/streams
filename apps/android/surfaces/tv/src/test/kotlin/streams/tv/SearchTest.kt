@@ -1,5 +1,8 @@
 package streams.tv
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.NativeKeyEvent
@@ -54,6 +57,17 @@ class SearchTest {
                 kind = SectionKind.SECTION_KIND_GRID,
                 tiles = names.mapIndexed { index, name -> tile(name, keyOf("movie:${index + 1}")) },
             )).build().toByteArray()
+
+    @Test
+    fun `what one profile searched for is not there for the next`() {
+        var active by mutableStateOf<String?>("p1")
+        var held = SearchState()
+        compose.setContent { held = rememberSearch(active) }
+        compose.runOnIdle { held.text = "harbour" }
+        active = "p2"
+        compose.waitForIdle()
+        assertEquals("", held.text)
+    }
 
     private fun press(code: Int) {
         compose.onRoot().performKeyPress(KeyEvent(NativeKeyEvent(android.view.KeyEvent.ACTION_DOWN, code)))

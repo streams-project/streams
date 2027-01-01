@@ -1,5 +1,5 @@
 //! Rows made for one profile: Picked for You Today, Gems, Because You Watched, More Like, Watch Next, My List, Continue Watching and New Releases.
-use server_catalog::near::{Centre, Near};
+use server_catalog::near::{Centre, Near, Pick};
 
 use super::*;
 use crate::page::{ROW_DEPTH, SharedPagePool, Verdicts};
@@ -26,6 +26,13 @@ const PAGE_CENTRE_TITLES: usize = 4000;
 /// How far around a taste Picked for You Today looks, and Gems for You, which few titles pass.
 const PICKED_DEPTH: usize = 800;
 const GEMS_DEPTH: usize = 2500;
+/// The gems among the titles near a taste.
+const GEMS: Pick = Pick {
+    name: "gems",
+    test: is_gem,
+};
+/// More than adding up a score in single precision is ever off by.
+const ROUNDING: f32 = 1e-5;
 /// Titles that go on to be ranked by taste, best quality first, off a genre page.
 const RANKED: usize = 400;
 
@@ -81,6 +88,45 @@ pub(crate) struct About<'n> {
     archetype: &'n str,
 }
 
+/// The keys of the best `most` of `about`, the best first and those with one score by their key.
+/// Each comes with about its score, and two that are further than `apart` from each other are in
+/// their right order: only the others are asked for their exact score.
+fn best_first<T: Copy>(
+    mut about: Vec<(f32, T)>,
+    apart: f32,
+    most: usize,
+    exactly: impl Fn(T) -> f32,
+    key: impl Fn(T) -> u32,
+) -> Vec<u32> {
+    let nearest = |a: &(f32, T), b: &(f32, T)| b.0.total_cmp(&a.0);
+    if most > 0 && about.len() > most {
+        let (_, last, _) = about.select_nth_unstable_by(most - 1, nearest);
+        let least = last.0 - apart;
+        about.retain(|one| one.0 >= least);
+    }
+    about.sort_unstable_by(nearest);
+    let mut found: Vec<u32> = Vec::with_capacity(about.len());
+    let mut close: Vec<(f32, u32)> = Vec::new();
+    for group in about.chunk_by(|a, b| a.0 - b.0 <= apart) {
+        if found.len() >= most {
+            break;
+        }
+        if let [(_, one)] = group {
+            found.push(key(*one));
+            continue;
+        }
+        close.clear();
+        close.extend(group.iter().map(|(_, one)| (exactly(*one), key(*one))));
+        close.sort_unstable_by(|a, b| {
+            let better = b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal);
+            better.then(a.1.cmp(&b.1))
+        });
+        found.extend(close.iter().map(|(_, key)| *key));
+    }
+    found.truncate(most);
+    found
+}
+
 impl<'a> PageContext<'a> {
     /// A title of the profile's own lists (saved, recent): any surface rule and age rule of the page, but not the audience rule (a parent's list may hold children's titles).
     pub(crate) fn personal_ok(&self, item: &CatalogItem) -> bool {
@@ -132,35 +178,37 @@ impl<'a> PageContext<'a> {
             .flat_map(|r| r.items.iter().map(|i| i.id))
             .filter(|k| seen.insert(*k))
             .collect();
-        let mut centre = vec![0f32; self.vectors.dims];
-        let mut n = 0usize;
-        for v in keys
-            .iter()
-            .take(PAGE_CENTRE_TITLES)
-            .filter_map(|k| self.centred_of(*k))
-        {
-            centre.iter_mut().zip(&v).for_each(|(a, x)| *a += x);
-            n += 1;
+        // Each vector is needed twice, for the centre and for how near it is to that.
+        let dims = self.vectors.dims.max(1);
+        let mut held: Vec<usize> = Vec::with_capacity(keys.len());
+        let mut centred: Vec<f32> = Vec::with_capacity(keys.len() * dims);
+        let mut centre = vec![0f32; dims];
+        let mut in_centre = 0usize;
+        for (at, key) in keys.iter().enumerate() {
+            let row = self.vectors.index_of(*key);
+            let Some(row) = row.filter(|row| !self.vectors.is_zero_row(*row)) else {
+                continue;
+            };
+            let one = self.centred_vector(row);
+            if at < PAGE_CENTRE_TITLES {
+                centre.iter_mut().zip(&one).for_each(|(a, x)| *a += x);
+                in_centre += 1;
+            }
+            held.push(row);
+            centred.extend(one);
         }
-        if n == 0 {
+        if in_centre == 0 {
             return None;
         }
         l2_normalize(&mut centre);
-        let rows = keys.iter().filter_map(|key| self.vectors.index_of(*key));
-        let fits = rows
-            .filter(|row| !self.vectors.is_zero_row(*row))
-            .map(|row| {
-                let near = cosine_sim(&centre, &self.centred_vector(row));
-                (row, PAGE_FIT_WEIGHT * near)
-            })
+        let near = centred
+            .chunks_exact(dims)
+            .map(|one| cosine_sim(&centre, one));
+        let fits = held
+            .into_iter()
+            .zip(near.map(|near| PAGE_FIT_WEIGHT * near))
             .collect();
         Some(PageScope { keys, fits })
-    }
-
-    /// A title's vector centred on the corpus mean, unit length (centred cosines read as similarity; raw ones share a common baseline); None without a vector.
-    fn centred_of(&self, key: u32) -> Option<Vec<f32>> {
-        let ix = self.vectors.index_of(key)?;
-        (!self.vectors.is_zero_row(ix)).then(|| self.centred_vector(ix))
     }
 
     /// Whether a personal row of this page may show this title, whoever the viewer is.
@@ -202,7 +250,9 @@ impl<'a> PageContext<'a> {
         let score = |row: usize, likeness: f32, fit: f32| {
             likeness + fit + 0.25 * (quality[row] / 35.0).min(1.5)
         };
-        let mut found: Vec<(f32, u32)> = match choice.page {
+        let asked = vectors.asked(taste);
+        // The score by about how near a title is, its row, and its fit.
+        let about: Vec<(f32, (usize, f32))> = match choice.page {
             Some(page) => page
                 .fits
                 .iter()
@@ -210,12 +260,12 @@ impl<'a> PageContext<'a> {
                 .filter(|(row, _)| {
                     !gems_only || catalog.get(&vectors.ids[*row]).is_some_and(is_gem)
                 })
-                .map(|(row, fit)| (score(*row, vectors.likeness(taste, *row), *fit), *row))
-                .map(|(score, row)| (score, vectors.ids[row]))
+                .map(|(row, fit)| (score(*row, asked.about(*row), *fit), (*row, *fit)))
                 .collect(),
             None => {
-                let gems: Option<fn(&CatalogItem) -> bool> = gems_only.then_some(is_gem);
-                let near = self.data.near(centre, taste, depth, gems);
+                let near = self
+                    .data
+                    .near(centre, taste, depth, gems_only.then_some(GEMS));
                 let mut near: Vec<(f32, u32, Near)> = near
                     .iter()
                     .filter(|one| allowed(one.row as usize))
@@ -235,24 +285,19 @@ impl<'a> PageContext<'a> {
                 }
                 near.into_iter()
                     .filter(|(_, _, one)| !one.likeness.is_nan())
-                    .map(|(_, key, one)| (score(one.row as usize, one.likeness, 0.0), key))
+                    .map(|(_, _, one)| (one.row as usize, one.likeness))
+                    .map(|(row, likeness)| (score(row, likeness, 0.0), (row, 0.0)))
                     .collect()
             }
         };
-        let best = |a: &(f32, u32), b: &(f32, u32)| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.1.cmp(&b.1))
-        };
-        if found.len() > ROW_DEPTH {
-            found.select_nth_unstable_by(ROW_DEPTH, best);
-            found.truncate(ROW_DEPTH);
-        }
-        found.sort_unstable_by(best);
-        found
-            .into_iter()
-            .filter_map(|(_, key)| catalog.get(&key))
-            .collect()
+        let apart = 2.0 * (asked.doubt() + ROUNDING);
+        let exactly = |(row, fit): (usize, f32)| score(row, asked.exactly(row), fit);
+        best_first(about, apart, ROW_DEPTH, exactly, |(row, _)| {
+            vectors.ids[row]
+        })
+        .into_iter()
+        .filter_map(|key| catalog.get(&key))
+        .collect()
     }
 
     /// The titles from `keys` without a taste (a profile with no history): quality order shaken per session.
@@ -543,7 +588,7 @@ impl<'a> PageContext<'a> {
         let taste = self.taste_of(&parts);
         // Picked for You Today and Gems for You look around the same point.
         if let (Some(taste), None) = (&taste, page) {
-            let gems = (GEMS_DEPTH, is_gem as fn(&CatalogItem) -> bool);
+            let gems = (GEMS_DEPTH, GEMS);
             self.data
                 .near_both(&Centre::of(&parts), taste, PICKED_DEPTH, gems);
         }
@@ -835,5 +880,48 @@ impl<'a> PageContext<'a> {
         r.archetype = "new".to_string();
         r.meta = meta("row.new_releases", json!({}), None);
         Some(r)
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::best_first;
+
+    #[test]
+    fn scores_that_are_nearly_right_give_the_order_of_the_right_ones() {
+        let mut state = 7_u32;
+        let mut roll = |sides: u32| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (state >> 16) % sides
+        };
+        const APART: f32 = 0.02;
+        for count in [0, 1, 59, 60, 61, 400] {
+            // Few enough different scores that some are the same.
+            let exact: Vec<f32> = (0..count).map(|_| roll(300) as f32 / 300.0).collect();
+            let about: Vec<(f32, usize)> = (0..count as usize)
+                .map(|at| {
+                    let off = roll(2001) as f32 / 1000.0 - 1.0;
+                    (exact[at] + off * APART * 0.499, at)
+                })
+                .collect();
+            let mut wanted: Vec<u32> = (0..count).collect();
+            wanted.sort_by(|a, b| {
+                let score = |key: &u32| exact[*key as usize];
+                score(b).total_cmp(&score(a)).then(a.cmp(b))
+            });
+            wanted.truncate(60);
+            let asked = std::cell::Cell::new(0);
+            let exactly = |at: usize| {
+                asked.set(asked.get() + 1);
+                exact[at]
+            };
+            let found = best_first(about, APART, 60, exactly, |at| at as u32);
+            assert_eq!(found, wanted, "of {count}");
+            assert!(
+                count < 400 || asked.get() < 200,
+                "asked {} times",
+                asked.get()
+            );
+        }
     }
 }

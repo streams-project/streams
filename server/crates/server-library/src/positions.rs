@@ -5,7 +5,7 @@ use contract::command::{Outcome, PositionIntent};
 use contract::{EpisodeRef, TitleKey, TitleKind, is_completed};
 use server_domain::ProfileId;
 
-use crate::model::{EpisodeProgress, EpisodeWatchSession};
+use crate::model::{EpisodeProgress, EpisodeWatchSession, names_episode};
 
 const WATCH_SESSION_MAX: usize = 64;
 
@@ -102,6 +102,24 @@ impl PositionWrites {
     }
 }
 
+/// What became of a report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reported {
+    pub outcome: Outcome,
+    /// The saved point as a read gives it now. Only when this report moved it, and that is all that
+    /// changed in the history: a title that was hidden brings its other episodes back with it.
+    pub point: Option<EpisodeProgress>,
+}
+
+impl From<Outcome> for Reported {
+    fn from(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            point: None,
+        }
+    }
+}
+
 /// Where an accepted report puts the saved point.
 struct Accepted {
     restart_epoch: u64,
@@ -110,13 +128,17 @@ struct Accepted {
 }
 
 impl PositionAsk {
-    /// True when its ids and duration are ones the server keeps.
+    /// True when its ids and duration are ones the server keeps. A series is only ever watched by
+    /// its episodes: a place without one would hide the place the viewer has.
     #[must_use]
     pub fn is_sound(&self) -> bool {
-        let series = self.title.kind() == TitleKind::Tv;
+        let fits = match self.title.kind() {
+            TitleKind::Tv => names_episode(self.episode.as_ref()),
+            _ => self.episode.is_none(),
+        };
         let session = self.watch_session_id.as_deref();
         self.duration_s > 0
-            && (series || self.episode.is_none())
+            && fits
             && !session.is_some_and(|id| id.is_empty() || id.len() > WATCH_SESSION_MAX)
             && !matches!(self.intent, Some(PositionIntent::Unknown))
     }

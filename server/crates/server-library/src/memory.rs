@@ -15,7 +15,7 @@ use crate::model::{
     EpisodeProgress, EpisodeWatchSession, FeedRow, HiddenTitle, NotificationReadState,
     TitleReminder, TitleState,
 };
-use crate::positions::PositionAsk;
+use crate::positions::{PositionAsk, Reported};
 use crate::reads::SettingsView;
 use crate::store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
@@ -270,16 +270,17 @@ impl LibraryRead for Arc<MemoryLibrary> {
                 .map_or((false, None), |row| (row.in_list, row.rating))
         }))
     }
-    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
-        let rows = self.recent(profile, usize::MAX).await?;
-        Ok(rows.into_iter().find(|row| row.title == title))
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+        let mut rows = self.recent(profile, usize::MAX).await?;
+        rows.retain(|row| row.title == title);
+        Ok(rows)
     }
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
         Ok(self.with(profile, |p| {
             let mut rows: Vec<&EpisodeProgress> = p
                 .progress
                 .values()
-                .filter(|r| !p.hidden.contains_key(&r.title))
+                .filter(|r| r.is_placed() && !p.hidden.contains_key(&r.title))
                 .collect();
             rows.sort_by_key(|r| std::cmp::Reverse((r.changed_ms, r.seq)));
             rows.into_iter().take(limit).cloned().collect()
@@ -438,7 +439,7 @@ impl LibraryStore for Arc<MemoryLibrary> {
         }))
     }
 
-    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
+    async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Reported>> {
         let mut profiles: Vec<ProfileId> = asks.iter().map(|ask| ask.profile).collect();
         profiles.sort_unstable_by_key(|profile| profile.0);
         profiles.dedup();
@@ -452,11 +453,17 @@ impl LibraryStore for Arc<MemoryLibrary> {
                 .get_mut(&ask.profile)
                 .ok_or(LibraryError::Unavailable)?;
             outcomes.push(match tx.seen_op(&ask.op_id).await? {
-                Some(old) => old,
+                Some(old) => old.into(),
                 None => {
+                    let hidden = tx.hidden(ask.title).await?.is_some();
                     let outcome = position(tx.as_mut(), ask).await?;
                     tx.record_op(&ask.op_id, outcome, now_ms).await?;
-                    outcome
+                    let point = if outcome == Outcome::Applied && !hidden {
+                        tx.progress(ask.title, ask.episode.clone()).await?
+                    } else {
+                        None
+                    };
+                    Reported { outcome, point }
                 }
             });
         }
@@ -539,7 +546,10 @@ mod tests {
         })
         .await;
         assert!(done.is_ok(), "opposite-order report batches deadlocked");
-        let (r1, r2) = done.unwrap();
+        let outcomes = |reported: Vec<Reported>| -> Vec<Outcome> {
+            reported.into_iter().map(|one| one.outcome).collect()
+        };
+        let (r1, r2) = done.map(|(r1, r2)| (outcomes(r1), outcomes(r2))).unwrap();
         assert_eq!(r1, [Outcome::Applied, Outcome::Applied]);
         assert_eq!(r2, [Outcome::Applied, Outcome::Applied]);
     }

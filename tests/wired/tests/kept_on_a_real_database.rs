@@ -9,10 +9,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use heard::Heard;
-use server_accounts::{Door, KeptAccounts, PgStore, StepUpMethod, new_account_id};
+use server_accounts::{
+    AuthError, AuthService, BuiltInAuth, CodePost, Door, KeptAccounts, PgStore, StepUpMethod,
+    new_account_id,
+};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_domain::{AccountStore, DoorError, ManualClock, NewAccount, ProfileLimitsRow};
-use server_library::{KeptLibrary, LibraryRead, LibraryStore, PgLibrary};
+use server_library::{KeptLibrary, LibraryRead, LibraryStore, PgLibrary, Taste, learn};
 use sqlx::PgPool;
 
 /// Long enough for a loaded computer. A write that is never heard fails here.
@@ -104,6 +107,21 @@ async fn each_server_hears_what_the_other_writes() {
     })
     .await;
 
+    // What a viewer likes is learned with no change number, and is heard of all the same.
+    assert_eq!(
+        two.library.taste_of(main).await.expect("taste"),
+        Taste::default()
+    );
+    let mut taste = Taste::default();
+    learn(&mut taste, &["Drama".to_owned()], 1.0);
+    let mut tx = one.library.begin(main).await.expect("begin");
+    tx.put_taste(&taste).await.expect("learned");
+    tx.commit().await.expect("commit");
+    until("the taste", || async {
+        two.library.taste_of(main).await.expect("taste").weights == taste.weights
+    })
+    .await;
+
     // Limits set on one hold on the other.
     let there = two.door.member(&tokens.access).await.expect("a member");
     assert_ne!(
@@ -133,6 +151,64 @@ async fn each_server_hears_what_the_other_writes() {
         .delete_account(account.id)
         .await
         .expect("said to the others");
+    for server in [&one, &two] {
+        until("the account is gone", || async {
+            server.door.member(&tokens.access).await == Err(DoorError::Unauthorized)
+        })
+        .await;
+    }
+}
+
+/// The post of a server that sends none.
+struct NoPost;
+
+#[async_trait::async_trait]
+impl CodePost for NoPost {
+    async fn deliver(&self, _email: &str, _code: &str, _recovery: bool) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn warn_tried(&self, _email: &str) -> Result<(), AuthError> {
+        Ok(())
+    }
+}
+
+/// The account goes with the sign-in service's own write. If nothing after it is ever done, every
+/// server still refuses its devices, the one that deleted it included.
+#[tokio::test]
+async fn an_account_whose_deletion_was_cut_short_is_refused_everywhere() {
+    let db = database::fresh().await;
+    let one = server(db.another_pool().await, "one");
+    let two = server(db.another_pool().await, "two");
+    // Made on a connection that writes under the name of the first server, as the server does it.
+    let options = db.pool.connect_options().as_ref().clone();
+    let named = PgPool::connect_with(options.application_name("one")).await;
+    let auth = BuiltInAuth::new(named.expect("a pool"), Arc::new(NoPost));
+    let who = auth.sign_up("gone@example.test", "a-long-password").await;
+    let account = NewAccount {
+        id: who.expect("joins").account,
+        email: "gone@example.test".into(),
+        first_name: "Gone".into(),
+        last_name: "Test".into(),
+    };
+    one.door.create_account(&account).await.expect("made");
+    let (_, tokens) = one
+        .door
+        .open_session(account.id, "test", StepUpMethod::Password)
+        .await
+        .expect("signed in");
+    // Asked until both keep the row, which they do once they follow the channel.
+    for server in [&one, &two] {
+        until("the channel is open", || async {
+            server
+                .library
+                .stamp(server_accounts::new_profile_id())
+                .is_some()
+        })
+        .await;
+        assert!(server.door.member(&tokens.access).await.is_ok());
+    }
+    auth.delete(account.id).await.expect("deleted");
     for server in [&one, &two] {
         until("the account is gone", || async {
             server.door.member(&tokens.access).await == Err(DoorError::Unauthorized)

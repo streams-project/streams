@@ -360,11 +360,14 @@ extension Seen {
                 active = nil
             }
         }
-        // Drop any cached screen when the session profile/scope changes or when navigating to a
-        // different screen address (including switching between two genre routes).
+        // What the profile before was shown goes with it, and the screens wait as at a first start.
+        // A page of another address goes too (including switching between two genre routes).
         if active != prevActive || scope != prevScope {
             screen = nil
             screenOrigin = nil
+            detail = nil
+            nav = []
+            unreadNotifications = 0
         } else if view.hasRoute, let nextPath = route?.screenPath, screenOrigin?.path != nextPath {
             screen = nil
             screenOrigin = nil

@@ -729,3 +729,167 @@ fn player_listen_wires_driver_events_into_host_inbox() {
     let _ = turn;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Requests that wait for the test to answer them.
+#[derive(Clone, Default)]
+struct Waiting(Arc<Mutex<Vec<(String, Done)>>>);
+
+impl Network for Waiting {
+    fn send(&self, call: Call, done: Done) {
+        let path = call.url.replace(SERVER, "");
+        self.0.lock().expect("the list").push((path, done));
+    }
+
+    fn watch(&self, _changed: Box<dyn Fn(bool) + Send + Sync + 'static>) {}
+}
+
+impl Waiting {
+    fn answer(&self, path: &str, body: Vec<u8>) {
+        let mut waits = self.0.lock().expect("the list");
+        let at = waits.iter().position(|(asked, _)| asked == path);
+        let (_, done) = waits.remove(at.unwrap_or_else(|| panic!("{path} was not asked")));
+        drop(waits);
+        done(Answer::Reply {
+            status: 200,
+            etag: None,
+            body,
+        });
+    }
+}
+
+/// A title read in one profile and answered in the next says what the first one may see.
+#[test]
+fn a_read_made_in_the_profile_that_was_left_is_told_to_nobody() {
+    let seen = Seen::default();
+    let network = Waiting::default();
+    let mut host = host(Box::new(network.clone()), &seen, true);
+    host.step(Vec::new());
+    let act = |action| Event {
+        id: None,
+        body: EventBody::Action { action },
+    };
+    host.step(vec![act(Action::SignIn {
+        email: String::from("someone@example.test"),
+        password: String::from("a password"),
+    })]);
+    network.answer("/v1/auth/password", signed_in());
+    host.drain();
+    let ask = |id: &str, path: &str| Event {
+        id: Some(id.to_owned()),
+        body: EventBody::Action {
+            action: Action::Request {
+                method: HttpMethod::Get,
+                path: path.to_owned(),
+                body: None,
+            },
+        },
+    };
+    let (title, account) = ("/v1/titles/movie/7", "/v1/devices");
+    for (profile, late) in [("p1", false), ("p2", true)] {
+        let id = format!("title-{profile}");
+        // Asked in the profile before, and answered only after this one is in use.
+        host.step(vec![act(Action::EnterProfile {
+            profile: profile.to_owned(),
+            pin: None,
+        })]);
+        if late {
+            host.step(vec![ask("late", title), ask("mine", account)]);
+        }
+        let entered = format!(
+            r#"{{"profile":{{"id":"{profile}","name":"A","kids":false,"main":true,
+            "has_pin":false}},"home":"home"}}"#
+        );
+        let entered: contract::account::ProfileEntered =
+            serde_json::from_str(&entered).expect("an entry");
+        let entered = WIRE.write(&entered).expect("written").0;
+        network.answer(&format!("/v1/profiles/{profile}/enter"), entered);
+        if late {
+            network.answer(title, PAGE.to_vec());
+            network.answer(account, PAGE.to_vec());
+        }
+        // The switch and the late answers may come in one turn.
+        let turn = host.drain();
+        let said = |id: &str| {
+            let of = turn.replies.iter().find(|reply| reply.request == id);
+            of.map(|reply| (reply.status, reply.body.clone()))
+        };
+        if late {
+            assert_eq!(said("late"), Some((0, Vec::new())), "shown to {profile}");
+            assert_eq!(said("mine"), Some((200, PAGE.to_vec())), "of the account");
+        }
+        host.step(vec![ask(&id, title)]);
+        network.answer(title, PAGE.to_vec());
+        let turn = host.drain();
+        let mine = turn.replies.iter().find(|reply| reply.request == id);
+        assert_eq!(mine.map(|reply| reply.status), Some(200), "its own read");
+    }
+}
+
+fn let_in(profile: &str) -> Vec<u8> {
+    let entered = format!(
+        r#"{{"profile":{{"id":"{profile}","name":"A","kids":false,"main":true,
+        "has_pin":false}},"home":"home"}}"#
+    );
+    let entered: contract::account::ProfileEntered =
+        serde_json::from_str(&entered).expect("an entry");
+    WIRE.write(&entered).expect("written").0
+}
+
+/// The page of one profile and the answer that lets the next one in wait in the inbox together. A
+/// surface takes every view before every page, so a page left in would be drawn after the switch.
+#[test]
+fn a_page_that_comes_with_the_switch_is_not_handed_on() {
+    let seen = Seen::default();
+    let network = Waiting::default();
+    let mut host = host(Box::new(network.clone()), &seen, true);
+    host.step(Vec::new());
+    let act = |action| Event {
+        id: None,
+        body: EventBody::Action { action },
+    };
+    let enter = |profile: &str| {
+        act(Action::EnterProfile {
+            profile: profile.to_owned(),
+            pin: None,
+        })
+    };
+    host.step(vec![act(Action::SignIn {
+        email: String::from("someone@example.test"),
+        password: String::from("a password"),
+    })]);
+    network.answer("/v1/auth/password", signed_in());
+    host.drain();
+    host.step(vec![enter("p1")]);
+    network.answer("/v1/profiles/p1/enter", let_in("p1"));
+    host.drain();
+
+    for page_first in [true, false] {
+        host.step(vec![enter("p2")]);
+        let switch = || network.answer("/v1/profiles/p2/enter", let_in("p2"));
+        let page = || network.answer("/v1/screens/home", PAGE.to_vec());
+        if page_first {
+            page();
+            switch();
+        } else {
+            switch();
+            page();
+        }
+        let turn = host.drain();
+        let last = turn
+            .views
+            .iter()
+            .rev()
+            .find_map(|view| view.session.as_ref());
+        assert_eq!(
+            last.and_then(|session| session.profile.as_deref()),
+            Some("p2")
+        );
+        assert!(turn.pages.is_empty(), "page first: {page_first}");
+        // Its own page is handed on, and back in the first profile the next round begins.
+        network.answer("/v1/screens/home", PAGE.to_vec());
+        assert_eq!(host.drain().pages.len(), 1);
+        host.step(vec![enter("p1")]);
+        network.answer("/v1/profiles/p1/enter", let_in("p1"));
+        host.drain();
+    }
+}

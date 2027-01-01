@@ -11,7 +11,7 @@ use server_domain::pin::{PinCheck, PinOutcome};
 use server_domain::profile::{AVATAR_MAX_CHARS, starting_profiles};
 use server_domain::{
     AccountId, AccountStore, Consent, DeviceCard, DeviceCodeRow, DeviceSession, NewAccount,
-    Profile, ProfileKind, ProfilePatch, StoreError, hash_token,
+    Profile, ProfileKind, ProfileLimitsRow, ProfilePatch, StoreError, hash_token,
 };
 
 /// The time these bodies run at. Any fixed time will do: nothing here reads a real clock.
@@ -184,7 +184,7 @@ pub async fn tmp8_a_moved_profile_leaves_its_pin_and_kids_flag_behind(both: &Bot
         .await
         .expect("a rename");
     both.store
-        .set_pin(kids.id, Some(String::from("a-pin-hash")))
+        .set_pin(both.one, kids.id, Some(String::from("a-pin-hash")))
         .await
         .expect("a PIN");
 
@@ -257,7 +257,7 @@ pub async fn tmp8_a_refused_move_changes_nothing(both: &Both<'_>) {
         .find(|row| !row.is_main)
         .expect("a profile that may move");
     both.store
-        .set_pin(mine.id, Some(String::from("a-pin-hash")))
+        .set_pin(both.one, mine.id, Some(String::from("a-pin-hash")))
         .await
         .expect("a PIN");
 
@@ -368,7 +368,7 @@ pub async fn s55_deleting_an_account_leaves_nothing_of_it(
     assert!(!profiles.is_empty(), "a new account has profiles");
     for row in &profiles {
         both.store
-            .set_pin(row.id, Some(String::from("a-pin-hash")))
+            .set_pin(row.account, row.id, Some(String::from("a-pin-hash")))
             .await
             .expect("a PIN");
     }
@@ -564,4 +564,75 @@ pub async fn s39_a_picture_name_at_the_limit_is_kept(both: &Both<'_>) {
         .await
         .expect("the longest picture name the column takes");
     assert_eq!(after.avatar, name);
+}
+
+/// Saying again that a profile is a Kids one changes nothing about it. Only a profile that becomes
+/// one starts at the Kids limit.
+///
+/// # Panics
+/// When the store refuses, or the limit moved.
+pub async fn a_kids_profile_told_again_that_it_is_one_keeps_its_limit(both: &Both<'_>) {
+    let again = ProfilePatch {
+        kind: Some(ProfileKind::Kids),
+        ..ProfilePatch::default()
+    };
+    let limits = |age_limit: &str| ProfileLimitsRow {
+        age_limit: age_limit.to_owned(),
+        blocked_names: Vec::new(),
+    };
+    let rows = both.store.profiles_of(both.one).await.expect("profiles");
+    let kids = rows.iter().find(|row| row.auto_kids).expect("Kids").id;
+    let set = both.store.set_limits(both.one, kids, &limits("U")).await;
+    set.expect("a limit");
+    let patched = both.store.update_profile(both.one, kids, &again).await;
+    assert_eq!(patched.expect("a change").age_limit, "U");
+
+    let grown = Profile {
+        id: new_profile_id(),
+        account: both.one,
+        name: String::from("Growing down"),
+        avatar: String::from("default"),
+        kind: ProfileKind::Adult,
+        is_main: false,
+        auto_kids: false,
+        has_pin: false,
+        sort_order: 3,
+        age_limit: String::from("18"),
+        maturity: String::from("adult"),
+        blocked_names: Vec::new(),
+    };
+    both.store.insert_profile(&grown, 5).await.expect("a row");
+    let patched = both.store.update_profile(both.one, grown.id, &again).await;
+    let patched = patched.expect("a change");
+    assert_eq!(
+        (patched.age_limit.as_str(), patched.maturity.as_str()),
+        ("PG", "older_kids")
+    );
+}
+
+/// A PIN is written by the account that holds the profile now, on both stores.
+///
+/// # Panics
+/// When the store refuses the move, or takes the PIN.
+pub async fn a_profile_that_moved_takes_no_pin_from_the_account_it_left(both: &Both<'_>) {
+    let rows = both.store.profiles_of(both.one).await.expect("profiles");
+    let row = rows.iter().find(|row| !row.is_main).expect("one that may");
+    let name = only_name("Moving");
+    let renamed = both.store.update_profile(both.one, row.id, &name).await;
+    renamed.expect("a rename");
+    let moved = both.store.move_profile(both.one, row.id, both.two, 5).await;
+    moved.expect("the move");
+    let hash = Some(String::from("a-pin-hash"));
+    assert_eq!(
+        both.store.set_pin(both.one, row.id, hash).await,
+        Err(StoreError::NotFound)
+    );
+    let there = both.store.profile(both.two, row.id).await.expect("a read");
+    assert!(!there.expect("the profile").has_pin);
+    let check = PinCheck {
+        pin: None,
+        now_ms: NOW_MS,
+    };
+    let entry = both.store.pin_attempt(row.id, check).await;
+    assert_eq!(entry.expect("a check"), PinOutcome::Pass);
 }

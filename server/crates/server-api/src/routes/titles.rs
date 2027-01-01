@@ -1,6 +1,7 @@
 //! Title routes. `/v1/titles` answers for any row of the catalogue, and every answer goes through
 //! the rules, so a refused title and a title the catalogue lacks are told apart by code alone.
 
+use std::hash::Hash;
 use std::sync::OnceLock;
 
 use axum::extract::{Path, State};
@@ -13,6 +14,7 @@ use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
 use server_catalog::{DataSet, item_key};
 use server_library::Reached;
+use server_play::PlayError;
 use server_rules::age::{RatingSystem, system_of_country};
 use server_rules::answer::{SafePublicTitles, SafeSeason, SafeTitleDetail, title_key};
 use server_rules::{Tier, Viewer, Visible};
@@ -90,8 +92,24 @@ fn public_trending_cache() -> &'static Cache<PublicTrendingKey, PreEncodedRespon
     })
 }
 
+/// Keep a visitor's page, unless the catalogue file could not be read while it was made: it may
+/// lack something then. That one is sent as nobody's to keep, here or on the way.
+fn keep_whole<K: Hash + Eq + Send + Sync + 'static>(
+    whole: bool,
+    cache: &Cache<K, PreEncodedResponse>,
+    key: K,
+    slice: &PreEncodedResponse,
+    keep: Keep,
+) -> Keep {
+    if !whole {
+        return Keep::Never;
+    }
+    cache.insert(key, slice.clone());
+    keep
+}
+
 fn site_signature(state: &AppState) -> u64 {
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     state.config.image_base.hash(&mut h);
     state.config.image_base_art.hash(&mut h);
@@ -173,16 +191,65 @@ fn seen<'set>(set: &'set DataSet, viewer: &Viewer, key: TitleKey) -> ApiResult<V
         .ok_or_else(|| ApiError::refused("title_refused"))
 }
 
-/// Where a title picks up: the same place, or the next episode of one that finished. A finished
-/// film, or the last episode, starts over from the top.
-fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<ResumeAt> {
-    if !place.finished {
-        let episode = place.episode.map(|at| (at.season, at.episode));
-        return Some((episode, place.position_s));
+/// Where a title goes on for a profile that reached these places in it, the newest first: where it
+/// was left, or the next episode of one that finished or has left the catalogue, at that episode's
+/// own place. None for a title that starts over from the top: one never started, a finished film, or
+/// a series after its last episode. The title page and Play both ask this.
+fn resume_from(set: &DataSet, key: TitleKey, places: &[Reached]) -> Option<ResumeAt> {
+    let newest = places.first()?;
+    if key.kind() != TitleKind::Tv {
+        return (!newest.finished).then_some((None, newest.position_s));
     }
-    let now = place.episode?;
+    let now = newest.episode.as_ref()?;
+    if !newest.finished && !set.lost_episode(key.id(), now.season, now.episode) {
+        return Some((Some((now.season, now.episode)), newest.position_s));
+    }
     let next = set.next_episode(key.id(), now.season, now.episode)?;
-    Some((Some(next), 0))
+    let is_next = |at: &EpisodeRef| (at.season, at.episode) == next;
+    let own = places
+        .iter()
+        .find(|at| !at.finished && at.episode.as_ref().is_some_and(is_next));
+    Some((Some(next), own.map_or(0, |at| at.position_s)))
+}
+
+/// The episode of a series that plays when none was asked for, and where it starts.
+pub(crate) struct Start {
+    pub episode: EpisodeRef,
+    pub at_ms: u64,
+}
+
+/// Where Play starts a series: where the title page says it goes on, else at the beginning of the
+/// first episode. The episode and its place come from one read, so nothing another device does in
+/// between can part them. The rules come first, so a refused series says nothing of its episodes.
+///
+/// # Errors
+/// The title is gone or refused, it has no episode, or a store that would say which cannot be
+/// read: another episode in its place would become the viewer's newest.
+pub(crate) async fn start_of(
+    state: &AppState,
+    set: &DataSet,
+    reader: &Reader,
+    key: TitleKey,
+) -> ApiResult<Start> {
+    seen(set, &reader.viewer, key)?;
+    let places = match (&reader.watching, &state.library) {
+        (Some(watching), Some(library)) => {
+            deadline::store(library.places(watching.scope.profile(), key)).await?
+        }
+        _ => Vec::new(),
+    };
+    let faults = set.faults();
+    let going_on =
+        resume_from(set, key, &places).and_then(|(at, position_s)| Some((at?, position_s)));
+    let found = going_on.or_else(|| Some((set.first_episode(key.id())?, 0)));
+    if set.faults() != faults {
+        return Err(ApiError::busy(ErrorCode::Overloaded, "try_again", 5));
+    }
+    let ((season, episode), position_s) = found.ok_or(PlayError::NoSource)?;
+    Ok(Start {
+        episode: EpisodeRef { season, episode },
+        at_ms: u64::from(position_s) * 1000,
+    })
 }
 
 /// The seasons a series has. A film has none.
@@ -275,8 +342,8 @@ async fn title_page(
     if let Some(library) = &state.library {
         let (profile, store) = (watching.scope.profile(), library.store());
         (own.saved, own.rating) = deadline::store(store.standing(profile, key)).await?;
-        let reached = deadline::store(library.last_watched(profile, key)).await?;
-        own.resume = reached.and_then(|place| resume_from(&set, key, place));
+        let places = deadline::store(library.kept_places(profile, key)).await?;
+        own.resume = resume_from(&set, key, &places);
         own.reminded = deadline::store(store.is_reminded(profile, key)).await?;
     }
     let make = async |headers: &HeaderMap| {
@@ -340,9 +407,12 @@ async fn visitor_title_page(
             page.without_cards()
         })
     };
+    let faults = set.faults();
     // A page that counts down to a day is not kept past it.
     if let Some(day) = coming_day(state, set, key) {
-        return send_cleared(headers, &page()?.coming(Some(day)), keep);
+        let page = page()?.coming(Some(day));
+        let whole = set.faults() == faults;
+        return send_cleared(headers, &page, if whole { keep } else { Keep::Never });
     }
     let cache_key = TitleSliceKey {
         kind: key.kind(),
@@ -360,7 +430,7 @@ async fn visitor_title_page(
         return Ok(send_cached_slice(headers, &slice, keep));
     }
     let slice = encode_cleared_precompressed(&page()?)?;
-    cache.insert(cache_key, slice.clone());
+    let keep = keep_whole(set.faults() == faults, cache, cache_key, &slice, keep);
     Ok(send_cached_slice(headers, &slice, keep))
 }
 
@@ -407,6 +477,7 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
             Keep::Public(PUBLIC_TTL_S),
         ));
     }
+    let faults = set.faults();
     let titles = server_pages::new_popular::public_trending(&set, tier, today, PUBLIC_TRENDING)
         .into_iter()
         .filter_map(|item| {
@@ -433,12 +504,9 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
         })
         .collect();
     let slice = encode_cleared_precompressed(&SafePublicTitles::new(titles))?;
-    cache.insert(key, slice.clone());
-    Ok(send_cached_slice(
-        &headers,
-        &slice,
-        Keep::Public(PUBLIC_TTL_S),
-    ))
+    let (whole, keep) = (set.faults() == faults, Keep::Public(PUBLIC_TTL_S));
+    let keep = keep_whole(whole, cache, key, &slice, keep);
+    Ok(send_cached_slice(&headers, &slice, keep))
 }
 
 /// `GET /v1/public/titles/{kind}/{id}`: under the visitor tier, with no profile. Off when the
@@ -486,15 +554,13 @@ async fn public_title_page(
             },
         ));
     }
+    let faults = set.faults();
     let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?.without_cards();
     let slice = encode_cleared_precompressed(&page)?;
-    cache.insert(cache_key, slice.clone());
-    Ok(send_cached_slice(
-        &headers,
-        &slice,
-        Keep::PublicSwr {
-            max_age: PUBLIC_TTL_S,
-            swr: PUBLIC_SWR_WINDOW_S,
-        },
-    ))
+    let keep = Keep::PublicSwr {
+        max_age: PUBLIC_TTL_S,
+        swr: PUBLIC_SWR_WINDOW_S,
+    };
+    let keep = keep_whole(set.faults() == faults, cache, cache_key, &slice, keep);
+    Ok(send_cached_slice(&headers, &slice, keep))
 }

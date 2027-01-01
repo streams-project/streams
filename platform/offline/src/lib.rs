@@ -528,12 +528,29 @@ impl<S: Step> Layer<S> {
         }
         self.owner.clone_from(&session.user_id);
         if session.scope == self.scope {
+            // The core says so again once it is sure of the profile: a batch refused for that goes
+            // again, a little later each time it is refused.
+            if let Some(scope) = session.scope.as_deref()
+                && self.queue.idle()
+                && self.queue.has_ops(scope)
+            {
+                self.queue.failed(mono_ms);
+            }
             return;
         }
         self.scope.clone_from(&session.scope);
         self.pulling = false;
+        // What was asked for before may be answered for whoever is here now, so it is not kept.
+        // The core has dropped a batch it had not sent, and its ops wait for their own profile.
+        let here = &session.scope;
+        self.own.retain(|_, own| match own {
+            Own::Flush | Own::Pull { .. } | Own::Grant => false,
+            Own::Fetch { scope, .. } => scope.is_none() || scope == here,
+            _ => true,
+        });
+        self.cache.forget_waiting(here.as_deref());
+        self.queue.wait(None, mono_ms);
         if KEEPS_DOWNLOADS {
-            self.own.retain(|_, own| !matches!(own, Own::Grant));
             self.saved.enter(session.scope.as_deref());
         }
         if let Some(scope) = session.scope.clone() {
@@ -548,19 +565,11 @@ impl<S: Step> Layer<S> {
     fn wipe(&mut self, out: &mut Merged) {
         let queued = self.queue.clear();
         let bodies = self.cache.clear_scoped();
-        // An answer on its way for this session must not land in the store.
-        self.own.retain(|_, own| {
-            !matches!(
-                own,
-                Own::Flush | Own::Pull { .. } | Own::Grant | Own::Fetch { scope: Some(_), .. }
-            )
-        });
         if KEEPS_DOWNLOADS {
             let mut orders = Vec::new();
             self.saved.clear(&mut orders);
             self.order(orders, out);
         }
-        self.cache.forget_waiting();
         let changed = !queued.is_empty() || !bodies.is_empty();
         for key in queued.into_iter().chain(bodies) {
             self.delete(key, out);
@@ -683,6 +692,8 @@ impl<S: Step> Layer<S> {
                 Some(ErrorCode::NoSource | ErrorCode::NoLongerAvailable | ErrorCode::Refused) => {
                     Answer::Refused
                 }
+                // Asked for in another profile, which says nothing of the film.
+                Some(ErrorCode::Conflict) => Answer::Later(None),
                 _ => Answer::Failed,
             },
             _ => Answer::Later(None),

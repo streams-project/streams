@@ -14,8 +14,9 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::json;
 use server_accounts::{
     AccessDecision, DEFAULT_MAX_STALENESS_MS, KeyRing, MemoryRevocationSyncSource, RevocationCache,
+    RevocationState, RevocationSyncSource,
 };
-use server_domain::Clock as _;
+use server_domain::{AccountId, Clock as _};
 use sha2::{Digest as _, Sha256};
 
 fn enable_hybrid(
@@ -198,7 +199,6 @@ async fn ht1_immediate_revocation_on_signout_password_change_and_profile_delete(
             .status,
         StatusCode::UNAUTHORIZED
     );
-    // tok2's row is deleted, so only a route that reads no row shows the epoch ended it.
     assert_eq!(
         get("/v1/profiles")
             .token(&tok2)
@@ -595,7 +595,7 @@ async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
         .await;
     assert_eq!(entered.status, StatusCode::OK);
 
-    // First Watching/Reader calls warm the epoch-keyed ProfileScope cache.
+    // First Watching/Reader calls read the rows once.
     let title_path = format!(
         "/v1/titles/movie/{}",
         server_catalog::sample::special::ADULT_FLAG
@@ -624,7 +624,7 @@ async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
         assert_eq!(ans.status, StatusCode::OK, "expected 0-DB hit on {path}");
     }
 
-    // Stale RevocationCache bypasses scope_cache and fails closed to DB (503).
+    // A stale RevocationCache asks for nothing that was kept and fails closed to DB (503).
     server.clock.advance_ms(DEFAULT_MAX_STALENESS_MS + 1);
     assert_eq!(
         get(&title_path)
@@ -637,7 +637,7 @@ async fn ht1_warm_watching_routes_execute_zero_store_lookups() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
+async fn ht1_profile_limit_enter_and_delete_hold_from_the_next_request_on() {
     let mut server = harness_with_auth(&[]);
     enable_hybrid(&mut server, true);
 
@@ -647,7 +647,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
     let main_id = list[0]["id"].as_str().unwrap().to_owned();
     let kids_id = list[1]["id"].as_str().unwrap().to_owned();
 
-    // Enter main (18) profile and warm scope_cache.
+    // Enter main (18) profile and read with it.
     assert_eq!(
         call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
             .token(&access)
@@ -670,7 +670,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
         StatusCode::OK
     );
 
-    // 1. Entering Kids profile with the SAME ht1 token immediately evicts cached main scope.
+    // 1. Entering Kids profile with the SAME ht1 token ends the main scope at once.
     assert_eq!(
         call(Method::POST, &format!("/v1/profiles/{kids_id}/enter"))
             .token(&access)
@@ -689,7 +689,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
         StatusCode::FORBIDDEN
     );
 
-    // 2. Switch back to main, warm scope_cache, then lower main's age limit to PG.
+    // 2. Switch back to main, read with it, then lower main's age limit to PG.
     assert_eq!(
         call(Method::POST, &format!("/v1/profiles/{main_id}/enter"))
             .token(&access)
@@ -739,7 +739,7 @@ async fn ht1_profile_limit_enter_and_delete_invalidate_scope_cache() {
         StatusCode::FORBIDDEN
     );
 
-    // 3. Create 3rd profile, enter & warm scope_cache, then delete it -> invalidated immediately.
+    // 3. Create 3rd profile, enter it and read with it, then delete it -> gone immediately.
     let guest = call(Method::POST, "/v1/profiles")
         .token(&access2)
         .json(json!({ "name": "TempGuest", "kids": false }))
@@ -894,9 +894,55 @@ async fn passkeys_require_step_up_and_refuse_kids_sessions() {
     assert_eq!(no_step_del.body["label"], "error.step_up_required");
 }
 
+/// A database that does not take the end of the old tokens.
+struct Refusing;
+
+#[async_trait::async_trait]
+impl RevocationSyncSource for Refusing {
+    async fn fetch_revocation_state(&self, _now_ms: u64) -> Result<RevocationState, String> {
+        Ok(RevocationState::default())
+    }
+
+    async fn bump_account_epoch(&self, _account: AccountId) -> Result<u64, String> {
+        Err(String::from("not written"))
+    }
+}
+
+/// Only this server would know that the old tokens ended, so the change is not called done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_whose_end_of_old_tokens_was_not_written_is_not_reported_as_done() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let state = Arc::get_mut(&mut server.state).expect("single owner before tests");
+    state.with_revocation_sync(Arc::new(Refusing));
+    let (access, _) = sign_up_and_in(&server, "unwritten@example.com", None).await;
+    let profiles = get("/v1/profiles").token(&access).on(&server.state).await;
+    let main = profiles.body["profiles"][0]["id"].as_str().expect("id");
+    let limits = json!({ "age_rating": "PG", "blocked_titles": [] });
+    for (method, path, body) in [
+        (Method::PUT, format!("/v1/profiles/{main}/limits"), limits),
+        (
+            Method::PUT,
+            format!("/v1/profiles/{main}/pin"),
+            json!({ "pin": "4821" }),
+        ),
+        (
+            Method::POST,
+            String::from("/v1/account/password"),
+            json!({ "new_password": "new correct horse battery" }),
+        ),
+    ] {
+        let answer = call(method, &path)
+            .token(&access)
+            .json(body)
+            .on(&server.state)
+            .await;
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+    }
+}
+
 /// Recovery is how an account is taken back, so a token a stranger already holds must stop there
-/// and then, not when it lapses. A token verified in memory reads no session row, so only the
-/// account's permission epoch can end it.
+/// and then, not when it lapses.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recovery_ends_every_ht1_token_at_once() {
     let mut server = harness_with_auth(&[]);
@@ -997,4 +1043,109 @@ async fn a_kids_profile_cannot_list_the_accounts_passkeys() {
         assert_eq!(listed.status, StatusCode::FORBIDDEN, "{}", listed.body);
         assert_eq!(listed.body["label"], "error.kids_profile");
     }
+}
+
+/// Sign in with a passkey whose authenticator says this about the person: 0x01 somebody touched
+/// it, 0x04 it checked who. The answer's access token.
+async fn passkey_sign_in(
+    server: &common::Harness,
+    sk: &SigningKey,
+    flags: u8,
+    count: u32,
+) -> String {
+    let start = call(Method::POST, "/v1/auth/passkeys/login/start")
+        .on(&server.state)
+        .await;
+    let challenge = start.body["challenge"].as_str().unwrap();
+    let mut signed = Sha256::digest(b"localhost").to_vec();
+    signed.push(flags);
+    signed.extend_from_slice(&count.to_be_bytes());
+    let data = URL_SAFE_NO_PAD.encode(&signed);
+    let client = json!({
+        "type": "webauthn.get", "challenge": challenge, "origin": "http://localhost"
+    });
+    let client = client.to_string();
+    signed.extend_from_slice(&Sha256::digest(client.as_bytes()));
+    let finish = call(Method::POST, "/v1/auth/passkeys/login/finish")
+        .json(json!({
+            "challenge": challenge,
+            "credential_id": URL_SAFE_NO_PAD.encode(b"a-key"),
+            "signature": URL_SAFE_NO_PAD.encode(sk.sign(&signed).to_bytes()),
+            "sign_count": count,
+            "authenticator_data": data,
+            "client_data_json": URL_SAFE_NO_PAD.encode(client),
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(finish.status, StatusCode::OK, "{}", finish.body);
+    finish.body["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Whoever holds a key that asks nothing of them may sign in with it. A password or an address is
+/// changed only by somebody the key has checked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passkey_that_did_not_check_the_person_is_no_fresh_proof() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let (access, _) = sign_up_and_in(&server, "touch@example.com", None).await;
+    let sk = SigningKey::from_bytes(&[8u8; 32]);
+    let start = call(Method::POST, "/v1/auth/passkeys/register/start")
+        .token(&access)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    let challenge = start.body["challenge"].as_str().unwrap();
+    let signature = sk.sign(&compact_payload(challenge, "localhost", 0));
+    let made = call(Method::POST, "/v1/auth/passkeys/register/finish")
+        .token(&access)
+        .json(json!({
+            "challenge": challenge,
+            "credential_id": URL_SAFE_NO_PAD.encode(b"a-key"),
+            "public_key": URL_SAFE_NO_PAD.encode(sk.verifying_key().to_bytes()),
+            "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes()),
+        }))
+        .on(&server.state)
+        .await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+
+    for (flags, count, wanted) in [(0x01, 1, StatusCode::FORBIDDEN), (0x05, 2, StatusCode::OK)] {
+        let access = passkey_sign_in(&server, &sk, flags, count).await;
+        let changed = call(Method::POST, "/v1/account/password")
+            .token(&access)
+            .json(json!({ "new_password": "new correct horse battery" }))
+            .on(&server.state)
+            .await;
+        assert_eq!(changed.status, wanted, "{}", changed.body);
+    }
+}
+
+/// A database that does not say how new a token has to be.
+struct Mute;
+
+#[async_trait::async_trait]
+impl RevocationSyncSource for Mute {
+    async fn fetch_revocation_state(&self, _now_ms: u64) -> Result<RevocationState, String> {
+        Err(String::from("no answer"))
+    }
+}
+
+/// A signed token made on a guess could be too old for the next server, and a device whose fresh
+/// token is refused signs itself out. The plain token of the same renewal always holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_that_cannot_ask_how_new_a_token_must_be_gives_a_plain_one() {
+    let mut server = harness_with_auth(&[]);
+    enable_hybrid(&mut server, true);
+    let (_, refresh) = sign_up_and_in(&server, "mute@example.com", None).await;
+    let state = Arc::get_mut(&mut server.state).expect("single owner between requests");
+    state.with_revocation_sync(Arc::new(Mute));
+    let renewed = call(Method::POST, "/v1/auth/refresh")
+        .json(json!({ "refresh_token": refresh }))
+        .on(&server.state)
+        .await;
+    assert_eq!(renewed.status, StatusCode::OK, "{}", renewed.body);
+    let access = renewed.body["access_token"].as_str().unwrap();
+    assert!(!access.starts_with("ht1."), "{access}");
+    assert_eq!(renewed.body["expires_in"], 900);
+    let read = get("/v1/profiles").token(access).on(&server.state).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
 }

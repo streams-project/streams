@@ -1042,6 +1042,7 @@ inline constexpr Field fields_197[] = {
     {8, "autoplay_next", Kind::Bool, 64, ""},
     {9, "dropped", Kind::Varint, 20, ""},
     {10, "more", Kind::Bool, 20, ""},
+    {11, "episode", Kind::Message, 68, "contract.v1.EpisodeRef"},
 };
 inline constexpr Field fields_198[] = {
     {1, "name", Kind::Enum, 20, "contract.v1.PlayEventName"},
@@ -1102,6 +1103,7 @@ inline constexpr Field fields_207[] = {
 };
 inline constexpr Field fields_208[] = {
     {1, "profiles", Kind::Message, 33, "contract.v1.Profile"},
+    {2, "active", Kind::String, 68, ""},
 };
 inline constexpr Field fields_209[] = {
     {1, "autoplay_next", Kind::Bool, 20, ""},
@@ -1716,7 +1718,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.PasswordSignIn", fields_194, 2},
     {"contract.v1.PhoneChange", fields_195, 1},
     {"contract.v1.PinSet", fields_196, 1},
-    {"contract.v1.PlayAnswer", fields_197, 10},
+    {"contract.v1.PlayAnswer", fields_197, 11},
     {"contract.v1.PlayEvent", fields_198, 7},
     {"contract.v1.PlayEvents", fields_199, 1},
     {"contract.v1.PlayRequest", fields_200, 2},
@@ -1727,7 +1729,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.ProfileEntered", fields_205, 2},
     {"contract.v1.ProfileGate", fields_206, 2},
     {"contract.v1.ProfileLimits", fields_207, 2},
-    {"contract.v1.ProfileList", fields_208, 1},
+    {"contract.v1.ProfileList", fields_208, 2},
     {"contract.v1.ProfileSettings", fields_209, 8},
     {"contract.v1.ProfileTransfer", fields_210, 1},
     {"contract.v1.ProfileUpdate", fields_211, 4},

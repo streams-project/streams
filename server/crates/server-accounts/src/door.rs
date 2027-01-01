@@ -16,7 +16,6 @@ use server_domain::store::{AccountStore, DeviceCard};
 use server_domain::token::{TokenHash, hash_token};
 
 use crate::auth::{AuthError, AuthService};
-use crate::hybrid_token::HybridClaims;
 use crate::pin::{hash_pin_async, shared_bcrypt_limiter};
 use crate::token::{new_profile_id, new_session_id, new_token};
 
@@ -40,7 +39,6 @@ impl StepUpMethod {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     session: DeviceSession,
-    from_claims: bool,
 }
 
 impl Member {
@@ -167,8 +165,8 @@ impl std::fmt::Debug for Door {
 
 /// What one attempt at a refresh rotation came to.
 enum Rotated {
-    /// The row held what was read and the new tokens are written.
-    Tokens(IssuedTokens),
+    /// The row held what was read and the new tokens are written, for this account.
+    Tokens(AccountId, IssuedTokens),
     /// The token is neither current nor next on a row nothing else was writing. It carries the
     /// account so the session can be deleted without a second read.
     Dead(AccountId),
@@ -406,100 +404,48 @@ impl Door {
             .session_by_access(&hash_token(bearer))
             .await?
             .ok_or(DoorError::Unauthorized)?;
-        let now = self.now();
-        let idle_ms = u64::from(self.limits.idle_s) * 1000;
-        if session.access_expires_ms <= now || now.saturating_sub(session.last_seen_ms) > idle_ms {
+        if session.access_expires_ms <= self.now() {
             return Err(DoorError::Unauthorized);
         }
-        Ok(Member {
-            session,
-            from_claims: false,
-        })
+        self.in_use(session)
     }
 
-    /// Construct a [`Member`] directly from locally-verified `ht1` hybrid token claims without
-    /// querying the database.
-    #[must_use]
-    pub fn member_from_claims(&self, claims: &HybridClaims) -> Member {
-        let zero = TokenHash([0; 32]);
-        Member {
-            session: DeviceSession {
-                id: claims.session_id,
-                account: claims.account_id,
-                device_name: String::new(),
-                access_hash: zero,
-                access_expires_ms: claims.expires_at_ms,
-                refresh_current: zero,
-                refresh_next: zero,
-                refresh_salt: String::new(),
-                refresh_first_used_ms: None,
-                active_profile: claims.profile_id,
-                entered_at_ms: claims.profile_id.map(|_| claims.issued_at_ms),
-                step_up_at_ms: None,
-                step_up_method: None,
-                consent: Consent::default(),
-                last_seen_ms: claims.issued_at_ms,
-                created_ms: claims.issued_at_ms,
-            },
-            from_claims: true,
-        }
-    }
-
-    /// Fail-closed database verification for `ht1` tokens when the revocation cache is unprimed or
-    /// stale: loads the authoritative session row by `session_id` and verifies ownership + idle bound.
+    /// The caller of a signed token, which names its session. The row says whether that session
+    /// still stands, whichever server ended it. It is answered from memory while nothing this
+    /// server wrote or heard of touched it.
     ///
     /// # Errors
-    /// `Unauthorized` when the session is absent, belongs to another account, or idled out;
-    /// `Unavailable` when the store is down.
+    /// `Unauthorized` when this account holds no such session or it idled out, `Unavailable` when
+    /// the store is down.
+    pub async fn member_known(
+        &self,
+        session: SessionId,
+        account: AccountId,
+    ) -> Result<Member, DoorError> {
+        let found = self.store.known_session(account, session).await?;
+        self.in_use(found.ok_or(DoorError::Unauthorized)?)
+    }
+
+    /// The same caller, with nothing kept: the row is read.
+    ///
+    /// # Errors
+    /// As [`Door::member_known`].
     pub async fn member_by_session(
         &self,
-        session_id: SessionId,
-        expected_account: AccountId,
+        session: SessionId,
+        account: AccountId,
     ) -> Result<Member, DoorError> {
-        let session = self
-            .store
-            .session(session_id)
-            .await?
-            .ok_or(DoorError::Unauthorized)?;
-        let now = self.now();
-        let idle_ms = u64::from(self.limits.idle_s) * 1000;
-        if session.account != expected_account || now.saturating_sub(session.last_seen_ms) > idle_ms
-        {
-            return Err(DoorError::Unauthorized);
-        }
-        Ok(Member {
-            session,
-            from_claims: false,
-        })
+        let found = self.store.session(session).await?;
+        let theirs = found.filter(|session| session.account == account);
+        self.in_use(theirs.ok_or(DoorError::Unauthorized)?)
     }
 
-    /// Verify step-up status, consulting the authoritative DB session when `member` came from
-    /// stateless `ht1` claims.
-    ///
-    /// # Errors
-    /// `StepUpRequired` or `Unauthorized` when no live step-up exists.
-    pub async fn check_step_up(&self, member: &Member) -> Result<(), DoorError> {
-        if !member.from_claims {
-            return if self.has_step_up(member) {
-                Ok(())
-            } else {
-                Err(DoorError::StepUpRequired)
-            };
+    fn in_use(&self, session: DeviceSession) -> Result<Member, DoorError> {
+        let idle_ms = u64::from(self.limits.idle_s) * 1000;
+        if self.now().saturating_sub(session.last_seen_ms) > idle_ms {
+            return Err(DoorError::Unauthorized);
         }
-        let session = self
-            .store
-            .session(member.session_id())
-            .await?
-            .ok_or(DoorError::Unauthorized)?;
-        let db_member = Member {
-            session,
-            from_claims: false,
-        };
-        if self.has_step_up(&db_member) {
-            Ok(())
-        } else {
-            Err(DoorError::StepUpRequired)
-        }
+        Ok(Member { session })
     }
 
     /// Mint the scope of this request from the session row. Nothing the client sent is read, so
@@ -508,17 +454,7 @@ impl Door {
     /// # Errors
     /// `ProfileRequired` with no active profile, or when the profile is gone.
     pub async fn scope(&self, member: &Member) -> Result<ProfileScope, DoorError> {
-        let owned_session;
-        let session = if member.from_claims {
-            owned_session = self
-                .store
-                .session(member.session_id())
-                .await?
-                .ok_or(DoorError::Unauthorized)?;
-            &owned_session
-        } else {
-            &member.session
-        };
+        let session = &member.session;
         let active = session.active_profile.ok_or(DoorError::ProfileRequired)?;
         let profile = self
             .store
@@ -576,11 +512,20 @@ impl Door {
     /// # Errors
     /// `SessionEnded` when the token is refused for good; `Unavailable` keeps the tokens.
     pub async fn refresh(&self, token: &str) -> Result<IssuedTokens, DoorError> {
+        Ok(self.refresh_for(token).await?.1)
+    }
+
+    /// Refresh, naming the account the tokens belong to. Nothing is read once the new tokens are
+    /// written: a failure then would keep them from the device, which holds none that work.
+    ///
+    /// # Errors
+    /// As [`Door::refresh`].
+    pub async fn refresh_for(&self, token: &str) -> Result<(AccountId, IssuedTokens), DoorError> {
         let hash = hash_token(token);
         let (id, _) = token.split_once('.').ok_or(DoorError::SessionEnded)?;
         let id = SessionId::parse(id).map_err(|_| DoorError::SessionEnded)?;
         match self.rotate(id, token, &hash).await? {
-            Rotated::Tokens(tokens) => return Ok(tokens),
+            Rotated::Tokens(account, tokens) => return Ok((account, tokens)),
             // The row was settled when it was read, so this token is refused for good.
             Rotated::Dead(account) => {
                 self.store.delete_session(account, id).await?;
@@ -589,7 +534,7 @@ impl Door {
             Rotated::Raced => {}
         }
         match self.rotate(id, token, &hash).await? {
-            Rotated::Tokens(tokens) => Ok(tokens),
+            Rotated::Tokens(account, tokens) => Ok((account, tokens)),
             Rotated::Dead(_) | Rotated::Raced => Err(DoorError::Unavailable { retry_after_s: 5 }),
         }
     }
@@ -642,27 +587,12 @@ impl Door {
         {
             return Ok(Rotated::Raced);
         }
-        Ok(Rotated::Tokens(IssuedTokens {
+        let tokens = IssuedTokens {
             access,
             refresh,
             expires_in: self.limits.access_s,
-        }))
-    }
-
-    /// Refresh, naming the account the tokens belong to.
-    ///
-    /// # Errors
-    /// As [`Door::refresh`].
-    pub async fn refresh_for(&self, token: &str) -> Result<(AccountId, IssuedTokens), DoorError> {
-        let tokens = self.refresh(token).await?;
-        let (id, _) = token.split_once('.').ok_or(DoorError::SessionEnded)?;
-        let id = SessionId::parse(id).map_err(|_| DoorError::SessionEnded)?;
-        let session = self
-            .store
-            .session(id)
-            .await?
-            .ok_or(DoorError::SessionEnded)?;
-        Ok((session.account, tokens))
+        };
+        Ok(Rotated::Tokens(session.account, tokens))
     }
 
     /// Record a step up on this session. Refresh never renews it.
@@ -688,21 +618,14 @@ impl Door {
         })
     }
 
-    /// The profile the session is in now. A `member` from `ht1` claims does not carry it, so the
-    /// session row is read.
+    /// The profile the session is in, from its row. What the caller was read from may be kept, and
+    /// older than a switch made on another server.
     ///
     /// # Errors
-    /// `Unauthorized` when a hybrid session row is gone, or the store's refusal.
-    pub async fn active_profile(&self, member: &Member) -> Result<Option<ProfileId>, DoorError> {
-        if !member.from_claims {
-            return Ok(member.session.active_profile);
-        }
-        Ok(self
-            .store
-            .session(member.session_id())
-            .await?
-            .ok_or(DoorError::Unauthorized)?
-            .active_profile)
+    /// `Unauthorized` when the session is gone, or the store's refusal.
+    pub async fn active_now(&self, member: &Member) -> Result<Option<ProfileId>, DoorError> {
+        let row = self.store.session(member.session_id()).await?;
+        Ok(row.ok_or(DoorError::Unauthorized)?.active_profile)
     }
 
     /// Refuse account, profile-management, device, step-up, and passkey actions while the session
@@ -710,10 +633,31 @@ impl Door {
     /// where any adult profile PIN is checked.
     ///
     /// # Errors
-    /// `Refused("kids_profile")` when the active profile is Kids, `Unauthorized` when a hybrid
-    /// session row is gone, or the store's refusal.
+    /// `Refused("kids_profile")` when the active profile is Kids, `Unauthorized` when the session is
+    /// gone, or the store's refusal.
     pub async fn require_not_kids(&self, member: &Member) -> Result<(), DoorError> {
-        let Some(profile_id) = self.active_profile(member).await? else {
+        self.not_from_kids(member, None).await
+    }
+
+    /// The same for what is about one profile, which a Kids profile may read of itself.
+    ///
+    /// # Errors
+    /// As [`Door::require_not_kids`].
+    pub async fn require_own_or_not_kids(
+        &self,
+        member: &Member,
+        about: ProfileId,
+    ) -> Result<(), DoorError> {
+        self.not_from_kids(member, Some(about)).await
+    }
+
+    async fn not_from_kids(
+        &self,
+        member: &Member,
+        about: Option<ProfileId>,
+    ) -> Result<(), DoorError> {
+        let active = self.active_now(member).await?;
+        let Some(profile_id) = active.filter(|_| active != about) else {
             return Ok(());
         };
         if let Some(profile) = self.store.profile(member.account(), profile_id).await?
@@ -735,7 +679,7 @@ impl Door {
         limits: ProfileLimitsRow,
     ) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         let too_many = limits.blocked_names.len() > self.limits.blocked_names_max as usize;
         let too_long = limits
             .blocked_names
@@ -820,8 +764,10 @@ impl Door {
         {
             return Err(DoorError::BadValue("avatar"));
         }
-        if let Some(kind) = patch.kind.filter(|kind| *kind != row.kind) {
-            self.check_step_up(member).await?;
+        // A kind that is said again is no change, so it needs no proof and moves nothing.
+        patch.kind = patch.kind.filter(|kind| *kind != row.kind);
+        if let Some(kind) = patch.kind {
+            self.require_step_up(member)?;
             if kind == ProfileKind::Kids && row.is_main {
                 return Err(DoorError::Refused("main_profile_kids"));
             }
@@ -871,7 +817,7 @@ impl Door {
         profile: ProfileId,
     ) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         let row = self
             .store
             .profile(member.account(), profile)
@@ -900,7 +846,7 @@ impl Door {
         pin: Option<&str>,
     ) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         self.store
             .profile(member.account(), profile)
             .await?
@@ -913,11 +859,13 @@ impl Door {
                 let hashed = hash_pin_async(shared_bcrypt_limiter(), pin)
                     .await
                     .map_err(|_| DoorError::Unavailable { retry_after_s: 2 })?;
-                self.store.set_pin(profile, Some(hashed)).await?;
+                self.store
+                    .set_pin(member.account(), profile, Some(hashed))
+                    .await?;
                 "pin_set"
             }
             None => {
-                self.store.set_pin(profile, None).await?;
+                self.store.set_pin(member.account(), profile, None).await?;
                 "pin_cleared"
             }
         };
@@ -941,13 +889,17 @@ impl Door {
         Ok(())
     }
 
-    /// Set consent on this session.
+    /// Set consent on this session, and name the profile it is in now. The caller may have been
+    /// read before a switch made on another server.
     ///
     /// # Errors
     /// The store's refusal.
-    pub async fn set_consent(&self, member: &Member, consent: Consent) -> Result<(), DoorError> {
-        self.store.set_consent(member.session_id(), consent).await?;
-        Ok(())
+    pub async fn set_consent(
+        &self,
+        member: &Member,
+        consent: Consent,
+    ) -> Result<Option<ProfileId>, DoorError> {
+        Ok(self.store.set_consent(member.session_id(), consent).await?)
     }
 
     /// Profiles of the caller's account.
@@ -992,7 +944,7 @@ impl Door {
     pub async fn remove_device(&self, member: &Member, id: SessionId) -> Result<(), DoorError> {
         if id != member.session_id() {
             self.require_not_kids(member).await?;
-            self.check_step_up(member).await?;
+            self.require_step_up(member)?;
         }
         // The delete names the account, and its answer says whether there was such a row, so the
         // reach of this call does not depend on what a listing shows.
@@ -1010,7 +962,7 @@ impl Door {
     /// `StepUpRequired`, or the store's refusal.
     pub async fn remove_other_devices(&self, member: &Member) -> Result<(), DoorError> {
         self.require_not_kids(member).await?;
-        self.check_step_up(member).await?;
+        self.require_step_up(member)?;
         Ok(self
             .store
             .delete_other_sessions(member.account(), member.session_id())

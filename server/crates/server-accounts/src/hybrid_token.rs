@@ -5,10 +5,12 @@
 //!
 //! # Revocation & Multi-Instance Consistency Model
 //!
-//! 1. **Immediate local invalidation:** Logout, refresh-token reuse detection, password/email
-//!    changes, or profile/PIN limit changes must immediately call [`RevocationCache::revoke_session`],
-//!    [`RevocationCache::bump_account_epoch`], or [`RevocationCache::bump_global_epoch`], atomically
-//!    swapping the local [`RevocationState`] snapshot for zero-latency rejection on this instance.
+//! 1. **The session row decides.** A signed token names a session, and every request asks the
+//!    account store for that row (`Door::member_known`). The store keeps it in memory and hears
+//!    what other servers write, so a session that was ended stops everywhere. The snapshot here
+//!    only adds what a row does not say: [`RevocationCache::bump_account_epoch`] ends the tokens
+//!    made before a change to the account, and [`RevocationCache::revoke_session`] saves this
+//!    instance a read for a session it ended itself.
 //! 2. **Multi-instance consistency & fail-closed staleness:** Every signed token carries a monotonic
 //!    `permission_epoch` and `session_id`. Instances must synchronize their local [`RevocationState`]
 //!    from PostgreSQL via [`RevocationCache::refresh_from_store`] (driven by a periodic polling

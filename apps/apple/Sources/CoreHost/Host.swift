@@ -634,8 +634,18 @@ public final class Host: Shell, @unchecked Sendable {
         "offline": .offline, "timeout": .timeout, "tls": .tls, "clock_wrong": .clockWrong, "cancelled": .cancelled,
     ]
 
+    /// The header the core names a profile in, on the routes that act for one (`PROFILE_HEADER`).
+    private static let profileHeader = "client-profile"
+
     private func http(_ id: String, _ effect: Effect.Http) {
         let requestScope = effect.hasScope ? effect.scope : nil
+        // Read after the view of the same step, so it is the profile the core asks for.
+        let askedIn = currentScope
+        // A read made for a profile is nobody's once another is in use. What is about the account,
+        // and what became of a change, is still said to the screen that asked.
+        let ofProfile = effect.method == .get && effect.headers.keys.contains {
+            $0.caseInsensitiveCompare(Self.profileHeader) == .orderedSame
+        }
         if effect.to == .screen,
            effect.path.hasPrefix("/v1/screens/"),
            effect.path == currentScreenPath,
@@ -664,7 +674,7 @@ public final class Host: Shell, @unchecked Sendable {
                 let good = (200...299).contains(status)
                 let toScreen = effect.to == .screen && good
                 if toScreen {
-                    self.keepScreen(id, effect.path, requestScope, body)
+                    self.keepScreen(id, effect.path, askedIn, body)
                 }
                 let carriedToken = effect.headers.keys.contains {
                     $0.caseInsensitiveCompare("Authorization") == .orderedSame
@@ -676,7 +686,8 @@ public final class Host: Shell, @unchecked Sendable {
                         self.retrying.insert(id)
                     } else {
                         self.retrying.remove(id)
-                        self.waiting.removeValue(forKey: id)?(status, body)
+                        let mine = !ofProfile || askedIn == self.currentScope
+                        self.waiting.removeValue(forKey: id)?(mine ? status : 0, mine ? body : Data())
                     }
                 }
                 let done = Event.HttpDone.with {
@@ -689,8 +700,11 @@ public final class Host: Shell, @unchecked Sendable {
         }
     }
 
+    /// A page the core asked for while `scope` was in use. One that comes after another profile was
+    /// entered is not theirs to see.
     private func keepScreen(_ id: String, _ path: String, _ scope: String?, _ body: Data) {
         queue.async {
+            guard scope == self.currentScope else { return }
             // Decode wire messages on the host queue. The UI only applies the typed result.
             let apply: @MainActor @Sendable (Seen) -> Void
             if path.hasPrefix("/v1/nav"), let nav = try? Nav(serializedBytes: body) {
@@ -698,15 +712,11 @@ public final class Host: Shell, @unchecked Sendable {
             } else if path.hasPrefix("/v1/screens/") {
                 guard id == self.activeScreenRequestId,
                       path == self.currentScreenPath,
-                      scope == self.currentScope,
                       let screen = try? Screen(serializedBytes: body)
                 else { return }
                 let origin = ScreenOrigin(path: path, profile: self.currentProfile, scope: scope)
                 apply = { seen in
-                    guard seen.route?.screenPath == origin.path,
-                          seen.active == origin.profile,
-                          seen.scope == origin.scope
-                    else { return }
+                    guard seen.route?.screenPath == origin.path, seen.active == origin.profile else { return }
                     seen.setScreen(screen, origin: origin)
                 }
             } else if path.hasPrefix("/v1/notifications/count"),
@@ -720,6 +730,7 @@ public final class Host: Shell, @unchecked Sendable {
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    guard self.seen.scope == scope else { return }
                     apply(self.seen)
                 }
             }

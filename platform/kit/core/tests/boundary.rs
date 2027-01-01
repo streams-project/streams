@@ -100,7 +100,38 @@ use serde_json::{Value, json};
 /// 2026-12-31: from 543_067, for 128 bytes: a pause while a film is still starting now clears the
 /// start deadline and playing again sets it anew, and a client that only keeps downloads starts
 /// ready. Both are faults a viewer met, so the bytes stay.
-const SIZE_CEILING: u64 = 543_195;
+///
+/// 2026-12-31: from 543_195, for 2_082 bytes: a switch of profile waits until the server has
+/// answered the commands of the profile being left, a batch made during a switch waits for its
+/// end, and what the profile before asked for is not kept for the next one. Without it a grown up's
+/// queued commands could be written to a Kids profile. It first measured 2_845; three loops over
+/// the held requests became one, and one walk over the answers on their way serves sign out too.
+///
+/// 2026-12-31: from 545_277, for 491 bytes: the answer to a play names the episode that plays, so
+/// Play on a series takes one request and not two. The bytes read, check and keep that one field.
+///
+/// 2027-01-01: from 545_768, for 1_643 bytes: requests on profile routes name the profile they
+/// were made for in `client-profile`, a switch with no clear answer or a `conflict` mismatch reads
+/// `/v1/profiles` (new optional `active` field) to reconcile before sending queued batches, and
+/// sign-out drops an in-flight renewal so a late answer cannot restore the session. Trimming
+/// `entered` to take only the profile id and kind saved 126 bytes raw (52 compressed).
+///
+/// 2027-01-01: from 547_411, for 1_379 bytes: a play ends in the profile it was started in, a press
+/// of the viewer is kept or said to have failed, one question asks which profile is in use and is
+/// asked again until it is answered, and a picker that waits is opened only on this device. Without
+/// it a film's place or a list change could land in another profile or vanish. It first measured
+/// 2_065; one walk over the requests serves every question about them and every forgetting.
+///
+/// 2027-01-01: from 548_790, for 10 bytes: the question which profile is in use goes before a batch
+/// after a renewal, and the picker that asks after idle time is still there after a restart.
+///
+/// 2027-01-01: from 548_800, for 115 bytes: after a restart the picker stays owed until the
+/// profiles are known, and their list is asked for until it comes. A key pressed early opened a
+/// locked profile without its PIN.
+///
+/// 2027-01-01: from 548_915, for 23 bytes: that list holds no batch back. While it failed, a
+/// change of the viewer waited behind it, and signing out lost it.
+const SIZE_CEILING: u64 = 548_938;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -127,7 +158,16 @@ const SIZE_CEILING: u64 = 543_195;
 /// 2026-12-31: from 156_980, for 4 bytes from the `contract-proto` layout and validator line-number
 /// shift written above `SIZE_CEILING`; no `CardArt` code or data reaches `core.wasm`.
 /// 2026-12-31: from 156_984, for the two fixes written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 157_020;
+/// 2026-12-31: from 157_020, for 880 bytes, for the switch of profile written above `SIZE_CEILING`.
+/// 2026-12-31: from 157_900, for 96 bytes, for the episode of a play written above `SIZE_CEILING`.
+/// 2027-01-01: from 157_996, for 784 bytes, for `client-profile`, `ProfileList.active`, profile
+/// reconciliation and sign-out refresh drop written above `SIZE_CEILING`.
+/// 2027-01-01: from 158_780, for 694 bytes, for the play, the press, the question and the picker
+/// written above `SIZE_CEILING`.
+/// 2027-01-01: from 159_474, for 17 bytes, for the order and the restart written above it.
+/// 2027-01-01: from 159_491, for 47 bytes, for the picker that stays owed.
+/// 2027-01-01: from 159_538, for 12 bytes, for the list that holds no batch back.
+const GZIP_CEILING: u64 = 159_550;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

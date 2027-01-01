@@ -109,7 +109,7 @@
 
     {"ids": "C17 C28 C84 C98", "basis": "Play gate and ranking", "rule": "Provider compare uses the opaque group id from the attempt, so no provider name reaches a device. The host and order rules hold."},
     {"ids": "C16", "basis": "Play gate and ranking", "rule": "A source on the wire is an attempt. Required: url, kind, group id, required headers, verified flag. Optional: container, codecs, height, audio, expiry. No provider name reaches a device."},
-    {"ids": "S112", "basis": "Play gate and ranking", "rule": "POST /v1/play takes title and episode. The door knows device and profile, and the server reads title facts itself."},
+    {"ids": "S112", "basis": "Play gate and ranking", "rule": "POST /v1/play takes title and episode. The door knows device and profile, and the server reads title facts itself. A series without an episode plays where the title page would pick it up, else its first numbered episode, and the answer names the episode."},
     {"ids": "S167", "basis": "Play gate and ranking", "rule": "POST /v1/play order: eligibility, title facts, finders under a total budget, capability filter, one ranking, then attempts plus start_at, age card, audio and subtitle defaults, next episode and the count of dropped attempts. A cache hit still does no provider work."},
     {"ids": "S113 C97 C120 U1", "basis": "Play gate and ranking", "rule": "One ranker on the server takes viewer language, original language and capability and prefers the adaptive master. Tie order is data. The client re-sort ends."},
 
@@ -137,7 +137,7 @@
     {"ids": "S168", "basis": "Finder", "rule": "Only done answers enter the 6 hour cache. Failures stay 5 minutes."},
     {"ids": "S31", "basis": "The mother project", "rule": "The disabled provider rule holds. The one provider that needs the insecure client does not move, and neither does that client."},
     {"ids": "S109", "basis": "Who owns each piece of data", "rule": "A bad file keeps the last good value. A missing file gives the default."},
-    {"ids": "S110 S161 S185 S217 S218 S225", "basis": "What connects to what", "rule": "The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold."},
+    {"ids": "S110 S161 S185 S217 S218 S225", "basis": "What connects to what", "rule": "The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold."},
     {"ids": "P44 P48", "basis": "Pages, rows, titles and search", "rule": "Title head data comes from the server's own titles table. No call to the outside title service happens at run time."},
     {"ids": "C62 P43 C135", "basis": "Main resources", "rule": "Lasting refusal codes reach the server as the trailer refused command, and the server's trailer choice skips them. Codes 2 and 5 stay unrecorded. The kept counts hold."},
     {"ids": "U12", "basis": "Charter rule 6", "rule": "Settings come from environment files per host under a name the operator sets. No file name carries a brand."}

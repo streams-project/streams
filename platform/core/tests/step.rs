@@ -830,3 +830,912 @@ fn accounts_off_lands_straight_on_home_and_ignores_visitor_401_without_kicking_t
         "accounts-off title route must not fall back to seasonless /v1/public/titles; got {paths:?}"
     );
 }
+
+/// A member inside profile `p1`.
+fn inside_p1() -> Core {
+    let (mut core, _) = member(3_600);
+    let out = step(&mut core, 4, vec![enter("p1")]);
+    let id = effect_id(&out, "/v1/profiles/p1/enter");
+    step(&mut core, 5, vec![entered(&id, "p1")]);
+    core
+}
+
+fn enter(profile: &str) -> Event {
+    ev(json!({
+        "id": "enter", "type": "action", "action": {"action": "enter_profile", "profile": profile}
+    }))
+}
+
+fn entered(id: &str, name: &str) -> Event {
+    let body = pb::<ProfileEntered>(json!({"profile": profile(name), "home": "home"}));
+    http_done(id, 200, Some(body))
+}
+
+/// A batch as the layer around the core sends it.
+fn batch(id: &str) -> Event {
+    ev(json!({
+        "id": id, "type": "action",
+        "action": {"action": "request", "method": "POST", "path": "/v1/commands", "body": "x"}
+    }))
+}
+
+fn sent(out: &CoreOut, wanted: &str) -> usize {
+    http_paths(out)
+        .iter()
+        .filter(|path| *path == wanted)
+        .count()
+}
+
+const COMMANDS: &str = "/v1/commands";
+const ENTER_P2: &str = "/v1/profiles/p2/enter";
+
+#[test]
+fn a_profile_is_left_only_when_the_server_has_answered_its_commands() {
+    // The batch names no profile: the server writes it to whichever one the session is in.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![batch("b1"), enter("p2")]);
+    assert_eq!(sent(&out, COMMANDS), 1);
+    assert_eq!(sent(&out, ENTER_P2), 0, "both on their way at once");
+    let out = step(&mut core, 7, vec![http_done("b1", 200, None)]);
+    assert_eq!(sent(&out, ENTER_P2), 1);
+
+    // No answer, or a cancelled one, does not keep the viewer here.
+    for body in [
+        EventBody::HttpFailed {
+            reason: contract::core_msg::NoAnswerReason::Offline,
+        },
+        EventBody::Cancelled,
+    ] {
+        let mut core = inside_p1();
+        step(&mut core, 6, vec![batch("b1"), enter("p2")]);
+        let id = Some(String::from("b1"));
+        let out = step(&mut core, 7, vec![Event { id, body }]);
+        assert_eq!(sent(&out, ENTER_P2), 1);
+    }
+}
+
+#[test]
+fn a_batch_waiting_for_a_new_token_goes_before_the_switch_too() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![http_done("b1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let out = step(&mut core, 8, vec![enter("p2")]);
+    assert_eq!(sent(&out, ENTER_P2), 0);
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 9, vec![renewed]);
+    assert_eq!((sent(&out, COMMANDS), sent(&out, ENTER_P2)), (1, 0));
+    let out = step(&mut core, 10, vec![http_done("b1", 200, None)]);
+    assert_eq!(sent(&out, ENTER_P2), 1);
+}
+
+#[test]
+fn a_batch_made_during_the_switch_goes_only_if_the_profile_stays() {
+    // Refused, so the viewer is still in the profile the batch is about.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    let out = step(&mut core, 7, vec![batch("b1")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+    let out = step(&mut core, 8, vec![http_done(&id, 403, None)]);
+    assert_eq!(effect_id(&out, COMMANDS), "b1");
+
+    // Let in: the batch is about somebody else now, and a new token does not send it either.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    step(&mut core, 7, vec![batch("b1")]);
+    let out = step(&mut core, 8, vec![entered(&id, "p2")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+    let out = step(&mut core, 9, vec![batch("b2")]);
+    assert_eq!(effect_id(&out, COMMANDS), "b2");
+    let out = step(&mut core, 10, vec![http_done("b2", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 11, vec![renewed]);
+    assert_eq!(sent(&out, COMMANDS), 1, "only the batch of this profile");
+}
+
+#[test]
+fn a_switch_that_waits_for_a_new_token_still_goes_before_the_batch_made_during_it() {
+    let begun = || {
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let id = effect_id(&out, ENTER_P2);
+        step(&mut core, 7, vec![batch("b1")]);
+        let out = step(&mut core, 8, vec![http_done(&id, 401, None)]);
+        (core, id, effect_id(&out, "/v1/auth/refresh"))
+    };
+    let (mut core, id, refresh) = begun();
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 9, vec![renewed]);
+    assert_eq!((sent(&out, COMMANDS), sent(&out, ENTER_P2)), (0, 1));
+    let out = step(&mut core, 10, vec![entered(&id, "p2")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+
+    // With no new token the switch waits on, and the batch behind it.
+    let (mut core, _, refresh) = begun();
+    let out = step(&mut core, 9, vec![http_done(&refresh, 503, None)]);
+    assert_eq!((sent(&out, COMMANDS), sent(&out, ENTER_P2)), (0, 0));
+}
+
+#[test]
+fn signing_out_forgets_a_switch_that_was_waiting() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1"), enter("p2")]);
+    let leave = json!({"type": "action", "action": {"action": "sign_out", "everywhere": false}});
+    step(&mut core, 7, vec![ev(leave)]);
+    let out = step(&mut core, 8, vec![http_done("b1", 200, None)]);
+    assert_eq!(sent(&out, ENTER_P2), 0);
+}
+
+#[test]
+fn a_renewal_answered_after_sign_out_does_not_sign_in_again() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![http_done("b1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let leave = json!({"type": "action", "action": {"action": "sign_out", "everywhere": false}});
+    step(&mut core, 8, vec![ev(leave)]);
+    let late = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 9, vec![late]);
+    assert!(out.effects.is_empty(), "kept or used: {:?}", out.effects);
+    assert!(out.view.and_then(|view| view.session).is_none());
+}
+
+#[test]
+fn of_two_picks_in_a_row_the_last_one_wins_and_neither_overtakes_a_batch() {
+    const ENTER_P3: &str = "/v1/profiles/p3/enter";
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![batch("b1"), enter("p2"), enter("p3")]);
+    assert_eq!((sent(&out, ENTER_P2), sent(&out, ENTER_P3)), (0, 0));
+    let out = step(&mut core, 7, vec![http_done("b1", 200, None)]);
+    assert_eq!((sent(&out, ENTER_P2), sent(&out, ENTER_P3)), (0, 1));
+
+    // The first is already on its way, so the second waits for its answer.
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let first = effect_id(&out, ENTER_P2);
+    let out = step(&mut core, 7, vec![enter("p3")]);
+    assert_eq!(sent(&out, ENTER_P3), 0);
+    let out = step(&mut core, 8, vec![entered(&first, "p2")]);
+    assert_eq!(sent(&out, ENTER_P3), 1);
+}
+
+/// What a request says of the profile it is meant for.
+fn meant<'a>(out: &'a CoreOut, wanted: &str) -> Vec<Option<&'a str>> {
+    let of = |effect: &'a contract::core_msg::Effect| match &effect.body {
+        EffectBody::Http { path, headers, .. } if path == wanted => Some(
+            headers
+                .get(contract::api::PROFILE_HEADER)
+                .map(String::as_str),
+        ),
+        _ => None,
+    };
+    out.effects.iter().filter_map(of).collect()
+}
+
+const PROFILES: &str = "/v1/profiles";
+const NAV: &str = "/v1/nav";
+
+/// The server says this request was for another profile than the session is in.
+fn another_profile(id: &str) -> Event {
+    let error = pb::<contract::error::ErrorBody>(json!({
+        "code": "conflict", "label": "error.try_again", "build": "b"
+    }));
+    http_done(id, 409, Some(error))
+}
+
+/// The list of profiles, with the one the server has the session in.
+fn list_in(id: &str, active: Option<&str>) -> Event {
+    let mut list = json!({"profiles": [profile("p1"), profile("p2")]});
+    if let Some(active) = active {
+        list["active"] = json!(active);
+    }
+    http_done(id, 200, Some(pb::<ProfileList>(list)))
+}
+
+fn in_profile(out: &CoreOut) -> Option<String> {
+    let session = out.view.as_ref()?.session.as_ref()?;
+    session.profile.clone()
+}
+
+#[test]
+fn a_request_names_the_profile_it_was_made_for() {
+    let mut core = inside_p1();
+    let account = ev(json!({"id": "a", "type": "action",
+        "action": {"action": "request", "method": "GET", "path": PROFILES}}));
+    let out = step(&mut core, 6, vec![batch("b1"), account]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+    assert_eq!(meant(&out, PROFILES), [None], "about the account");
+
+    // Sent again with a new token, it still says the same.
+    let out = step(&mut core, 7, vec![http_done("b1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 8, vec![renewed]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+}
+
+#[test]
+fn a_switch_with_no_clear_answer_is_asked_about_before_a_batch_goes() {
+    let lost = [
+        EventBody::HttpFailed {
+            reason: contract::core_msg::NoAnswerReason::Timeout,
+        },
+        EventBody::Cancelled,
+        EventBody::HttpDone {
+            status: 503,
+            headers: BTreeMap::new(),
+            body: None,
+        },
+    ];
+    for (body, active, sent_after) in lost
+        .into_iter()
+        .flat_map(|body| [(body.clone(), "p2", 0), (body, "p1", 1)])
+    {
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let id = Some(effect_id(&out, ENTER_P2));
+        step(&mut core, 7, vec![batch("b1")]);
+        let out = step(&mut core, 8, vec![Event { id, body }]);
+        assert_eq!((sent(&out, COMMANDS), sent(&out, PROFILES)), (0, 1));
+        let asked = effect_id(&out, PROFILES);
+        let out = step(&mut core, 9, vec![list_in(&asked, Some(active))]);
+        assert_eq!(sent(&out, COMMANDS), sent_after, "in {active}");
+        if active == "p2" {
+            assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+            assert_eq!(meant(&out, "/v1/screens/home"), [Some("p2")]);
+        }
+    }
+
+    // A server that does not say leaves things as they were. One with no answer is asked again, and
+    // until then nobody knows whose list the batch would change.
+    for unanswered in [false, true] {
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let id = effect_id(&out, ENTER_P2);
+        step(&mut core, 7, vec![batch("b1")]);
+        let out = step(&mut core, 8, vec![http_done(&id, 503, None)]);
+        let mut asked = effect_id(&out, PROFILES);
+        if unanswered {
+            let out = step(&mut core, 9, vec![http_done(&asked, 503, None)]);
+            assert_eq!(sent(&out, COMMANDS), 0);
+            asked = effect_id(&step(&mut core, 2_009, Vec::new()), PROFILES);
+        }
+        let out = step(&mut core, 2_010, vec![list_in(&asked, None)]);
+        assert_eq!(effect_id(&out, COMMANDS), "b1");
+    }
+}
+
+#[test]
+fn a_session_found_in_another_profile_is_followed_there() {
+    // Entered from outside the core, as a PIN panel that asks the server itself does.
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![another_profile("b1")]);
+    assert_eq!(http_paths(&out), [PROFILES], "asked once, and nothing else");
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+
+    // An answer about the profile that was left is late, and nothing to follow.
+    let mut core = inside_p1();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/browse"}))],
+    );
+    let page = effect_id(&out, "/v1/screens/home");
+    let out = step(&mut core, 7, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    step(&mut core, 8, vec![entered(&id, "p2")]);
+    let out = step(&mut core, 9, vec![another_profile(&page)]);
+    assert_eq!(http_paths(&out), [""; 0]);
+    assert!(out.view.is_none(), "{:?}", out.view);
+}
+
+#[test]
+fn a_page_for_another_profile_shows_no_trouble_and_the_right_one_loads() {
+    let mut core = inside_p1();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/browse"}))],
+    );
+    let page = effect_id(&out, "/v1/screens/home");
+    let out = step(&mut core, 7, vec![another_profile(&page)]);
+    assert!(out.view.is_none(), "{:?}", out.view);
+    let notice = |effect: &contract::core_msg::Effect| {
+        matches!(
+            &effect.body,
+            EffectBody::View {
+                notice: Some(_),
+                ..
+            }
+        )
+    };
+    assert!(!out.effects.iter().any(notice), "{:?}", out.effects);
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!(meant(&out, "/v1/screens/home"), [Some("p2")]);
+    assert_eq!(meant(&out, NAV), [Some("p2")]);
+}
+
+#[test]
+fn a_press_made_during_a_switch_is_handed_on_and_not_held_back() {
+    // Whoever is around the core keeps it for the profile it was made in.
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![enter("p2")]);
+    let press = json!({"id": "c1", "type": "action", "action": {"action": "command",
+        "command": {"command": "list", "title": "movie:7", "in_list": true}}});
+    let out = step(&mut core, 7, vec![ev(press)]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+    let scope = out.effects.iter().find_map(|effect| match &effect.body {
+        EffectBody::Http { scope, .. } => scope.clone(),
+        _ => None,
+    });
+    assert_eq!(scope.as_deref(), Some("u1/p1"));
+}
+
+/// What the viewer is told in this step.
+fn told(out: &CoreOut) -> Vec<String> {
+    let of = |effect: &contract::core_msg::Effect| match &effect.body {
+        EffectBody::View {
+            notice: Some(notice),
+            ..
+        } => Some(notice.label.clone()),
+        _ => None,
+    };
+    out.effects.iter().filter_map(of).collect()
+}
+
+fn press(command: &Value) -> Event {
+    ev(json!({"id": "c1", "type": "action", "action": {"action": "command", "command": command}}))
+}
+
+fn add_to_list() -> Value {
+    json!({"command": "list", "title": "movie:7", "in_list": true})
+}
+
+/// A switch to `p2` on its way, and a renewal too. Gives the ids of both.
+fn switching_with_a_renewal() -> (Core, String, String) {
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![batch("b1")]);
+    assert_eq!(sent(&out, COMMANDS), 1);
+    let out = step(&mut core, 7, vec![http_done("b1", 200, None), enter("p2")]);
+    let switch = effect_id(&out, ENTER_P2);
+    let read = ev(json!({"id": "r1", "type": "action",
+        "action": {"action": "request", "method": "GET", "path": "/v1/changes"}}));
+    step(&mut core, 8, vec![read]);
+    let out = step(&mut core, 9, vec![http_done("r1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    (core, switch, refresh)
+}
+
+#[test]
+fn a_press_made_during_a_switch_and_a_renewal_waits_for_neither() {
+    // Waiting here for the token, it would be forgotten with the profile. Around a core with a
+    // queue it is kept as soon as it is handed on.
+    let (mut core, _, _) = switching_with_a_renewal();
+    let out = step(&mut core, 10, vec![press(&add_to_list())]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+    // A batch of that queue still waits for the token and for the switch.
+    let out = step(&mut core, 11, vec![batch("b2")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+}
+
+#[test]
+fn a_press_that_did_nothing_says_so() {
+    let no_answer = EventBody::HttpFailed {
+        reason: contract::core_msg::NoAnswerReason::Offline,
+    };
+    let refused = |out: &CoreOut| {
+        let id = effect_id(out, COMMANDS);
+        let body = no_answer.clone();
+        [another_profile(&id), Event { id: Some(id), body }]
+    };
+    for (event, label) in ["error.try_again", "problem-offline"].iter().enumerate() {
+        // While the switch is on its way, and after it.
+        for after in [false, true] {
+            let mut core = inside_p1();
+            let out = step(&mut core, 6, vec![enter("p2")]);
+            let id = effect_id(&out, ENTER_P2);
+            let out = step(&mut core, 7, vec![press(&add_to_list())]);
+            let answer = refused(&out)[event].clone();
+            if after {
+                step(&mut core, 8, vec![entered(&id, "p2")]);
+            }
+            let out = step(&mut core, 9, vec![answer]);
+            assert_eq!(told(&out), [*label], "after the switch: {after}");
+        }
+    }
+
+    // Refused for its token, it waits for a new one, and the switch comes first.
+    let (mut core, switch, _) = switching_with_a_renewal();
+    let out = step(&mut core, 10, vec![press(&add_to_list())]);
+    let id = effect_id(&out, COMMANDS);
+    let out = step(&mut core, 11, vec![http_done(&id, 401, None)]);
+    assert_eq!(told(&out), [""; 0], "it may still work");
+    let out = step(&mut core, 12, vec![entered(&switch, "p2")]);
+    assert_eq!(told(&out), ["problem-failed"]);
+
+    // What the viewer did not ask for is nothing to tell them of.
+    let unasked = json!({"command": "feedback", "title": "movie:7", "event": "click"});
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![press(&unasked)]);
+    let out = step(&mut core, 7, vec![refused(&out)[1].clone()]);
+    assert_eq!(told(&out), [""; 0]);
+}
+
+/// Inside `p1` with the list asked for at sign in still unanswered, and a page refused because the
+/// session is in another profile. Gives the ids of that list and of the question.
+fn two_lists_asked() -> (Core, String, String) {
+    let (mut core, out) = member(3_600);
+    let first = effect_id(&out, PROFILES);
+    let out = step(&mut core, 4, vec![enter("p1")]);
+    let id = effect_id(&out, "/v1/profiles/p1/enter");
+    step(&mut core, 5, vec![entered(&id, "p1"), batch("b1")]);
+    let out = step(&mut core, 6, vec![another_profile("b1")]);
+    let asked = effect_id(&out, PROFILES);
+    (core, first, asked)
+}
+
+#[test]
+fn only_the_answer_to_the_question_says_which_profile_is_in_use() {
+    // The older list comes first, and the question is still open.
+    for older in [list_in("", Some("p1")), http_done("", 503, None)] {
+        let (mut core, first, asked) = two_lists_asked();
+        let older = Event {
+            id: Some(first),
+            ..older
+        };
+        let out = step(&mut core, 7, vec![older]);
+        assert_eq!(in_profile(&out), None, "{:?}", out.view);
+        let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+        assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+    }
+    // It comes last, and is only a list for the picker.
+    let (mut core, first, asked) = two_lists_asked();
+    step(&mut core, 7, vec![list_in(&asked, Some("p2"))]);
+    let out = step(&mut core, 8, vec![list_in(&first, Some("p1"))]);
+    assert!(
+        out.view
+            .as_ref()
+            .is_some_and(|view| view.profiles.is_some())
+    );
+    assert_eq!(in_profile(&out), None, "{:?}", out.view);
+    let out = step(&mut core, 9, vec![batch("b2")]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p2")]);
+}
+
+#[test]
+fn a_new_sign_in_ends_what_was_asked_of_the_session_before() {
+    for user in ["u1", "u2"] {
+        let mut core = inside_p1();
+        step(&mut core, 6, vec![batch("b1")]);
+        let out = step(&mut core, 7, vec![another_profile("b1")]);
+        let asked = effect_id(&out, PROFILES);
+        let again = ev(
+            json!({"id": "s2", "type": "action", "action": {"action": "sign_in",
+            "email": "c@d.example", "password": "x"}}),
+        );
+        let out = step(&mut core, 8, vec![again]);
+        let sign_in = effect_id(&out, "/v1/auth/password");
+        let tokens = pb::<SignedIn>(json!({"user_id": user, "email": "c@d.example",
+            "access_token": "at2", "refresh_token": "rt2", "expires_in": 3_600}));
+        step(&mut core, 9, vec![http_done(&sign_in, 200, Some(tokens))]);
+        let out = step(&mut core, 10, vec![list_in(&asked, Some("p2"))]);
+        assert!(out.view.is_none(), "{user}: {:?}", out.view);
+        assert_eq!(out.effects.len(), 0, "{user}: {:?}", out.effects);
+
+        // The same for a switch the session before had asked for.
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let switch = effect_id(&out, ENTER_P2);
+        let again = ev(
+            json!({"id": "s2", "type": "action", "action": {"action": "sign_in",
+            "email": "c@d.example", "password": "x"}}),
+        );
+        let out = step(&mut core, 8, vec![again]);
+        let sign_in = effect_id(&out, "/v1/auth/password");
+        let tokens = pb::<SignedIn>(json!({"user_id": user, "email": "c@d.example",
+            "access_token": "at2", "refresh_token": "rt2", "expires_in": 3_600}));
+        step(&mut core, 9, vec![http_done(&sign_in, 200, Some(tokens))]);
+        let out = step(&mut core, 10, vec![entered(&switch, "p2")]);
+        assert_eq!(in_profile(&out), None, "{user}: {:?}", out.view);
+    }
+}
+
+#[test]
+fn nothing_of_one_account_plays_on_into_another() {
+    let mut core = inside_p1();
+    let film = ev(json!({"id": "a1", "type": "action",
+        "action": {"action": "play", "title": "movie:7"}}));
+    let out = step(&mut core, 6, vec![film]);
+    let play = effect_id(&out, "/v1/play");
+    let again = ev(
+        json!({"id": "s2", "type": "action", "action": {"action": "sign_in",
+        "email": "c@d.example", "password": "x"}}),
+    );
+    let out = step(&mut core, 8, vec![again]);
+    let sign_in = effect_id(&out, "/v1/auth/password");
+    let tokens = pb::<SignedIn>(json!({"user_id": "u2", "email": "c@d.example",
+        "access_token": "at2", "refresh_token": "rt2", "expires_in": 3_600}));
+    step(&mut core, 9, vec![http_done(&sign_in, 200, Some(tokens))]);
+    let answer = pb::<contract::play::PlayAnswer>(json!({"play_id": "x1", "start_at_ms": 0,
+        "dropped": 0, "more": false, "attempts": [{"id": "one", "url": "https://m.example/a.mp4",
+        "kind": "hls", "group": "g1", "headers": {}, "verified": true}]}));
+    let out = step(&mut core, 10, vec![http_done(&play, 200, Some(answer))]);
+    assert_eq!(out.effects.len(), 0, "{:?}", out.effects);
+}
+
+/// What the question can come back with and say nothing.
+fn no_word() -> [EventBody; 4] {
+    let done = |status, body| EventBody::HttpDone {
+        status,
+        headers: BTreeMap::new(),
+        body,
+    };
+    [
+        done(503, None),
+        done(200, Some(Body::from("not a list"))),
+        EventBody::Cancelled,
+        EventBody::HttpFailed {
+            reason: contract::core_msg::NoAnswerReason::Timeout,
+        },
+    ]
+}
+
+#[test]
+fn the_question_is_asked_again_until_it_is_answered() {
+    for body in no_word() {
+        let mut core = inside_p1();
+        step(&mut core, 6, vec![batch("b1")]);
+        let out = step(&mut core, 7, vec![another_profile("b1")]);
+        let mut asked = effect_id(&out, PROFILES);
+        let mut clock = 7;
+        for wait in [2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000] {
+            let id = Some(asked);
+            let body = body.clone();
+            let out = step(&mut core, clock, vec![Event { id, body }]);
+            assert_eq!(http_paths(&out), [""; 0], "not at once");
+            assert!(out.next_wake_ms.is_some_and(|at| at <= clock + wait));
+            assert_eq!(
+                sent(&step(&mut core, clock + wait - 1, Vec::new()), PROFILES),
+                0
+            );
+            clock += wait;
+            asked = effect_id(&step(&mut core, clock, Vec::new()), PROFILES);
+        }
+        let out = step(&mut core, clock + 1, vec![list_in(&asked, Some("p2"))]);
+        assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+        let out = step(&mut core, clock + 60_000, Vec::new());
+        assert_eq!(sent(&out, PROFILES), 0, "it is known now");
+    }
+}
+
+#[test]
+fn a_switch_answered_with_something_unreadable_is_asked_about() {
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    let out = step(
+        &mut core,
+        7,
+        vec![http_done(&id, 200, Some(Body::from("odd")))],
+    );
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+}
+
+#[test]
+fn a_pick_does_not_wait_for_a_question_nobody_answers() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![another_profile("b1")]);
+    let asked = effect_id(&out, PROFILES);
+    step(
+        &mut core,
+        8,
+        vec![batch("b2"), http_done(&asked, 503, None)],
+    );
+    let out = step(&mut core, 9, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    assert_eq!(sent(&out, COMMANDS), 0, "it is not known to be about p1");
+    // While the switch is on its way nothing is asked, and its answer is the word.
+    let out = step(&mut core, 5_000, Vec::new());
+    assert_eq!(http_paths(&out), [""; 0]);
+    assert!(out.next_wake_ms.is_none_or(|at| at > 5_000), "{out:?}");
+    step(&mut core, 5_001, vec![entered(&id, "p2")]);
+    let out = step(&mut core, 90_000, vec![batch("b3")]);
+    assert_eq!(
+        (sent(&out, PROFILES), meant(&out, COMMANDS)),
+        (0, vec![Some("p2")])
+    );
+}
+
+#[test]
+fn a_question_answered_with_the_same_profile_says_so() {
+    // The layer around the core sends its refused batch again when it hears this.
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![another_profile("b1")]);
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p1"))]);
+    assert_eq!(in_profile(&out).as_deref(), Some("p1"));
+    assert_eq!(http_paths(&out), [""; 0], "and nothing is loaded for it");
+}
+
+const AWAY: u64 = 41 * 60_000;
+
+/// What the picker after time away is told in this step.
+fn picker(out: &CoreOut) -> Option<bool> {
+    Some(out.view.as_ref()?.gate.as_ref()?.ask)
+}
+
+/// Inside `p1` with both profiles known, and a question on its way.
+fn asked_in_p1() -> (Core, String) {
+    let (mut core, first, asked) = two_lists_asked();
+    step(&mut core, 7, vec![list_in(&first, None)]);
+    (core, asked)
+}
+
+fn opens(out: &CoreOut) -> usize {
+    let is = |effect: &&contract::core_msg::Effect| matches!(effect.body, EffectBody::Open { .. });
+    out.effects.iter().filter(is).count()
+}
+
+#[test]
+fn a_picker_that_waits_is_opened_only_by_an_entry_here() {
+    // It asks before the answer, or as the answer comes after a long sleep.
+    for asks_first in [true, false] {
+        let (mut core, asked) = asked_in_p1();
+        if asks_first {
+            let out = step(&mut core, AWAY, vec![ev(json!({"type": "activity"}))]);
+            assert_eq!(picker(&out), Some(true));
+        }
+        let out = step(&mut core, AWAY + 1, vec![list_in(&asked, Some("p2"))]);
+        assert_eq!(picker(&out), (!asks_first).then_some(true));
+        assert_eq!(in_profile(&out).as_deref(), Some("p2"), "but it is known");
+        assert_eq!((opens(&out), http_paths(&out)), (0, Vec::new()));
+
+        let out = step(&mut core, AWAY + 2, vec![enter("p1")]);
+        let id = effect_id(&out, "/v1/profiles/p1/enter");
+        let out = step(&mut core, AWAY + 3, vec![entered(&id, "p1")]);
+        assert_eq!(picker(&out), Some(false));
+        assert_eq!(meant(&out, "/v1/screens/home"), [Some("p1")]);
+    }
+}
+
+#[test]
+fn the_picker_a_viewer_opened_stays_when_the_profile_changes_elsewhere() {
+    let (mut core, asked) = asked_in_p1();
+    let to_picker = ev(json!({"type": "address", "address": "/profiles"}));
+    let out = step(&mut core, 8, vec![to_picker]);
+    assert_eq!(opens(&out), 1);
+    let out = step(&mut core, 9, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!((opens(&out), http_paths(&out)), (0, Vec::new()));
+
+    // Nobody has come in here yet, so there is nobody to follow.
+    let (mut core, _) = member(3_600);
+    let out = step(&mut core, 4, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    let out = step(&mut core, 5, vec![http_done(&id, 503, None)]);
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 6, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!((in_profile(&out), opens(&out)), (None, 0), "{:?}", out.view);
+}
+
+#[test]
+fn after_a_renewal_the_question_goes_before_a_batch_that_waited_longer() {
+    // A page is on its way when a renewal starts, so its conflict comes while a batch waits.
+    let begun = || {
+        let mut core = inside_p1();
+        let page = ev(json!({"type": "address", "address": "/browse"}));
+        let out = step(&mut core, 6, vec![page]);
+        let page = effect_id(&out, "/v1/screens/home");
+        let read = ev(json!({"id": "r1", "type": "action",
+            "action": {"action": "request", "method": "GET", "path": "/v1/changes"}}));
+        step(&mut core, 7, vec![read]);
+        let out = step(&mut core, 8, vec![http_done("r1", 401, None)]);
+        let refresh = effect_id(&out, "/v1/auth/refresh");
+        let out = step(&mut core, 9, vec![batch("b1"), another_profile(&page)]);
+        assert_eq!(http_paths(&out), [""; 0], "all of it waits for the token");
+        (core, refresh)
+    };
+    // With a new token, and with none, when they go on the token in hand.
+    for (status, body) in [(200, Some(tokens(3_600))), (503, None)] {
+        let (mut core, refresh) = begun();
+        let out = step(&mut core, 10, vec![http_done(&refresh, status, body)]);
+        assert_eq!(
+            (sent(&out, PROFILES), sent(&out, COMMANDS)),
+            (1, 0),
+            "{status}"
+        );
+        let asked = effect_id(&out, PROFILES);
+        let out = step(&mut core, 11, vec![list_in(&asked, Some("p1"))]);
+        assert_eq!(effect_id(&out, COMMANDS), "b1");
+    }
+}
+
+/// The session as the host kept it last.
+fn kept_session(out: &CoreOut) -> Option<Body> {
+    let of = |effect: &contract::core_msg::Effect| match &effect.body {
+        EffectBody::Secret { name, value, .. } if name == "session.pb" => value.clone(),
+        _ => None,
+    };
+    out.effects.iter().rev().find_map(of)
+}
+
+#[test]
+fn a_picker_that_waits_is_still_there_after_a_restart() {
+    let hide = json!({"type": "visibility", "visible": false});
+    for before_the_end in [vec![], vec![json!({"type": "activity"}), hide]] {
+        let (mut core, out) = member(3_600);
+        let list = effect_id(&out, PROFILES);
+        let out = step(&mut core, 4, vec![list_in(&list, None), enter("p1")]);
+        let id = effect_id(&out, "/v1/profiles/p1/enter");
+        let mut kept = kept_session(&step(&mut core, 5, vec![entered(&id, "p1")]));
+        let out = step(&mut core, AWAY, vec![ev(json!({"type": "activity"}))]);
+        assert_eq!(picker(&out), Some(true));
+        kept = kept_session(&out).or(kept);
+        for (later, event) in (1..).zip(before_the_end) {
+            let out = step(&mut core, AWAY + later * 60_000, vec![ev(event)]);
+            kept = kept_session(&out).or(kept);
+        }
+
+        // The app is closed and opened again at once.
+        let mut core = self::core();
+        let now = AWAY + 200_000;
+        let first = step(&mut core, now, Vec::new());
+        let session = first.effects[1].id.clone();
+        let out = step(&mut core, now + 1, vec![secret_done(&session, kept)]);
+        let refresh = effect_id(&out, "/v1/auth/refresh");
+        let out = step(
+            &mut core,
+            now + 2,
+            vec![http_done(&refresh, 200, Some(tokens(3_600)))],
+        );
+        let list = effect_id(&out, PROFILES);
+        let out = step(&mut core, now + 3, vec![list_in(&list, None)]);
+        assert_eq!(picker(&out), Some(true), "opened with nobody picked");
+    }
+}
+
+/// A host that kept a session in `p1`, last used long ago, and starts again. Gives the id of the
+/// first list of profiles.
+fn back_after_a_long_time() -> (Core, String) {
+    let (mut core, out) = member(3_600);
+    let list = effect_id(&out, PROFILES);
+    let out = step(&mut core, 4, vec![list_in(&list, None), enter("p1")]);
+    let id = effect_id(&out, "/v1/profiles/p1/enter");
+    let kept = kept_session(&step(&mut core, 5, vec![entered(&id, "p1")]));
+    let mut core = self::core();
+    let first = step(&mut core, AWAY, Vec::new());
+    let session = first.effects[1].id.clone();
+    let out = step(&mut core, AWAY + 1, vec![secret_done(&session, kept)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, AWAY + 2, vec![renewed]);
+    (core, effect_id(&out, PROFILES))
+}
+
+/// A key, and then the page put away and back: all of it is use, and none of it is a PIN.
+fn used_before_the_list_came(core: &mut Core) {
+    for (later, event) in [
+        json!({"type": "activity"}),
+        json!({"type": "visibility", "visible": false}),
+        json!({"type": "visibility", "visible": true}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = step(core, AWAY + 1_000 + later as u64, vec![ev(event)]);
+        assert_eq!(
+            picker(&out),
+            None,
+            "nobody knows yet that there is a choice"
+        );
+    }
+}
+
+#[test]
+fn a_key_pressed_before_the_profiles_are_known_does_not_pay_for_the_time_away() {
+    let (mut core, list) = back_after_a_long_time();
+    used_before_the_list_came(&mut core);
+    let out = step(&mut core, AWAY + 1_500, vec![list_in(&list, Some("p1"))]);
+    assert_eq!(picker(&out), Some(true), "opened with nobody picked");
+}
+
+#[test]
+fn the_picker_stays_owed_while_the_server_is_out_of_reach_and_holds_nobody() {
+    let (mut core, list) = back_after_a_long_time();
+    used_before_the_list_came(&mut core);
+    let gone = EventBody::HttpFailed {
+        reason: contract::core_msg::NoAnswerReason::Offline,
+    };
+    let id = Some(list);
+    let out = step(&mut core, AWAY + 1_500, vec![Event { id, body: gone }]);
+    assert_eq!(picker(&out), None);
+    // The viewer goes where they like meanwhile.
+    let films = ev(json!({"type": "address", "address": contract::address::FILMS}));
+    let out = step(&mut core, AWAY + 1_600, vec![films]);
+    assert_eq!(sent(&out, "/v1/screens/films"), 1);
+    // The list is asked for again by itself, and then the picker comes.
+    let out = step(&mut core, AWAY + 3_500, Vec::new());
+    let list = effect_id(&out, PROFILES);
+    let out = step(&mut core, AWAY + 3_600, vec![list_in(&list, Some("p1"))]);
+    assert_eq!(picker(&out), Some(true));
+}
+
+#[test]
+fn one_profile_or_nobody_signed_in_is_never_held_by_an_owed_picker() {
+    let (mut core, list) = back_after_a_long_time();
+    used_before_the_list_came(&mut core);
+    let alone = pb::<ProfileList>(json!({"profiles": [profile("p1")], "active": "p1"}));
+    let out = step(
+        &mut core,
+        AWAY + 1_500,
+        vec![http_done(&list, 200, Some(alone))],
+    );
+    assert_eq!(picker(&out), None);
+    // The time away is over for them, and is kept so.
+    let out = step(
+        &mut core,
+        AWAY + 40_000,
+        vec![ev(json!({"type": "activity"}))],
+    );
+    assert!(kept_session(&out).is_some());
+
+    let (mut core, list) = back_after_a_long_time();
+    let leave = json!({"type": "action", "action": {"action": "sign_out", "everywhere": false}});
+    let out = step(&mut core, AWAY + 1_000, vec![ev(leave)]);
+    assert_eq!(picker(&out), Some(false));
+    let late = vec![list_in(&list, Some("p1")), ev(json!({"type": "activity"}))];
+    let out = step(&mut core, AWAY + 1_500, late);
+    assert_eq!(picker(&out), None);
+}
+
+#[test]
+fn a_list_asked_for_only_for_the_picker_holds_no_batch() {
+    let (mut core, list) = back_after_a_long_time();
+    // While the list is on its way, and while it waits to be asked for again.
+    let out = step(&mut core, AWAY + 1_000, vec![batch("b1")]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")], "held for the picker");
+    let late = EventBody::HttpFailed {
+        reason: contract::core_msg::NoAnswerReason::Timeout,
+    };
+    let id = Some(list);
+    step(&mut core, AWAY + 1_100, vec![Event { id, body: late }]);
+    let home = ev(json!({"type": "address", "address": "/browse"}));
+    let out = step(&mut core, AWAY + 1_200, vec![home]);
+    let page = effect_id(&out, "/v1/screens/home");
+    step(&mut core, AWAY + 1_300, vec![http_done(&page, 200, None)]);
+    let out = step(
+        &mut core,
+        AWAY + 1_400,
+        vec![http_done("b1", 200, None), batch("b2")],
+    );
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")], "held for the picker");
+    step(&mut core, AWAY + 1_500, vec![http_done("b2", 200, None)]);
+
+    // The same list asked for again, and now a conflict: that one is a question of its own, and
+    // what was asked before it does not answer it.
+    let out = step(&mut core, AWAY + 3_100, vec![batch("b3")]);
+    assert_eq!((sent(&out, PROFILES), sent(&out, COMMANDS)), (1, 1));
+    let before = effect_id(&out, PROFILES);
+    let out = step(
+        &mut core,
+        AWAY + 3_200,
+        vec![another_profile("b3"), batch("b4")],
+    );
+    assert_eq!((sent(&out, PROFILES), sent(&out, COMMANDS)), (1, 0));
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, AWAY + 3_300, vec![list_in(&before, Some("p1"))]);
+    assert_eq!(sent(&out, COMMANDS), 0, "too old to say");
+    let out = step(&mut core, AWAY + 3_400, vec![list_in(&asked, Some("p1"))]);
+    assert_eq!(effect_id(&out, COMMANDS), "b4");
+    assert_eq!(picker(&out), Some(true), "and the picker is still owed");
+}

@@ -202,14 +202,13 @@ pub async fn recovery_finish(
     headers: HeaderMap,
     Body(asked): Body<RecoveryFinish>,
 ) -> ApiResult<Response> {
-    let account = deadline::store(door(&state)?.recovery_finish(
+    deadline::store(door(&state)?.recovery_finish(
         &asked.email,
         &asked.code,
         &asked.new_password,
         &from.address,
     ))
     .await?;
-    state.bump_account_epoch_now(account).await;
     send(&headers, &Done { done: true }, Keep::Never)
 }
 
@@ -373,6 +372,7 @@ fn map_webauthn_err(err: WebAuthnError) -> ApiError {
     }
 }
 
+/// What the authenticator signed, and whether it says it checked who the person is.
 fn build_signed_payload(
     challenge: &[u8],
     rp_id: &str,
@@ -380,7 +380,7 @@ fn build_signed_payload(
     expected_client_type: &str,
     authenticator_data_b64: Option<&str>,
     client_data_json_b64: Option<&str>,
-) -> ApiResult<Vec<u8>> {
+) -> ApiResult<(Vec<u8>, bool)> {
     match (authenticator_data_b64, client_data_json_b64) {
         (Some(auth_b64), Some(client_b64)) => {
             let auth_data = decode_b64(auth_b64, "authenticator_data")?;
@@ -419,7 +419,7 @@ fn build_signed_payload(
             let mut msg = Vec::with_capacity(auth_data.len() + cd_hash.len());
             msg.extend_from_slice(&auth_data);
             msg.extend_from_slice(&cd_hash);
-            Ok(msg)
+            Ok((msg, auth_data[32] & 0x04 != 0))
         }
         (None, None) => {
             let mut msg = Vec::with_capacity(challenge.len() + rp_id.len() + 6);
@@ -428,7 +428,8 @@ fn build_signed_payload(
             msg.extend_from_slice(rp_id.as_bytes());
             msg.push(b'|');
             msg.extend_from_slice(&sign_count.to_be_bytes());
-            Ok(msg)
+            // This form carries no word about the person.
+            Ok((msg, false))
         }
         _ => Err(ApiError::bad("webauthn")),
     }
@@ -452,7 +453,7 @@ pub async fn passkey_register_start(
 ) -> ApiResult<Response> {
     let d = door(&state)?;
     deadline::store(d.require_not_kids(&member)).await?;
-    deadline::store(d.check_step_up(&member)).await?;
+    d.require_step_up(&member)?;
     let mut challenge = vec![0u8; 32];
     rand::rng().fill_bytes(&mut challenge);
     let now = state.clock.now_ms();
@@ -489,7 +490,7 @@ pub async fn passkey_register_finish(
 ) -> ApiResult<Response> {
     let d = door(&state)?;
     deadline::store(d.require_not_kids(&member)).await?;
-    deadline::store(d.check_step_up(&member)).await?;
+    d.require_step_up(&member)?;
     let challenge_bytes = decode_b64(&asked.challenge, "challenge")?;
     let credential_id = decode_b64(&asked.credential_id, "credential_id")?;
     let public_key = decode_b64(&asked.public_key, "public_key")?;
@@ -497,7 +498,7 @@ pub async fn passkey_register_finish(
     if public_key.len() != 32 {
         return Err(ApiError::bad("public_key"));
     }
-    let msg = build_signed_payload(
+    let (msg, _) = build_signed_payload(
         &challenge_bytes,
         &state.webauthn_rp_id,
         asked.sign_count,
@@ -618,7 +619,7 @@ pub async fn passkey_login_finish(
     .await?
     .ok_or(DoorError::Unauthorized)?;
 
-    let msg = build_signed_payload(
+    let (msg, checked) = build_signed_payload(
         &challenge_bytes,
         &state.webauthn_rp_id,
         asked.sign_count,
@@ -638,7 +639,8 @@ pub async fn passkey_login_finish(
     .await?;
 
     let mut found =
-        deadline::store(door(&state)?.passkey_sign_in(cred.user_id, from.as_origin())).await?;
+        deadline::store(door(&state)?.passkey_sign_in(cred.user_id, checked, from.as_origin()))
+            .await?;
     state
         .mint_access_if_hybrid(
             found.session,

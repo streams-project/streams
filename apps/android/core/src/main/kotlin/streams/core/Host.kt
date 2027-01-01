@@ -21,18 +21,15 @@ import contract.v1.Event
 import contract.v1.Form
 import contract.v1.HttpMethod
 import contract.v1.LayerConfig
-import contract.v1.Nav
 import contract.v1.NoAnswerReason
 import contract.v1.NotificationCount
 import contract.v1.Profile
-import contract.v1.Screen
 import contract.v1.SecretOp
 import contract.v1.SessionState
 import contract.v1.StoreOp
 import contract.v1.Strings
 import contract.v1.Target
 import contract.v1.TextDirection
-import contract.v1.TitleDetail
 import contract.v1.TransferOp
 import java.io.IOException
 import java.security.SecureRandom
@@ -60,6 +57,7 @@ import streams.ports.Shell
 import streams.ports.Store
 import streams.ports.after
 import streams.ports.bytesOf
+import streams.ports.mayHear
 import streams.ports.readOrNull
 import streams.ports.wakeAfter
 
@@ -620,6 +618,8 @@ class Host(
     private fun http(id: String, effect: Effect.Http) {
         val method = effect.method.name.removePrefix("HTTP_METHOD_")
         val body = if (effect.hasBody()) effect.body.toByteArray() else null
+        // Read after the view of the same step, so it is the profile the core asks for.
+        val askedIn = state.value.sessionScope
         val call = Call(method, base + effect.path, effect.headersMap, body, effect.deadlineMs.toLong())
         network.send(call) { answer ->
             when (answer) {
@@ -635,7 +635,7 @@ class Host(
                 is Reply -> {
                     val good = answer.status in 200..299
                     val toScreen = effect.to == BodyTarget.BODY_TARGET_SCREEN && good
-                    if (toScreen) keep(effect.path, answer.body)
+                    if (toScreen) state.update { it.after(effect.path, answer.body, askedIn) }
                     val carriedToken = effect.headersMap.keys.any { it.equals("Authorization", ignoreCase = true) }
                     loop.post {
                         if (answer.status == 401 && carriedToken && retrying.add(id)) {
@@ -643,7 +643,8 @@ class Host(
                             // re-emitting the same effect id; keep waiting until retry or sign-out.
                         } else {
                             retrying.remove(id)
-                            waiting.remove(id)?.invoke(answer.status, answer.body)
+                            val mine = state.value.mayHear(effect, askedIn)
+                            waiting.remove(id)?.invoke(if (mine) answer.status else 0, if (mine) answer.body else ByteArray(0))
                         }
                     }
                     val done = Event.HttpDone.newBuilder().setStatus(answer.status)
@@ -652,21 +653,6 @@ class Host(
                     send(listOf(Event.newBuilder().setId(id).setHttpDone(done).build()))
                 }
             }
-        }
-    }
-
-    private fun keep(path: String, body: ByteArray) {
-        when {
-            path.startsWith("/v1/nav") ->
-                readOrNull { Nav.parseFrom(body) }?.let { nav -> state.update { it.copy(nav = nav.itemsList) } }
-            path.startsWith("/v1/screens/") ->
-                readOrNull { Screen.parseFrom(body) }?.let { screen -> state.update { it.copy(screen = screen) } }
-            path.startsWith("/v1/notifications/count") ->
-                readOrNull { NotificationCount.parseFrom(body) }?.let { count ->
-                    state.update { it.copy(unreadNotifications = count.unread) }
-                }
-            path.contains("/titles/") && !path.contains("/seasons/") ->
-                readOrNull { TitleDetail.parseFrom(body) }?.let { detail -> state.update { it.copy(detail = detail) } }
         }
     }
 }

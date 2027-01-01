@@ -737,6 +737,118 @@ final class HostTests: XCTestCase {
         XCTAssertNil(beforeAnswer, "the old page stayed loaded while Comedy was waiting")
     }
 
+    private func inside(_ profile: String) -> View {
+        View.with {
+            $0.session = SessionView.with {
+                $0.state = .signedIn
+                $0.profile = profile
+                $0.scope = "u1/\(profile)"
+            }
+        }
+    }
+
+    @MainActor
+    func testNothingOfTheProfileThatWasLeftStaysOnScreen() {
+        let seen = Seen()
+        seen.take(inside("p1"))
+        seen.setScreen(Screen.with { $0.name = .home }, origin: ScreenOrigin(path: "/v1/screens/home", profile: "p1", scope: "u1/p1"))
+        seen.nav = [NavItem.with { $0.label = "Games" }]
+        seen.detail = TitleDetail.with { $0.name = "For a grown up" }
+        seen.unreadNotifications = 3
+        seen.take(inside("p1"))
+        XCTAssertNotNil(seen.screen, "the same profile said again")
+        XCTAssertNotNil(seen.detail)
+        XCTAssertEqual(seen.nav.count, 1)
+        seen.take(inside("p2"))
+        XCTAssertNil(seen.screen)
+        XCTAssertNil(seen.detail)
+        XCTAssertEqual(seen.nav.count, 0)
+        XCTAssertEqual(seen.unreadNotifications, 0)
+    }
+
+    /// A title, the menu and a screen's own read, all asked for in one profile and answered in the next.
+    @MainActor
+    func testWhatOneProfileAskedForIsNotShownToTheNext() async throws {
+        let (hello, _) = try makeHelloFixture(accountsRequired: true)
+        let strings = try makeStringsBytes(["common.play": "Play"])
+        let tokens = try SignedIn.with {
+            $0.userID = "u1"
+            $0.email = "a@b.example"
+            $0.accessToken = "a"
+            $0.refreshToken = "r"
+            $0.expiresIn = 3600
+        }.serializedData()
+        func entered(_ id: String) throws -> Data {
+            try ProfileEntered.with {
+                $0.home = .home
+                $0.profile = Profile.with {
+                    $0.id = id
+                    $0.name = id
+                    $0.kids = false
+                    $0.main = true
+                    $0.hasPin_p = false
+                }
+            }.serializedData()
+        }
+        let (one, two) = (try entered("p1"), try entered("p2"))
+        let title = try TitleDetail.with { $0.name = "For a grown up" }.serializedData()
+        let menu = try Nav.with { $0.items = [NavItem.with { $0.label = "Games" }] }.serializedData()
+        let lock = NSLock()
+        var held: [(String, @Sendable (Answer) -> Void)] = []
+        let network = FakeNetwork(hold: { call, done in
+            let path = call.url.replacingOccurrences(of: "http://127.0.0.1:8080", with: "")
+            guard ["/v1/titles/movie/7", "/v1/titles/movie/8", "/v1/nav", "/v1/devices"].contains(path) else { return false }
+            lock.withLock { held.append((path, done)) }
+            return true
+        }) { call in
+            if call.url.hasSuffix("/v1/hello") { return .reply(status: 200, body: hello, etag: nil) }
+            if call.url.contains("/v1/strings/") { return .reply(status: 200, body: strings, etag: nil) }
+            if call.url.hasSuffix("/v1/auth/password") { return .reply(status: 200, body: tokens, etag: nil) }
+            if call.url.hasSuffix("/p1/enter") { return .reply(status: 200, body: one, etag: nil) }
+            if call.url.hasSuffix("/p2/enter") { return .reply(status: 200, body: two, etag: nil) }
+            return .reply(status: 404, body: Data(), etag: nil)
+        }
+        let host = Host(
+            network: network, secrets: MemorySecrets(), store: MemoryStore(),
+            player: RecordingPlayer(), reel: NullReel(), pictures: NullPictures(),
+            downloads: nil, deviceClass: .desktop, form: .desktop, version: "0.1.0",
+            os: ThisDevice.os, server: "http://127.0.0.1:8080"
+        )
+        defer { host.shutdown() }
+        func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<80 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTFail("never: \(what)")
+        }
+        func asked(_ path: String) -> Bool { lock.withLock { held.contains { $0.0 == path } } }
+
+        try await waitUntil("the door") { host.seen.route?.target == .start }
+        host.act(Action.with { $0.signIn = .with { $0.email = "a@b.example"; $0.password = "x" } })
+        try await waitUntil("signed in") { host.seen.route?.target == .profiles }
+        host.act(Action.with { $0.enterProfile = .with { $0.profile = "p1" } })
+        try await waitUntil("in the first") { host.seen.scope == "u1/p1" && asked("/v1/nav") }
+        host.go("/title/movie-7")
+        try await waitUntil("its title") { asked("/v1/titles/movie/7") }
+        var said: [String: Int] = [:]
+        host.ask("/v1/titles/movie/8") { status, _ in DispatchQueue.main.async { said["title"] = status } }
+        host.ask("/v1/devices") { status, _ in DispatchQueue.main.async { said["devices"] = status } }
+        try await waitUntil("its own read") { asked("/v1/titles/movie/8") && asked("/v1/devices") }
+
+        let late = lock.withLock { let all = held; held = []; return all }
+        host.act(Action.with { $0.enterProfile = .with { $0.profile = "p2" } })
+        try await waitUntil("in the second") { host.seen.scope == "u1/p2" }
+        for (path, done) in late {
+            done(.reply(status: 200, body: path == "/v1/nav" ? menu : title, etag: nil))
+        }
+        try await waitUntil("both told") { said.count == 2 }
+        XCTAssertNil(host.seen.detail, "a title of the profile before")
+        XCTAssertEqual(host.seen.nav.count, 0, "the menu of the profile before")
+        XCTAssertEqual(said["title"], 0, "told what the profile before may see")
+        XCTAssertEqual(said["devices"], 200, "of the account")
+    }
+
     @MainActor
     func testAccountsOffSkipsDoorAndAccountsOnShowsDoorAndHostWiresRemoteHandler() async throws {
         let (helloOff, _) = try makeHelloFixture(accountsRequired: false)

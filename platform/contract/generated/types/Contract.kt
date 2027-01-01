@@ -2167,6 +2167,8 @@ data class PlayAnswer(
     @SerialName("autoplay_next") val autoplayNext: Boolean? = null,
     /** Attempts removed by the capability card. */
     @SerialName("dropped") val dropped: Long,
+    /** The episode that plays: the one asked for, or the server's choice when none was. Absent for a film. */
+    @SerialName("episode") val episode: EpisodeRef? = null,
     /** True when more attempts may arrive through `/v1/play/{id}/more`. */
     @SerialName("more") val more: Boolean,
     /** The next episode in the server's order, across seasons. Absent on the last one. */
@@ -2210,6 +2212,7 @@ data class PlayEvents(
 /** Ask to play a title. */
 @Serializable
 data class PlayRequest(
+    /** Absent for a film. A series without one plays where this profile is in it, and the answer names the episode. */
     @SerialName("episode") val episode: EpisodeRef? = null,
     @SerialName("title") val title: TitleKey,
 )
@@ -2311,6 +2314,8 @@ data class ProfileLimits(
 
 @Serializable
 data class ProfileList(
+    /** The profile this session is in, as the server has it. Absent when it is in none. */
+    @SerialName("active") val active: String? = null,
     @SerialName("profiles") val profiles: List<Profile>,
 )
 

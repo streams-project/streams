@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use contract::TITLE_ID_PATTERN;
-use contract::api::{Auth, CLIENT_HEADERS, Group, ROUTES, Route};
+use contract::api::{Auth, CLIENT_HEADERS, Group, PROFILE_HEADER, ROUTES, Route};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
 use serde_json::{Map, Value, json};
 
@@ -96,6 +96,9 @@ fn parameters(route: &Route) -> Vec<Value> {
         for (index, _) in CLIENT_HEADERS.iter().enumerate() {
             list.push(json!({ "$ref": format!("#/components/parameters/Client{index}") }));
         }
+    }
+    if route.auth == Auth::Profile {
+        list.push(json!({ "$ref": "#/components/parameters/ClientProfile" }));
     }
     for name in path_names(route.path) {
         list.push(json!({
@@ -205,6 +208,16 @@ fn header_parameters() -> Map<String, Value> {
             }),
         );
     }
+    list.insert(
+        "ClientProfile".into(),
+        json!({
+            "name": PROFILE_HEADER,
+            "in": "header",
+            "required": false,
+            "description": "The profile this request is meant for. It picks nothing: a session in another profile is answered `conflict`.",
+            "schema": { "type": "string" },
+        }),
+    );
     list
 }
 

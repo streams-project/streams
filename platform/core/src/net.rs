@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use contract::Body;
-use contract::api::{self, Auth};
+use contract::api::{self, Auth, PROFILE_HEADER};
 use contract::core_msg::{BodyTarget, EffectBody, HttpClass, HttpMethod, NoAnswerReason};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
 
@@ -178,7 +178,10 @@ pub(crate) enum Purpose {
     DevicePoll(u32),
     SignOut,
     Card,
+    /// The profiles, for the picker.
     Profiles,
+    /// The same list, asked for to learn which of them the session is in.
+    Active,
     Enter,
     Page,
     Play(u32),
@@ -187,7 +190,10 @@ pub(crate) enum Purpose {
     Subtitles(u32),
     /// What a finished play did at its hosts. Nothing comes back but `done`.
     Events,
+    /// A command the core sends on its own, such as a place in a film.
     Command,
+    /// A command the viewer gave. When it does not get through, they are told.
+    Press,
     /// Prepared by whoever sent `Action::Request`. The answer is theirs.
     Passed,
 }
@@ -200,6 +206,8 @@ pub(crate) struct Request {
     pub body: Option<Body>,
     pub to: BodyTarget,
     pub purpose: Purpose,
+    /// The profile it was made in, on a route that acts for one. It says so whenever it is sent.
+    pub profile: Option<String>,
 }
 
 impl Request {
@@ -210,6 +218,7 @@ impl Request {
             body: None,
             to: BodyTarget::Core,
             purpose,
+            profile: None,
         }
     }
 
@@ -226,6 +235,17 @@ impl Request {
     /// True when the route takes a token. Only the contract's routes ever get one.
     pub(crate) fn takes_token(&self) -> bool {
         route_of(self.method, &self.path).is_some_and(|route| !matches!(route.auth, Auth::Open))
+    }
+
+    /// True when the server acts for the profile in use.
+    pub(crate) fn acts_for_profile(&self) -> bool {
+        route_of(self.method, &self.path).is_some_and(|route| route.auth == Auth::Profile)
+    }
+
+    /// True for a batch of commands. An older server does not look at the profile it is meant for
+    /// and writes it to whichever one the session is in when it arrives.
+    pub(crate) fn is_batch(&self) -> bool {
+        self.path == "/v1/commands"
     }
 
     fn class(&self) -> HttpClass {
@@ -251,6 +271,8 @@ pub(crate) struct Held {
     pub id: String,
     pub request: Request,
     pub retried: bool,
+    /// True for a batch waiting for a switch of profile to end, and not for a token.
+    pub parked: bool,
 }
 
 /// Ids, requests on their way and the headers every request carries.
@@ -300,6 +322,9 @@ impl Net {
         if let Some(token) = token.filter(|token| !token.is_empty()) {
             headers.insert("Authorization".to_string(), format!("Bearer {token}"));
         }
+        if let Some(profile) = &request.profile {
+            headers.insert(PROFILE_HEADER.to_string(), profile.clone());
+        }
         EffectBody::Http {
             method: request.method,
             path: request.path.clone(),
@@ -324,18 +349,62 @@ impl Net {
         self.pending.remove(id)
     }
 
+    /// A switch of profile goes to the front, and so does the question which one is in use: a batch
+    /// behind them still finds them on their way when the held requests are sent in turn.
     pub(crate) fn hold(&mut self, held: Held) {
-        self.held.push(held);
+        let first = matches!(held.request.purpose, Purpose::Enter | Purpose::Active);
+        let at = if first { 0 } else { self.held.len() };
+        self.held.insert(at, held);
     }
 
     pub(crate) fn take_held(&mut self) -> Vec<Held> {
         core::mem::take(&mut self.held)
     }
 
+    /// A parked batch is not: it waits for a switch to end, so it is not in the way of one.
+    fn on_its_way(&self, named: fn(&Request) -> bool) -> bool {
+        self.pending.values().any(|sent| named(&sent.request))
+            || (self.held.iter()).any(|held| !held.parked && named(&held.request))
+    }
+
+    /// True while the server may still get, or have got, a batch it has not answered.
+    pub(crate) fn sending_batch(&self) -> bool {
+        self.on_its_way(Request::is_batch)
+    }
+
+    /// True while the server is asked which profile the session is in.
+    pub(crate) fn asking(&self) -> bool {
+        self.on_its_way(|request| request.purpose == Purpose::Active)
+    }
+
+    /// True while a switch of profile has no answer.
+    pub(crate) fn switching(&self) -> bool {
+        self.on_its_way(|request| request.purpose == Purpose::Enter)
+    }
+
+    /// Forget what waits to be sent for the profile that was left. True when the viewer had asked
+    /// for some of it.
+    pub(crate) fn forget_profile(&mut self) -> bool {
+        let before = self.take_held();
+        let pressed = |held: &Held| held.request.purpose == Purpose::Press;
+        let missed = before.iter().any(pressed);
+        for held in before {
+            if !held.request.acts_for_profile() {
+                self.hold(held);
+            }
+        }
+        missed
+    }
+
+    /// Forget these, sent or not: an answer that still comes is nobody's.
+    pub(crate) fn forget(&mut self, these: fn(&Request) -> bool) {
+        self.held.retain(|held| !these(&held.request));
+        self.pending.retain(|_, sent| !these(&sent.request));
+    }
+
     /// Forget everything that belongs to the session that ended.
     pub(crate) fn forget_session(&mut self) {
-        self.held.clear();
-        self.pending
-            .retain(|_, pending| !pending.request.takes_token());
+        // A renewal takes no token and still belongs to the session: its answer would open it again.
+        self.forget(|request| request.takes_token() || request.purpose == Purpose::Refresh);
     }
 }

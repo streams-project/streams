@@ -23,6 +23,7 @@ import { SERVER_KEY, SERVER_PARAMETER } from "../door";
 import { ACCESS_TOKEN_KEY, Host, LANGUAGE_PARAMETER, REFRESH_TOKEN_KEY } from "../host";
 import { LOST_MS } from "../numbers";
 import { encode } from "../encode";
+import { episodesOffered } from "../screens/watching";
 import type { Answer, Call, Clock, Launch, Network, Seen, Stop, Store } from "../ports";
 import { type DescMessage, fromBinary } from "../../wire/runtime/index.js";
 import {
@@ -41,6 +42,7 @@ import {
   MarksSchema,
   MoreAttemptsSchema,
   PlayAnswerSchema,
+  PlayRequestSchema,
   SubtitleBodySchema,
   SubtitleListSchema,
 } from "../../wire/contract/v1/play_pb";
@@ -1081,6 +1083,202 @@ describe("auth, single-flight 401 refresh, visitor 401 safety, playback failover
   });
 });
 
+describe("Play on a series that names no episode", () => {
+  const SERVER = "https://streams.example";
+  const PLAY = `${SERVER}/v1/play`;
+  const SUBTITLES = `${SERVER}/v1/subtitles?title=tv%3A1001`;
+  const CHOSEN = JSON.parse(fixture("PlayAnswer.chosen_episode.json")) as Record<string, unknown>;
+
+  /** An episode as it went over the wire, or null where none was named. */
+  type Named = { season: number; episode: number } | null;
+  const named = (on: { season?: number; episode?: number } | undefined): Named =>
+    on === undefined ? null : { season: on.season ?? -1, episode: on.episode ?? -1 };
+
+  /** A member on Home who pressed Play on the series. */
+  function pressed(): Made & { player: VideoBridgePlayer; plays: () => Named[]; saved: () => Named[] } {
+    const network = new FakeNetwork();
+    const store = new FakeStore();
+    store.put(ACCESS_TOKEN_KEY, "a member's");
+    const clock = new FakeClock();
+    const launch = new FakeLaunch(LAUNCHED);
+    const player = new VideoBridgePlayer();
+    const host = new Host({ network, store, clock, player, launch });
+    host.start();
+    network.answer("/v1/hello", 200, OPEN_HELLO);
+    host.setProfile([MAIN_PROFILE], MAIN_PROFILE.id);
+    host.go("/watch/tv/1001");
+    const sent = (url: string) => network.asked.filter((one) => one.call.url === url);
+    return {
+      host, network, store, clock, launch, player,
+      seen: () => host.seen(),
+      plays: () => sent(PLAY).map((one) => named(fromBinary(PlayRequestSchema, one.call.body!).episode)),
+      saved: () => {
+        const out: Named[] = [];
+        for (const one of sent(`${SERVER}/v1/commands`)) {
+          for (const op of fromBinary(CommandBatchSchema, one.call.body!).ops) {
+            const said = op.command?.command;
+            if (said?.case === "position") out.push(named(said.value.episode));
+          }
+        }
+        return out;
+      },
+    };
+  }
+
+  function played(at: ReturnType<typeof pressed>, answer: Record<string, unknown>): void {
+    expect(at.network.answer("/v1/play", 200, JSON.stringify(answer))).toBe(true);
+  }
+
+  /** It plays as far as this and is paused, which saves its place. */
+  function watched(at: ReturnType<typeof pressed>, positionMs: number): void {
+    at.player.report(at.player.currentGeneration(), { kind: "first_frame" });
+    at.player.report(at.player.currentGeneration(), { kind: "position", time_ms: positionMs, duration_ms: 3_000_000 });
+    at.host.act({ action: "pause" });
+  }
+
+  it("never started: the first episode the answer names is the one shown, saved and given subtitles", () => {
+    const at = pressed();
+    expect(at.plays()).toEqual([null]);
+    // Whose subtitles is not known before the answer.
+    expect(at.network.paths().some((path) => path.startsWith(SUBTITLES))).toBe(false);
+
+    played(at, { ...CHOSEN, start_at_ms: 0, episode: { season: 1, episode: 1 }, next_episode: { season: 1, episode: 2 } });
+    expect(at.seen().play?.state).toBe("starting");
+    expect(at.seen().play?.episode).toEqual({ season: 1, episode: 1 });
+    expect(at.seen().play?.next_episode).toEqual({ season: 1, episode: 2 });
+    expect(at.network.paths().filter((path) => path.startsWith(SUBTITLES))).toEqual([`${SUBTITLES}&episode=1:1`]);
+
+    watched(at, 90_000);
+    expect(at.saved()).toEqual([{ season: 1, episode: 1 }]);
+    expect(at.plays()).toEqual([null]);
+  });
+
+  it("in progress: it goes on in the episode and at the place of the answer, and the picker opens there", () => {
+    const at = pressed();
+    at.network.answer("/v1/titles/tv/1001", 200, SERIES);
+    played(at, CHOSEN);
+    expect(at.seen().play?.episode).toEqual({ season: 1, episode: 9 });
+    expect(at.seen().play?.next_episode).toEqual({ season: 2, episode: 1 });
+    expect(at.seen().positionMs).toBe(61_000);
+    expect(episodesOffered(at.seen().play, at.seen().detail)).toBe(true);
+
+    watched(at, 120_000);
+    expect(at.saved()).toEqual([{ season: 1, episode: 9 }]);
+    at.player.report(at.player.currentGeneration(), { kind: "ended" });
+    expect(at.seen().route).toEqual({ target: "watch", title: "tv:1001", episode: { season: 2, episode: 1 } });
+  });
+
+  it("keeps the episode of the answer when no source is ready yet, and when none plays", () => {
+    const at = pressed();
+    played(at, { ...CHOSEN, attempts: [], more: true });
+    expect(at.seen().play?.state).toBe("resolving");
+    expect(at.seen().play?.episode).toEqual({ season: 1, episode: 9 });
+    at.network.answer("/v1/play/pl1/more", 200, JSON.stringify({ attempts: [], more: false }));
+    expect(at.seen().play?.state).toBe("failed");
+    expect(at.seen().play?.episode).toEqual({ season: 1, episode: 9 });
+  });
+
+  it("an episode asked for by name asks for its subtitles at once, and once", () => {
+    const at = pressed();
+    at.host.go("/watch/tv/1001/1/2");
+    expect(at.network.paths()).toContain(`${SUBTITLES}&episode=1:2`);
+    at.network.answer("/v1/play", 200, JSON.stringify(CHOSEN));
+    played(at, { ...CHOSEN, episode: { season: 1, episode: 2 } });
+    expect(at.network.paths().filter((path) => path.startsWith(SUBTITLES))).toHaveLength(1);
+  });
+
+  it("an answer that names no episode plays, but nothing is said or saved of an episode nobody knows", () => {
+    const at = pressed();
+    const { episode: _, ...unnamed } = CHOSEN;
+    played(at, unnamed);
+    expect(at.seen().play?.state).toBe("starting");
+    expect(at.seen().play?.episode).toBe(undefined);
+    expect(at.network.paths().some((path) => path.startsWith(SUBTITLES))).toBe(false);
+    watched(at, 90_000);
+    // A place in a series that names no episode would hide the real one.
+    expect(at.saved()).toEqual([]);
+  });
+
+  describe("on an older server, which answers 400", () => {
+    function refused(): ReturnType<typeof pressed> {
+      const at = pressed();
+      // Home asked for the title when Play was pressed: that answer is not the one waited for.
+      at.network.answer("/v1/titles/tv/1001", 200, SERIES);
+      expect(at.network.answer("/v1/play", 400, "")).toBe(true);
+      expect(at.seen().play?.state).toBe("resolving");
+      return at;
+    }
+
+    it("goes on where the title page says the viewer is", () => {
+      const at = refused();
+      const held = JSON.parse(SERIES) as Record<string, unknown>;
+      const resume = { episode: { season: 1, episode: 2 }, position_s: 60 };
+      expect(at.network.answer("/v1/titles/tv/1001", 200, JSON.stringify({ ...held, resume }))).toBe(true);
+      expect(at.plays()).toEqual([null, { season: 1, episode: 2 }]);
+      expect(at.seen().route).toEqual({ target: "watch", title: "tv:1001", episode: { season: 1, episode: 2 } });
+    });
+
+    it("else asks for the first season that is not the specials, and plays its first episode", () => {
+      const at = refused();
+      const held = JSON.parse(SERIES) as Record<string, unknown>;
+      const seasons = [{ number: 0, episode_count: 3 }, { number: 2, episode_count: 5 }];
+      at.network.answer("/v1/titles/tv/1001", 200, JSON.stringify({ ...held, seasons }));
+      const season = JSON.parse(fixture("Season.basic.json")) as { episodes: Record<string, unknown>[] };
+      const episodes = [{ ...season.episodes[0], number: 4 }, { ...season.episodes[0], number: 5 }];
+      expect(at.network.answer("/v1/titles/tv/1001/seasons/2", 200, JSON.stringify({ ...season, number: 2, episodes }))).toBe(true);
+      expect(at.seen().play?.episode).toEqual({ season: 2, episode: 4 });
+      expect(at.seen().play?.state).toBe("resolving");
+    });
+
+    it("says it cannot play when the first season cannot be read or is empty, and makes up no episode", () => {
+      const season = JSON.parse(fixture("Season.basic.json")) as Record<string, unknown>;
+      const empty = JSON.stringify({ ...season, number: 2, episodes: [] });
+      const texts = { "error.no_source": "no source", "error.try_again": "try again" };
+      const words = JSON.stringify({ lang: "en", dir: "ltr", texts });
+      const said = [[503, "", "try again"], [200, "no season", "try again"], [200, empty, "no source"]] as const;
+      for (const [status, body, notice] of said) {
+        const at = refused();
+        expect(at.network.answer("/v1/strings/en", 200, words)).toBe(true);
+        const held = JSON.parse(SERIES) as Record<string, unknown>;
+        const seasons = [{ number: 2, episode_count: 5 }];
+        at.network.answer("/v1/titles/tv/1001", 200, JSON.stringify({ ...held, seasons }));
+        expect(at.network.answer("/v1/titles/tv/1001/seasons/2", status, body)).toBe(true);
+        expect(at.seen().play?.state).toBe("failed");
+        expect(at.seen().notice).toBe(notice);
+        expect(at.plays()).toEqual([null]);
+      }
+
+      // A series that names no season has none to ask for.
+      const none = refused();
+      const held = JSON.parse(SERIES) as Record<string, unknown>;
+      none.network.answer("/v1/titles/tv/1001", 200, JSON.stringify({ ...held, seasons: [] }));
+      expect(none.seen().play?.state).toBe("failed");
+      expect(none.plays()).toEqual([null]);
+    });
+
+    it("says it cannot play when the title cannot be read either, and never asks round in a circle", () => {
+      const at = refused();
+      at.network.answer("/v1/titles/tv/1001", 500, "");
+      expect(at.seen().play?.state).toBe("failed");
+
+      const again = refused();
+      again.host.go("/watch/tv/1001/1/2");
+      const before = again.network.asked.length;
+      expect(again.network.answer("/v1/play", 400, "")).toBe(true);
+      expect(again.seen().play?.state).toBe("failed");
+      expect(again.network.asked.length).toBe(before);
+    });
+
+    it("starts nothing once the viewer has left", () => {
+      const at = refused();
+      at.host.go("/");
+      at.network.answer("/v1/titles/tv/1001", 200, SERIES);
+      expect(at.plays()).toHaveLength(1);
+      expect(at.network.paths().some((path) => path.endsWith("/seasons/1"))).toBe(false);
+    });
+  });
+});
+
 describe("the screens are told when the state moves", () => {
   it("at once, and with the state as it is now", () => {
     const all = made(LAUNCHED);
@@ -1207,6 +1405,88 @@ describe("hello, visitor access, and profile tiers", () => {
 
     all.host.act({ action: "sign_out", everywhere: false });
     expect(all.seen().unreadNotifications).toBe(0);
+  });
+
+  it("never draws the menu of the profile that was left, however late it comes", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    const enter = (profile: Profile, fixtureName: string): void => {
+      all.host.act({ action: "enter_profile", profile: profile.id });
+      all.network.answer(`/v1/profiles/${profile.id}/enter`, 200, fixture(fixtureName));
+    };
+    enter(MAIN_PROFILE, "ProfileEntered.main.json");
+    const before = all.network.paths().filter((path) => path.endsWith("/v1/nav")).length;
+    enter(KIDS_PROFILE, "ProfileEntered.kids.json");
+    // The network answers the oldest first, and these were asked for in the other profile.
+    for (let n = 0; n < before; n += 1) all.network.answer("/v1/nav", 200, NAV);
+    expect(all.seen().active).toBe(KIDS_PROFILE.id);
+    expect(all.seen().nav).toHaveLength(0);
+    all.network.answer("/v1/nav", 200, NAV);
+    expect(all.seen().nav.length).toBeGreaterThan(0);
+  });
+
+  it("drops the menu with the page at the switch, and asks once for the next one", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    const enter = (profile: Profile, fixtureName: string): void => {
+      all.host.act({ action: "enter_profile", profile: profile.id });
+      all.network.answer(`/v1/profiles/${profile.id}/enter`, 200, fixture(fixtureName));
+    };
+    const menus = (): number => all.network.paths().filter((path) => path.endsWith("/v1/nav")).length;
+    enter(MAIN_PROFILE, "ProfileEntered.main.json");
+    while (all.network.answer("/v1/nav", 200, NAV)) { /* each one that waits */ }
+    expect(all.seen().nav.length).toBeGreaterThan(0);
+    const before = menus();
+    enter(KIDS_PROFILE, "ProfileEntered.kids.json");
+    expect(all.seen().nav).toHaveLength(0);
+    expect(menus() - before).toBe(1);
+    // One that is refused leaves no old menu, and the next page asks again.
+    all.network.answer("/v1/nav", 500, "");
+    expect(all.seen().nav).toHaveLength(0);
+    all.host.go(ADDRESS.MY_LIST);
+    expect(menus() - before).toBe(2);
+    all.network.answer("/v1/nav", 200, NAV);
+    expect(all.seen().nav.length).toBeGreaterThan(0);
+  });
+
+  it("names the profile a change was made in, also when it goes again with a new token", () => {
+    const all = made(LAUNCHED);
+    all.store.put(ACCESS_TOKEN_KEY, "old");
+    all.store.put(REFRESH_TOKEN_KEY, "refresh");
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], MAIN_PROFILE.id);
+    const sent = (): Record<string, string>[] =>
+      all.network.asked.filter((one) => one.call.url.endsWith("/v1/commands")).map((one) => one.call.headers);
+    all.host.act({ action: "command", command: { command: "list", title: "movie:7", in_list: true } });
+    expect(sent()[0]?.["client-profile"]).toBe(MAIN_PROFILE.id);
+    // Refused for its token, and the profile is another by the time the new one is here.
+    all.network.answer("/v1/commands", 401, "");
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id);
+    const renewed = JSON.parse(fixture("SignedIn.basic.json")) as Record<string, unknown>;
+    all.network.answer("/v1/auth/refresh", 200, JSON.stringify({ ...renewed, access_token: "new" }));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]?.["client-profile"]).toBe(MAIN_PROFILE.id);
+    expect(sent()[1]?.["authorization"]).toBe("Bearer new");
+    // The server has the session elsewhere: the change is not tried for who is here now.
+    all.network.answer("/v1/commands", 409, "");
+    all.clock.pass();
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("says a change was not taken when the server has the session in another profile", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    all.host.setProfile([MAIN_PROFILE], MAIN_PROFILE.id);
+    const command = { command: "list" as const, title: "movie:7" as const, in_list: true };
+    all.host.act({ action: "command", command });
+    all.network.answer("/v1/commands", 409, "");
+    all.clock.pass();
+    expect(all.network.paths().filter((path) => path.endsWith("/v1/commands"))).toHaveLength(1);
+    expect(all.seen().unsaved?.command).toEqual(command);
   });
 
   it("loads unread notification count whenever setProfile selects an active profile", () => {

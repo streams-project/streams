@@ -417,3 +417,91 @@ async fn h27_the_picker_never_shows_a_profile_a_title_it_has_blocked() {
     assert_eq!(after.status, StatusCode::OK, "{}", after.body);
     assert_ne!(after.body["name"], name.as_str(), "{}", after.body);
 }
+
+/// The chooser opens over the profile in use, so a child looking at it is still inside a Kids
+/// profile and sees nothing above it, whoever else is on the account.
+#[tokio::test]
+async fn the_chooser_over_a_kids_profile_shows_nothing_above_its_age() {
+    let server = harness(&[IMAGES]);
+    let (_, token) = member(&server.door).await;
+    let list = get("/v1/profiles").token(&token).on(&server.state).await;
+    let id = |kids: bool| {
+        let all = list.body["profiles"].as_array().unwrap();
+        let found = all.iter().find(|row| row["kids"] == kids).unwrap();
+        found["id"].as_str().unwrap().to_owned()
+    };
+    let (grown_up, kids) = (id(false), id(true));
+    let limits = json!({ "age_rating": "U", "blocked_titles": [] });
+    let limited = call(Method::PUT, &format!("/v1/profiles/{kids}/limits"))
+        .token(&token)
+        .json(limits)
+        .on(&server.state)
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.body);
+
+    let for_children =
+        |key: &str| cert_of(key).as_deref() == Some("U") || unrated_and_meant_for_children(key);
+    let feature = format!("/v1/profiles/{grown_up}/feature");
+    let seen = async || {
+        let mut keys: Vec<String> = gate(&server, &token)
+            .await
+            .titles
+            .iter()
+            .map(|title| title.tile.title.to_string())
+            .collect();
+        let tile = get(&feature).token(&token).on(&server.state).await;
+        assert_eq!(tile.status, StatusCode::OK, "{}", tile.body);
+        keys.push(tile.body["title"].as_str().unwrap().to_owned());
+        keys
+    };
+    let before = seen().await;
+    assert!(!before.iter().all(|key| for_children(key)), "{before:?}");
+
+    let entered = call(Method::POST, &format!("/v1/profiles/{kids}/enter"))
+        .token(&token)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
+    let inside = seen().await;
+    assert!(inside.iter().all(|key| for_children(key)), "{inside:?}");
+}
+
+#[tokio::test]
+async fn the_chooser_over_a_kids_profile_leaves_out_what_was_blocked_for_it() {
+    let server = harness(&[IMAGES]);
+    let (account, token) = member(&server.door).await;
+    let list = get("/v1/profiles").token(&token).on(&server.state).await;
+    let all = list.body["profiles"].as_array().unwrap();
+    let kids = all.iter().find(|row| row["kids"] == true).unwrap();
+    let kids = kids["id"].as_str().unwrap();
+    let entered = call(Method::POST, &format!("/v1/profiles/{kids}/enter"))
+        .token(&token)
+        .json(json!({}))
+        .on(&server.state)
+        .await;
+    assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
+    let before = gate(&server, &token).await;
+    let blocked = &before.titles.first().expect("a title for children").tile;
+
+    // Another device, outside the Kids profile, blocks it.
+    let parent = again(&server, account).await;
+    let limited = call(Method::PUT, &format!("/v1/profiles/{kids}/limits"))
+        .token(&parent)
+        .json(json!({ "age_rating": "PG", "blocked_titles": [blocked.name] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.body);
+    let after = gate(&server, &token).await;
+    assert!(
+        after
+            .titles
+            .iter()
+            .all(|title| title.tile.title != blocked.title)
+    );
+    assert_eq!(
+        after.titles.len(),
+        before.titles.len() - 1,
+        "the others stay"
+    );
+}

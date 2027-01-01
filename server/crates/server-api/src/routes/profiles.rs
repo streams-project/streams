@@ -9,7 +9,7 @@ use contract::account::{
 };
 use contract::command::SettingKey;
 use contract::screen::ScreenName;
-use server_accounts::Door;
+use server_accounts::{Door, Member};
 use server_domain::profile::STARTING_AVATARS;
 use server_domain::{Profile, ProfileId, ProfileKind, ProfileLimitsRow, ProfilePatch};
 use server_rules::{Tier, Viewer};
@@ -80,7 +80,25 @@ pub async fn list(
     for row in &rows {
         profiles.push(shown(&state, row).await?);
     }
-    send(&headers, &ProfileList { profiles }, Keep::Never)
+    // From the row itself: an app asks this when it has lost track of the profile it is in.
+    let active = deadline::store(door(&state)?.active_now(&member)).await?;
+    let list = ProfileList {
+        profiles,
+        active: active.map(|id| id.to_string()),
+    };
+    send(&headers, &list, Keep::Never)
+}
+
+/// The profiles of the account, and the Kids one this session is inside, if it is inside one. The
+/// chooser opens over it, so what the chooser shows is still seen by a child. Which one it is comes
+/// from the session's own row: what this server keeps may be older than a switch made on another.
+async fn chooser(state: &Shared, member: &Member) -> ApiResult<(Vec<Profile>, Option<Profile>)> {
+    let door = door(state)?;
+    let rows = deadline::store(door.profiles(member)).await?;
+    let active = deadline::store(door.active_now(member)).await?;
+    let inside = |row: &&Profile| Some(row.id) == active && row.kind == ProfileKind::Kids;
+    let kids = rows.iter().find(inside).cloned();
+    Ok((rows, kids))
 }
 
 /// `GET /v1/profiles/{id}/feature`: one title for the picker, chosen for this profile's age.
@@ -90,7 +108,7 @@ pub async fn feature(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let rows = deadline::store(door(&state)?.profiles(&member)).await?;
+    let (rows, kids) = chooser(&state, &member).await?;
     let row = rows
         .iter()
         .find(|row| row.id.to_string() == id)
@@ -98,7 +116,12 @@ pub async fn feature(
     // The viewer is made from the whole row, as for the profile's own pages: the saved age limit
     // wins over the older level, a Kids profile never rises above PG, a limit that cannot be read
     // answers 503 rather than Adult, and a blocked title is not shown here either.
-    let viewer = Viewer::of_parts(&row.age_limit, &row.maturity, row.kind, &row.blocked_names)?;
+    let mut blocked = row.blocked_names.clone();
+    blocked.extend(kids.iter().flat_map(|kids| kids.blocked_names.clone()));
+    let mut viewer = Viewer::of_parts(&row.age_limit, &row.maturity, row.kind, &blocked)?;
+    if let Some(kids) = &kids {
+        viewer = viewer.at_most(Tier::of_profile(kids)?);
+    }
     let set = data(&state)?;
     let tile = state
         .pages
@@ -109,16 +132,27 @@ pub async fn feature(
 
 /// `GET /v1/profiles/gate`: up to three titles over the chooser, each with its line. The chooser
 /// shows to the whole account, so the titles keep to the most open tier among its grown up
-/// profiles, or among its Kids profiles when it has no other.
+/// profiles, or among its Kids profiles when it has no other. Over a Kids profile in use it is
+/// what that profile may see, blocked names included.
 pub async fn gate(
     State(state): State<Shared>,
     Caller(member): Caller,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let rows = deadline::store(door(&state)?.profiles(&member)).await?;
+    let (rows, kids) = chooser(&state, &member).await?;
     let tier = Tier::of_account(&rows).ok_or_else(|| ApiError::off("gate"))?;
+    let viewer = match &kids {
+        Some(kids) => Viewer::of_parts(
+            &kids.age_limit,
+            &kids.maturity,
+            kids.kind,
+            &kids.blocked_names,
+        )?
+        .at_most(tier),
+        None => Viewer::visitor(tier),
+    };
     let set = data(&state)?;
-    let answer = state.pages.gate(&set, tier, state.clock.now_ms());
+    let answer = state.pages.gate(&set, &viewer, state.clock.now_ms());
     send_cleared(&headers, &answer, Keep::Never)
 }
 
@@ -213,7 +247,7 @@ pub async fn update(
     if let Some(code) = &asked.language {
         keep_language(&state, profile, code).await?;
     }
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &shown(&state, &row).await?, Keep::Never)
 }
 
@@ -225,7 +259,7 @@ pub async fn delete(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     crate::erase::profile(&state, &member, ProfileId::parse(&id)?).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -243,7 +277,6 @@ pub async fn enter(
         asked.pin.as_deref(),
     ))
     .await?;
-    state.invalidate_session_scope(member.session_id());
     let home = if row.kind == ProfileKind::Kids {
         ScreenName::Kids
     } else {
@@ -266,7 +299,7 @@ pub async fn set_pin(
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.set_pin(&member, ProfileId::parse(&id)?, asked.pin.as_deref()))
         .await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -278,7 +311,7 @@ pub async fn set_main(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     deadline::store(door(&state)?.set_main_profile(&member, ProfileId::parse(&id)?)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -296,7 +329,7 @@ pub async fn transfer(
         &asked.to_account_email,
     ))
     .await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &done(), Keep::Never)
 }
 
@@ -309,9 +342,7 @@ pub async fn limits(
 ) -> ApiResult<Response> {
     let profile = ProfileId::parse(&id)?;
     let d = door(&state)?;
-    if deadline::store(d.active_profile(&member)).await? != Some(profile) {
-        deadline::store(d.require_not_kids(&member)).await?;
-    }
+    deadline::store(d.require_own_or_not_kids(&member, profile)).await?;
     let row = deadline::store(d.profile(&member, profile)).await?;
     let answer = ProfileLimits {
         age_rating: row.age_limit,
@@ -340,6 +371,6 @@ pub async fn set_limits(
         blocked_names: asked.blocked_titles.clone(),
     };
     deadline::store(door(&state)?.set_limits(&member, ProfileId::parse(&id)?, row)).await?;
-    state.bump_account_epoch_now(member.account()).await;
+    state.bump_account_epoch_now(member.account()).await?;
     send(&headers, &asked, Keep::Never)
 }

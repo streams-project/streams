@@ -68,11 +68,14 @@ impl Epochs {
         self.any.load(Ordering::Acquire)
     }
 
-    /// Something about this one was written.
-    pub fn wrote(&self, of: &impl Hash) {
+    /// Something about this one was written. Answers with its new epoch. A copy read under the one
+    /// before it may be brought up to date with what was written and used under this one: nothing
+    /// else that this server knows of was written in between.
+    pub fn wrote(&self, of: &impl Hash) -> u64 {
         // `any` first: whoever sees the new epoch of the place then also sees that `any` moved.
         self.any.fetch_add(1, Ordering::AcqRel);
-        self.place(of).epoch.fetch_add(1, Ordering::AcqRel);
+        let before = self.place(of).epoch.fetch_add(1, Ordering::AcqRel);
+        before.wrapping_add(1)
     }
 
     /// A write to this one began and its end was not seen.

@@ -183,6 +183,8 @@ message Profile {
 
 message ProfileList {
   repeated Profile profiles = 1 [(contract.constraints.v1.field) = {presence_lost: true}];
+  // The profile this session is in, as the server has it. Absent when it is in none.
+  optional string active = 2;
 }
 
 message ProfileCreate {

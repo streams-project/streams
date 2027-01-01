@@ -50,6 +50,13 @@ Fixture files are named `<Type>.<case>.json`.
   and features from one place.
 - The server names the next episode, season rollover included, and `autoplay_next` carries the
   profile's setting. With no `next_episode` the end of play stays the end.
+- A play of a series may leave its episode out. The server then picks it by the rule of the title
+  page's `resume`, or takes the first, and `PlayAnswer.episode` says which one plays. The core
+  makes it the episode of the play before it asks for or reports anything.
+- A request on a route marked `Auth::Profile` may say which profile it is meant for, in
+  `client-profile`. It picks nothing. When the session is in another profile the answer is 409
+  `conflict`, and nothing was read or changed. The app then reads `/v1/profiles`, where `active`
+  names the profile the session is in. Without the header the profile in use is the one meant.
 - `ended_elsewhere` is how a host says another tab ended the session.
 - `Action::Request` sends a prepared request with the session's token, under the id of its event.
   This is how anything around the core reaches the server without ever holding a token.

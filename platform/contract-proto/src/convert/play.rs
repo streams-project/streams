@@ -112,6 +112,7 @@ impl ProtoWire for PlayAnswer {
             autoplay_next: self.autoplay_next,
             dropped: Some(self.dropped),
             more: Some(self.more),
+            episode: map_opt_ref(self.episode.as_ref(), EpisodeRef::to_proto)?,
         })
     }
 
@@ -128,6 +129,7 @@ impl ProtoWire for PlayAnswer {
             autoplay_next: wire.autoplay_next,
             dropped: req(wire.dropped, "PlayAnswer.dropped")?,
             more: req(wire.more, "PlayAnswer.more")?,
+            episode: map_opt(wire.episode, EpisodeRef::from_proto)?,
         })
     }
 }

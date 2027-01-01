@@ -1134,3 +1134,58 @@ async fn older_and_non_wide_clients_receive_exact_legacy_answers_while_compact_c
         strip_cursors(baseline_phone.body)
     );
 }
+
+/// The same rule for a signed in viewer, whose pages take another road: only a web or computer
+/// app that asks gets the wide cards, in one session and in any order.
+#[tokio::test]
+async fn a_signed_in_viewer_gets_wide_cards_only_on_an_app_that_asks() {
+    use contract::screen::{CARD_ART_COMPACT, CARD_ART_HEADER, TitleDetail};
+
+    let cfg = &[("IMAGE_BASE", "https://images.host.example/t/p")];
+    let with_cards = harness_with_cards(cfg);
+    let plain = harness(cfg);
+    let ask = async |server: &Harness, token: &str, path: &str, (class, opts): (&str, bool)| {
+        let mut asked = get(path).token(token).header("client-class", class);
+        if opts {
+            asked = asked.header(CARD_ART_HEADER, CARD_ART_COMPACT);
+        }
+        let answer = asked.on(&server.state).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        let vary = answer.headers.get_all("vary").iter();
+        let vary: Vec<_> = vary.filter_map(|line| line.to_str().ok()).collect();
+        let vary = vary.join(",").to_ascii_lowercase();
+        assert!(
+            vary.contains("client-class") && vary.contains("client-card-art"),
+            "{vary}"
+        );
+        answer
+    };
+    let (token, _) = enter(&with_cards, false).await;
+    let (other, _) = enter(&plain, false).await;
+    let on_every_class = |opts| ["phone", "web", "tv", "desktop"].map(|class| (class, opts));
+    let turns = [
+        on_every_class(true),
+        on_every_class(false),
+        on_every_class(true),
+    ];
+    for class in turns.concat() {
+        let asks = class.1 && matches!(class.0, "web" | "desktop");
+        let home = ask(&with_cards, &token, "/v1/screens/home", class).await;
+        let carded = screen(home);
+        let carded = carded.sections.iter().flat_map(|section| &section.tiles);
+        assert_eq!(
+            carded.filter(|tile| tile.card.is_some()).count() > 0,
+            asks,
+            "{class:?}"
+        );
+        let title = ask(&with_cards, &token, "/v1/titles/movie/100", class).await;
+        let title: TitleDetail = serde_json::from_value(title.body).unwrap();
+        let carded = title.more_like_this.iter().any(|tile| tile.card.is_some());
+        assert_eq!(carded, asks, "{class:?}");
+        if !asks {
+            let bare = ask(&plain, &other, "/v1/titles/movie/100", class).await;
+            let bare: TitleDetail = serde_json::from_value(bare.body).unwrap();
+            assert_eq!(title.more_like_this, bare.more_like_this, "{class:?}");
+        }
+    }
+}

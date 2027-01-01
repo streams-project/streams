@@ -550,6 +550,47 @@ async fn c32_a_position_with_no_duration_or_a_film_episode_is_rejected() {
     );
 }
 
+/// An app that was not told which episode it plays must not hide the place the viewer has.
+#[tokio::test]
+async fn a_position_in_a_series_that_names_no_episode_is_rejected() {
+    let w = world(false).await;
+    w.one(None, pos(series(7), ep(3, 4), 300, 1000)).await;
+    w.clock.advance_ms(10);
+    // The database keeps a place without an episode as season 0 episode 0, so that names none.
+    for unnamed in [None, ep(0, 0)] {
+        let sent = w.one(None, pos(series(7), unnamed, 500, 1000)).await;
+        assert_eq!(sent, Outcome::Rejected);
+    }
+    let places = w.library.kept_places(w.scope.profile(), series(7)).await;
+    let episodes: Vec<_> = places.unwrap().into_iter().map(|at| at.episode).collect();
+    assert_eq!(episodes, [ep(3, 4)]);
+    let special = w.one(None, pos(series(7), ep(0, 1), 300, 1000)).await;
+    assert_eq!(special, Outcome::Applied);
+}
+
+/// A device that kept such a place while it was offline sends it with others: only that one is
+/// refused, and sending the batch again changes nothing.
+#[tokio::test]
+async fn a_batch_loses_only_the_position_that_names_no_episode() {
+    let w = world(false).await;
+    let op = |op_id: &str, episode| CommandOp {
+        op_id: op_id.to_owned(),
+        age_ms: None,
+        command: pos(series(7), episode, 300, 1_000),
+    };
+    let batch = CommandBatch {
+        ops: vec![op("unnamed", None), op("named", ep(3, 4))],
+    };
+    for _ in 0..2 {
+        let answer = w.library.apply(&w.scope, &Facts, &batch).await.unwrap();
+        let outcomes: Vec<Outcome> = answer.answers.iter().map(|one| one.outcome).collect();
+        assert_eq!(outcomes, [Outcome::Rejected, Outcome::Applied]);
+        let held = w.store().positions(w.scope.profile(), 9).await.unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!((&held[0].episode, held[0].version), (&ep(3, 4), 1));
+    }
+}
+
 #[tokio::test]
 async fn c65_completed_is_95_percent_and_position_is_clamped() {
     let w = world(false).await;

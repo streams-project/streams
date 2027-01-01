@@ -1,9 +1,10 @@
 //! The host: it steps the core and performs each effect with what a browser has.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use contract::Body;
+use contract::api::PROFILE_HEADER;
 use contract::client::{CoreMode, DeviceClass, Form};
 use contract::core_msg::{
     Action, BodyTarget, CoreConfig, CoreConfigTag, CoreIn, CoreOut, Effect, EffectBody, Event,
@@ -518,9 +519,11 @@ fn show(view: View, shared: Shared) {
     if scope_changed || profile_changed || signed_out {
         shared.title_request.set(None);
         shared.detail.set(None);
+        // The page and the menu of the profile before go with it, and the next one's are waited for.
+        shared.screen.set(None);
+        shared.nav.set(Vec::new());
     }
     if signed_out {
-        shared.screen.set(None);
         shared.play.set(None);
         shared.audio.set(Vec::new());
         shared.text.set(Vec::new());
@@ -644,7 +647,10 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
                 headers,
                 body,
                 deadline_ms,
-                to,
+                network::Asked {
+                    to,
+                    scope: shared().and_then(scope_in_use),
+                },
             ));
         }
         EffectBody::Secret { op, name, value } => {
@@ -695,11 +701,35 @@ fn routed_title(shared: Shared) -> Option<contract::TitleKey> {
     })
 }
 
-fn expect_title(shared: Shared, id: &str, path: &str, scope: Option<&str>) {
-    let same_scope = shared
+fn scope_in_use(shared: Shared) -> Option<String> {
+    shared
         .session
-        .with_untracked(|session| session.as_ref().and_then(|s| s.scope.as_deref()) == scope);
-    if same_scope
+        .with_untracked(|session| session.as_ref().and_then(|session| session.scope.clone()))
+}
+
+/// Whether the screen that asked may hear the answer. A read made for a profile is nobody's once
+/// another is in use; what is about the account, and what became of a change, is still said.
+pub fn may_hear(
+    method: HttpMethod,
+    headers: &BTreeMap<String, String>,
+    asked_in: Option<&str>,
+) -> bool {
+    shared().is_none_or(|shared| may_hear_in(shared, method, headers, asked_in))
+}
+
+fn may_hear_in(
+    shared: Shared,
+    method: HttpMethod,
+    headers: &BTreeMap<String, String>,
+    asked_in: Option<&str>,
+) -> bool {
+    method != HttpMethod::Get
+        || !headers.contains_key(PROFILE_HEADER)
+        || scope_in_use(shared).as_deref() == asked_in
+}
+
+fn expect_title(shared: Shared, id: &str, path: &str, scope: Option<&str>) {
+    if scope_in_use(shared).as_deref() == scope
         && let Some(title) = routed_title(shared)
         && title_path(path) == Some(&format!("{}/{}", title.kind().word(), title.id()))
     {
@@ -719,12 +749,17 @@ pub fn retry_title_request(id: &str) {
     with_host(|host| host.title_retries.insert(id.to_owned()));
 }
 
-pub fn keep_page(id: &str, path: &str, text: &[u8]) {
+/// Keep a page the core asked for while `asked_in` was the scope in use.
+pub fn keep_page(id: &str, path: &str, asked_in: Option<&str>, text: &[u8]) {
     let Some(shared) = shared() else { return };
-    keep_page_for(shared, id, path, text);
+    keep_page_for(shared, id, path, asked_in, text);
 }
 
-fn keep_page_for(shared: Shared, id: &str, path: &str, text: &[u8]) {
+fn keep_page_for(shared: Shared, id: &str, path: &str, asked_in: Option<&str>, text: &[u8]) {
+    // One that comes after another profile was entered is not for who looks now.
+    if scope_in_use(shared).as_deref() != asked_in {
+        return;
+    }
     if path.starts_with("/v1/nav") {
         if let Some(nav) = read::<contract::screen::Nav>(text) {
             shared.nav.set(nav.items);
@@ -747,7 +782,7 @@ fn keep_page_for(shared: Shared, id: &str, path: &str, text: &[u8]) {
 mod tests {
     use contract::core_msg::{SessionState, SessionView};
 
-    use super::{form_of, hex_bytes, should_count_notices};
+    use super::{HttpMethod, PROFILE_HEADER, form_of, hex_bytes, should_count_notices};
 
     #[test]
     fn a_title_response_cannot_replace_another_titles_details() {
@@ -788,7 +823,7 @@ mod tests {
             let receive = |id: &str, title: &TitleDetail| {
                 let path = format!("/v1/titles/movie/{}", title.title.id());
                 let body = super::write(title).unwrap();
-                super::keep_page_for(shared, id, &path, body.as_bytes());
+                super::keep_page_for(shared, id, &path, None, body.as_bytes());
             };
 
             let first = detail("movie:1");
@@ -821,6 +856,72 @@ mod tests {
             assert!(shared.detail.get_untracked().is_none());
             receive("first-again", &first);
             assert_eq!(shared.detail.get_untracked().unwrap().title, first.title);
+        });
+    }
+
+    #[test]
+    fn nothing_of_the_profile_that_was_left_is_drawn_after_the_switch() {
+        use contract::core_msg::View;
+        use contract::screen::{Nav, Screen};
+        use leptos::prelude::*;
+
+        let owner = Owner::new();
+        owner.with(|| {
+            let shared = crate::state::Shared::new();
+            // The scope alone says who is here. A new profile would also count notices, which takes
+            // a running host.
+            let who = |scope: &str| {
+                let mut session = session(SessionState::SignedIn, Some("p"));
+                session.scope = Some(format!("u1/{scope}"));
+                session
+            };
+            shared.session.set(Some(who("p1")));
+            let inside = |scope: &str| {
+                let session = who(scope);
+                let view = View {
+                    session: Some(session),
+                    ..View::default()
+                };
+                super::show(view, shared);
+            };
+            let home: Screen = serde_json::from_value(serde_json::json!({
+                "name": "home", "sections": [], "ttl_s": 60, "refresh_on": []
+            }))
+            .unwrap();
+            let menu: Nav = serde_json::from_value(serde_json::json!({
+                "items": [{"id": "games", "label": "Games", "screen": "games"}], "ttl_s": 60
+            }))
+            .unwrap();
+            let arrive = |asked_in: &str| {
+                let asked_in = Some(asked_in);
+                let (home, menu) = (super::write(&home).unwrap(), super::write(&menu).unwrap());
+                super::keep_page_for(shared, "a", "/v1/screens/home", asked_in, home.as_bytes());
+                super::keep_page_for(shared, "b", "/v1/nav", asked_in, menu.as_bytes());
+            };
+            let drawn = || {
+                let screen = shared.screen.with_untracked(Option::is_some);
+                (screen, shared.nav.with_untracked(Vec::len))
+            };
+            arrive("u1/p1");
+            assert_eq!(drawn(), (true, 1));
+            inside("p1");
+            assert_eq!(drawn(), (true, 1), "the same profile said again");
+            inside("p2");
+            assert_eq!(drawn(), (false, 0), "the page and menu of the one before");
+            arrive("u1/p1");
+            assert_eq!(drawn(), (false, 0), "a late answer for the one before");
+            arrive("u1/p2");
+            assert_eq!(drawn(), (true, 1));
+
+            // A screen that reads for itself: only a read made for a profile is that profile's.
+            let mine = |method, profile: Option<&str>, asked_in| {
+                let named = profile.map(|id| (PROFILE_HEADER.to_owned(), id.to_owned()));
+                super::may_hear_in(shared, method, &named.into_iter().collect(), Some(asked_in))
+            };
+            assert!(!mine(HttpMethod::Get, Some("p1"), "u1/p1"));
+            assert!(mine(HttpMethod::Get, Some("p2"), "u1/p2"));
+            assert!(mine(HttpMethod::Get, None, "u1/p1"), "of the account");
+            assert!(mine(HttpMethod::Post, Some("p1"), "u1/p1"), "a change");
         });
     }
 

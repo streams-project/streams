@@ -1168,3 +1168,282 @@ fn opening_a_source_while_already_paused_does_not_arm_the_start_deadline() {
         player_ops(&waited)
     );
 }
+
+/// Play on a series from a page that names no episode: the server picks one and says which, and
+/// from then on it is the episode of the play.
+#[test]
+fn the_episode_the_server_picked_is_the_episode_of_the_play() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/watch/tv/7"}))],
+    );
+    let asked: contract::play::PlayRequest = request_body(&out, "/v1/play");
+    assert_eq!(asked.episode, None);
+    let play = effect_id(&out, "/v1/play");
+    let answer = pb::<PlayAnswer>(json!({
+        "play_id": "p1",
+        "attempts": [attempt("one", FIRST, "g1")],
+        "start_at_ms": 61_000,
+        "episode": {"season": 2, "episode": 3},
+        "next_episode": {"season": 2, "episode": 4},
+        "dropped": 0,
+        "more": false,
+    }));
+    let picked = Some(contract::EpisodeRef {
+        season: 2,
+        episode: 3,
+    });
+    let out = step(&mut core, 7, http_done(&play, 200, Some(answer)));
+    assert_eq!(play_view(&out).episode, picked);
+    assert_eq!(player_ops(&out), [open(1, 61_000, FIRST)]);
+    assert!(
+        http_paths(&out).contains(&"/v1/subtitles?title=tv:7&episode=2:3".to_owned()),
+        "{out:?}"
+    );
+
+    step(&mut core, 8, driver(1, &json!({"kind": "first_frame"})));
+    let out = step(&mut core, 9, driver(1, &position(70_000, 1_920)));
+    assert!(
+        http_paths(&out).contains(&"/v1/play/p1/marks".to_owned()),
+        "a series has skip marks: {out:?}"
+    );
+    let out = step(&mut core, 10, action("a2", json!({"action": "stop"})));
+    let saved: contract::command::CommandBatch = request_body(&out, "/v1/commands");
+    let [op] = &saved.ops[..] else {
+        panic!("one position: {saved:?}");
+    };
+    let Command::Position { title, episode, .. } = &op.command else {
+        panic!("a position: {op:?}");
+    };
+    assert_eq!((title.to_string().as_str(), episode), ("tv:7", &picked));
+}
+
+/// When a source of the picked episode breaks, the next one goes on in that episode at the same
+/// place, and at its end that episode is saved and the one the server named next is asked for.
+#[test]
+fn a_source_that_breaks_in_a_picked_episode_keeps_the_episode() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/watch/tv/7"}))],
+    );
+    let play = effect_id(&out, "/v1/play");
+    let answer = pb::<PlayAnswer>(json!({
+        "play_id": "p1",
+        "attempts": [attempt("one", FIRST, "g1"), attempt("two", SECOND, "g2")],
+        "start_at_ms": 61_000,
+        "episode": {"season": 2, "episode": 3},
+        "next_episode": {"season": 4, "episode": 2},
+        "autoplay_next": true,
+        "dropped": 0,
+        "more": false,
+    }));
+    let of = |season, episode| Some(contract::EpisodeRef { season, episode });
+    step(&mut core, 7, http_done(&play, 200, Some(answer)));
+    step(&mut core, 8, driver(1, &json!({"kind": "first_frame"})));
+    step(&mut core, 9, driver(1, &position(70_000, 1_920)));
+    let out = step(
+        &mut core,
+        10,
+        driver(1, &json!({"kind": "error", "class": "network"})),
+    );
+    assert!(
+        player_ops(&out).contains(&open(2, 70_000, SECOND)),
+        "{out:?}"
+    );
+    assert_eq!(play_view(&out).episode, of(2, 3));
+    assert_eq!(play_view(&out).next_episode, of(4, 2));
+
+    step(&mut core, 11, driver(2, &json!({"kind": "first_frame"})));
+    step(&mut core, 12, driver(2, &position(80_000, 1_920)));
+    let out = step(&mut core, 13, driver(2, &json!({"kind": "ended"})));
+    let saved: CommandBatch = request_body(&out, "/v1/commands");
+    let [op] = &saved.ops[..] else {
+        panic!("one position: {saved:?}");
+    };
+    let Command::Position { episode, .. } = &op.command else {
+        panic!("a position: {op:?}");
+    };
+    assert_eq!(*episode, of(2, 3));
+    let asked: contract::play::PlayRequest = request_body(&out, "/v1/play");
+    assert_eq!(asked.episode, of(4, 2));
+}
+
+/// A server from before this knew the field answers 400, and one that names no episode leaves the
+/// one that was asked for.
+#[test]
+fn a_server_that_does_not_name_the_episode_is_still_understood() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        action("a1", json!({"action": "play", "title": "tv:7"})),
+    );
+    let play = effect_id(&out, "/v1/play");
+    let out = step(&mut core, 7, http_done(&play, 400, None));
+    assert_eq!(play_view(&out).state, PlayState::Failed);
+
+    let out = step(
+        &mut core,
+        8,
+        action(
+            "a2",
+            json!({"action": "play", "title": "tv:7", "episode": {"season": 1, "episode": 1}}),
+        ),
+    );
+    let out = episode_plays(&mut core, 9, &out, 1, 2);
+    let asked = contract::EpisodeRef {
+        season: 1,
+        episode: 1,
+    };
+    assert_eq!(play_view(&out).episode, Some(asked));
+}
+
+/// Each request to this path: the profile it says it is for and the scope it is kept under.
+fn said(out: &CoreOut, wanted: &str) -> Vec<(Option<String>, Option<String>)> {
+    let of = |effect: &contract::core_msg::Effect| match &effect.body {
+        EffectBody::Http {
+            path,
+            headers,
+            scope,
+            ..
+        } if path == wanted => Some((
+            headers.get(contract::api::PROFILE_HEADER).cloned(),
+            scope.clone(),
+        )),
+        _ => None,
+    };
+    out.effects.iter().filter_map(of).collect()
+}
+
+fn who(id: &str) -> Value {
+    json!({"id": id, "name": "A", "kids": false, "main": id == "p1", "has_pin": false})
+}
+
+fn let_in(id: &str, name: &str) -> Vec<Event> {
+    let body = pb::<ProfileEntered>(json!({"profile": who(name), "home": "home"}));
+    http_done(id, 200, Some(body))
+}
+
+/// The session was switched to `p2` from outside, and a page of `p1` finds it out.
+fn followed_to_p2(core: &mut Core, mono_ms: u64) -> CoreOut {
+    let out = step(
+        core,
+        mono_ms,
+        vec![ev(json!({"type": "address", "address": "/browse"}))],
+    );
+    let page = effect_id(&out, "/v1/screens/home");
+    let error = pb::<contract::error::ErrorBody>(json!({
+        "code": "conflict", "label": "error.try_again", "build": "b"
+    }));
+    let out = step(core, mono_ms + 1, http_done(&page, 409, Some(error)));
+    let asked = effect_id(&out, "/v1/profiles");
+    let list = json!({"profiles": [who("p1"), who("p2")], "active": "p2"});
+    let list = pb::<contract::account::ProfileList>(list);
+    step(core, mono_ms + 2, http_done(&asked, 200, Some(list)))
+}
+
+fn one_host() -> Body {
+    pb::<PlayAnswer>(json!({
+        "play_id": "x1",
+        "attempts": [attempt("one", FIRST, "g1")],
+        "start_at_ms": 0,
+        "dropped": 0,
+        "more": false,
+    }))
+}
+
+/// A film asked for in `p1`, and the id of the request.
+fn pressed_play(core: &mut Core, mono_ms: u64) -> String {
+    let press = action("a1", json!({"action": "play", "title": "movie:7"}));
+    let out = step(core, mono_ms, press);
+    effect_id(&out, "/v1/play")
+}
+
+/// The film opens, shows a frame and reaches 10 s.
+fn film_runs(core: &mut Core, mono_ms: u64, play: &str) {
+    step(core, mono_ms, http_done(play, 200, Some(one_host())));
+    step(core, mono_ms, driver(1, &json!({"kind": "first_frame"})));
+    step(core, mono_ms, driver(1, &position(10_000, 1_920)));
+}
+
+const P1: (&str, &str) = ("p1", "u1/p1");
+
+/// The film ends in this step, and its last place is saved in the profile it was started in.
+fn ends_in_p1(out: &CoreOut) {
+    assert_eq!(player_ops(out), [json!({"op": "close"})]);
+    assert_eq!(play_view(out).state, PlayState::Ended);
+    let p1 = (Some(P1.0.to_string()), Some(P1.1.to_string()));
+    assert_eq!(said(out, "/v1/commands"), [p1]);
+}
+
+/// Nothing of the film is left to be sent, whatever the viewer or the clock does.
+fn is_over(core: &mut Core, mono_ms: u64) {
+    let stop = action("a9", json!({"action": "stop"}));
+    for events in [stop, Vec::new(), driver(1, &position(20_000, 1_920))] {
+        let out = step(core, mono_ms + 120_000, events);
+        assert_eq!(said(&out, "/v1/commands"), [], "{out:?}");
+        assert_eq!(player_ops(&out), [Value::Null; 0]);
+    }
+}
+
+#[test]
+fn a_film_ends_when_its_profile_is_left_from_outside() {
+    let mut core = watching();
+    let play = pressed_play(&mut core, 6);
+    film_runs(&mut core, 7, &play);
+    let out = followed_to_p2(&mut core, 8);
+    ends_in_p1(&out);
+    is_over(&mut core, 11);
+}
+
+#[test]
+fn a_film_answered_after_its_profile_was_left_does_not_open() {
+    let mut core = watching();
+    let play = pressed_play(&mut core, 6);
+    followed_to_p2(&mut core, 7);
+    let out = step(&mut core, 10, http_done(&play, 200, Some(one_host())));
+    assert_eq!(player_ops(&out), [Value::Null; 0], "opened for p2");
+    is_over(&mut core, 11);
+
+    // The same for the rest of its hosts.
+    let mut core = watching();
+    let play = pressed_play(&mut core, 6);
+    let none_yet = json!({"play_id": "x1", "attempts": [], "start_at_ms": 0, "dropped": 0,
+        "more": true});
+    let none_yet = http_done(&play, 200, Some(pb::<PlayAnswer>(none_yet)));
+    let out = step(&mut core, 7, none_yet);
+    let more = effect_id(&out, "/v1/play/x1/more");
+    followed_to_p2(&mut core, 8);
+    let late = json!({"attempts": [attempt("one", FIRST, "g1")], "more": false});
+    let late = http_done(&more, 200, Some(pb::<MoreAttempts>(late)));
+    let out = step(&mut core, 11, late);
+    assert_eq!(player_ops(&out), [Value::Null; 0], "opened for p2");
+    is_over(&mut core, 12);
+}
+
+#[test]
+fn a_film_started_while_a_switch_is_on_its_way_ends_with_it() {
+    let begun = || {
+        let mut core = watching();
+        let enter = action("p2", json!({"action": "enter_profile", "profile": "p2"}));
+        let out = step(&mut core, 6, enter);
+        let enter = effect_id(&out, "/v1/profiles/p2/enter");
+        let play = pressed_play(&mut core, 7);
+        (core, enter, play)
+    };
+    let (mut core, enter, play) = begun();
+    film_runs(&mut core, 8, &play);
+    let out = step(&mut core, 9, let_in(&enter, "p2"));
+    ends_in_p1(&out);
+    is_over(&mut core, 10);
+
+    let (mut core, enter, play) = begun();
+    step(&mut core, 8, let_in(&enter, "p2"));
+    let out = step(&mut core, 9, http_done(&play, 200, Some(one_host())));
+    assert_eq!(player_ops(&out), [Value::Null; 0], "opened for p2");
+    is_over(&mut core, 10);
+}

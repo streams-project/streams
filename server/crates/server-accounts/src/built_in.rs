@@ -158,26 +158,32 @@ impl BuiltInAuth {
             return Err(AuthError::Unavailable);
         }
         let email = address(email);
-        let known = self.find_email(&email).await?.is_some();
         // Sent or not, the answer is the same. Nothing is written for an address with no account:
         // keeping a row for every address a stranger types would be a record of strangers.
-        if !known {
+        let Some(owner) = self.find_email(&email).await? else {
             return Ok(());
-        }
+        };
         let code = new_code();
-        sqlx::query(
+        // Written only while the account still holds the address, and its row is held until this
+        // ends, so an account that leaves the address finds this code and ends it.
+        let written = sqlx::query(
             "insert into auth.login_codes (email, purpose, code_hash, expires_at) \
-             values ($1, $2, $3, now() + make_interval(secs => $4)) \
+             select $1, $2, $3, now() + make_interval(secs => $4) from auth.users \
+             where id = $5 and lower(email) = $1 for share \
              on conflict (email, purpose) do update \
              set code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0",
         )
         .bind(&email)
         .bind(purpose)
-        .bind(code_hash(&email, &code))
+        .bind(code_hash(owner, &email, &code))
         .bind(f64::from(DEFAULT_LIMITS.code_valid_s))
+        .bind(owner.0)
         .execute(&self.pool)
         .await
         .map_err(gone)?;
+        if written.rows_affected() == 0 {
+            return Ok(());
+        }
         // A provider that refuses must not be the one thing that tells a stranger this address has
         // an account, so the answer never carries the delivery's result; the server logs it.
         if let Err(error) = self.post.deliver(&email, &code, purpose == RECOVERY).await {
@@ -186,28 +192,34 @@ impl BuiltInAuth {
         Ok(())
     }
 
-    /// True once for a right code. A wrong one spends a try, and the last try ends the code.
+    /// Whose code this is, once for a right one. A wrong one spends a try, and the last try ends
+    /// the code.
     ///
     /// Taking the code is the one statement that decides it: the row is deleted only if it still
-    /// holds this code, is not past its life and has tries left, so of two submissions of one
-    /// right code only the one that deleted the row is told yes. Reading the hash first and
-    /// deleting afterwards let both of them through.
-    async fn spend(&self, email: &str, purpose: &str, code: &str) -> Result<bool, AuthError> {
+    /// holds this code, is not past its life, has tries left, and was made for the account that
+    /// holds the address, which it names. So of two submissions of one right code only the one
+    /// that deleted the row is told yes, and it never opens an account the code was not made for.
+    async fn spend(&self, email: &str, purpose: &str, code: &str) -> Result<Identity, AuthError> {
+        let email = &address(email);
+        // An address with no account asks the same questions, so the time tells nobody.
+        let owner = self.find_email(email).await?;
+        let owner = owner.unwrap_or(AccountId(Uuid::nil()));
         let taken = sqlx::query(
-            "delete from auth.login_codes \
-             where email = $1 and purpose = $2 and expires_at > now() and tries < $3 \
-             and code_hash = $4 \
-             returning code_hash",
+            "delete from auth.login_codes c using auth.users u \
+             where c.email = $1 and c.purpose = $2 and c.expires_at > now() and c.tries < $3 \
+             and c.code_hash = $4 and u.id = $5 and lower(u.email) = c.email \
+             returning u.id, u.email, u.phone",
         )
         .bind(email)
         .bind(purpose)
         .bind(CODE_TRIES)
-        .bind(code_hash(email, code))
+        .bind(code_hash(owner, email, code))
+        .bind(owner.0)
         .fetch_optional(&self.pool)
         .await
         .map_err(gone)?;
-        if taken.is_some() {
-            return Ok(true);
+        if let Some(row) = taken {
+            return Ok(person(&row));
         }
         // Nothing was taken, so this was a wrong code, or one already used or spent. A try is
         // spent on whatever row is still there, and the fifth wrong try ends the code for good.
@@ -237,7 +249,7 @@ impl BuiltInAuth {
                 }
             });
         }
-        Ok(false)
+        Err(AuthError::Refused)
     }
 
     async fn by_email(&self, email: &str) -> Result<Option<(Identity, Option<String>)>, AuthError> {
@@ -260,6 +272,26 @@ fn person(row: &sqlx::postgres::PgRow) -> Identity {
     }
 }
 
+/// End every code sent to the address this account holds. The account's row is held first, so a
+/// code being made for it is either here already or not written at all.
+async fn end_codes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account: AccountId,
+) -> Result<(), AuthError> {
+    let email: Option<Option<String>> =
+        sqlx::query_scalar("select lower(email) from auth.users where id = $1 for no key update")
+            .bind(account.0)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(gone)?;
+    sqlx::query("delete from auth.login_codes where email = $1")
+        .bind(email.flatten())
+        .execute(&mut **tx)
+        .await
+        .map_err(gone)?;
+    Ok(())
+}
+
 /// A database that did not answer is an outage, never a sign out.
 fn gone(_: sqlx::Error) -> AuthError {
     AuthError::Unavailable
@@ -276,8 +308,9 @@ fn new_code() -> String {
         .collect()
 }
 
-fn code_hash(email: &str, code: &str) -> String {
-    let digest = Sha256::digest(format!("{email}\n{code}"));
+/// A code is kept as a hash of itself with the account and the address it was made for.
+fn code_hash(account: AccountId, email: &str, code: &str) -> String {
+    let digest = Sha256::digest(format!("{account}\n{email}\n{code}"));
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -346,14 +379,7 @@ impl AuthService for BuiltInAuth {
     }
 
     async fn check_code(&self, email: &str, code: &str) -> Result<Identity, AuthError> {
-        let email = address(email);
-        if !self.spend(&email, SIGN_IN, code).await? {
-            return Err(AuthError::Refused);
-        }
-        let found = self.by_email(&email).await?;
-        found
-            .map(|(identity, _)| identity)
-            .ok_or(AuthError::Refused)
+        self.spend(email, SIGN_IN, code).await
     }
 
     async fn send_recovery(&self, email: &str) -> Result<(), AuthError> {
@@ -361,14 +387,7 @@ impl AuthService for BuiltInAuth {
     }
 
     async fn take_recovery(&self, email: &str, code: &str) -> Result<Identity, AuthError> {
-        let email = address(email);
-        if !self.spend(&email, RECOVERY, code).await? {
-            return Err(AuthError::Refused);
-        }
-        let found = self.by_email(&email).await?;
-        found
-            .map(|(identity, _)| identity)
-            .ok_or(AuthError::Refused)
+        self.spend(email, RECOVERY, code).await
     }
 
     async fn send_taken_notice(&self, email: &str) -> Result<(), AuthError> {
@@ -415,13 +434,17 @@ impl AuthService for BuiltInAuth {
     }
 
     async fn set_email(&self, account: AccountId, email: &str) -> Result<(), AuthError> {
+        let mut tx = self.pool.begin().await.map_err(gone)?;
+        // A code in flight goes with the address it was sent to. Whoever joins with that address
+        // next must not be opened by a code somebody else was sent.
+        end_codes(&mut tx, account).await?;
         let done = sqlx::query("update auth.users set email = $1 where id = $2")
             .bind(address(email))
             .bind(account.0)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await;
         match done {
-            Ok(_) => Ok(()),
+            Ok(_) => tx.commit().await.map_err(gone),
             Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
                 Err(AuthError::Taken)
             }
@@ -445,15 +468,15 @@ impl AuthService for BuiltInAuth {
     /// the address of a deleted account. `holdings::HELD` names this function as the remover.
     async fn delete(&self, account: AccountId) -> Result<(), AuthError> {
         let mut tx = self.pool.begin().await.map_err(gone)?;
-        sqlx::query(
-            "delete from auth.login_codes \
-             where email in (select lower(email) from auth.users where id = $1)",
-        )
-        .bind(account.0)
-        .execute(&mut *tx)
-        .await
-        .map_err(gone)?;
+        end_codes(&mut tx, account).await?;
         sqlx::query("delete from auth.users where id = $1")
+            .bind(account.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(gone)?;
+        // Said with the write itself, and in nobody's name, so the server that asked hears it as
+        // well: its own store is told only after this, and a request may end before it gets there.
+        sqlx::query("select pg_notify('writes', '|a|' || $1::uuid::text)")
             .bind(account.0)
             .execute(&mut *tx)
             .await
@@ -482,10 +505,13 @@ mod tests {
     }
 
     #[test]
-    fn a_code_is_kept_only_as_a_hash_tied_to_its_address() {
-        let hashed = code_hash("a@example.test", "4829");
+    fn a_code_is_kept_only_as_a_hash_tied_to_its_account_and_address() {
+        let one = AccountId(Uuid::from_u128(1));
+        let hashed = code_hash(one, "a@example.test", "4829");
         assert!(!hashed.contains("4829"));
-        assert_ne!(hashed, code_hash("b@example.test", "4829"));
+        assert_ne!(hashed, code_hash(one, "b@example.test", "4829"));
+        let two = AccountId(Uuid::from_u128(2));
+        assert_ne!(hashed, code_hash(two, "a@example.test", "4829"));
     }
 
     #[test]

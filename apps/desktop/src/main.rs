@@ -5336,6 +5336,7 @@ mod tests {
             autoplay_next: false,
             dropped: 0,
             more: false,
+            episode: None,
         };
 
         let commands = Arc::new(Mutex::new(Vec::new()));

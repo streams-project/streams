@@ -4443,6 +4443,8 @@ public struct PlayAnswer: Codable, Equatable, Sendable {
     public var autoplayNext: Bool?
     /// Attempts removed by the capability card.
     public var dropped: Int
+    /// The episode that plays: the one asked for, or the server's choice when none was. Absent for a film.
+    public var episode: EpisodeRef?
     /// True when more attempts may arrive through `/v1/play/{id}/more`.
     public var more: Bool
     /// The next episode in the server's order, across seasons. Absent on the last one.
@@ -4458,6 +4460,7 @@ public struct PlayAnswer: Codable, Equatable, Sendable {
         case audioDefault = "audio_default"
         case autoplayNext = "autoplay_next"
         case dropped = "dropped"
+        case episode = "episode"
         case more = "more"
         case nextEpisode = "next_episode"
         case playId = "play_id"
@@ -4465,12 +4468,13 @@ public struct PlayAnswer: Codable, Equatable, Sendable {
         case subtitleDefault = "subtitle_default"
     }
 
-    public init(ageCard: AgeCard? = nil, attempts: [Attempt], audioDefault: String? = nil, autoplayNext: Bool? = nil, dropped: Int, more: Bool, nextEpisode: EpisodeRef? = nil, playId: String, startAtMs: Int, subtitleDefault: String? = nil) {
+    public init(ageCard: AgeCard? = nil, attempts: [Attempt], audioDefault: String? = nil, autoplayNext: Bool? = nil, dropped: Int, episode: EpisodeRef? = nil, more: Bool, nextEpisode: EpisodeRef? = nil, playId: String, startAtMs: Int, subtitleDefault: String? = nil) {
         self.ageCard = ageCard
         self.attempts = attempts
         self.audioDefault = audioDefault
         self.autoplayNext = autoplayNext
         self.dropped = dropped
+        self.episode = episode
         self.more = more
         self.nextEpisode = nextEpisode
         self.playId = playId
@@ -4535,6 +4539,7 @@ public struct PlayEvents: Codable, Equatable, Sendable {
 
 /// Ask to play a title.
 public struct PlayRequest: Codable, Equatable, Sendable {
+    /// Absent for a film. A series without one plays where this profile is in it, and the answer names the episode.
     public var episode: EpisodeRef?
     public var title: TitleKey
 
@@ -4730,13 +4735,17 @@ public struct ProfileLimits: Codable, Equatable, Sendable {
 }
 
 public struct ProfileList: Codable, Equatable, Sendable {
+    /// The profile this session is in, as the server has it. Absent when it is in none.
+    public var active: String?
     public var profiles: [Profile]
 
     enum CodingKeys: String, CodingKey {
+        case active = "active"
         case profiles = "profiles"
     }
 
-    public init(profiles: [Profile]) {
+    public init(active: String? = nil, profiles: [Profile]) {
+        self.active = active
         self.profiles = profiles
     }
 }

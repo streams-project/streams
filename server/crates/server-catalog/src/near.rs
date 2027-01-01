@@ -41,16 +41,24 @@ impl Centre {
 pub struct Near {
     /// Its row in the vectors.
     pub row: u32,
-    /// How near its vector is. Not a number for a title whose vector is a placeholder.
+    /// How near its vector is, right to within the doubt of the vector that was asked for (see
+    /// [`crate::vectors::Asked`]). Not a number for a title whose vector is a placeholder.
     pub likeness: f32,
+}
+
+/// A rule that picks titles. Lists are kept by its name, so no two rules share one.
+#[derive(Clone, Copy, Debug)]
+pub struct Pick {
+    pub name: &'static str,
+    pub test: fn(&CatalogItem) -> bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
     centre: Centre,
     depth: usize,
-    /// The list holds only the titles a rule picked. One rule is used by all who ask for that.
-    picked: bool,
+    /// The rule whose titles alone the list holds.
+    picked: Option<&'static str>,
 }
 
 /// One set's kept lists.
@@ -86,16 +94,16 @@ impl DataSet {
         centre: Centre,
         vector: &[f32],
         depth: usize,
-        pick: Option<fn(&CatalogItem) -> bool>,
+        pick: Option<Pick>,
     ) -> Arc<[Near]> {
         let key = Key {
             centre,
             depth,
-            picked: pick.is_some(),
+            picked: pick.map(|pick| pick.name),
         };
         self.nearby.lists.get_with(key, || {
             let rows = self.rows_near(vector, &[depth]);
-            self.near_of(vector, &rows, pick)
+            self.near_of(&rows, pick)
         })
     }
 
@@ -106,64 +114,52 @@ impl DataSet {
         centre: &Centre,
         vector: &[f32],
         depth: usize,
-        (deep, pick): (usize, fn(&CatalogItem) -> bool),
+        (deep, pick): (usize, Pick),
     ) {
         let key = |depth, picked| Key {
             centre: centre.clone(),
             depth,
             picked,
         };
-        let (all, picked) = (key(depth, false), key(deep, true));
+        let (all, picked) = (key(depth, None), key(deep, Some(pick.name)));
         let lists = &self.nearby.lists;
         if lists.contains_key(&all) && lists.contains_key(&picked) {
             return;
         }
         let rows = self.rows_near(vector, &[depth, deep]);
-        lists.insert(
-            all,
-            self.near_of(vector, &rows[..depth.min(rows.len())], None),
-        );
-        lists.insert(picked, self.near_of(vector, &rows, Some(pick)));
+        lists.insert(all, self.near_of(&rows[..depth.min(rows.len())], None));
+        lists.insert(picked, self.near_of(&rows, Some(pick)));
     }
 
     /// The rows nearest to `vector`: the first so many are the nearest so many, for each of
     /// `depths`.
-    fn rows_near(&self, vector: &[f32], depths: &[usize]) -> Vec<u32> {
-        self.scanned(vector, depths).unwrap_or_else(|| {
-            let deepest = depths.last().copied().unwrap_or(0);
-            self.by_index(vector, deepest)
-                .into_iter()
-                .filter_map(|(key, _)| u32::try_from(self.vectors.index_of(key)?).ok())
-                .collect()
-        })
-    }
-
-    fn near_of(
-        &self,
-        vector: &[f32],
-        rows: &[u32],
-        pick: Option<fn(&CatalogItem) -> bool>,
-    ) -> Arc<[Near]> {
-        rows.iter()
-            .map(|row| *row as usize)
-            .filter(|row| {
-                let item = self.catalog.get(&self.vectors.ids[*row]);
-                item.is_some_and(|item| pick.is_none_or(|pick| pick(item)))
+    fn rows_near(&self, vector: &[f32], depths: &[usize]) -> Vec<Near> {
+        if let Some(found) = self.scanned(vector, depths) {
+            let near = found.into_iter();
+            return near.map(|(row, likeness)| Near { row, likeness }).collect();
+        }
+        let deepest = depths.last().copied().unwrap_or(0);
+        self.by_index(vector, deepest)
+            .into_iter()
+            .filter_map(|(key, _)| {
+                let row = self.vectors.index_of(key)?;
+                let likeness = if self.vectors.is_zero_row(row) {
+                    f32::NAN
+                } else {
+                    self.vectors.likeness(vector, row)
+                };
+                let row = u32::try_from(row).ok()?;
+                Some(Near { row, likeness })
             })
-            .filter_map(|row| self.near_row(vector, row))
             .collect()
     }
 
-    /// How near one row of the vectors is.
-    #[must_use]
-    pub fn near_row(&self, vector: &[f32], row: usize) -> Option<Near> {
-        let likeness = if self.vectors.is_zero_row(row) {
-            f32::NAN
-        } else {
-            self.vectors.likeness(vector, row)
-        };
-        let row = u32::try_from(row).ok()?;
-        Some(Near { row, likeness })
+    fn near_of(&self, rows: &[Near], pick: Option<Pick>) -> Arc<[Near]> {
+        let kept = rows.iter().filter(|one| {
+            let item = self.catalog.get(&self.vectors.ids[one.row as usize]);
+            item.is_some_and(|item| pick.is_none_or(|pick| (pick.test)(item)))
+        });
+        kept.copied().collect()
     }
 
     /// The quality of every title that has a vector, by its row. 0 for a row whose title the set
