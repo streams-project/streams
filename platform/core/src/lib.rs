@@ -637,6 +637,14 @@ impl Core {
         self.send(now, request, out);
     }
 
+    /// A play belongs to the profile it was started in, so it ends before another one is taken
+    /// over: its last place is saved there, and an answer it still waits for finds nothing to open.
+    fn stop_play(&mut self, now: Now, out: &mut Out) {
+        let mut tick = Tick::default();
+        self.player.stop(&mut tick);
+        self.run_tick(now, tick, out);
+    }
+
     fn end(&mut self, now: Now, reason: EndReason, out: &mut Out) {
         let mut tick = Tick::default();
         self.player.drop_session(&mut tick);
@@ -672,9 +680,7 @@ impl Core {
         if !self.session.signed_in() {
             return;
         }
-        let mut tick = Tick::default();
-        self.player.stop(&mut tick);
-        self.run_tick(now, tick, out);
+        self.stop_play(now, out);
         if let Some(body) = self.wire.write(&SignOut { everywhere }) {
             let request = Request::new(HttpMethod::Post, "/v1/auth/signout", Purpose::SignOut)
                 .with_body(body);
@@ -747,10 +753,7 @@ impl Core {
             Action::DeviceSignInStop => self.pairing.stop(),
             Action::SignOut { everywhere } => self.sign_out(now, everywhere, out),
             Action::EnterProfile { profile, pin } => {
-                // nothing plays on into another profile
-                let mut tick = Tick::default();
-                self.player.stop(&mut tick);
-                self.run_tick(now, tick, out);
+                self.stop_play(now, out);
                 if let Some(body) = self.wire.write(&ProfileEnter { pin }) {
                     let path = format!("/v1/profiles/{profile}/enter");
                     let request = Request::new(HttpMethod::Post, path, Purpose::Enter);
@@ -1363,6 +1366,7 @@ impl Core {
 
     fn entered(&mut self, now: Now, profile: String, kids: bool, out: &mut Out) {
         let from_gate = self.session.profile().is_none() || self.gate.asking();
+        self.stop_play(now, out);
         self.lost = false;
         if self.session.profile() != Some(&profile) {
             self.net.forget_profile();
