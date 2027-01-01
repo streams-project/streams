@@ -34,7 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.v1.TitleDetail
 import streams.ports.text
@@ -53,7 +52,7 @@ import streams.shared.says
  */
 @Composable
 internal fun TitleMore(data: TitleDetail, words: Map<String, String>, close: () -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    PageDialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(SheetPlate).statusBarsPadding()) {
             Box(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text(

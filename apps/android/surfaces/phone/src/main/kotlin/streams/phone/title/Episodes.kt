@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.Address
 import contract.v1.Episode
@@ -158,7 +157,7 @@ fun Episodes(shell: Shell, seen: Seen, data: TitleDetail, savable: Boolean = fal
 
     if (showSeasonPicker) {
         val closeShape = RoundedCornerShape(Corner.BUTTON.dp)
-        Dialog(
+        PageDialog(
             onDismissRequest = { showSeasonPicker = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {

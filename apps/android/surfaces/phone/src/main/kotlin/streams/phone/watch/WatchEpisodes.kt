@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.Address
 import contract.v1.EpisodeRef
@@ -87,7 +86,7 @@ internal fun WatchEpisodes(shell: Shell, seen: Seen, detail: TitleDetail, playin
         }
     }
 
-    Dialog(onDismissRequest = { close(true) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    PageDialog(onDismissRequest = { close(true) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.91f)).safeDrawingPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
