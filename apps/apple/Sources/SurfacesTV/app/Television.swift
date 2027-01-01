@@ -43,7 +43,8 @@ public struct Television: View {
     @ViewBuilder
     private func screens(_ seen: Seen) -> some View {
         ZStack {
-            if let target = seen.route?.target {
+            // Who is watching is asked again in place of whatever is up, which makes way for it.
+            if let target = seen.stands?.target {
                 switch target {
                 case .start where seen.words.isEmpty:
                     Reaching(shell: shell, seen: seen)
@@ -52,7 +53,8 @@ public struct Television: View {
                 case .signIn:
                     SignIn(shell: shell, seen: seen)
                 case .profiles:
-                    Profiles(shell: shell, seen: seen, fromInside: inside)
+                    // A PIN half typed in the picker of before goes with it, and Back has nowhere to go.
+                    Profiles(shell: shell, seen: seen, fromInside: inside && !seen.asksWho).id(seen.asksWho)
                 case .title:
                     TitlePage(shell: shell, seen: seen)
                 case .watch:
