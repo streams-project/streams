@@ -1407,6 +1407,25 @@ describe("hello, visitor access, and profile tiers", () => {
     expect(all.seen().unreadNotifications).toBe(0);
   });
 
+  it("never draws the menu of the profile that was left, however late it comes", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    const enter = (profile: Profile, fixtureName: string): void => {
+      all.host.act({ action: "enter_profile", profile: profile.id });
+      all.network.answer(`/v1/profiles/${profile.id}/enter`, 200, fixture(fixtureName));
+    };
+    enter(MAIN_PROFILE, "ProfileEntered.main.json");
+    const before = all.network.paths().filter((path) => path.endsWith("/v1/nav")).length;
+    enter(KIDS_PROFILE, "ProfileEntered.kids.json");
+    // The network answers the oldest first, and these were asked for in the other profile.
+    for (let n = 0; n < before; n += 1) all.network.answer("/v1/nav", 200, NAV);
+    expect(all.seen().active).toBe(KIDS_PROFILE.id);
+    expect(all.seen().nav).toHaveLength(0);
+    all.network.answer("/v1/nav", 200, NAV);
+    expect(all.seen().nav.length).toBeGreaterThan(0);
+  });
+
   it("loads unread notification count whenever setProfile selects an active profile", () => {
     const all = made(LAUNCHED);
     all.host.start();

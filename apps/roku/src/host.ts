@@ -347,7 +347,10 @@ export class Host implements Shell {
   }
 
   private loadNav(): void {
+    const active = this.state.active;
     this.ofServer(ROUTE.nav(), (body) => {
+      // A menu asked for in another profile is not for who is here now.
+      if (this.state.active !== active) return;
       this.change({ nav: decodeNav(body).items });
     });
   }
