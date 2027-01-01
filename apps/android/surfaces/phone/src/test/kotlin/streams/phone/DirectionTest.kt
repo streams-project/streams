@@ -28,6 +28,7 @@ import streams.ports.Seen
 import streams.ports.titleKey
 import streams.shared.Brand
 import streams.shared.Speaking
+import streams.shared.fill
 
 /** The app's language may read the other way from the phone's own, which is all a new window knows. */
 @RunWith(RobolectricTestRunner::class)
@@ -56,6 +57,29 @@ class DirectionTest {
         }
         assertEquals(LayoutDirection.Rtl, dialog)
         assertEquals(LayoutDirection.Rtl, popup)
+    }
+
+    private fun paused(words: Map<String, String>, language: String): Seen {
+        val title = requireNotNull(titleKey("tv:102"))
+        return Seen(
+            words = words, language = language, rtl = language == "ar", active = "p1", sessionScope = "u1/p1",
+            detail = TitleDetail.newBuilder().setTitle(title).setName("Lantern Hill")
+                .addSeasons(SeasonSummary.newBuilder().setNumber(1).setEpisodeCount(2)).build(),
+            play = PlayView.newBuilder().setState(PlayState.PLAY_STATE_PAUSED).setTitle(title)
+                .setEpisode(EpisodeRef.newBuilder().setSeason(1).setEpisode(1)).build(),
+            positionMs = 61_250,
+            lengthMs = 634_000,
+        )
+    }
+
+    @Test fun `the player writes episode and speed in the language's own words and digits`() {
+        val arabic = readWords("ar")
+        Speaking.digits = arabic.getValue("language.digits")
+        val seen = paused(arabic, "ar")
+        rightToLeft { Watch(Showing(seen), seen, tv = false) }
+        val expected = arabic.getValue("title.season.number").fill("n", 1) + " · " + arabic.getValue("title.episode").fill("n", 1)
+        compose.onNodeWithText(expected, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("١.٠x", useUnmergedTree = true).assertExists()
     }
 
     @Test fun `an Arabic player keeps left to right and its episodes read right to left`() {

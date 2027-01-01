@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -80,6 +81,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -158,11 +160,13 @@ internal fun activeRatePercent(play: PlayView?): Int =
 internal fun formatRate(percent: Int): String {
     val whole = percent / 100
     val frac = percent % 100
-    return when {
-        frac == 0 -> "$whole.0x"
-        frac % 10 == 0 -> "$whole.${frac / 10}x"
-        else -> "$whole.${frac.toString().padStart(2, '0')}x"
-    }
+    return number(
+        when {
+            frac == 0 -> "$whole.0x"
+            frac % 10 == 0 -> "$whole.${frac / 10}x"
+            else -> "$whole.${frac.toString().padStart(2, '0')}x"
+        },
+    )
 }
 
 internal fun activeCueAt(cues: List<Cue>, positionMs: Long): Cue? =
@@ -869,12 +873,19 @@ private fun Film(shell: Shell, seen: Seen, tv: Boolean, page: LayoutDirection) {
                         )
                     }
                     play?.takeIf { it.hasEpisode() }?.episode?.let { ep ->
-                        Text(
-                            "S${ep.season}: E${ep.episode}",
-                            color = Color.White.copy(alpha = 0.75f),
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                        )
+                        val part = listOf(
+                            words["title.season.number"]?.fill("n", ep.season).orEmpty(),
+                            words["title.episode"]?.fill("n", ep.episode).orEmpty(),
+                        ).filter { it.isNotEmpty() }.joinToString(" · ")
+                        if (part.isNotEmpty()) {
+                            Text(
+                                part,
+                                color = Color.White.copy(alpha = 0.75f),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                            )
+                        }
                     }
                 }
                 if (reportOffered(seen.profiles.size, words)) {
