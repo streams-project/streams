@@ -120,6 +120,9 @@ pub trait LibraryRead: Send + Sync {
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>>;
     /// The newest position of one title, from those `recent` holds.
     async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>>;
+    /// Every position of one title that `recent` would hold, newest first, as they are in the store
+    /// at one moment. Never answered from what is kept: a write another server made counts.
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>>;
     /// Every saved position, newest first, hidden titles included. `recent` is what rows are
     /// built from; this is what a person is owed when they ask for their viewing activity, which
     /// must not stop at the titles they hid.

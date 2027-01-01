@@ -1170,6 +1170,27 @@ impl LibraryRead for PgLibrary {
             .map_err(fail)
     }
 
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+        let rows = sqlx::query(
+            "select p.* from episode_progress p
+             where p.profile_id = $1 and p.kind = $2 and p.title_id = $3
+               and (p.kind <> 'tv' or p.season > 0 or p.episode > 0) and not exists (
+               select 1 from hidden_titles h
+               where h.profile_id = p.profile_id and h.kind = p.kind and h.title_id = p.title_id)
+             order by p.changed_at desc, p.seq desc",
+        )
+        .bind(profile.0)
+        .bind(kind_word(title))
+        .bind(id_of(title))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(fail)?;
+        rows.iter()
+            .map(progress_row)
+            .collect::<Result<_, _>>()
+            .map_err(fail)
+    }
+
     async fn positions(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
         let rows = sqlx::query(
             "select * from episode_progress where profile_id = $1

@@ -305,6 +305,10 @@ impl LibraryRead for KeptLibrary {
         self.store.newest_of(profile, title).await
     }
 
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+        self.store.places_of(profile, title).await
+    }
+
     async fn positions(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
         self.store.positions(profile, limit).await
     }

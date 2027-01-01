@@ -271,8 +271,12 @@ impl LibraryRead for Arc<MemoryLibrary> {
         }))
     }
     async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
-        let rows = self.recent(profile, usize::MAX).await?;
-        Ok(rows.into_iter().find(|row| row.title == title))
+        Ok(self.places_of(profile, title).await?.into_iter().next())
+    }
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+        let mut rows = self.recent(profile, usize::MAX).await?;
+        rows.retain(|row| row.title == title);
+        Ok(rows)
     }
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
         Ok(self.with(profile, |p| {

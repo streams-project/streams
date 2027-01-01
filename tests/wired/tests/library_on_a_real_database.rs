@@ -466,5 +466,34 @@ async fn an_old_place_that_names_no_episode_is_passed_over() {
         let recent = store.recent(w.profile, 9).await.unwrap();
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].episode, real.episode);
+        let places = store.places_of(w.profile, series()).await.unwrap();
+        assert_eq!(places, recent);
     }
+
+    // Every place of the title and of no other, the newest first, and none once it is hidden. What
+    // is kept is not asked: nobody told it of these.
+    let next = PositionAsk {
+        op_id: "next".into(),
+        episode: Some(EpisodeRef {
+            season: 3,
+            episode: 5,
+        }),
+        at: 30_000,
+        ..real.clone()
+    };
+    let film = PositionAsk {
+        op_id: "film".into(),
+        title: TitleKey::new(TitleKind::Movie, 7).unwrap(),
+        episode: None,
+        at: 40_000,
+        ..real.clone()
+    };
+    w.report(&w.real, &next, Outcome::Applied).await;
+    w.report(&w.real, &film, Outcome::Applied).await;
+    let places = w.kept.places_of(w.profile, series()).await.unwrap();
+    let episodes: Vec<_> = places.into_iter().map(|place| place.episode).collect();
+    assert_eq!(episodes, [next.episode, real.episode]);
+    w.remove(&w.real, Some(series()), 50_000).await;
+    let places = w.kept.places_of(w.profile, series()).await.unwrap();
+    assert_eq!(places, []);
 }

@@ -97,8 +97,9 @@ impl From<&Attempt> for IssuedAttempt {
 #[derive(Clone, Debug)]
 pub struct PlayAsk {
     pub request: PlayRequest,
-    /// The episode is the server's choice. One seen to its end then starts from the top.
-    pub chosen: bool,
+    /// Where it starts, when the server chose the episode and its place together. None for an
+    /// episode or film asked for by name, whose place is looked up.
+    pub start_at_ms: Option<u64>,
     pub card: Option<CapabilityCard>,
     pub budget_ms: Option<u32>,
     pub embeds: bool,
@@ -345,16 +346,13 @@ impl Play {
             }
             return Err(PlayError::NoSource);
         }
-        let start_at_ms = match member {
-            Some((scope, library)) if ask.chosen => library
-                .start_over_at_ms(scope.profile(), title, episode.clone())
-                .await
-                .unwrap_or(0),
-            Some((scope, library)) => library
+        let start_at_ms = match (ask.start_at_ms, member) {
+            (Some(chosen), _) => chosen,
+            (None, Some((scope, library))) => library
                 .start_at_ms(scope.profile(), title, episode.clone())
                 .await
                 .unwrap_or(0),
-            None => 0,
+            (None, None) => 0,
         };
         let more = found.job.is_some();
         let reasons = reasons_of(data, title, episode.as_ref());
@@ -759,7 +757,7 @@ mod tests {
 
     fn ask() -> PlayAsk {
         PlayAsk {
-            chosen: false,
+            start_at_ms: None,
             request: PlayRequest {
                 title: TitleKey::new(TitleKind::Movie, 100).expect("a title"),
                 episode: None,

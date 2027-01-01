@@ -213,6 +213,16 @@ impl Library {
         Ok(newest.map(reached))
     }
 
+    /// Every place this profile reached in a title, newest first, hidden titles left out. All of
+    /// one moment and straight from the store: see [`crate::LibraryRead::places_of`].
+    ///
+    /// # Errors
+    /// The store's failure.
+    pub async fn places(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<Reached>> {
+        let rows = self.store.places_of(profile, title).await?;
+        Ok(rows.into_iter().map(reached).collect())
+    }
+
     /// Where to start: 0 when a video longer than a minute is within its last 30 s; a series
     /// resumes only for the same episode.
     ///
@@ -232,22 +242,6 @@ impl Library {
         } else {
             u64::from(row.position_s) * 1000
         })
-    }
-
-    /// Where an episode nobody asked for by name starts: at its place, and from the top once it
-    /// was seen to its end, credits left or not.
-    ///
-    /// # Errors
-    /// The store's failure.
-    pub async fn start_over_at_ms(
-        &self,
-        profile: ProfileId,
-        title: TitleKey,
-        episode: Option<EpisodeRef>,
-    ) -> Row<u64> {
-        let row = self.store.position(profile, title, episode).await?;
-        let place = row.map(reached).filter(|place| !place.finished);
-        Ok(place.map_or(0, |place| u64::from(place.position_s) * 1000))
     }
 }
 

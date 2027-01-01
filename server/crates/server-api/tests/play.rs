@@ -9,11 +9,18 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use common::{Harness, call, get, harness_play, harness_play_with};
 use contract::driver::KeySystem;
-use contract::finder::{FindAnswer, FindOutcome, FoundSource};
+use contract::finder::{FindAnswer, FindOutcome, FindRequest, FoundSource};
 use contract::play::{AttemptKind, PlayAnswer};
+use contract::{EpisodeRef, TitleKey};
 use serde_json::json;
 use server_catalog::sample::special;
-use server_play::{FoundFile, MemoryFinder, MemorySubtitles, PlayLog, Subtitles};
+use server_domain::ProfileId;
+use server_library::{EpisodeProgress, LibraryStore};
+use server_play::{
+    Finder, FinderError, FinderJob, FinderReply, FoundFile, MemoryFinder, MemorySubtitles, PlayLog,
+    Subtitles,
+};
+use tokio::sync::Notify;
 
 fn source(url: &str) -> FoundSource {
     FoundSource {
@@ -234,6 +241,136 @@ async fn a_series_with_no_episode_plays_where_this_profile_is_in_it() {
             assert_eq!(resume["episode"], chosen, "{why}");
         }
     }
+}
+
+/// The profile in use, as the library knows it.
+async fn profile_of(server: &Harness, token: &str) -> ProfileId {
+    let member = server.door.member(token).await.expect("a member");
+    server.door.scope(&member).await.expect("a scope").profile()
+}
+
+/// A place in an episode of 3000 s that another server saved, which this one has not heard of.
+async fn watched_elsewhere(
+    server: &Harness,
+    token: &str,
+    title: &str,
+    (season, episode): (u32, u32),
+    position_s: u32,
+) {
+    server.clock.advance_ms(1_000);
+    let mut tx = server
+        .books
+        .begin(profile_of(server, token).await)
+        .await
+        .expect("begin");
+    let row = EpisodeProgress {
+        title: TitleKey::parse(title).expect("a title"),
+        episode: Some(EpisodeRef { season, episode }),
+        position_s,
+        duration_s: 3_000,
+        completed: position_s >= 2_850,
+        version: 1,
+        changed_ms: server_domain::Clock::now_ms(&*server.clock),
+        seq: tx.next_seq().await.expect("a number"),
+        active_session_id: None,
+        restart_epoch: 0,
+    };
+    tx.put_progress(&row).await.expect("put");
+    tx.commit().await.expect("commit");
+}
+
+/// What plays of a series, and from where.
+async fn plays(server: &Harness, token: &str, title: &str) -> (u64, u64, u64) {
+    let answer = play(title).token(token).on(&server.state).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let number = |value: &serde_json::Value| value.as_u64().expect("a number");
+    (
+        number(&answer.body["episode"]["season"]),
+        number(&answer.body["episode"]["episode"]),
+        number(&answer.body["start_at_ms"]),
+    )
+}
+
+/// A finder that says when it was asked, and answers when it is told to.
+#[derive(Default)]
+struct SlowFinder {
+    found: MemoryFinder,
+    asked: Notify,
+    answer: Notify,
+}
+
+#[async_trait::async_trait]
+impl Finder for SlowFinder {
+    async fn find(&self, request: &FindRequest) -> Result<FinderReply, FinderError> {
+        self.asked.notify_one();
+        self.answer.notified().await;
+        self.found.find(request).await
+    }
+    async fn rest(&self, job: &FinderJob) -> Result<FinderReply, FinderError> {
+        self.found.rest(job).await
+    }
+}
+
+/// The episode and its place are one choice: what another device does while the sources are looked
+/// for changes neither.
+#[tokio::test]
+async fn an_episode_finished_elsewhere_meanwhile_still_starts_at_its_place() {
+    let finder = Arc::new(SlowFinder::default());
+    finder.found.push(found(&["https://host.example/1.m3u8"]));
+    let server = harness_play(finder.clone());
+    let token = enter(&server, false).await;
+    let series = format!("tv:{}", special::SHARED_ID);
+    watched(&server, &token, &series, 1, 600).await;
+    let other_device = async {
+        finder.asked.notified().await;
+        watched(&server, &token, &series, 1, 3_000).await;
+        finder.answer.notify_one();
+    };
+    let (played, ()) = tokio::join!(plays(&server, &token, &series), other_device);
+    assert_eq!(played, (1, 1, 600_000));
+}
+
+/// A place another server saved a moment ago counts, though what is kept here does not hold it.
+#[tokio::test]
+async fn a_place_saved_on_another_server_is_where_play_goes_on() {
+    let server = harness_play(finding(2));
+    let token = enter(&server, false).await;
+    let series = format!("tv:{}", special::SHARED_ID);
+    watched(&server, &token, &series, 1, 600).await;
+    assert_eq!(plays(&server, &token, &series).await, (1, 1, 600_000));
+    // The title page is read, so the history is kept.
+    let page = format!("/v1/titles/tv/{}", special::SHARED_ID);
+    get(&page).token(&token).on(&server.state).await;
+    watched_elsewhere(&server, &token, &series, (1, 2), 700).await;
+    assert_eq!(plays(&server, &token, &series).await, (1, 2, 700_000));
+}
+
+/// A series that starts over does so from the top, whatever is left of an older viewing.
+#[tokio::test]
+async fn a_series_that_starts_over_starts_at_its_very_beginning() {
+    let server = harness_play(finding(2));
+    let token = enter(&server, false).await;
+    let series = format!("tv:{}", special::SHARED_ID);
+    watched(&server, &token, &series, 1, 600).await;
+    watched(&server, &token, &series, 2, 2_990).await;
+    assert_eq!(
+        plays(&server, &token, &series).await,
+        (1, 1, 0),
+        "after the last"
+    );
+
+    watched(&server, &token, &series, 1, 900).await;
+    let hide = json!({ "ops": [{ "op_id": "hide", "command": "hide", "title": series }] });
+    call(Method::POST, "/v1/commands")
+        .token(&token)
+        .json(hide)
+        .on(&server.state)
+        .await;
+    assert_eq!(
+        plays(&server, &token, &series).await,
+        (1, 1, 0),
+        "removed from Continue Watching"
+    );
 }
 
 /// One series starts at episode 5 and has a special before it, and one has no episodes.
