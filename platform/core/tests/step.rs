@@ -1159,3 +1159,19 @@ fn a_page_for_another_profile_shows_no_trouble_and_the_right_one_loads() {
     assert_eq!(meant(&out, "/v1/screens/home"), [Some("p2")]);
     assert_eq!(meant(&out, NAV), [Some("p2")]);
 }
+
+#[test]
+fn a_press_made_during_a_switch_is_handed_on_and_not_held_back() {
+    // Whoever is around the core keeps it for the profile it was made in.
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![enter("p2")]);
+    let press = json!({"id": "c1", "type": "action", "action": {"action": "command",
+        "command": {"command": "list", "title": "movie:7", "in_list": true}}});
+    let out = step(&mut core, 7, vec![ev(press)]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+    let scope = out.effects.iter().find_map(|effect| match &effect.body {
+        EffectBody::Http { scope, .. } => scope.clone(),
+        _ => None,
+    });
+    assert_eq!(scope.as_deref(), Some("u1/p1"));
+}

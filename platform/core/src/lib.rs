@@ -282,7 +282,9 @@ impl Core {
     }
 
     fn emit(&mut self, id: String, request: Request, retried: bool, out: &mut Out) {
-        if request.is_batch() && (self.lost || self.net.switching()) {
+        // A press of the viewer is not held: the layer around this core keeps it for its profile.
+        let prepared = request.is_batch() && request.purpose == Purpose::Passed;
+        if prepared && (self.lost || self.net.switching()) {
             self.net.hold(Held {
                 id,
                 request,
