@@ -235,7 +235,7 @@ private struct MacAppCommands: Commands {
 
     @MainActor
     private var canNavigate: Bool {
-        switch seen.route?.target {
+        switch seen.stands?.target {
         case .home, .kidsHome, .screen, .title, .watch:
             return true
         default:
@@ -256,7 +256,7 @@ private struct MacAppCommands: Commands {
 
     @MainActor
     private var isWatching: Bool {
-        seen.route?.target == .watch
+        seen.stands?.target == .watch
     }
 
     var body: some Commands {
@@ -281,7 +281,7 @@ private struct MacAppCommands: Commands {
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(!canNavigate)
             Button("Back") {
-                if seen.route?.target == .watch {
+                if seen.stands?.target == .watch {
                     host.act(.stop(ActionStop()))
                 }
                 host.back()
@@ -296,7 +296,7 @@ private struct MacAppCommands: Commands {
 
         CommandMenu("Playback") {
             Button("Play / Pause") {
-                guard seen.route?.target == .watch else { return }
+                guard seen.stands?.target == .watch else { return }
                 let isPlaying = seen.play?.state == .playing
                 host.act(isPlaying ? .pause(ActionPause()) : .unpause(ActionUnpause()))
             }
@@ -304,14 +304,14 @@ private struct MacAppCommands: Commands {
             .disabled(!isWatching)
 
             Button("Skip Back 10s") {
-                guard seen.route?.target == .watch else { return }
+                guard seen.stands?.target == .watch else { return }
                 host.act(.seek(ActionSeek(toMs: max(0, Int(seen.positionMs) - 10_000))))
             }
             .keyboardShortcut(.leftArrow, modifiers: .command)
             .disabled(!isWatching)
 
             Button("Skip Forward 10s") {
-                guard seen.route?.target == .watch else { return }
+                guard seen.stands?.target == .watch else { return }
                 let raw = Int(seen.positionMs) + 10_000
                 let target = seen.lengthMs > 0 ? min(Int(seen.lengthMs), raw) : raw
                 host.act(.seek(ActionSeek(toMs: target)))
@@ -320,7 +320,7 @@ private struct MacAppCommands: Commands {
             .disabled(!isWatching)
 
             Button("Stop Playback") {
-                guard seen.route?.target == .watch else { return }
+                guard seen.stands?.target == .watch else { return }
                 host.act(.stop(ActionStop()))
                 host.back()
             }

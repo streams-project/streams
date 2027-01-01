@@ -1739,6 +1739,66 @@ final class MacTests: XCTestCase {
         XCTAssertEqual(slider.doubleValue, slider.maxValue, accuracy: 0.01)
     }
 
+    /// Who is watching, asked again after time away: in place of whatever is up, and no way round it.
+    @MainActor
+    func testThePickerStandsInPlaceOfThePageAfterTimeAway() throws {
+        NSApplication.shared.accessibilitySetValue(
+            true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+        func call(_ obj: NSObject, _ name: String) -> Any? {
+            let sel = Selector(name)
+            return obj.responds(to: sel) ? obj.perform(sel)?.takeUnretainedValue() : nil
+        }
+        let shell = MacFakeShell()
+        let seen = shell.seen
+        seen.words = try Self.loadStrings("en")
+        seen.language = "en"
+        seen.active = "p1"
+        seen.profiles = ["p1": "Ada", "p2": "Bo"].sorted { $0.key < $1.key }.map { id, name in
+            Profile.with { $0.id = id; $0.name = name; $0.hasPin_p = id == "p2" }
+        }
+        seen.route = RouteTarget(screen: .search, target: .screen)
+        let size = CGSize(width: 1200, height: 700)
+        let hosting = NSHostingView(rootView: MacAppView(shell: shell).frame(width: size.width, height: size.height))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        func said() -> [String] {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            hosting.layoutSubtreeIfNeeded()
+            var visited = Set<ObjectIdentifier>()
+            var out: [String] = []
+            func walk(_ obj: NSObject) {
+                guard visited.insert(ObjectIdentifier(obj)).inserted else { return }
+                for name in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
+                    if let text = call(obj, name) as? String, !text.isEmpty { out.append(text) }
+                }
+                for kid in call(obj, "accessibilityChildren") as? [NSObject] ?? [] { walk(kid) }
+            }
+            walk(hosting)
+            return out
+        }
+        func gate(_ ask: Bool) -> Contract.View { .with { $0.gate = .with { $0.ask = ask } } }
+        let who = macFallbackWord(seen, "profiles.who", "Who's watching?")
+        let page = said()
+        XCTAssertFalse(page.contains(who))
+
+        seen.take(gate(true))
+        let asked = said()
+        XCTAssertTrue(asked.contains(who), "\(asked)")
+        XCTAssertTrue(asked.contains { $0.contains("Bo") })
+        let left = page.filter { !$0.contains("Ada") && asked.contains($0) && $0 != seen.brand }
+        XCTAssertEqual(left, [], "something of the page is still there to be read")
+        XCTAssertEqual(shell.went, [])
+
+        seen.take(Contract.View())
+        XCTAssertTrue(said().contains(who), "a view that says nothing of it changes nothing")
+        seen.take(gate(false))
+        XCTAssertEqual(said().filter { $0 == who }, [])
+    }
+
     @MainActor
     func testMacWatchScrubberVolumeSpokenNamesAndModalAccessibility() throws {
         // SwiftUI builds AccessibilityNode children on macOS only once an assistive client listens.
