@@ -222,6 +222,19 @@ impl PgStreamStore {
     }
 }
 
+/// Held until this transaction ends, so what one account claims and gives back queues, and
+/// different accounts do not wait for each other.
+async fn lock_account(
+    tx: &mut sqlx::PgTransaction<'_>,
+    account: AccountId,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(account.0)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 #[async_trait]
 impl StreamStore for PgStreamStore {
     /// A store that cannot be reached lets the play through. A viewer losing playback because a
@@ -231,14 +244,7 @@ impl StreamStore for PgStreamStore {
         let Ok(mut tx) = self.pool.begin().await else {
             return Claim::Taken;
         };
-        // Held until this transaction ends, so claims for one account queue and claims for
-        // different accounts do not wait for each other.
-        if sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-            .bind(key.account.0)
-            .execute(&mut *tx)
-            .await
-            .is_err()
-        {
+        if lock_account(&mut tx, key.account).await.is_err() {
             return Claim::Taken;
         }
         // The rows this account left behind are swept here, which is the only place that needs
@@ -301,7 +307,17 @@ impl StreamStore for PgStreamStore {
         .await;
     }
 
+    /// Waits for a claim of this account that is being written, as claims wait for each other. The
+    /// row of a play cut short may not be committed yet, and a delete that went first would miss it
+    /// and leave the slot taken until it goes stale.
     async fn release(&self, key: StreamKey, play_id: &str) {
+        let Ok(mut tx) = self.pool.begin().await else {
+            return;
+        };
+        // A statement of its own: the delete must look at the rows after the wait, not before it.
+        if lock_account(&mut tx, key.account).await.is_err() {
+            return;
+        }
         let _ = sqlx::query(
             "delete from play_streams \
              where session_id = $1 and profile_id = $2 and play_id = $3",
@@ -309,8 +325,9 @@ impl StreamStore for PgStreamStore {
         .bind(key.session.0)
         .bind(key.profile.0)
         .bind(play_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await;
+        let _ = tx.commit().await;
     }
 
     async fn live(&self, account: AccountId) -> u32 {

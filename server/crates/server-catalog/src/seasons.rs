@@ -111,6 +111,23 @@ pub(crate) fn episode_after(
     .ok()
 }
 
+/// Whether a season has every episode it says it has. One that is missing, says nothing of its
+/// length or says it has none may be known only in part. None when the file could not be read.
+pub(crate) fn is_whole_season(conn: &Connection, series: u32, season: u32) -> Option<bool> {
+    conn.prepare_cached(
+        "SELECT count(*), (SELECT episode_count FROM seasons
+             WHERE media_type = 'tv' AND title_id = ?1 AND season_number = ?2) FROM episodes
+             WHERE media_type = 'tv' AND title_id = ?1 AND season_number = ?2",
+    )
+    .and_then(|mut find| {
+        find.query_row(params![series, season], |row| {
+            let (listed, says): (u32, Option<u32>) = (row.get(0)?, row.get(1)?);
+            Ok(says.is_some_and(|says| says > 0 && listed >= says))
+        })
+    })
+    .ok()
+}
+
 /// One season's name and episodes, or none inside when the set does not have it. None when the file
 /// could not be read for it.
 #[must_use]

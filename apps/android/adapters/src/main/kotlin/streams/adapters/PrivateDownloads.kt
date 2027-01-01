@@ -402,7 +402,8 @@ class PrivateDownloads internal constructor(
                 }
             } else if (file.name.endsWith(".meta")) {
                 val key = file.name.removeSuffix(".meta")
-                ifAssetIdle(key) { if (readMeta(file)?.expires?.let { it + STALE_PART_MS > now } != true) {
+                // Older or unreadable records cannot tell us that the film has expired.
+                ifAssetIdle(key) { if (readMeta(file)?.expires?.let { it <= now - STALE_PART_MS } == true) {
                     dataFile(key).delete(); file.delete(); forgetIntegrity(key)
                 } }
             }

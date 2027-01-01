@@ -87,6 +87,9 @@ class SpokenTest {
      *
      * On 2026-12-30 the help and the notices gave up controls of their own for the shared ones in
      * `parts/`, which say their words once for every page that uses them.
+     *
+     * On 2026-12-31 the player gained its report sheet and the flag that opens it, one call each,
+     * and the page of age levels came with three.
      */
     @Test
     fun `every screen that spoke still speaks`() {
@@ -96,7 +99,7 @@ class SpokenTest {
             if (calls > 0) census[path] = calls
         }
         assertEquals(SPOKEN, census.toMap())
-        assertEquals(172, census.values.sum())
+        assertEquals(177, census.values.sum())
     }
 
     /**
@@ -181,6 +184,7 @@ class SpokenTest {
             "parts/Sheet.kt" to 2,
             "parts/Typed.kt" to 1,
             "profiles/AddProfile.kt" to 2,
+            "profiles/AgeRatings.kt" to 3,
             "profiles/EditProfile.kt" to 29,
             "profiles/GateGrid.kt" to 5,
             "profiles/PinSheet.kt" to 2,
@@ -192,8 +196,9 @@ class SpokenTest {
             "title/MoreLike.kt" to 1,
             "title/Save.kt" to 2,
             "title/Title.kt" to 7,
+            "watch/ReportSheet.kt" to 1,
             "watch/WatchEpisodes.kt" to 5,
-            "watch/Watch.kt" to 22,
+            "watch/Watch.kt" to 23,
         )
     }
 }

@@ -35,6 +35,8 @@ static std::map<std::string, std::string> titleWords() {
         {"title.more_like", "More Like This"},
         {"list.add", "My List"},
         {"list.added", "Added to My List"},
+        {"title.resume", "Resume"},
+        {"row.continue.remove", "Remove from row"},
         {"remind.me", "Remind Me"},
         {"remind.set", "Reminder Set"},
         {"player.down", "Not for me"},
@@ -113,6 +115,33 @@ static void testTitleSummaryMoreLikeAndReminder() {
     buildReminderScene(frame, {"Coming Film", "Arriving 14 January", "", false, 0}, ctx);
     assert(clipsAndOpacityBalanced(frame));
     assert(countFocused(frame, Role::MenuItem) == 1);
+
+    // 4. Continue Watching removal line shown only when detail.has_resume is set.
+    {
+        streams::title::Detail started = detail;
+        started.more.clear();
+        started.has_resume = true;
+        started.resume_position_s = 300;
+        streams::title::Title started_title(started, paint::Grid::ACROSS);
+        TitleSceneView started_view{&started_title, false, false};
+        frame.reset();
+        buildTitleScene(frame, started_view, ctx);
+        bool saw_remove = false;
+        for (const auto &c : frame.commands()) {
+            if (c.kind == Kind::Text && frame.view(c.span) == "Remove from row") saw_remove = true;
+        }
+        assert(saw_remove);
+        started_title.press(streams::remote::Word::Down);
+        started_title.press(streams::remote::Word::Down);
+        assert(started_title.press(streams::remote::Word::Ok) == streams::title::Did::Hidden);
+        frame.reset();
+        buildTitleScene(frame, started_view, ctx);
+        bool still_remove = false;
+        for (const auto &c : frame.commands()) {
+            if (c.kind == Kind::Text && frame.view(c.span) == "Remove from row") still_remove = true;
+        }
+        assert(!still_remove);
+    }
     std::cout << "  title summary, reactions, zero-alloc, more-like culling, and reminder ok\n";
 }
 

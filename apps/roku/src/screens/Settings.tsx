@@ -28,11 +28,13 @@ import type { Machine, Shell } from "../ports";
 import {
   OFF,
   SETTINGS_SECTIONS,
+  SettingsShown,
   SUBTITLE_YELLOW,
   gridStep,
   isYellow,
   nextStyle,
   pushedUp,
+  removalAnswer,
   styleOf,
   styleText,
   type SubtitleStyle,
@@ -59,9 +61,10 @@ type LanguageLine = "audio_language" | "subtitle_language";
 const DEFAULT_SETTINGS: ProfileSettings = { autoplay_next: true, autoplay_previews: true };
 
 export function Settings(props: { shell: Shell; machine: Machine }) {
-  const [challenge, setChallenge] = createSignal(false);
+  // What waits for the password, and what was waiting once the server took it.
+  const [challenge, setChallenge] = createSignal<ConfirmKind | null>(null);
   const [error, setError] = createSignal("");
-  const [verified, setVerified] = createSignal(false);
+  const [verified, setVerified] = createSignal<ConfirmKind | null>(null);
   let pending = false;
 
   function verify(password: string): void {
@@ -69,10 +72,11 @@ export function Settings(props: { shell: Shell; machine: Machine }) {
     pending = true;
     props.shell.send("POST", ROUTE.accountConfirm(), encodeConfirm({ password }), (status) => {
       pending = false;
-      if (!challenge()) return;
+      const waiting = challenge();
+      if (!waiting) return;
       if (status >= 200 && status < 300) {
-        setVerified(true);
-        setChallenge(false);
+        setVerified(waiting);
+        setChallenge(null);
       } else {
         setError(say(props.shell.seen().words, refusalKey(status, KEY.errorSignIn)));
       }
@@ -81,15 +85,15 @@ export function Settings(props: { shell: Shell; machine: Machine }) {
 
   return (
     <Show
-      when={challenge()}
+      when={challenge() !== null}
       fallback={
         <SettingsView
           shell={props.shell}
           machine={props.machine}
           verified={verified()}
-          challenge={() => {
+          challenge={(waiting) => {
             setError("");
-            setChallenge(true);
+            setChallenge(waiting);
           }}
         />
       }
@@ -99,8 +103,8 @@ export function Settings(props: { shell: Shell; machine: Machine }) {
         challenge={{
           submit: verify,
           cancel: () => {
-            setVerified(false);
-            setChallenge(false);
+            setVerified(null);
+            setChallenge(null);
           },
           error: error(),
         }}
@@ -117,44 +121,59 @@ interface RightRow {
   onActivate: () => void;
 }
 
-function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean; challenge: () => void }) {
+function SettingsView(props: {
+  shell: Shell;
+  machine: Machine;
+  verified: ConfirmKind | null;
+  challenge: (waiting: ConfirmKind) => void;
+}) {
   const seen = () => props.shell.seen();
   const rtl = () => seen().rtl;
   const words = () => seen().words;
   const scale = () => words()[KEY.textScale] ?? "1";
 
   const [inPanel, setInPanel] = createSignal(false);
-  const [secAt, setSecAt] = createSignal(props.verified ? 5 : 0);
+  // Back where the password was asked from.
+  const [secAt, setSecAt] = createSignal(
+    props.verified
+      ? SETTINGS_SECTIONS.indexOf(props.verified.kind === "delete_account" ? "account" : "devices")
+      : 0,
+  );
   const [rowAt, setRowAt] = createSignal(0);
 
-  const [settings, setSettings] = createSignal<ProfileSettings>(DEFAULT_SETTINGS);
+  const kept = new SettingsShown(DEFAULT_SETTINGS);
+  const [settings, setSettings] = createSignal<ProfileSettings>(kept.shown);
   const [languages, setLanguages] = createSignal<Language[]>([]);
   const [devices, setDevices] = createSignal<DeviceSession[]>([]);
   const [account, setAccount] = createSignal<Account | null>(null);
   const [confirming, setConfirming] = createSignal<ConfirmKind | null>(
-    props.verified ? { kind: "delete_account" } : null,
+    // Deleting the account is asked again; signing a device out goes ahead below.
+    props.verified?.kind === "delete_account" ? props.verified : null,
   );
   const [confirmPick, setConfirmPick] = createSignal<0 | 1>(1);
   const [statusMessage, setStatusMessage] = createSignal<string | null>(null);
   const [picking, setPicking] = createSignal<LanguageLine | null>(null);
   const [gridAt, setGridAt] = createSignal(0);
 
-  /** The settings as they stood before the last change, for when it is refused and nothing can be read. */
-  let settingsBefore: ProfileSettings | null = null;
+  const show = (): void => {
+    setSettings(kept.shown);
+  };
 
   /** Draw the change and send that one setting: the server takes them one at a time. */
   function save(next: Partial<ProfileSettings>, key: SettingKey, value: string): void {
     setStatusMessage(null);
-    settingsBefore = settings();
-    setSettings({ ...settings(), ...next });
+    kept.set(key, next);
+    show();
     props.shell.act({ action: "command", command: { command: "setting", key, value } });
   }
 
-  function readSettings(): void {
+  function readSettings(only?: SettingKey): void {
+    const take = kept.reading(only);
     props.shell.ask(ROUTE.profileSettings(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
-          setSettings(decodeProfileSettings(body));
+          take(decodeProfileSettings(body));
+          show();
         } catch {
           // Keep defaults on decode error.
         }
@@ -167,10 +186,10 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
   createEffect(() => {
     const lost = unsaved();
     if (lost === null) return;
-    const kept = settingsBefore;
     if (lost.command.command === "setting") {
-      if (kept !== null) setSettings(kept);
-      readSettings();
+      kept.refused(lost.command.key, typeof lost.was === "string" ? lost.was : null);
+      show();
+      readSettings(lost.command.key);
     }
     setStatusMessage(lost.why);
   });
@@ -195,6 +214,8 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
         }
       }
     });
+    // The password was given for this: go on with it, before the list is read.
+    if (props.verified && props.verified.kind !== "delete_account") executeConfirmed(props.verified);
     props.shell.ask(ROUTE.devices(), (status, body) => {
       if (status >= 200 && status <= 299) {
         try {
@@ -450,22 +471,16 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
       props.shell.act({ action: "sign_out", everywhere: true });
       return;
     }
-    if (item.kind === "remove_device") {
-      props.shell.send("DELETE", ROUTE.devices(item.id), new Uint8Array(0), (status) => {
-        if (status >= 200 && status <= 299) {
-          setDevices((prev) => prev.filter((d) => d.id !== item.id));
+    if (item.kind === "remove_device" || item.kind === "sign_out_others") {
+      const one = item.kind === "remove_device" ? item.id : undefined;
+      props.shell.send("DELETE", ROUTE.devices(one), new Uint8Array(0), (status, body) => {
+        const answer = removalAnswer(status, body);
+        if (answer === "done") {
+          setDevices((prev) => prev.filter((d) => (one === undefined ? d.current : d.id !== one)));
+        } else if (answer === "password") {
+          props.challenge(item);
         } else {
-          setStatusMessage(say(words(), KEY.errorNoServer));
-        }
-      });
-      return;
-    }
-    if (item.kind === "sign_out_others") {
-      props.shell.send("DELETE", ROUTE.devices(), new Uint8Array(0), (status) => {
-        if (status >= 200 && status <= 299) {
-          setDevices((prev) => prev.filter((d) => d.current));
-        } else {
-          setStatusMessage(say(words(), KEY.errorNoServer));
+          setStatusMessage(say(words(), answer.says));
         }
       });
       return;
@@ -474,7 +489,7 @@ function SettingsView(props: { shell: Shell; machine: Machine; verified: boolean
       if (status >= 200 && status <= 299) {
         props.shell.act({ action: "sign_out", everywhere: true });
       } else if (status === 403) {
-        props.challenge();
+        props.challenge(item);
       } else {
         setStatusMessage(say(words(), KEY.errorNoServer));
       }

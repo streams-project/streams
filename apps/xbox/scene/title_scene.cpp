@@ -158,6 +158,9 @@ void drawSummary(Frame &frame, const TitleSceneView &view, const Context &ctx) {
             items[n++] = {word(ctx, summary.inList() ? "list.added" : "list.add"),
                           summary.inList() ? IconId::Check : IconId::Plus};
             break;
+        case Line::Remove:
+            items[n++] = {word(ctx, "row.continue.remove"), IconId::Erase};
+            break;
         }
     }
     if (view.show_remind_line && n < items.size()) {

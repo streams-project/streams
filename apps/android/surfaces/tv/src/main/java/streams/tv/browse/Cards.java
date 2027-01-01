@@ -1,6 +1,7 @@
 package streams.tv.browse;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -8,11 +9,14 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.TextView;
 import java.util.Arrays;
+import java.util.WeakHashMap;
 import streams.shared.Ink;
 import streams.shared.Says;
 import streams.shared.Shade;
@@ -54,11 +58,15 @@ final class Cards {
         private static final int LINE = 5;
         /** How wide a figure is for its height, beside the face's own. */
         private static final float NARROW = 0.66f;
+        private static final WeakHashMap<Typeface, SparseArray<Figure>> OUTLINES = new WeakHashMap<>();
+
+        private record Figure(Path path, RectF bounds) {}
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private String label = "";
+        private int rank;
         private boolean mirrored;
+        private Path fitted;
 
         Rank(Context context) {
             super(context);
@@ -73,38 +81,59 @@ final class Cards {
 
         void show(int rank) {
             // The same drawing in every language: only what is said of the place is in its own digits.
-            String next = rank > 0 ? Integer.toString(rank) : "";
-            if (!next.equals(label)) {
-                label = next;
-                invalidate();
+            if (this.rank != rank) {
+                this.rank = rank;
+                fit();
             }
         }
 
         void mirror(boolean rtl) {
             if (mirrored != rtl) {
                 mirrored = rtl;
-                invalidate();
+                fit();
             }
         }
 
         @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (label.isEmpty() || getWidth() <= 0 || getHeight() <= 0) {
-                return;
-            }
-            float line = Ref.px(this, LINE);
-            stroke.setStrokeWidth(line);
-            stroke.setTextSize(Ref.px(this, HIGH));
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            fit();
+        }
+
+        @Override
+        protected void onConfigurationChanged(Configuration configuration) {
+            super.onConfigurationChanged(configuration);
+            fit();
+        }
+
+        private Figure outline() {
+            SparseArray<Figure> figures = OUTLINES.computeIfAbsent(stroke.getTypeface(), face -> new SparseArray<>());
+            Figure cached = figures.get(rank);
+            if (cached != null) return cached;
+
+            String label = Integer.toString(rank);
+            stroke.setTextSize(HIGH);
             Path figure = new Path();
             stroke.getTextPath(label, 0, label.length(), 0, 0, figure);
             // The face builds a 4 out of parts that lie over one another; only its edge is drawn.
             figure.op(figure, Path.Op.UNION);
             RectF own = new RectF();
             figure.computeBounds(own, true);
-            if (own.isEmpty()) {
-                return;
-            }
+            Figure outline = new Figure(figure, own);
+            if (rank <= 10) figures.put(rank, outline);
+            return outline;
+        }
+
+        private void fit() {
+            fitted = null;
+            invalidate();
+            if (rank <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
+
+            Figure outline = outline();
+            RectF own = outline.bounds();
+            if (own.isEmpty()) return;
+            float line = Ref.px(this, LINE);
+            stroke.setStrokeWidth(line);
             float gap = Ref.px(this, GAP);
             float up = (Ref.px(this, HIGH) - line) / own.height();
             float along = Math.min(up * NARROW, (getWidth() - gap * 2 - line) / own.width());
@@ -113,9 +142,16 @@ final class Cards {
             place.setTranslate(-own.left, -own.top);
             place.postScale(along, up);
             place.postTranslate(left, Ref.px(this, DOWN) + line / 2);
-            figure.transform(place);
-            canvas.drawPath(figure, fill);
-            canvas.drawPath(figure, stroke);
+            fitted = new Path();
+            outline.path().transform(place, fitted);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (fitted == null) return;
+            canvas.drawPath(fitted, fill);
+            canvas.drawPath(fitted, stroke);
         }
     }
 

@@ -185,7 +185,7 @@ struct SearchField: SwiftUI.View {
             TextField("", text: $text, prompt: Text(word).foregroundStyle(Muted))
                 .font(BrandFont.of(page.of(32), 500))
                 .foregroundStyle(Ink)
-                .multilineTextAlignment(.leading)
+                .startsWithTheLanguage()
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .submitLabel(.search)

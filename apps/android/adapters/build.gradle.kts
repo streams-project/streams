@@ -13,7 +13,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions {
-        unitTests.isReturnDefaultValues = true
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "1536m"
+            }
+        }
     }
 }
 
@@ -35,4 +41,5 @@ dependencies {
 
     // How a secret's bytes sit in preferences (`SecretText`), on this machine's JVM.
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
 }

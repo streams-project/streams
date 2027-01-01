@@ -124,19 +124,15 @@ struct TitlePage: SwiftUI.View {
         let remind: () -> Void
 
         var body: some SwiftUI.View {
-            let wide = min(page.of(900), page.inner)
+            let wide = page.story
             VStack(alignment: .leading, spacing: 0) {
                 RoundButton(icon: "icon_back", says: seen.say("common.back")) { shell.back() }
                     .padding(.bottom, 12)
                 TitleWords(pictures: shell.pictures, data: data, words: seen.words, rtl: seen.rtl, wide: wide, page: page)
-                Reactions(words: seen.words, chosen: rating, pick: rate)
-                    .padding(.leading, page.of(32) + page.of(17) - Reach.target / 2)
-                    .padding(.top, 14)
-                TitleMenu(
-                    data: data, words: seen.words, playing: playWord(data, seen), saved: saved, reminded: reminded, page: page,
-                    play: play, episodes: { down(.episodes) }, more: { down(.more) }, list: list, remind: remind
+                TitleActions(
+                    data: data, words: seen.words, playing: playWord(data, seen), rating: rating, saved: saved, reminded: reminded,
+                    page: page, rate: rate, play: play, episodes: { down(.episodes) }, more: { down(.more) }, list: list, remind: remind
                 )
-                .frame(width: min(max(page.of(570), 340), page.inner))
             }
             .padding(.horizontal, page.edge)
             .padding(.top, 16)
@@ -166,26 +162,41 @@ struct TitleBackdrop: SwiftUI.View {
     let pictures: Pictures
     let data: TitleDetail
     let page: Page
+    @Environment(\.displayScale) private var scale
 
     var body: some SwiftUI.View {
+        let box = CGSize(width: page.width, height: page.height)
         ZStack {
-            Art(pictures, images: data.images, box: CGSize(width: page.width, height: page.height))
-            LinearGradient(
-                stops: [
-                    .init(color: Back.opacity(0.92), location: 0), .init(color: Back.opacity(page.narrow ? 0.75 : 0.55), location: 0.4),
-                    .init(color: Back.opacity(page.narrow ? 0.5 : 0.05), location: 0.75),
-                ],
-                startPoint: .leading, endPoint: .trailing
-            )
-            .flipsForRightToLeftLayoutDirection(true)
-            LinearGradient(
-                stops: [.init(color: Back.opacity(0), location: 0.42), .init(color: Back, location: 0.95)],
-                startPoint: .top, endPoint: .bottom
-            )
+            Art(pictures, wide(data.images, pixels: pictureWidth(box.width, scale)), box: box, hold: 0)
+            TitleShade(page: page)
         }
         .frame(width: page.width, height: page.height)
         .clipped()
         .decoration()
+    }
+}
+
+/// The shade over a title's picture: under the words from the side they stand on, under the way
+/// back at the top, and into the page ground at the foot.
+struct TitleShade: SwiftUI.View {
+    let page: Page
+
+    var body: some SwiftUI.View {
+        ZStack {
+            LinearGradient(
+                stops: [.init(color: Back.opacity(0.55), location: 0), .init(color: Back.opacity(0), location: 0.18)],
+                startPoint: .top, endPoint: .bottom
+            )
+            LinearGradient(
+                stops: underWords(to: (page.edge + page.story) / max(page.width, 1), clear: page.narrow ? 0.45 : 0),
+                startPoint: .leading, endPoint: .trailing
+            )
+            .flipsForRightToLeftLayoutDirection(true)
+            LinearGradient(
+                stops: [.init(color: Back.opacity(0), location: 0.48), .init(color: Back.opacity(0.84), location: 0.85), .init(color: Back, location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
     }
 }
 
@@ -217,10 +228,42 @@ struct TitleWords: SwiftUI.View {
                 .frame(maxWidth: wide, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(credits(data, words, rtl: rtl).enumerated()), id: \.offset) { _, line in
-                    Text(line).brand(max(page.of(22), 14)).foregroundStyle(Muted).lineLimit(1)
+                    Text(line).brand(max(page.of(22), 14)).foregroundStyle(InkSoft)
+                        .shadow(color: Back.opacity(0.6), radius: 4)
+                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: wide, alignment: .leading)
+        }
+    }
+}
+
+/// The thumbs, and the list of things to do under them.
+struct TitleActions: SwiftUI.View {
+    let data: TitleDetail
+    let words: [String: String]
+    let playing: String
+    let rating: Rating?
+    let saved: Bool
+    let reminded: Bool
+    let page: Page
+    let rate: (Rating) -> Void
+    let play: () -> Void
+    let episodes: () -> Void
+    let more: () -> Void
+    let list: () -> Void
+    let remind: () -> Void
+
+    var body: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 0) {
+            Reactions(words: words, chosen: rating, pick: rate)
+                .padding(.leading, page.of(32) + page.of(17) - Reach.target / 2)
+                .padding(.vertical, 10)
+            TitleMenu(
+                data: data, words: words, playing: playing, saved: saved, reminded: reminded, page: page,
+                play: play, episodes: episodes, more: more, list: list, remind: remind
+            )
+            .frame(width: min(max(page.of(570), 340), page.inner))
         }
     }
 }

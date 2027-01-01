@@ -19,6 +19,7 @@ import type {
   MovedAddress,
   PlayView,
   Profile,
+  Season,
   TitleDetail,
   Rating,
   ProfileLimits,
@@ -47,6 +48,7 @@ import {
   decodeProfileList,
   decodeProfileSettings,
   decodeScreen,
+  decodeSeason,
   decodeSignedIn,
   decodeStrings,
   decodeSubtitleBody,
@@ -211,8 +213,8 @@ export class Host implements Shell {
   private pendingCommands: Waiting[] = [];
   private commandInFlight = false;
   private commandRetryTimer: Stop | null = null;
-  /** What the server last took for a title's place in the list and its rating, by [sameThing]. */
-  private readonly agreed = new Map<string, boolean | Rating | null>();
+  /** What the server last took for a title's place in the list, its rating or a setting, by [sameThing]. */
+  private readonly agreed = new Map<string, boolean | Rating | string | null>();
 
   constructor(
     private readonly fittings: Fittings,
@@ -1153,20 +1155,9 @@ export class Host implements Shell {
       }
     }
 
-    const subPath =
-      episode !== undefined
-        ? ROUTE.subtitles(title, episode.season, episode.episode)
-        : ROUTE.subtitles(title);
-    this.ask(subPath, (status, body) => {
-      if (conn !== this.connection || epoch !== this.playEpoch) return;
-      if (status < 200 || status > 299) return;
-      try {
-        const list = decodeSubtitleList(body);
-        this.applyDiscoveredSubtitles(epoch, list);
-      } catch {
-        // Sidecar discovery is best-effort.
-      }
-    });
+    // The server picks the episode of a series asked for without one: its subtitles wait for the answer.
+    const unnamed = episode === undefined && title.startsWith("tv:");
+    if (!unnamed) this.askSubtitles(epoch, title, episode);
 
     const playReq = episode !== undefined ? { title, episode } : { title };
     this.send("POST", ROUTE.play(), encodePlayRequest(playReq), (status, body) => {
@@ -1177,12 +1168,18 @@ export class Host implements Shell {
         this.swap(next !== null ? `${ADDRESS.SIGN_IN}?next=${encodeURIComponent(next)}` : ADDRESS.SIGN_IN);
         return;
       }
+      if (status === 400 && unnamed) {
+        this.playFoundEpisode(epoch, title, this.errorWordFor(body, KEY.errorNoSource));
+        return;
+      }
       if (status < 200 || status > 299) {
         this.failWatch(title, episode, this.errorWordFor(body, KEY.errorNoSource));
         return;
       }
       try {
         const ans = decodePlayAnswer(body);
+        const plays = ans.episode ?? episode;
+        this.playback.bindEpisode(plays);
         this.playId = ans.play_id;
         this.playback.bindPlayId(ans.play_id);
         this.playAttempts = ans.attempts.slice();
@@ -1202,35 +1199,92 @@ export class Host implements Shell {
             : null;
 
         const firstIdx = firstUsableAttemptIndex(this.playAttempts, Date.now());
-        if (firstIdx === null) {
-          if (this.playMoreAvailable) {
-            this.change({
-              play: this.buildPlayView({
-                title,
-                state: "resolving",
-                ...(episode !== undefined ? { episode } : {}),
-                ...(ans.next_episode !== undefined ? { next_episode: ans.next_episode } : {}),
-              }),
-            });
-            this.fetchMoreAttempts(epoch, -1);
-            return;
-          }
-          this.failWatch(title, episode, this.state.words[KEY.errorNoSource] ?? null);
+        if (firstIdx === null && !this.playMoreAvailable) {
+          this.failWatch(title, plays, this.state.words[KEY.errorNoSource] ?? null);
           return;
         }
-        this.openAttempt(epoch, firstIdx, "starting", ans.next_episode);
+        this.change({
+          play: this.buildPlayView({
+            title,
+            state: "resolving",
+            ...(plays !== undefined ? { episode: plays } : {}),
+            ...(ans.next_episode !== undefined ? { next_episode: ans.next_episode } : {}),
+          }),
+        });
+        if (unnamed && plays !== undefined) this.askSubtitles(epoch, title, plays);
+        if (firstIdx === null) this.fetchMoreAttempts(epoch, -1);
+        else this.openAttempt(epoch, firstIdx, "starting");
       } catch {
         this.failWatch(title, episode, this.state.words[KEY.errorNoSource] ?? null);
       }
     });
   }
 
-  private openAttempt(
-    epoch: number,
-    index: number,
-    playState: "starting" | "switching",
-    nextEpisodeOverride?: EpisodeRef,
-  ): void {
+  private askSubtitles(epoch: number, title: TitleKey, episode: EpisodeRef | undefined): void {
+    const conn = this.connection;
+    this.ask(ROUTE.subtitles(title, episode?.season, episode?.episode), (status, body) => {
+      if (conn !== this.connection || epoch !== this.playEpoch) return;
+      if (status < 200 || status > 299) return;
+      try {
+        this.applyDiscoveredSubtitles(epoch, decodeSubtitleList(body));
+      } catch {
+        // Sidecar discovery is best-effort.
+      }
+    });
+  }
+
+  /**
+   * An older server answers 400 to a series without an episode. Then the episode is found as the
+   * title pages find it: where the viewer is in it now, else the first of the first season. The
+   * address that follows names it, so this cannot come round again.
+   */
+  private playFoundEpisode(epoch: number, title: TitleKey, notice: string): void {
+    const [kind, id] = title.split(":");
+    if (kind === undefined || id === undefined) return;
+    const conn = this.connection;
+    const here = (): boolean => conn === this.connection && epoch === this.playEpoch;
+    this.ask(ROUTE.title(kind, id), (status, body) => {
+      if (!here()) return;
+      let detail: TitleDetail | null = null;
+      try {
+        if (status >= 200 && status <= 299) detail = decodeTitle(body);
+      } catch {
+        // Said below.
+      }
+      if (detail === null) {
+        this.failWatch(title, undefined, notice);
+        return;
+      }
+      const on = detail.resume?.episode;
+      if (on !== undefined) {
+        this.swap(watchAddress(title, on.season, on.episode));
+        return;
+      }
+      const nothing = this.state.words[KEY.errorNoSource] ?? null;
+      // Season 0 holds the specials.
+      const season = detail.seasons?.find((one) => one.number > 0)?.number;
+      if (season === undefined) {
+        this.failWatch(title, undefined, nothing);
+        return;
+      }
+      this.ask(ROUTE.season(kind, id, season), (answered, held) => {
+        if (!here()) return;
+        let episodes: NonNullable<Season["episodes"]> | null = null;
+        try {
+          if (answered >= 200 && answered <= 299) episodes = decodeSeason(held).episodes ?? [];
+        } catch {
+          // Said below.
+        }
+        const first = episodes?.[0]?.number;
+        // A number made up here could play, and be kept as, another episode than the first.
+        if (first !== undefined) this.swap(watchAddress(title, season, first));
+        else if (episodes !== null) this.failWatch(title, undefined, nothing);
+        else this.failWatch(title, undefined, this.errorWordFor(held, refusalKey(answered, KEY.errorNoSource)));
+      });
+    });
+  }
+
+  private openAttempt(epoch: number, index: number, playState: "starting" | "switching"): void {
     const attempt = this.playAttempts[index];
     const currentPlay = this.state.play;
     if (epoch !== this.playEpoch || attempt === undefined || currentPlay === null) return;
@@ -1239,8 +1293,7 @@ export class Host implements Shell {
     this.tracksConfiguredForGen = -1;
     const gen = this.driverGeneration;
     const resumeAt = Math.max(this.state.positionMs, this.playStartAtMs);
-    const nextEp =
-      nextEpisodeOverride !== undefined ? nextEpisodeOverride : currentPlay.next_episode;
+    const nextEp = currentPlay.next_episode;
 
     this.change({
       activeAttempt: attempt,
@@ -1602,7 +1655,8 @@ export class Host implements Shell {
   }
 
   /** What the screens go back to when a change is refused. */
-  private before(command: Command): boolean | Rating | null {
+  private before(command: Command): boolean | Rating | string | null {
+    if (command.command === "setting") return this.agreed.get(sameThing(command)) ?? null;
     if (command.command !== "list" && command.command !== "rate" && command.command !== "remind") return null;
     const known = this.agreed.get(sameThing(command));
     if (known !== undefined) return known;
@@ -1612,6 +1666,7 @@ export class Host implements Shell {
   }
 
   private agree(command: Command): void {
+    if (command.command === "setting") this.agreed.set(sameThing(command), command.value);
     if (command.command === "list") this.agreed.set(sameThing(command), command.in_list);
     if (command.command === "remind") this.agreed.set(sameThing(command), command.on);
     if (command.command === "rate") this.agreed.set(sameThing(command), command.rating ?? null);

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "app.h"
+#include "media_tracks.h"
 
 namespace {
 
@@ -66,6 +67,8 @@ public:
     std::vector<CoreActionMsg> actions;
     std::vector<PlayerEvent> driver_events;
     std::vector<std::string> addresses;
+    std::uint64_t address_wall_ms = 0;
+    std::uint64_t address_mono_ms = 0;
     std::map<std::string, std::string> http_replies;
     bool signed_out_on_activity = false;
 
@@ -83,6 +86,8 @@ public:
         for (const auto &ev : in.events) {
             if (ev.kind == CoreEventMsg::Kind::Address) {
                 addresses.push_back(ev.address);
+                address_wall_ms = in.now_ms;
+                address_mono_ms = in.mono_ms;
                 handleAddress(ev.address, out);
             } else if (ev.kind == CoreEventMsg::Kind::Action) {
                 actions.push_back(ev.action);
@@ -91,6 +96,12 @@ public:
                 handleHttpDone(ev, out);
             } else if (ev.kind == CoreEventMsg::Kind::Driver) {
                 driver_events.push_back(ev.driver_event);
+            } else if (ev.kind == CoreEventMsg::Kind::Activity && profile_on_activity) {
+                CoreActionMsg enter;
+                enter.kind = CoreActionMsg::Kind::EnterProfile;
+                enter.profile = *profile_on_activity;
+                profile_on_activity.reset();
+                handleAction("", enter, out);
             } else if (ev.kind == CoreEventMsg::Kind::Activity && signed_out_on_activity) {
                 signed_out_on_activity = false;
                 if (!out.view.has_value()) out.view.emplace();
@@ -114,6 +125,10 @@ public:
     }
     std::string encodeProfileEnter(const std::string &pin) override { return pin; }
     std::string encodeConfirm(const std::string &pw) override { return pw; }
+    std::string encodeReport(const std::string &code, const std::string &build,
+                             const std::optional<std::string> &detail) override {
+        return code + "|" + build + "|" + detail.value_or("");
+    }
 
     std::optional<contract::Screen> decodeScreen(const std::string &bytes) override {
         try {
@@ -289,9 +304,14 @@ public:
     }
 
     bool respond_to_start = false;
+    std::vector<contract::Profile> starting_profiles;
+    std::optional<std::string> profile_on_activity;
+    bool enter_my_list = false;
 
 private:
     int seq_ = 0;
+    int watch_season_ = 1;
+    int watch_episode_ = 1;
 
     void handleAddress(const std::string &addr, CoreOutMsg &out) {
         if (!out.view.has_value()) out.view.emplace();
@@ -316,7 +336,8 @@ private:
                 "\"playback\":true,\"start_deadline_ms\":[{\"class\":\"tv\",\"value\":12000}],"
                 "\"ttl_s\":300}"));
             CoreRoute r;
-            r.target = "start";
+            r.target = starting_profiles.empty() ? "start" : "profiles";
+            if (!starting_profiles.empty()) out.view->profiles = starting_profiles;
             out.view->route = r;
         } else if (addr == "/login") {
             CoreRoute r;
@@ -332,6 +353,12 @@ private:
             out.view->route = r;
             emitScreenFetch("/v1/nav", out);
             emitScreenFetch("/v1/screens/home", out);
+        } else if (addr == "/browse/my-list") {
+            CoreRoute r;
+            r.target = "screen";
+            r.screen = "my-list";
+            out.view->route = r;
+            emitScreenFetch("/v1/screens/my-list", out);
         } else if (addr == "/search") {
             CoreRoute r;
             r.target = "screen";
@@ -359,10 +386,30 @@ private:
             CoreRoute r;
             r.target = "watch";
             r.title = "tv:20";
+            int season = 1;
+            int ep = 1;
+            // Parse `/watch/tv/20/<season>/<episode>` when present.
+            const std::size_t s_pos = addr.find("/tv/20/");
+            if (s_pos != std::string::npos) {
+                const std::string tail = addr.substr(s_pos + 7);
+                const std::size_t slash = tail.find('/');
+                if (slash != std::string::npos) {
+                    season = std::stoi(tail.substr(0, slash));
+                    ep = std::stoi(tail.substr(slash + 1));
+                }
+            }
+            watch_season_ = season;
+            watch_episode_ = ep;
             out.view->route = r;
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"playing\",\"title\":\"tv:20\","
-                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+                "\"episode\":{\"season\":" + std::to_string(season) +
+                ",\"episode\":" + std::to_string(ep) + "},\"windows\":[]}"));
+            CoreEffect open;
+            open.kind = CoreEffect::Kind::Player;
+            open.player.kind = PlayerOp::Kind::Open;
+            open.player.generation = 1;
+            out.effects.push_back(open);
         }
     }
 
@@ -401,6 +448,10 @@ private:
             s.profile = a.profile;
             s.scope = "u1:" + a.profile;
             out.view->session = s;
+            if (enter_my_list) {
+                handleAddress("/browse/my-list", out);
+                return;
+            }
             CoreRoute r;
             r.target = "home";
             out.view->route = r;
@@ -410,12 +461,14 @@ private:
             if (!out.view.has_value()) out.view.emplace();
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"paused\",\"title\":\"tv:20\","
-                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+                "\"episode\":{\"season\":" + std::to_string(watch_season_) +
+                ",\"episode\":" + std::to_string(watch_episode_) + "},\"windows\":[]}"));
         } else if (a.kind == CoreActionMsg::Kind::Unpause) {
             if (!out.view.has_value()) out.view.emplace();
             out.view->play = contract::PlayView::read(contract::Json::parse(
                 "{\"state\":\"playing\",\"title\":\"tv:20\","
-                "\"episode\":{\"season\":1,\"episode\":1},\"windows\":[]}"));
+                "\"episode\":{\"season\":" + std::to_string(watch_season_) +
+                ",\"episode\":" + std::to_string(watch_episode_) + "},\"windows\":[]}"));
         }
     }
 
@@ -441,8 +494,15 @@ std::string sampleStringsJson(bool rtl = false) {
            "\"door.help\":\"Get Help\",\"signin.phone\":\"Use Phone\","
            "\"signin.remote\":\"Use Remote\",\"signin.email\":\"Email\","
            "\"signin.password\":\"Password\",\"common.back\":\"Back\","
-           "\"common.next\":\"Next\",\"common.play\":\"Play\","
-           "\"title.episodes_more\":\"Episodes & More\",\"title.more_like\":\"More Like This\","
+           "\"common.next\":\"Next\",\"common.play\":\"Play\",\"common.cancel\":\"Cancel\","
+           "\"common.done\":\"Done\",\"error.try_again\":\"Busy right now. Try again in a moment.\","
+           "\"player.audio\":\"Audio\",\"player.subtitles\":\"Subtitles\",\"player.other\":\"Other…\","
+           "\"report.problem\":\"Report a problem\",\"report.sent\":\"Thanks — your report has been sent.\","
+           "\"title.episodes\":\"Episodes\",\"title.episodes_more\":\"Episodes & More\","
+           "\"title.more_like\":\"More Like This\",\"title.resume\":\"Resume\","
+           "\"row.continue.remove\":\"Remove from row\","
+           "\"title.length.minutes.one\":\"{n} minute\",\"title.length.minutes.many\":\"{n} minutes\","
+           "\"player.back\":\"Back\",\"player.restart\":\"Start Over\",\"player.next\":\"Next Episode\","
            "\"list.add\":\"Add to My List\",\"list.added\":\"In My List\","
            "\"title.season.number\":\"Season {n}\",\"title.episodes.count\":\"{n} Episodes\","
            "\"title.episode\":\"Episode {n}\",\"title.play_episode\":\"Play Episode {n}\","
@@ -514,6 +574,99 @@ int main() {
     cfg.brand_name = "Demo";
     cfg.offline_words["error.no_server"] = "No server";
     cfg.offline_words["problem.retry"] = "Try Again";
+
+    {
+        auto review = std::make_unique<FakeBridge>();
+        auto *core = review.get();
+        core->respond_to_start = true;
+        core->enter_my_list = true;
+        App list_app(std::move(review));
+        std::int64_t tick = 100;
+        auto wall = [&] { return 1700000000000LL + tick; };
+        list_app.start(cfg, wall(), tick);
+        pumpHttp(list_app, {{"/v1/strings/en", sampleStringsJson()}}, tick);
+        auto resumeAs = [&](const char *profile) {
+            core->profile_on_activity = profile;
+            list_app.onResume(wall(), tick);
+        };
+        auto requestId = [&] {
+            for (const auto &req : list_app.outbox().http) {
+                if (req.path == "/v1/screens/my-list") return req.id;
+            }
+            return std::string();
+        };
+        auto listBody = [](const char *name) {
+            return std::string(R"({"name":"my-list","ttl_s":300,"refresh_on":[],"sections":[
+                {"id":"saved","kind":"row","tiles":[{"title":"movie:1","name":")") +
+                name + R"(","images":[]}]}]})";
+        };
+        resumeAs("p1");
+        const auto first = requestId();
+        list_app.clearOutbox();
+        list_app.onHttpDone(first, 200, {}, listBody("Alex's film"), wall(), tick);
+        ok(!first.empty() && list_app.activeScreen() == ActiveScreen::Browse,
+           "first profile's My List displays its saved film");
+        list_app.clearOutbox();
+
+        list_app.onSuspend(wall(), tick);
+        tick += App::kResumeStaleMs + 1;
+        list_app.onResume(wall(), tick);
+        const auto old = requestId();
+        list_app.clearOutbox();
+        resumeAs("p2");
+        const auto current = requestId();
+        list_app.clearOutbox();
+        ok(list_app.activeProfile() == std::optional<std::string>("p2") &&
+               list_app.activeScreen() == ActiveScreen::Waiting && list_app.currentBrowsePlace() == nullptr,
+           "switching profiles hides the first My List while the new list loads");
+        list_app.onHttpDone(current, 200, {}, listBody("Chris's film"), wall(), tick);
+        list_app.onHttpDone(old, 200, {}, listBody("Alex's film"), wall(), tick);
+        const auto *place = list_app.currentBrowsePlace();
+        ok(!old.empty() && !current.empty() && place && !place->feed().rows.empty() &&
+               place->feed().rows.front().cards.front().name == "Chris's film",
+           "a late My List refresh cannot replace the current profile's list");
+    }
+
+    {
+        using streams::gate::Step;
+        auto review = std::make_unique<FakeBridge>();
+        review->respond_to_start = true;
+        for (const char *id : {"p1", "p2"}) {
+            contract::Profile profile;
+            profile.id = id;
+            profile.name = id;
+            profile.has_pin = true;
+            profile.language = "en";
+            review->starting_profiles.push_back(profile);
+        }
+        App gate_app(std::move(review));
+        std::int64_t tick = 100;
+        gate_app.start(cfg, 1700000000000LL + tick, tick);
+        pumpHttp(gate_app, {{"/v1/strings/en", sampleStringsJson()}}, tick);
+        auto press = [&](Word word) { gate_app.press(word, 1700000000000LL + tick, tick); };
+        press(Word::Left);
+        press(Word::Ok);
+        press(Word::Ok);
+        const auto first = gate_app.outbox().http.back();
+        gate_app.clearOutbox();
+        press(Word::Back);
+        press(Word::Down);
+        press(Word::Left);
+        press(Word::Ok);
+        ok(first.path == "/v1/profiles/p1/enter" && gate_app.gate().step() == Step::Pin &&
+               gate_app.gate().entered()->id == "p2", "second locked profile has its own PIN panel");
+        gate_app.onHttpDone(first.id, 200, {}, "", 1700000000000LL + tick, tick);
+        ok(gate_app.gate().step() == Step::Pin && gate_app.gate().editor() == nullptr,
+           "first profile's late PIN success cannot open the second profile editor");
+        gate_app.clearOutbox();
+        press(Word::Ok);
+        if (!gate_app.outbox().http.empty()) {
+            const auto second = gate_app.outbox().http.back();
+            gate_app.onHttpDone(second.id, 200, {}, "", 1700000000000LL + tick, tick);
+        }
+        ok(gate_app.gate().editor() && gate_app.gate().editor()->person().id == "p2",
+           "the current profile's own PIN success opens its editor");
+    }
 
     std::int64_t t = 1000;
     ok(app.start(cfg, 1700000000000LL + t, t), "app starts and opens core");
@@ -625,6 +778,43 @@ int main() {
     pumpHttp(app, routes, t);
     ok(app.activeScreen() == ActiveScreen::Title, "OK on tile opens Title");
 
+    auto pressPlay = [&] {
+        app.clearOutbox();
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        for (const auto &req : app.outbox().http) {
+            if (req.path == "/v1/titles/tv/20/seasons/1") return req.id;
+        }
+        return std::string();
+    };
+    const auto abandoned_play = pressPlay();
+    app.clearOutbox();
+    app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    app.onHttpDone(abandoned_play, 200, {}, sampleSeasonJson(), 1700000000000LL + t, t);
+    ok(!abandoned_play.empty() && app.activeScreen() == ActiveScreen::Browse,
+       "a first-season answer arriving after Back stays on Browse");
+    if (app.activeScreen() == ActiveScreen::Watch) app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    app.press(Word::Ok, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    const auto failed_play = pressPlay();
+    app.clearOutbox();
+    app.onHttpDone(failed_play, 503, {}, "", 1700000000000LL + t, t);
+    ok(!failed_play.empty() && app.activeScreen() == ActiveScreen::Title,
+       "a failed first-season answer cannot start episode one");
+    if (app.activeScreen() == ActiveScreen::Watch) app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+    const auto chosen_play = pressPlay();
+    app.clearOutbox();
+    t += 120;
+    app.onHttpDone(chosen_play, 200, {}, sampleSeasonJson(), 1700000000000LL + t, t);
+    ok(!chosen_play.empty() && app.activeScreen() == ActiveScreen::Watch &&
+           fb->address_wall_ms == static_cast<std::uint64_t>(1700000000000LL + t) &&
+           fb->address_mono_ms == static_cast<std::uint64_t>(t),
+       "the wanted first season starts playback with the reply clocks");
+    if (app.activeScreen() == ActiveScreen::Watch) app.press(Word::Back, 1700000000000LL + t, t);
+    pumpHttp(app, routes, t);
+
     // Menu: Play (0), Episodes (1)
     app.press(Word::Down, 1700000000000LL + t, t);
     app.press(Word::Ok, 1700000000000LL + t, t);
@@ -638,6 +828,66 @@ int main() {
     app.press(Word::Ok, 1700000000000LL + t, t);
     pumpHttp(app, routes, t);
     ok(app.activeScreen() == ActiveScreen::Watch, "OK on episode opens Watch");
+    PlayerEvent embedded;
+    embedded.kind = PlayerEvent::Kind::Tracks;
+    embedded.audio = {{"0", "English", "en", true, false}, {"1", "French", "fr", false, false}};
+    embedded.text = {{"0", "French", "fr", false, false}};
+    const auto track_events = fb->driver_events.size();
+    app.onPlayerEvent(14, embedded, 1700000000000LL + t, t);
+    ok(fb->driver_events.size() == track_events,
+       "a track event from another playback generation cannot change the current item");
+    app.onPlayerEvent(1, embedded, 1700000000000LL + t, t);
+    ok(fb->driver_events.size() > track_events && fb->driver_events.back().audio[1].lang == "fr",
+       "the active track report keeps the embedded choices and selection");
+    ok(mediaTrackIndex(embedded.audio[1].id, 2) == std::optional<std::uint32_t>(1) &&
+           !mediaTrackIndex("2", 2) && !mediaTrackIndex("1x", 2) &&
+           !mediaTrackIndex(std::nullopt, 2),
+       "native selection IDs identify in-range tracks and Off has no index");
+
+    // Gap 5: in-player Episodes picker pauses playback, lists episodes, Back resumes, and
+    // selecting another episode swaps playback directly to that episode.
+    {
+        auto frameHasText = [](const streams::scene::Frame &fr, std::string_view needle) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && fr.view(c.span) == needle) return true;
+            }
+            return false;
+        };
+        // Navigate from Bar up to Top controls and find the Episodes control.
+        app.press(Word::Up, 1700000000000LL + t, t);
+        bool saw_episodes_ctrl = false;
+        for (int step = 0; step < 5; ++step) {
+            if (frameHasText(app.render(1700000000000LL + t, t), "Episodes")) {
+                saw_episodes_ctrl = true;
+                break;
+            }
+            app.press(Word::Right, 1700000000000LL + t, t);
+        }
+        ok(saw_episodes_ctrl, "series playback offers an Episodes control in Watch");
+
+        // Open the in-player Episodes picker -> pauses video and fetches season episodes.
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        const auto &ep_frame = app.render(1700000000000LL + t, t);
+        ok(app.watch().paused() && frameHasText(ep_frame, "Pilot") &&
+               frameHasText(ep_frame, "Orbit"),
+           "opening in-player Episodes pauses playback and renders the season's episodes");
+
+        // Back closes the picker and resumes playback without leaving Watch.
+        app.press(Word::Back, 1700000000000LL + t, t);
+        ok(app.activeScreen() == ActiveScreen::Watch && !app.watch().paused(),
+           "Back closes in-player Episodes and resumes playback");
+
+        // Re-open picker, move to episode 2 (Orbit), and press OK -> switches to S1:E2.
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        app.press(Word::Down, 1700000000000LL + t, t);
+        app.press(Word::Ok, 1700000000000LL + t, t);
+        pumpHttp(app, routes, t);
+        ok(app.activeScreen() == ActiveScreen::Watch && app.watch().play().has_episode &&
+               app.watch().play().episode.season == 1 && app.watch().play().episode.episode == 2,
+           "picking episode 2 inside Watch switches playback directly to S1:E2");
+    }
 
     // Pause in Watch
     app.press(Word::Ok, 1700000000000LL + t, t);
@@ -1052,6 +1302,16 @@ int main() {
         ok(!app.controllerHintsVisible() && !hasYHint(app.render(1700000000000LL + t, t)),
            "remote press hides Y hint again");
 
+        // Idle animation window (Review 10): vertical row glide animates for RISE_MS and settles.
+        t += streams::paint::Glide::RISE_MS + 10;
+        ok(!app.animating(t), "idle Browse home is not animating after prior move settles");
+        app.press(Word::Up, 1700000000000LL + t, t);
+        ok(app.animating(t), "Browse row glide animates immediately after vertical move");
+        ok(app.animating(t + streams::paint::Glide::RISE_MS - 1),
+           "Browse row glide stays animating until RISE_MS completes");
+        ok(!app.animating(t + streams::paint::Glide::RISE_MS),
+           "Browse row glide stops animating once settled");
+
         // 3d. Quick Resume when session was signed out while away -> routes cleanly to Sign In!
         app.onSuspend(1700000000000LL + t, t);
         app.clearOutbox();
@@ -1060,6 +1320,229 @@ int main() {
         app.onResume(1700000000000LL + t, t);
         ok(app.activeScreen() == ActiveScreen::DoorSignIn,
            "Quick Resume with signed-out session routes cleanly to Sign In");
+    }
+
+    // ------------------------------------------------------------------ Gap 11: Remove from Continue Watching
+    {
+        auto cw_bridge = std::make_unique<FakeBridge>();
+        auto *cw_core = cw_bridge.get();
+        cw_core->respond_to_start = true;
+        contract::Profile p1;
+        p1.id = "p1";
+        p1.name = "Alex";
+        p1.kids = false;
+        p1.main = true;
+        p1.has_pin = false;
+        p1.language = "en";
+        cw_core->starting_profiles = {p1};
+        App cw_app(std::move(cw_bridge));
+        std::int64_t ct = 2000;
+        const std::string cw_home =
+            "{\"name\":\"home\",\"ttl_s\":300,\"refresh_on\":[\"focus\"],\"sections\":["
+            "{\"id\":\"cw\",\"title\":\"Continue Watching\",\"kind\":\"continue\",\"tiles\":["
+            "{\"title\":\"movie:10\",\"name\":\"Started Film\",\"images\":[],\"percent\":42},"
+            "{\"title\":\"movie:11\",\"name\":\"Other Started\",\"images\":[],\"percent\":15}]},"
+            "{\"id\":\"row-1\",\"title\":\"Popular\",\"kind\":\"row\",\"tiles\":["
+            "{\"title\":\"movie:12\",\"name\":\"Popular Film\",\"images\":[]}]}]}";
+        const std::string cw_detail =
+            "{\"title\":\"movie:10\",\"name\":\"Started Film\",\"overview\":\"Half watched.\","
+            "\"year\":2025,\"genres\":[\"Drama\"],\"runtime_min\":95,"
+            "\"resume\":{\"position_s\":1800}}";
+        std::map<std::string, std::string> cw_routes{
+            {"/v1/strings/en", sampleStringsJson(false)},
+            {"/v1/nav", sampleNavJson()},
+            {"/v1/screens/home", cw_home},
+            {"/v1/titles/movie/10", cw_detail},
+            {"/v1/notifications/count", "{\"unread\":0}"},
+        };
+        cw_app.start(cfg, 1700000000000LL + ct, ct);
+        pumpHttp(cw_app, cw_routes, ct);
+        cw_app.press(Word::Ok, 1700000000000LL + ct, ct); // enter profile p1 -> Home
+        pumpHttp(cw_app, cw_routes, ct);
+
+        // Focus Continue Watching row (row 0, movie:10) and open its Title page.
+        while (cw_app.currentBrowsePlace() != nullptr &&
+               cw_app.currentBrowsePlace()->where() != streams::place::Place::Where::Row) {
+            cw_app.press(Word::Down, 1700000000000LL + ct, ct);
+        }
+        cw_app.press(Word::Ok, 1700000000000LL + ct, ct);
+        pumpHttp(cw_app, cw_routes, ct);
+        ok(cw_app.activeScreen() == ActiveScreen::Title,
+           "opening a Continue Watching tile enters its Title page");
+
+        auto hasText = [](const streams::scene::Frame &fr, std::string_view needle) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && fr.view(c.span) == needle) return true;
+            }
+            return false;
+        };
+        const auto &before_rm = cw_app.render(1700000000000LL + ct, ct);
+        ok(hasText(before_rm, "Remove from row"),
+           "a title with resume progress offers Remove from row on its Title page");
+
+        // Menu: Resume (0), My List (1), Remove from row (2). Move to Remove and press OK.
+        cw_app.press(Word::Down, 1700000000000LL + ct, ct);
+        cw_app.press(Word::Down, 1700000000000LL + ct, ct);
+        cw_app.press(Word::Ok, 1700000000000LL + ct, ct);
+        bool sent_hide = false;
+        for (const auto &a : cw_core->actions) {
+            if (a.kind == CoreActionMsg::Kind::Command &&
+                a.command.kind == CoreCommandMsg::Kind::Hide && a.command.title == "movie:10") {
+                sent_hide = true;
+            }
+        }
+        ok(sent_hide, "Remove from row emits Command::Hide for the title");
+        const auto &after_rm = cw_app.render(1700000000000LL + ct, ct);
+        ok(!hasText(after_rm, "Remove from row") && hasText(after_rm, "Play"),
+           "removing from Continue Watching clears the Remove from row line and restores Play");
+
+        // Back to Browse (before any HTTP reload): movie:10 is already removed from Continue Watching.
+        cw_app.press(Word::Back, 1700000000000LL + ct, ct);
+        const auto *place = cw_app.currentBrowsePlace();
+        bool still_in_cw = false;
+        if (place != nullptr) {
+            for (const auto &row : place->feed().rows) {
+                if (!row.isContinue()) continue;
+                for (const auto &card : row.cards) {
+                    if (card.key == "movie:10") still_in_cw = true;
+                }
+            }
+        }
+        ok(!still_in_cw, "removed title disappears from Continue Watching on Home immediately");
+    }
+
+    // ------------------------------------------------------------------ Gap 16: In-player Report a problem
+    {
+        auto rep_bridge = std::make_unique<FakeBridge>();
+        auto *rep_core = rep_bridge.get();
+        rep_core->respond_to_start = true;
+        contract::Profile p1;
+        p1.id = "p1";
+        p1.name = "Alex";
+        p1.kids = false;
+        p1.main = true;
+        p1.has_pin = false;
+        p1.language = "en";
+        rep_core->starting_profiles = {p1};
+        App rep_app(std::move(rep_bridge));
+        std::int64_t rt = 3000;
+        std::map<std::string, std::string> rep_routes{
+            {"/v1/strings/en", sampleStringsJson(false)},
+            {"/v1/nav", sampleNavJson()},
+            {"/v1/screens/home", sampleHomeJson()},
+            {"/v1/titles/tv/20", sampleSeriesDetailJson()},
+            {"/v1/titles/tv/20/seasons/1", sampleSeasonJson()},
+            {"/v1/profiles/me/settings", "{\"autoplay_next\":true,\"autoplay_previews\":true}"},
+            {"/v1/notifications/count", "{\"unread\":0}"},
+        };
+        rep_app.start(cfg, 1700000000000LL + rt, rt);
+        pumpHttp(rep_app, rep_routes, rt);
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // enter profile p1 -> Home
+        pumpHttp(rep_app, rep_routes, rt);
+        // Open tv:20 (row 1) -> Play -> Watch S1:E1.
+        rep_app.press(Word::Down, 1700000000000LL + rt, rt); // Hero -> Row 0
+        rep_app.press(Word::Down, 1700000000000LL + rt, rt); // Row 0 -> Row 1 (tv:20)
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);   // Title
+        pumpHttp(rep_app, rep_routes, rt);
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);   // Play -> Season 1 -> Watch
+        pumpHttp(rep_app, rep_routes, rt);
+        ok(rep_app.activeScreen() == ActiveScreen::Watch, "report test enters Watch");
+
+        PlayerEvent pos_ev;
+        pos_ev.kind = PlayerEvent::Kind::Position;
+        pos_ev.time_ms = 45000;
+        pos_ev.has_duration = true;
+        pos_ev.duration_ms = 600000;
+        rep_app.onPlayerEvent(1, pos_ev, 1700000000000LL + rt, rt);
+
+        auto hasText = [](const streams::scene::Frame &fr, std::string_view needle) {
+            for (const auto &c : fr.commands()) {
+                if (c.kind == streams::scene::Kind::Text && fr.view(c.span) == needle) return true;
+            }
+            return false;
+        };
+
+        // Navigate Up to Top controls and step right to Report a problem.
+        rep_app.press(Word::Up, 1700000000000LL + rt, rt);
+        bool saw_report_ctrl = false;
+        for (int step = 0; step < 6; ++step) {
+            if (hasText(rep_app.render(1700000000000LL + rt, rt), "Report a problem")) {
+                saw_report_ctrl = true;
+                break;
+            }
+            rep_app.press(Word::Right, 1700000000000LL + rt, rt);
+        }
+        ok(saw_report_ctrl, "Watch offers Report a problem when signed in with report words");
+
+        // Open Report dialog -> pauses playback and lists the four trouble kinds.
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        const auto &rep_open = rep_app.render(1700000000000LL + rt, rt);
+        ok(rep_app.watch().paused() && hasText(rep_open, "Report a problem") &&
+               hasText(rep_open, "Playback") && hasText(rep_open, "Audio") &&
+               hasText(rep_open, "Subtitles"),
+           "opening Report a problem pauses playback and shows the four trouble kinds");
+
+        // Pick Audio (Down once) and press OK -> POST /v1/reports once (duplicate ignored).
+        rep_app.clearOutbox();
+        rep_app.press(Word::Down, 1700000000000LL + rt, rt);
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        std::string report_req_id;
+        std::string report_body;
+        int report_posts = 0;
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") {
+                report_req_id = req.id;
+                report_body = req.body;
+                ++report_posts;
+            }
+        }
+        rep_app.clearOutbox();
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // ignored while sending
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") ++report_posts;
+        }
+        ok(report_posts == 1 && report_body.find("viewer_audio") != std::string::npos &&
+               report_body.find("title=tv:20 episode=1x1 at_ms=45000") != std::string::npos &&
+               report_body.find("p1") == std::string::npos &&
+               report_body.find("u1") == std::string::npos,
+           "Report posts once to /v1/reports with viewer_audio, playback moment, and no profile/account");
+
+        // Server 500 -> shows error.try_again and allows retry.
+        rep_app.onHttpDone(report_req_id, 500, {}, "", 1700000000000LL + rt, rt);
+        const auto &rep_fail = rep_app.render(1700000000000LL + rt, rt);
+        ok(hasText(rep_fail, "Busy right now. Try again in a moment."),
+           "a failed report shows error.try_again");
+
+        // Retry -> HTTP 200 -> shows report.sent, OK closes and resumes playback.
+        rep_app.clearOutbox();
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        std::string retry_req_id;
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") retry_req_id = req.id;
+        }
+        rep_app.onHttpDone(retry_req_id, 200, {}, "", 1700000000000LL + rt, rt);
+        const auto &rep_sent = rep_app.render(1700000000000LL + rt, rt);
+        ok(!retry_req_id.empty() && hasText(rep_sent, "Thanks — your report has been sent.") &&
+               hasText(rep_sent, "Done"),
+           "a succeeded report shows confirmation and Done");
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);
+        ok(rep_app.activeScreen() == ActiveScreen::Watch && !rep_app.watch().paused(),
+           "OK on Done closes the Report card and resumes playback");
+
+        // Closing the Report card while a submission is in-flight discards the late reply.
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // re-open Report card
+        rep_app.clearOutbox();
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt); // submit Playback
+        std::string late_id;
+        for (const auto &req : rep_app.outbox().http) {
+            if (req.method == "POST" && req.path == "/v1/reports") late_id = req.id;
+        }
+        rep_app.press(Word::Back, 1700000000000LL + rt, rt); // close card while in flight
+        rep_app.press(Word::Ok, 1700000000000LL + rt, rt);   // open a fresh Report card
+        rep_app.onHttpDone(late_id, 200, {}, "", 1700000000000LL + rt, rt);
+        ok(!late_id.empty() &&
+               rep_app.watch().report().stands() == streams::watch::ReportPanel::Stands::Asking,
+           "a late report reply after closing the card cannot mark a new card Sent");
     }
 
     if (g_failures > 0) {

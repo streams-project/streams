@@ -13,8 +13,7 @@ use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
 use server_catalog::{DataSet, item_key};
-use server_domain::ProfileId;
-use server_library::{Library, Reached};
+use server_library::Reached;
 use server_play::PlayError;
 use server_rules::age::{RatingSystem, system_of_country};
 use server_rules::answer::{SafePublicTitles, SafeSeason, SafeTitleDetail, title_key};
@@ -192,60 +191,65 @@ fn seen<'set>(set: &'set DataSet, viewer: &Viewer, key: TitleKey) -> ApiResult<V
         .ok_or_else(|| ApiError::refused("title_refused"))
 }
 
-/// Where a title picks up: the same place, or the next episode of one that finished. A finished
-/// film, or the last episode, starts over from the top.
-fn resume_from(set: &DataSet, key: TitleKey, place: Reached) -> Option<ResumeAt> {
+/// Where a title goes on for a profile that reached these places in it, the newest first: where it
+/// was left, or the next episode of one that finished or has left the catalogue, at that episode's
+/// own place. None for a title that starts over from the top: one never started, a finished film, or
+/// a series after its last episode. The title page and Play both ask this.
+fn resume_from(set: &DataSet, key: TitleKey, places: &[Reached]) -> Option<ResumeAt> {
+    let newest = places.first()?;
     if key.kind() != TitleKind::Tv {
-        return (!place.finished).then_some((None, place.position_s));
+        return (!newest.finished).then_some((None, newest.position_s));
     }
-    // A place kept from before every report named its episode says nothing of where to go on.
-    let now = place.episode?;
-    if !place.finished {
-        return Some((Some((now.season, now.episode)), place.position_s));
+    let now = newest.episode.as_ref()?;
+    if !newest.finished && !set.lost_episode(key.id(), now.season, now.episode) {
+        return Some((Some((now.season, now.episode)), newest.position_s));
     }
     let next = set.next_episode(key.id(), now.season, now.episode)?;
-    Some((Some(next), 0))
+    let is_next = |at: &EpisodeRef| (at.season, at.episode) == next;
+    let own = places
+        .iter()
+        .find(|at| !at.finished && at.episode.as_ref().is_some_and(is_next));
+    Some((Some(next), own.map_or(0, |at| at.position_s)))
 }
 
-/// Where this profile picks a title up. The title page shows it and Play starts there.
-async fn resume_of(
-    library: &Library,
-    profile: ProfileId,
-    set: &DataSet,
-    key: TitleKey,
-) -> ApiResult<Option<ResumeAt>> {
-    let reached = deadline::store(library.last_watched(profile, key)).await?;
-    Ok(reached.and_then(|place| resume_from(set, key, place)))
+/// The episode of a series that plays when none was asked for, and where it starts.
+pub(crate) struct Start {
+    pub episode: EpisodeRef,
+    pub at_ms: u64,
 }
 
-/// The episode of a series that plays when none was asked for: where the title page picks it up,
-/// else the first. The rules come first, so a refused series says nothing of its episodes.
+/// Where Play starts a series: where the title page says it goes on, else at the beginning of the
+/// first episode. The episode and its place come from one read, so nothing another device does in
+/// between can part them. The rules come first, so a refused series says nothing of its episodes.
 ///
 /// # Errors
 /// The title is gone or refused, it has no episode, or a store that would say which cannot be
 /// read: another episode in its place would become the viewer's newest.
-pub(crate) async fn episode_to_play(
+pub(crate) async fn start_of(
     state: &AppState,
     set: &DataSet,
     reader: &Reader,
     key: TitleKey,
-) -> ApiResult<EpisodeRef> {
+) -> ApiResult<Start> {
     seen(set, &reader.viewer, key)?;
-    let faults = set.faults();
-    let resume = match (&reader.watching, &state.library) {
+    let places = match (&reader.watching, &state.library) {
         (Some(watching), Some(library)) => {
-            resume_of(library, watching.scope.profile(), set, key).await?
+            deadline::store(library.places(watching.scope.profile(), key)).await?
         }
-        _ => None,
+        _ => Vec::new(),
     };
-    let found = resume
-        .and_then(|(episode, _)| episode)
-        .or_else(|| set.first_episode(key.id()));
+    let faults = set.faults();
+    let going_on =
+        resume_from(set, key, &places).and_then(|(at, position_s)| Some((at?, position_s)));
+    let found = going_on.or_else(|| Some((set.first_episode(key.id())?, 0)));
     if set.faults() != faults {
         return Err(ApiError::busy(ErrorCode::Overloaded, "try_again", 5));
     }
-    let (season, episode) = found.ok_or(PlayError::NoSource)?;
-    Ok(EpisodeRef { season, episode })
+    let ((season, episode), position_s) = found.ok_or(PlayError::NoSource)?;
+    Ok(Start {
+        episode: EpisodeRef { season, episode },
+        at_ms: u64::from(position_s) * 1000,
+    })
 }
 
 /// The seasons a series has. A film has none.
@@ -338,7 +342,8 @@ async fn title_page(
     if let Some(library) = &state.library {
         let (profile, store) = (watching.scope.profile(), library.store());
         (own.saved, own.rating) = deadline::store(store.standing(profile, key)).await?;
-        own.resume = resume_of(library, profile, &set, key).await?;
+        let places = deadline::store(library.kept_places(profile, key)).await?;
+        own.resume = resume_from(&set, key, &places);
         own.reminded = deadline::store(store.is_reminded(profile, key)).await?;
     }
     let make = async |headers: &HeaderMap| {

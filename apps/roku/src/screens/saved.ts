@@ -5,8 +5,15 @@
 // this app's own here would read as nothing on all the others.
 
 import { ROUTE } from "../api";
-import type { AvatarSet, Language, Profile, ProfileUpdate } from "../contract";
-import { decodeAvatarSets, decodeLanguageList, decodeLimits, decodeProfile, decodeProfileList } from "../decode";
+import type { AvatarSet, Language, Profile, ProfileSettings, ProfileUpdate, SettingKey } from "../contract";
+import {
+  decodeAvatarSets,
+  decodeErrorBody,
+  decodeLanguageList,
+  decodeLimits,
+  decodeProfile,
+  decodeProfileList,
+} from "../decode";
 import { encodeConfirm, encodePinSet, encodeProfileCreate, encodeProfileEnter, encodeProfileUpdate } from "../encode";
 import { KeyboardFocus, PictureFocus, PinFocus, type PictureRow } from "../focus";
 import type { Word } from "../keys";
@@ -15,6 +22,76 @@ import { KEY, number, refusalKey, say } from "../words";
 
 /** The sections of Settings, the same seven for every profile and in the order of `SettingsRows.kt`. */
 export const SETTINGS_SECTIONS = ["playback", "languages", "subtitles", "history", "devices", "account", "about"] as const;
+
+function codeOf(body: Uint8Array): string {
+  try {
+    return body.length > 0 ? decodeErrorBody(body).code : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * What the answer to signing a device out asks of Settings. A refusal that only wants the password
+ * first is not the server being away: the page asks for it and removes again.
+ */
+export function removalAnswer(status: number, body: Uint8Array): "done" | "password" | { says: string } {
+  if (status >= 200 && status <= 299) return "done";
+  if (status === 403 && codeOf(body) === "step_up_required") return "password";
+  return { says: refusalKey(status, KEY.errorTryAgain) };
+}
+
+/** The lines of Settings that are kept on the server. */
+const LINES: readonly SettingKey[] = ["autoplay_next", "autoplay_previews", "audio_language", "subtitle_language", "subtitle_style"];
+
+/** A copy of `to` with one line as `from` has it. */
+function withLine(to: ProfileSettings, from: ProfileSettings, key: SettingKey): ProfileSettings {
+  const next: Record<string, unknown> = { ...to };
+  const value = (from as unknown as Record<string, unknown>)[key];
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next as unknown as ProfileSettings;
+}
+
+/** One line's value from the words its command carries. */
+function lineSaid(key: SettingKey, word: string): ProfileSettings {
+  const value = key === "autoplay_next" || key === "autoplay_previews" ? word === "true" : key === "subtitle_style" ? JSON.parse(word) : word;
+  return { [key]: value } as unknown as ProfileSettings;
+}
+
+/** What Settings shows, as it is read, set and refused. */
+export class SettingsShown {
+  /** What the server is known to hold, for a line to go back to. */
+  private held: ProfileSettings;
+  /** How often the viewer has set each line, so a read asked before a change does not undo it. */
+  private readonly times = new Map<SettingKey, number>();
+
+  constructor(public shown: ProfileSettings) {
+    this.held = shown;
+  }
+
+  set(key: SettingKey, next: Partial<ProfileSettings>): void {
+    this.times.set(key, (this.times.get(key) ?? 0) + 1);
+    this.shown = { ...this.shown, ...next };
+  }
+
+  /** Begin a read: its answer is taken for the lines, or the one line, not set from here on. */
+  reading(only?: SettingKey): (answer: ProfileSettings) => void {
+    const asked = new Map(this.times);
+    return (answer) => {
+      for (const key of only === undefined ? LINES : [only]) {
+        this.held = withLine(this.held, answer, key);
+        if (this.times.get(key) === asked.get(key)) this.shown = withLine(this.shown, answer, key);
+      }
+    };
+  }
+
+  /** A line the server did not take goes back by itself. `was` is what it last took, in the command's words. */
+  refused(key: SettingKey, was: string | null): void {
+    if (was !== null) this.held = withLine(this.held, lineSaid(key, was), key);
+    this.shown = withLine(this.shown, this.held, key);
+  }
+}
 
 /** Subtitles off, as a language: the empty one. */
 export const OFF = "";

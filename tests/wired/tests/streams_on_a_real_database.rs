@@ -195,3 +195,51 @@ async fn eight_claims_at_once_on_two_servers_let_two_through() {
     );
     assert_eq!(one.live(world.account).await, 2);
 }
+
+/// A play cut short while its claim is being written gives the slot back at once. That waits for
+/// the claim: a row not committed yet is one no delete can see.
+#[tokio::test]
+async fn a_release_does_not_overtake_the_claim_it_undoes() {
+    let db = database::fresh().await;
+    let (first, second) = (db.pool.clone(), db.another_pool().await);
+    let world = Arc::new(world(&first, 2).await);
+    let two = Arc::new(PgStreamStore::new(second));
+    // A claim as it stands just before its commit.
+    let mut claim = first.begin().await.expect("a transaction");
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(world.account.0)
+        .execute(&mut *claim)
+        .await
+        .expect("the lock of the account");
+    sqlx::query(
+        "insert into play_streams (user_id, session_id, profile_id, play_id, fresh_at) \
+         values ($1, $2, $3, 'p1', now())",
+    )
+    .bind(world.account.0)
+    .bind(world.sessions[0].0)
+    .bind(world.profile.0)
+    .execute(&mut *claim)
+    .await
+    .expect("a row");
+
+    let release = tokio::spawn({
+        let (two, world) = (Arc::clone(&two), Arc::clone(&world));
+        async move { two.release(world.key(0), "p1").await }
+    });
+    let waits = async || -> bool {
+        sqlx::query_scalar(
+            "select exists (select 1 from pg_locks where locktype = 'advisory' and not granted \
+             and database = (select oid from pg_database where datname = current_database()))",
+        )
+        .fetch_one(&first)
+        .await
+        .expect("the locks")
+    };
+    while !release.is_finished() && !waits().await {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    claim.commit().await.expect("commit");
+    release.await.expect("a release");
+    assert_eq!(two.live(world.account).await, 0);
+    assert_eq!(two.claim(world.key(1), "p2", 1).await, Claim::Taken);
+}

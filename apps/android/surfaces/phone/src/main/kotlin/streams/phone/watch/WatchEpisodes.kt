@@ -49,6 +49,7 @@ import contract.Address
 import contract.v1.EpisodeRef
 import contract.v1.Season
 import contract.v1.TitleDetail
+import streams.phone.downloads.canSave
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
@@ -73,6 +74,7 @@ internal fun WatchEpisodes(shell: Shell, seen: Seen, detail: TitleDetail, playin
     var loaded by remember(season, attempt) { mutableStateOf<Season?>(null) }
     var refused by remember(season, attempt) { mutableStateOf(false) }
     val row = rememberLazyListState()
+    val savable = canSave(shell, seen, detail.title)
     LaunchedEffect(titlePath, season, attempt) {
         loaded = shell.read("/v1/titles/$titlePath/seasons/$season", Season::parseFrom)
         refused = loaded == null
@@ -165,8 +167,14 @@ internal fun WatchEpisodes(shell: Shell, seen: Seen, detail: TitleDetail, playin
                                 Art(wide(episode.imagesList, with(androidx.compose.ui.platform.LocalDensity.current) { 208.dp.roundToPx() }), Modifier.fillMaxSize(), 208.dp, 117.dp)
                                 if (!here) Icon(painterResource(R.drawable.icon_play), null, Modifier.size(28.dp), tint = Color.White)
                             }
-                            Text("${number(episode.number)}. ${episode.name}", color = Color.White, fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${number(episode.number)}. ${episode.name}", Modifier.weight(1f), color = Color.White,
+                                    fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (savable) SaveArrow(shell, seen, detail, season, episode)
+                            }
+                            if (episode.runtimeMin > 0) {
+                                Text(episodeLength(words, episode.runtimeMin), color = Muted, fontSize = 13.sp)
+                            }
                             if (episode.overview.isNotBlank()) {
                                 Text(episode.overview, color = Muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }

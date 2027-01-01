@@ -60,6 +60,7 @@ if command -v node >/dev/null 2>&1; then
     echo
     echo "== the Harmony downloads list and storage rules"
     node apps/harmony/contract/test/downloads_test.mjs
+    node apps/harmony/contract/test/download_start_test.mjs
 
     echo
     echo "== the phone search request lifetime"
@@ -74,8 +75,32 @@ if command -v node >/dev/null 2>&1; then
     node apps/harmony/surfaces/touch/test/profile_edit_test.mjs
 
     echo
+    echo "== what a profile may watch up to"
+    node apps/harmony/surfaces/touch/test/age_ratings_test.mjs
+
+    echo
+    echo "== what the player says when a problem is reported"
+    node apps/harmony/surfaces/touch/test/report_test.mjs
+
+    echo
     echo "== right-sized picture selection in Pick.ets"
     node apps/harmony/surfaces/touch/test/pick_test.mjs
+
+    echo
+    echo "== Settings About metadata and Arabic storage legend order"
+    node apps/harmony/surfaces/touch/test/settings_test.mjs
+
+    echo
+    echo "== review-words High and Medium Harmony rules"
+    node apps/harmony/surfaces/touch/test/review_words_test.mjs
+
+    echo
+    echo "== decoded PixelMap refcounting, byte budget, and low-memory cache rules"
+    node apps/harmony/adapters/test/picture_cache_test.mjs
+
+    echo
+    echo "== off-main answer decoding and stale-generation guards"
+    node apps/harmony/core/test/decoder_test.mjs
 fi
 
 echo

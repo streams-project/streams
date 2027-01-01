@@ -409,6 +409,9 @@ fn bar(surface: &Surface, scene: &mut Scene) {
         past: false,
         tip: false,
         fallback: None,
+        keep_x: false,
+        ltr: false,
+        field_value: None,
     });
 
     let signed_in = surface.signed_in();
@@ -930,13 +933,7 @@ fn hero_facts(surface: &Surface, scene: &mut Scene, tile: &Tile, at: Rect) {
     if let Some(detail) = detail {
         said.extend(detail.year.map(|year| surface.in_digits(&year.to_string())));
         if !detail.seasons.is_empty() {
-            let many = detail.seasons.len();
-            let key = if many == 1 {
-                "title.season.one"
-            } else {
-                "title.season.many"
-            };
-            said.extend(surface.filled(key, "n", &surface.in_digits(&many.to_string())));
+            said.extend(surface.seasons(detail.seasons.len()));
         } else if let Some(minutes) = detail.runtime_min {
             said.push(length(surface, minutes));
         }
@@ -1330,7 +1327,11 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
             )
             .saying(
                 surface
-                    .filled("say.watched_percent", "percent", &raw_percent.to_string())
+                    .filled(
+                        "say.watched_percent",
+                        "percent",
+                        &surface.in_digits(&raw_percent.to_string()),
+                    )
                     .unwrap_or_default(),
             ),
         );
@@ -1671,8 +1672,36 @@ pub(super) fn shows_rows(surface: &Surface) -> bool {
         && !my_streams_waiting(surface)
 }
 
+/// Exact vertical pitch one section takes on a browse page, shared between scroll travel and
+/// near-window culling so skipped sections always advance `y` by the same pixels they would draw.
+fn section_pitch(window: super::Window, head: f64, section: &Section) -> f64 {
+    let wide = window.wide;
+    let kind = section.kind.drawn_as();
+    if kind == SectionKind::Hero {
+        sizes::hero_top(wide) + hero_high(window, head) + sizes::hero_foot(wide)
+    } else if kind == SectionKind::Notice {
+        if section.notice.is_some() {
+            notice_pitch(wide)
+        } else {
+            0.0
+        }
+    } else if ROWS.contains(&kind) {
+        let ranked = kind == SectionKind::Ranked;
+        let extra = if row_has_progress(section) {
+            CONTINUE_BAR_EXTRA
+        } else {
+            0.0
+        };
+        sizes::row_pitch_of(wide, ranked) + extra
+    } else {
+        0.0
+    }
+}
+
 /// How tall the whole page is, which is what a window may be scrolled over.
 pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
+    #[cfg(test)]
+    ROW_MEASUREMENTS.with(|count| count.set(count.get() + 1));
     if surface.downloads_open {
         return downloads::page_high(surface, window);
     }
@@ -1686,26 +1715,18 @@ pub(super) fn page_high(surface: &Surface, window: super::Window) -> f64 {
     if my_streams_waiting(surface) {
         return window.high;
     }
-    let wide = window.wide;
     let sections = drawn(surface);
     let head = head_high(surface);
     let mut high = page_top(&sections) + head;
     for section in sections {
-        if section.kind.drawn_as() == SectionKind::Hero {
-            high += sizes::hero_top(wide) + hero_high(window, head) + sizes::hero_foot(wide);
-        } else if section.kind.drawn_as() == SectionKind::Notice {
-            high += notice_pitch(wide);
-        } else if ROWS.contains(&section.kind.drawn_as()) {
-            let ranked = section.kind.drawn_as() == SectionKind::Ranked;
-            let extra = if row_has_progress(section) {
-                CONTINUE_BAR_EXTRA
-            } else {
-                0.0
-            };
-            high += sizes::row_pitch_of(wide, ranked) + extra;
-        }
+        high += section_pitch(window, head, section);
     }
     high
+}
+
+#[cfg(test)]
+std::thread_local! {
+    pub(super) static ROW_MEASUREMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Where a page's first section starts: under the bar for a billboard, which carries its own gap,
@@ -1817,9 +1838,25 @@ fn page(surface: &Surface, scene: &mut Scene) {
             .middle(),
         );
     }
-    let mut y = page_top(&sections) + head_high(surface) - surface.down;
+    let head_h = head_high(surface);
+    // Keep one ranked row's height past each vertical edge so glass blur, hover cards and the next
+    // row arriving under the viewport stay identical without building rows far off-screen.
+    let cull_pad = sizes::row_pitch_of(scene.window.wide, true).max(320.0);
+    let top_edge = -cull_pad;
+    let bottom_edge = scene.window.high + cull_pad;
+    let mut y = page_top(&sections) + head_h - surface.down;
     for section in sections {
         let kind = section.kind.drawn_as();
+        let pitch = section_pitch(scene.window, head_h, section);
+        let visual_top = if kind == SectionKind::Hero {
+            y - head_h - sizes::BAR_HIGH
+        } else {
+            y
+        };
+        if y + pitch < top_edge || visual_top > bottom_edge {
+            y += pitch;
+            continue;
+        }
         if kind == SectionKind::Hero {
             y += hero(surface, scene, section, y);
         } else if kind == SectionKind::Notice {

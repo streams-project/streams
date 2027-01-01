@@ -13,6 +13,7 @@ import { HttpNetwork } from '../adapters/HttpNetwork';
 import { ImagePictures } from '../adapters/ImagePictures';
 import { RequestDownloads } from '../adapters/RequestDownloads';
 import { SystemSharing } from '../adapters/SystemSharing';
+import { TaskPoolDecoder } from '../adapters/TaskPoolDecoder';
 import { SERVER_URL } from '../ServerConfig';
 
 @Entry
@@ -20,13 +21,14 @@ import { SERVER_URL } from '../ServerConfig';
 struct Index {
   @Local edges: Edges = AppStorageV2.connect(Edges, () => new Edges()) ?? new Edges();
   private readonly filesDir: string = AppStorage.get<string>('filesDir') ?? '/data/storage/el2/base/haps/entry/files';
+  private readonly pictures: ImagePictures = new ImagePictures();
   private readonly host: Host = new Host(
     new HttpNetwork(),
     new AssetSecrets(),
     new FileStore(this.filesDir),
     new AvPlayer(),
     new AvReel(),
-    new ImagePictures(),
+    this.pictures,
     new SystemSharing(() => this.getUIContext().getHostContext() as common.UIAbilityContext),
     new HarmonyMachine(),
     'phone',
@@ -38,7 +40,13 @@ struct Index {
       () => (this.getUIContext().getHostContext() as common.UIAbilityContext | undefined) ?? null,
     ),
     BUILT_IN_WORDS,
+    new TaskPoolDecoder(),
   );
+
+  @Monitor('edges.memorySeq')
+  onMemoryPressure(): void {
+    this.pictures.onMemoryLevel(this.edges.memoryLevel);
+  }
 
   onPageShow(): void {
     this.host.shown(true);

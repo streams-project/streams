@@ -6,10 +6,9 @@
 
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "@roku-sdk/solid";
 
-import { ROUTE, watchAddress } from "../api";
+import { watchAddress } from "../api";
 import { logo, wide } from "../art";
-import type { Season, TitleDetail } from "../contract";
-import { decodeSeason } from "../decode";
+import type { TitleDetail } from "../contract";
 import { ICON, RATING_ICONS, icon } from "../icons";
 import type { Word } from "../keys";
 import {
@@ -35,7 +34,7 @@ import {
 import { white } from "../parts";
 import type { Shell } from "../ports";
 import { eligible } from "../tier";
-import { FACES, REACTION_COUNT, TitleFocus, creditsOf, isSeries, lineWord, linesOf, type Line } from "../title";
+import { FACES, REACTION_COUNT, TitleFocus, creditsOf, lineWord, linesOf, type Line } from "../title";
 import { lineGap, textWide, typeFactor, typeSize, wrappedLines } from "../type";
 import { KEY, say, sayBoth } from "../words";
 import { Episodes } from "./Episodes";
@@ -65,6 +64,8 @@ function lineIcon(line: Line, saved: boolean, reminded: boolean): string {
       return icon(ICON.grid);
     case "list":
       return icon(saved ? ICON.check : ICON.plus);
+    case "remove":
+      return icon(ICON.erase);
     case "remind":
       return icon(reminded ? ICON.check : ICON.bell);
   }
@@ -86,29 +87,9 @@ function TitleSummary(props: {
   /** Play: a film from where it was left, a series from the episode the viewer is on. (`TitlePage.kt:114-130`) */
   function play(held: TitleDetail): void {
     if (!eligible(seen().tier, held, blocked())) return;
-    if (!isSeries(held)) {
-      props.shell.go(watchAddress(held.title));
-      return;
-    }
+    // With no place in it yet the server picks the first episode, and its answer names it.
     const next = held.resume?.episode;
-    if (next !== undefined) {
-      props.shell.go(`${watchAddress(held.title)}/${next.season}/${next.episode}`);
-      return;
-    }
-    const number = held.seasons?.[0]?.number ?? 1;
-    const [kind, id] = held.title.split(":");
-    props.shell.ask(ROUTE.season(kind!, id!, number), (status, body) => {
-      let first = 1;
-      if (status >= 200 && status <= 299) {
-        try {
-          const season: Season = decodeSeason(body);
-          first = season.episodes?.[0]?.number ?? 1;
-        } catch {
-          first = 1;
-        }
-      }
-      props.shell.go(`${watchAddress(held.title)}/${number}/${first}`);
-    });
+    props.shell.go(watchAddress(held.title, next?.season, next?.episode));
   }
 
   // A refused rating or My List goes back to what it was, and the page says why until the next change.
@@ -141,6 +122,9 @@ function TitleSummary(props: {
           action: "command",
           command: { command: "list", in_list: at.saved, title: props.held.title },
         });
+        return true;
+      case "remove":
+        props.shell.act({ action: "command", command: { command: "hide", title: props.held.title } });
         return true;
       case "rate":
         props.shell.act({
@@ -370,7 +354,7 @@ function TitleSummary(props: {
             }}
           </For>
           {/* Vertical action menu: icons on every row, transparent unfocused, white pill focused (`side-title.jpg`). */}
-          <For each={linesOf(props.held, seen().tier, blocked())}>
+          <For each={linesOf(props.held, seen().tier, blocked(), (moved(), props.focus.removed))}>
             {(line: Line, index: () => number) => {
               const focused = (): boolean =>
                 (moved(), props.focus.part === "menu" && props.focus.line === index());
@@ -423,7 +407,10 @@ function TitleSummary(props: {
               text={why()}
               translation={[
                 across(PAGE_EDGE, TITLE_STORY.wide, rtl(), SCREEN_WIDE),
-                TITLE_MENU.y + linesOf(props.held, seen().tier, blocked()).length * (MENU_LINE.high + MENU_LINE.gap) + 12,
+                TITLE_MENU.y +
+                  linesOf(props.held, seen().tier, blocked(), (moved(), props.focus.removed)).length *
+                    (MENU_LINE.high + MENU_LINE.gap) +
+                  12,
               ]}
               width={TITLE_STORY.wide}
               horizAlign={lineStart(rtl())}

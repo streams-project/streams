@@ -68,21 +68,72 @@ pub(super) fn address(title: TitleKey) -> String {
     )
 }
 
+/// Fingerprint of every input that can change a title page's laid-out height, so `travel` reuses
+/// the height computed by `draw` without running `panel` a second time per scroll step.
+fn travel_key(surface: &Surface, window: super::Window, detail: &TitleDetail) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    let mut h = DefaultHasher::new();
+    window.wide.to_bits().hash(&mut h);
+    window.high.to_bits().hash(&mut h);
+    surface.lang.hash(&mut h);
+    surface.rtl.hash(&mut h);
+    surface.words.len().hash(&mut h);
+    detail.title.hash(&mut h);
+    detail.overview.hash(&mut h);
+    detail.genres.hash(&mut h);
+    detail.cast.hash(&mut h);
+    detail.made_by.hash(&mut h);
+    detail.seasons.len().hash(&mut h);
+    detail.more_like_this.len().hash(&mut h);
+    let open_num = surface.season_open(detail);
+    open_num.hash(&mut h);
+    surface.detail_season_menu_open.hash(&mut h);
+    if let Some(season) = surface
+        .detail_season
+        .as_ref()
+        .filter(|s| s.number == open_num)
+    {
+        season.number.hash(&mut h);
+        season.episodes.len().hash(&mut h);
+        let still_px = window.drawn_px(STILL.0);
+        for ep in &season.episodes {
+            ep.overview.hash(&mut h);
+            super::browse::image_for_width(&ep.images, &EPISODE_ART, still_px)
+                .is_some()
+                .hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 /// How far the panel can be scrolled in this window: all of it that does not fit.
 pub(super) fn travel(surface: &Surface, window: super::Window) -> f64 {
     let Some(detail) = &surface.detail else {
         return 0.0;
     };
+    let key = travel_key(surface, window, detail);
+    if let Some((cached_key, cached_travel)) = surface.detail_travel_cache.get()
+        && cached_key == key
+    {
+        return cached_travel;
+    }
     // The same layout that draws it, so the two cannot disagree about how tall it is.
     let mut scratch = Scene::new(surface.face(), window);
-    panel(surface, &mut scratch, detail)
+    let travel = panel(surface, &mut scratch, detail).0;
+    surface.detail_travel_cache.set(Some((key, travel)));
+    travel
 }
 
 pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     // The ground under everything is already there, and does not move.
     let from = scene.parts.len();
     scene.arrives = Some(address(detail.title));
-    let travel = panel(surface, scene, detail);
+    let (travel, menu) = panel(surface, scene, detail);
+    surface
+        .detail_travel_cache
+        .set(Some((travel_key(surface, scene.window, detail), travel)));
     let down = surface.detail_down.clamp(0.0, travel);
     for part in &mut scene.parts[from..] {
         part.rect.y -= down;
@@ -97,6 +148,10 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) {
     let x = sizes::margin(scene.window.wide);
     disc(scene, x, y, Glyph::Back, says, ask);
     peek::rating(surface, scene, detail);
+    if let Some(mut pick) = menu {
+        pick.y -= down;
+        season_menu(surface, scene, detail, pick);
+    }
     report::draw(surface, scene, report::About::Title(detail.title));
 }
 
@@ -109,8 +164,16 @@ fn picture(images: &[Image], roles: &[ImageRole]) -> Option<String> {
     picture_with_role(images, roles).map(|(url, _)| url)
 }
 
-/// Lay the page out from its top, and say how far it can be scrolled.
-fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
+#[cfg(test)]
+std::thread_local! {
+    static TITLE_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Lay the page out from its top, and say how far it can be scrolled and where an open season
+/// picker sits.
+fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> (f64, Option<Rect>) {
+    #[cfg(test)]
+    TITLE_LAYOUTS.with(|count| count.set(count.get() + 1));
     let window = scene.window;
     let column = COLUMN.min(sizes::content(window.wide));
     let inside = Rect::new((window.wide - column) / 2.0, 0.0, column, 0.0);
@@ -119,7 +182,7 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
 
     let mut y = art + TO_FACTS;
     y += facts(surface, scene, detail, inside, y);
-    // An open menu hangs over what is under it, so it is drawn last.
+    // An open menu hangs over what is under it, so it is drawn last in `draw`.
     let mut menu = None;
     if !detail.seasons.is_empty() {
         y += SECTION;
@@ -139,8 +202,8 @@ fn panel(surface: &Surface, scene: &mut Scene, detail: &TitleDetail) -> f64 {
         y += HEADING.1 + LIKE.1;
         y += like_this(scene, &detail.more_like_this, inside, y);
     }
-    let foot = menu.map_or(y, |pick| season_menu(surface, scene, detail, pick).max(y));
-    (foot + FOOT - window.high).max(0.0)
+    let foot = menu.map_or(y, |pick| season_menu_bottom(detail, pick).max(y));
+    ((foot + FOOT - window.high).max(0.0), menu)
 }
 
 /// The picture, the title's name on it and the one row of controls.
@@ -464,12 +527,7 @@ impl Surface {
 
     /// How many seasons there are, in words.
     pub(super) fn seasons(&self, many: usize) -> Option<String> {
-        let key = if many == 1 {
-            "title.season.one"
-        } else {
-            "title.season.many"
-        };
-        self.filled(key, "n", &self.in_digits(&many.to_string()))
+        self.counted("title.season", u32::try_from(many).unwrap_or(u32::MAX))
     }
 
     fn season_open(&self, detail: &TitleDetail) -> u32 {
@@ -663,8 +721,15 @@ fn episode(
     high
 }
 
-/// Every season, under the box that opened the list. Gives back where the list ends.
-fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick: Rect) -> f64 {
+/// Where an open season menu ends vertically, so scroll travel stays tall enough to show it.
+fn season_menu_bottom(detail: &TitleDetail, pick: Rect) -> f64 {
+    let (row, pad) = (36.0, 5.0);
+    pick.bottom() + 6.0 + 2.0 * pad + row * detail.seasons.len() as f64
+}
+
+/// Every season, under the box that opened the list. Traps keyboard focus and dismisses on an
+/// outside press.
+fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick: Rect) {
     let (row, pad) = (36.0, 5.0);
     let wide = pick.wide.max(186.0);
     let menu = Rect::new(
@@ -674,6 +739,14 @@ fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick:
         2.0 * pad + row * detail.seasons.len() as f64,
     );
     let number = surface.season_open(detail);
+    scene.trap_modal();
+    let whole = Rect::new(0.0, 0.0, scene.window.wide, scene.window.high);
+    scene.add(
+        Part::plate(whole, Ink::Background, Corner::Square)
+            .opacity(0.0)
+            .touched(Touch::Does(Ask::Local(LocalMove::ToggleSeasonMenu)))
+            .saying(surface.text("say.close")),
+    );
     scene.add(Part::plate(menu, Ink::Raised, Corner::Card).border(Ink::Text, 0.12, 1.0));
     let mut y = menu.y + pad;
     for season in &detail.seasons {
@@ -702,7 +775,6 @@ fn season_menu(surface: &Surface, scene: &mut Scene, detail: &TitleDetail, pick:
         }
         y += row;
     }
-    menu.bottom()
 }
 
 /// The titles like this one, in as many columns as keep each at its least width.
@@ -889,6 +961,262 @@ mod tests {
         assert_eq!(
             tv_surface.readable_coming_day_from("2027-13-01", today),
             None
+        );
+    }
+
+    #[test]
+    fn season_menu_traps_focus_and_dismisses_on_outside_click() {
+        use contract::core_msg::Target;
+        use contract::screen::{SeasonSummary, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        let book = super::super::reading::english();
+        let window = super::super::Window::new(1440.0, 900.0);
+        let mut surface = super::super::Surface::new();
+        super::super::tests::route(&mut surface, Target::Title);
+        surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Tv, 117).expect("valid tv key"),
+            name: String::from("Breakwater"),
+            year: Some(2025),
+            overview: Some(String::from("An episodic thriller.")),
+            age: None,
+            genres: Vec::new(),
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: vec![
+                SeasonSummary {
+                    number: 1,
+                    episode_count: 6,
+                },
+                SeasonSummary {
+                    number: 2,
+                    episode_count: 8,
+                },
+            ],
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        surface.detail_season_menu_open = true;
+        surface.last_window.set(window);
+
+        let scene = surface.draw(window);
+        let reachable: Vec<&str> = scene
+            .parts
+            .iter()
+            .filter(|p| p.reachable())
+            .map(|p| p.says.as_str())
+            .collect();
+        assert!(
+            !reachable.contains(&book["common.back"].as_str())
+                && !reachable.contains(&book["common.play"].as_str()),
+            "open season menu must trap focus away from title controls: {reachable:?}"
+        );
+        let before_scroll = surface.detail_down;
+        let _ = surface.key("ArrowDown");
+        assert_eq!(
+            surface.detail_down, before_scroll,
+            "ArrowDown inside open season menu must walk menu instead of scrolling page"
+        );
+        let _ = surface.click(window, 10.0, 10.0);
+        assert!(
+            !surface.detail_season_menu_open,
+            "clicking outside must close the season menu"
+        );
+    }
+
+    #[test]
+    fn title_page_lays_out_once_per_scroll_step() {
+        use contract::core_msg::Target;
+        use contract::screen::{Episode, Season, SeasonSummary, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        let window = super::super::Window::new(1440.0, 900.0);
+        let mut surface = super::super::Surface::new();
+        super::super::tests::route(&mut surface, Target::Title);
+        surface.detail = Some(TitleDetail {
+            title: TitleKey::new(TitleKind::Tv, 117).expect("valid tv key"),
+            name: String::from("Breakwater"),
+            year: Some(2025),
+            overview: Some(String::from("An episodic thriller.")),
+            age: None,
+            genres: vec![String::from("Drama")],
+            cast: Vec::new(),
+            made_by: Vec::new(),
+            images: Vec::new(),
+            seasons: vec![SeasonSummary {
+                number: 1,
+                episode_count: 20,
+            }],
+            runtime_min: None,
+            in_list: false,
+            available_from: None,
+            reminder_set: false,
+            rating: None,
+            resume: None,
+            more_like_this: Vec::new(),
+        });
+        surface.detail_season_num = Some(1);
+        surface.detail_season = Some(Season {
+            number: 1,
+            name: None,
+            episodes: (1..=20)
+                .map(|n| Episode {
+                    number: n,
+                    name: format!("Episode {n}"),
+                    overview: Some(String::from("A signal arrives from across the bay.")),
+                    runtime_min: Some(45),
+                    images: Vec::new(),
+                    percent: None,
+                })
+                .collect(),
+        });
+
+        // Initial frame lays out the title page once.
+        let _ = surface.draw(window);
+        TITLE_LAYOUTS.with(|c| c.set(0));
+        for _ in 0..5 {
+            surface.wheel(window, 120.0);
+            let _ = surface.draw(window);
+        }
+        let layouts = TITLE_LAYOUTS.with(|c| c.get());
+        assert_eq!(
+            layouts, 5,
+            "5 scroll steps (wheel + draw) must lay out the title page once per step, got {layouts}"
+        );
+    }
+
+    #[test]
+    fn season_counts_follow_cldr_plurals_and_continue_percent_uses_arabic_digits() {
+        use contract::core_msg::{RouteTarget, ScreenBody, Target, View};
+        use contract::screen::{Screen, ScreenName, SeasonSummary, TitleDetail};
+        use contract::{TitleKey, TitleKind};
+
+        let ar_book: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&crate::surfaces::reading::source("strings/ar.json")).expect("ar");
+        let en_book = crate::surfaces::reading::english();
+
+        let mut surface = Surface::new();
+        surface.lang = String::from("ar");
+        surface.rtl = true;
+        surface.digits = String::from("arab");
+        surface.words = ar_book.clone();
+
+        // Arabic CLDR plural categories: one / two / few (3..10) / many (11..99) / other (100).
+        let strip_isolates = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(
+            surface.seasons(1).map(&strip_isolates).as_deref(),
+            Some("موسم واحد")
+        );
+        assert_eq!(
+            surface.seasons(2).map(&strip_isolates).as_deref(),
+            Some("موسمان")
+        );
+        assert_eq!(
+            surface.seasons(4).map(&strip_isolates).as_deref(),
+            Some("٤ مواسم")
+        );
+        assert_eq!(
+            surface.seasons(11).map(&strip_isolates).as_deref(),
+            Some("١١ موسمًا")
+        );
+        assert_eq!(
+            surface.seasons(100).map(&strip_isolates).as_deref(),
+            Some("١٠٠ موسم")
+        );
+
+        // Hero facts and Continue Watching bar on Arabic Browse.
+        let hero_key = TitleKey::new(TitleKind::Tv, 7).expect("tv:7");
+        surface.facts.insert(
+            hero_key,
+            TitleDetail {
+                title: hero_key,
+                name: String::from("Harbor"),
+                year: Some(2026),
+                overview: None,
+                age: None,
+                genres: vec![String::from("Drama")],
+                cast: Vec::new(),
+                made_by: Vec::new(),
+                images: Vec::new(),
+                seasons: vec![
+                    SeasonSummary {
+                        number: 1,
+                        episode_count: 8,
+                    },
+                    SeasonSummary {
+                        number: 2,
+                        episode_count: 8,
+                    },
+                ],
+                runtime_min: None,
+                in_list: false,
+                available_from: None,
+                reminder_set: false,
+                rating: None,
+                resume: None,
+                more_like_this: Vec::new(),
+            },
+        );
+        let mut turn = crate::host::Turn::default();
+        turn.views.push(View {
+            route: Some(RouteTarget {
+                target: Target::Home,
+                screen: Some(ScreenName::Home),
+                genre: None,
+                title: None,
+                episode: None,
+                code: None,
+                next: None,
+            }),
+            ..View::default()
+        });
+        turn.pages.push(ScreenBody {
+            request: String::from("page"),
+            body: crate::surfaces::reading::on_the_wire::<Screen>(
+                r#"{"name":"home","ttl_s":60,"sections":[
+                    {"id":"hero","kind":"hero","tiles":[{"title":"tv:7","name":"Harbor","images":[]}]},
+                    {"id":"keep","kind":"continue","title":"Continue","tiles":[{"title":"movie:9","name":"Film","images":[],"percent":45}]}
+                ]}"#,
+            )
+            .into(),
+            stale: false,
+        });
+        surface.apply(&turn);
+        let scene = surface.draw(super::super::Window::new(1440.0, 900.0));
+        assert!(
+            scene.says("موسمان"),
+            "Arabic hero facts for 2 seasons must say موسمان, got {:?}",
+            scene.words()
+        );
+        let watched = scene
+            .parts
+            .iter()
+            .find(|p| p.says.contains('٪'))
+            .map(|p| p.says.as_str())
+            .unwrap_or("");
+        assert!(
+            watched.contains("٤٥") && !watched.contains("45"),
+            "Arabic watched_percent must use Arabic-Indic digits: got {watched:?}"
+        );
+
+        // English stays completely unchanged ("1 Season", "2 Seasons").
+        surface.lang = String::from("en");
+        surface.rtl = false;
+        surface.digits = String::from("latn");
+        surface.words = en_book;
+        assert_eq!(
+            surface.seasons(1).map(&strip_isolates).as_deref(),
+            Some("1 Season")
+        );
+        assert_eq!(
+            surface.seasons(2).map(&strip_isolates).as_deref(),
+            Some("2 Seasons")
         );
     }
 }

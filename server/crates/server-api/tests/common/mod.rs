@@ -42,6 +42,9 @@ pub struct Harness {
     pub dir: PathBuf,
     /// The rows behind the door, for a test that reads what a route wrote.
     pub store: Arc<MemoryStore>,
+    /// The library rows behind what the server keeps of them: a write here is one another server
+    /// made, and this one has not heard of it yet.
+    pub books: Arc<MemoryLibrary>,
 }
 
 /// Time the tests start at. After the sample's build time.
@@ -151,9 +154,9 @@ fn make(
     settings.extend_from_slice(pairs);
     // In front of it what the real server has in front of Postgres, so every test here also asks
     // whether an answer kept from before was right to use again.
-    let books: Arc<dyn LibraryStore> = Arc::new(Arc::new(MemoryLibrary::default()));
-    let books: Arc<dyn LibraryStore> = Arc::new(KeptLibrary::new(books, 1 << 20));
-    let library = Library::new(books, clock.clone());
+    let books = Arc::new(MemoryLibrary::default());
+    let kept: Arc<dyn LibraryStore> = Arc::new(KeptLibrary::new(Arc::new(books.clone()), 1 << 20));
+    let library = Library::new(kept, clock.clone());
     let mut state = AppState::new(
         Config::from_pairs(&settings),
         Some(door.clone()),
@@ -167,6 +170,7 @@ fn make(
         clock,
         dir,
         store: rows,
+        books,
     }
 }
 

@@ -8,9 +8,12 @@ import androidx.compose.ui.test.onRoot
 import contract.v1.DeviceClass
 import contract.v1.DeviceList
 import contract.v1.DeviceSession
+import contract.v1.ErrorBody
+import contract.v1.ErrorCode
 import contract.v1.Language
 import contract.v1.LanguageList
 import contract.v1.Profile
+import contract.v1.ProfileSettings
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,6 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import streams.ports.Seen
+import streams.shared.HttpReply
 import streams.shared.Speaking
 
 /** A change the server did not take is said, drawn and spoken, and is gone at the next move on. */
@@ -51,8 +55,24 @@ class RefusedTest {
     private fun heard(): String =
         HeardScreen.under(compose.onRoot().fetchSemanticsNode()).firstOrNull { it.focusable }?.label.orEmpty()
 
-    private fun signOutDevice(all: Boolean) {
-        val shell = Watching(seen).apply { changesAnswered = 0 }
+    @Test fun `a delayed settings read preserves the playback choice already made`() {
+        val shell = Watching(seen)
+        compose.setContent { Settings(shell, seen) }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+
+        val initial = ProfileSettings.newBuilder().setAutoplayNext(true).setAutoplayPreviews(false).build()
+        compose.runOnIdle {
+            shell.answerWhere(200, initial.toByteArray()) { it == "/v1/profiles/me/settings" }
+        }
+        val off = book.getValue("settings.off")
+        assertTrue("the first choice flipped back: ${heard()}", heard().contains(off))
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("the untouched setting did not load: ${heard()}", heard().contains(off))
+    }
+
+    /** Settings with one device listed, and "sign out" confirmed on it or on all the others. */
+    private fun askToSignOut(shell: Watching, all: Boolean) {
         compose.setContent { Settings(shell, seen) }
         compose.waitForIdle()
         val devices = DeviceList.newBuilder()
@@ -69,6 +89,11 @@ class RefusedTest {
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         press(KeyEvent.KEYCODE_DPAD_UP)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    private fun signOutDevice(all: Boolean) {
+        val shell = Watching(seen).apply { changesAnswered = 0 }
+        askToSignOut(shell, all)
         assertEquals(listOf(if (all) "DELETE /v1/devices" else "DELETE /v1/devices?id=d1"), shell.sent)
         val word = book.getValue("error.no_server")
         assertTrue("the page says nothing when a device could not be signed out", shown(word))
@@ -82,6 +107,38 @@ class RefusedTest {
     @Test fun `a device that could not be signed out is said`() = signOutDevice(all = false)
 
     @Test fun `other devices that could not be signed out are said`() = signOutDevice(all = true)
+
+    private fun signOutAfterPassword(all: Boolean) {
+        var proved = false
+        val needed = ErrorBody.newBuilder().setCode(ErrorCode.ERROR_CODE_STEP_UP_REQUIRED).build().toByteArray()
+        val shell = Watching(seen)
+        shell.changeAnswer = { path ->
+            if (path == "/v1/auth/confirm") proved = true
+            if (proved) HttpReply(200, ByteArray(0)) else HttpReply(403, needed)
+        }
+        askToSignOut(shell, all)
+        assertTrue("the password is not asked for", shown(book.getValue("settings.confirm_identity")))
+        assertTrue("an outage is claimed", !shown(book.getValue("error.no_server")))
+        password()
+        val removal = if (all) "DELETE /v1/devices" else "DELETE /v1/devices?id=d1"
+        assertEquals(listOf(removal, "POST /v1/auth/confirm", removal), shell.sent)
+        assertTrue("the password page is still up", !shown(book.getValue("settings.confirm_identity")))
+    }
+
+    @Test fun `a device that needs the password first asks for it and is then signed out`() =
+        signOutAfterPassword(all = false)
+
+    @Test fun `signing out the other devices asks for the password first`() = signOutAfterPassword(all = true)
+
+    @Test fun `Back on the password page leaves the device signed in`() {
+        val needed = ErrorBody.newBuilder().setCode(ErrorCode.ERROR_CODE_STEP_UP_REQUIRED).build().toByteArray()
+        val shell = Watching(seen).apply { changeAnswer = { HttpReply(403, needed) } }
+        askToSignOut(shell, all = false)
+        press(KeyEvent.KEYCODE_BACK)
+        assertTrue(!shown(book.getValue("settings.confirm_identity")))
+        assertEquals(listOf("DELETE /v1/devices?id=d1"), shell.sent)
+        assertEquals(emptyList<String>(), shell.went)
+    }
 
     private fun edit(): Watching {
         val person = Profile.newBuilder().setId("p2").setName("Sam").setMain(false).build()

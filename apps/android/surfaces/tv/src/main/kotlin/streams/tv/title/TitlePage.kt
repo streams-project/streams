@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import streams.ports.ActionCommand
+import streams.ports.CommandHide
 import contract.Address
 import streams.ports.CommandList
 import streams.ports.CommandRate
@@ -50,12 +51,14 @@ import streams.shared.R
 import streams.shared.ref
 import streams.shared.refType
 
-private val Side = arrayOf(0f to Color.Black.copy(alpha = 0.82f), 0.62f to Color.Black.copy(alpha = 0.12f))
+// The words' side is the page's own colour and stays dense past where the longest line ends, so a bright
+// picture does not show through them.
+private val Side = arrayOf(0f to Back.copy(alpha = 0.96f), 0.52f to Back.copy(alpha = 0.77f), 1f to Back.copy(alpha = 0.25f))
 private val Foot = Brush.verticalGradient(0.42f to Color.Transparent, 0.92f to Back)
 
 private enum class Part { REACTIONS, MENU }
 internal enum class Page { TITLE, EPISODES, MORE, REMIND }
-private enum class Row { PLAY, EPISODES, MORE, LIST, REMIND }
+private enum class Row { PLAY, EPISODES, MORE, LIST, REMOVE, REMIND }
 
 /** Focus state kept across Watch / More Like This round-trips for a title. */
 internal class TitleMemory {
@@ -79,6 +82,12 @@ private fun TitleDetail.path() = title.text.replace(':', '/')
 fun TitleBackdrop(data: TitleDetail) {
     val widePx = with(androidx.compose.ui.platform.LocalDensity.current) { 1920.ref.roundToPx() }
     Art(wide(data.imagesList, widePx), Modifier.fillMaxSize().decoration(), 1920.ref, 1080.ref)
+    TitleShade()
+}
+
+/** The shade over the picture: from the side the words start at, and up from the foot. */
+@Composable
+internal fun TitleShade() {
     Box(Modifier.fillMaxSize().background(fromStart(*Side)).decoration())
     Box(Modifier.fillMaxSize().background(Foot).decoration())
 }
@@ -134,11 +143,14 @@ private fun Summary(
     open: (Page) -> Unit,
 ) {
     val words = seen.words
+    // Taken out of Continue Watching here, before the server's next answer says so.
+    var removed by remember(data.title, data.hasResume()) { mutableStateOf(false) }
     val rows = buildList {
         add(Row.PLAY)
         if (!data.seasonsList.isNullOrEmpty()) add(Row.EPISODES)
         if (!data.moreLikeThisList.isNullOrEmpty()) add(Row.MORE)
         add(Row.LIST)
+        if (data.hasResume() && !removed) add(Row.REMOVE)
         // A title that has not arrived yet can be asked about. `available_from` is the server's own
         // answer to "is it here", and it is the condition the phone's button hangs on
         // (`phone/title/Title.kt:300-301`) and the one `reminder/Coming.known()` states. Last in
@@ -215,6 +227,10 @@ private fun Summary(
                 rows[row] == Row.PLAY -> play()
                 rows[row] == Row.EPISODES -> open(Page.EPISODES)
                 rows[row] == Row.LIST -> toggleList()
+                rows[row] == Row.REMOVE -> {
+                    removed = true
+                    shell.act(ActionCommand(CommandHide(data.title)))
+                }
                 rows[row] == Row.REMIND -> open(Page.REMIND)
                 else -> open(Page.MORE)
             }
@@ -236,6 +252,7 @@ private fun Summary(
                 words[if (saved) "list.added" else "list.add"].orEmpty(),
                 if (saved) R.drawable.icon_check else R.drawable.icon_plus,
             )
+            Row.REMOVE -> MenuLine(words["row.continue.remove"].orEmpty(), R.drawable.icon_erase)
             // The phone's own pair, on the phone's own two pictures
             // (`phone/title/Title.kt:335`, `:342-343`): the bell to ask, the tick once asked.
             Row.REMIND -> remindLine(words, reminded).let { (said, picture) -> MenuLine(said, picture) }

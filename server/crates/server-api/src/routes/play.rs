@@ -24,7 +24,7 @@ use server_play::{
 use crate::answer::{Body, Keep, send, send_cleared};
 use crate::caller::{Caller, Reader, Watching, client_class, viewer_of};
 use crate::error::{ApiError, ApiResult};
-use crate::routes::titles::{data, episode_to_play};
+use crate::routes::titles::{data, start_of};
 use crate::state::Shared;
 
 fn gate(state: &Shared) -> ApiResult<&Play> {
@@ -44,9 +44,11 @@ pub async fn play(
     }
     let set = data(&state)?;
     let gate = gate(&state)?;
-    let chosen = request.title.kind() == TitleKind::Tv && request.episode.is_none();
-    if chosen {
-        request.episode = Some(episode_to_play(&state, &set, &reader, request.title).await?);
+    let mut start_at_ms = None;
+    if request.title.kind() == TitleKind::Tv && request.episode.is_none() {
+        let start = start_of(&state, &set, &reader, request.title).await?;
+        request.episode = Some(start.episode);
+        start_at_ms = Some(start.at_ms);
     }
     let class = client_class(&headers);
     let budget_ms = live
@@ -70,7 +72,7 @@ pub async fn play(
                 .and_then(|value| serde_json::from_value(value).ok());
             let ask = PlayAsk {
                 request,
-                chosen,
+                start_at_ms,
                 card,
                 budget_ms,
                 embeds: live.embeds,
@@ -84,7 +86,7 @@ pub async fn play(
         None => {
             let ask = PlayAsk {
                 request,
-                chosen,
+                start_at_ms,
                 card: None,
                 budget_ms,
                 embeds: live.embeds,

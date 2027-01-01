@@ -530,6 +530,8 @@ pub enum Touch {
     Field(Field),
     /// Do this.
     Does(Ask),
+    /// Seek the player along this left-to-right timeline bar.
+    Scrub,
 }
 
 /// A field a viewer types into. The surface holds what is typed; the scene draws it.
@@ -596,6 +598,13 @@ pub struct Part {
     /// Optional already-decoded fallback picture URL (e.g. a card's smaller image) to display
     /// without blinking while a wider picture URL loads for a grown hover card.
     pub fallback: Option<String>,
+    /// True to keep this part's horizontal position unflipped in right-to-left languages.
+    pub keep_x: bool,
+    /// True to draw this part's glyphs, corners and text left to right in every language.
+    pub ltr: bool,
+    /// Visible (or masked for secrets) text currently inside a `Touch::Field` control, exposed to
+    /// screen readers via `accessibilityValue`.
+    pub field_value: Option<String>,
 }
 
 impl Part {
@@ -618,6 +627,9 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
+            field_value: None,
         }
     }
 
@@ -667,6 +679,9 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
+            field_value: None,
         }
     }
 
@@ -697,6 +712,9 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
+            field_value: None,
         }
     }
 
@@ -731,6 +749,9 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
+            field_value: None,
         }
     }
 
@@ -870,6 +891,9 @@ impl Part {
             tip: false,
             past: false,
             fallback: None,
+            keep_x: false,
+            ltr: false,
+            field_value: None,
         }
     }
 
@@ -960,6 +984,21 @@ impl Part {
         self
     }
 
+    /// Keep this part's horizontal position in place in right-to-left languages.
+    #[must_use]
+    pub fn keep_x(mut self) -> Self {
+        self.keep_x = true;
+        self
+    }
+
+    /// Keep both position and internal layout left to right in every language (film time).
+    #[must_use]
+    pub fn left_to_right(mut self) -> Self {
+        self.keep_x = true;
+        self.ltr = true;
+        self
+    }
+
     /// Whether a viewer can be taken here by the keyboard or by a reader. A part that only stops a
     /// press from reaching what is behind it answers the pointer and is no place to be.
     #[must_use]
@@ -1031,6 +1070,9 @@ pub struct Scene {
     pub overs: Vec<Over>,
     /// The disc that asks what a viewer thinks, where it stands.
     pub thumb: Option<Rect>,
+    /// First part index belonging to an active modal trap (`0` when no modal is open), so screen
+    /// readers do not expose static background text behind a modal or popover.
+    pub modal_from: usize,
 }
 
 impl Scene {
@@ -1049,6 +1091,7 @@ impl Scene {
             spots: Vec::new(),
             overs: Vec::new(),
             thumb: None,
+            modal_from: 0,
         }
     }
 
@@ -1063,6 +1106,7 @@ impl Scene {
             part.touch = None;
             part.focused = false;
         }
+        self.modal_from = self.parts.len();
     }
 
     /// Whether a painter draws the focus ring round this part. A field in use already wears a

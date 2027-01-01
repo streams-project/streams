@@ -156,6 +156,12 @@ struct Spot {
     /// first press of Down with two lines still unread below.
     var scrolled: Int { max(0, at - (Spot.visible - 1)) }
 
+    /// The lines that are built: the ones on the screen, one screenful above them and two below, so
+    /// a long history costs no more on each press than a short one.
+    var built: Range<Int> {
+        max(0, scrolled - Spot.visible)..<min(feed.items.count, scrolled + 3 * Spot.visible)
+    }
+
     /// Whether the screen should read its next page now: the server says there is one, and the
     /// focus is within ``reach`` of the last notice held.
     ///

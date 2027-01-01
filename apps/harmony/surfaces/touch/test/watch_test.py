@@ -50,6 +50,43 @@ def suite_wiring() -> None:
         "Root.ets routes target === 'watch' to Watch",
         "this.target() === 'watch'" in root_text and "Watch({" in root_text,
     )
+    appear = watch_text.split("  aboutToAppear(): void {", 1)[1].split("  aboutToDisappear(): void {", 1)
+    handler = re.search(r"this\.shell\.holdBack\?\.\(\(\) => \{(.*?)\}\);", appear[0], re.S)
+    ok(
+        "system Back closes Episodes and resumes before the host stops playback",
+        handler is not None
+        and re.search(r"if\s*\(!this\.showEpisodes\)\s*\{\s*return false;\s*\}", handler[1]) is not None
+        and "this.closeEpisodes(true);" in handler[1]
+        and handler[1].strip().endswith("return true;")
+        and "this.shell.holdBack?.(null);" in appear[1].split("@Monitor", 1)[0],
+    )
+    ok(
+        "system Back closes the report sheet and stays in the player",
+        handler is not None
+        and re.search(r"if\s*\(this\.showReport\)\s*\{\s*this\.closeReport\(\);\s*return true;", handler[1]) is not None,
+    )
+    ok(
+        "Watch.ets offers the report flag to members with its words, and the sheet keeps the controls still",
+        "if (reportOffered(this.seen.profiles.length, this.seen.words))" in watch_text
+        and "ReportSheet({ shell: this.shell, seen: this.seen" in watch_text
+        and "|| this.showReport;" in watch_text,
+    )
+    sheet = no_comments((TOUCH / "ReportSheet.ets").read_text(encoding="utf-8"))
+    ok(
+        "the report sheet says thanks only for an answer the server means as one",
+        "this.shell.send('POST', '/v1/reports', encodeReport(" in sheet
+        and "this.stands = good(status) ? Stands.Sent : Stands.Failed;" in sheet
+        and "wordFor(this.seen, 'problem-failed')" in sheet,
+    )
+    ok(
+        "the report sheet reads in the language's direction over the left-to-right player",
+        ".direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)" in sheet,
+    )
+    over = watch_text[watch_text.index("if (this.showEpisodes && this.detail !== null) {") : watch_text.index("ReportSheet({")]
+    ok(
+        "so do the episodes and the sheet of a kept one",
+        "DownloadSheet({" in over and ".direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)" in over,
+    )
     ok(
         "Watch.ets hands the XComponent surface id to shell.player.picture",
         "XComponentType.SURFACE" in watch_text and "this.shell.player.picture(surfaceId)" in watch_text,
@@ -155,6 +192,32 @@ def suite_choices() -> None:
        "ICON_CHECK" in row and "ACCENT" not in row)
 
 
+def suite_cards() -> None:
+    print("== an episode card over the player says how long it runs and can keep it")
+    code = no_comments((TOUCH / "Watch.ets").read_text(encoding="utf-8"))
+    card = code[code.index("episodeCard(detail: TitleDetail") : code.index("trackPickerSheet() {")]
+    ok("the card says how long the episode runs", "'title.length.minutes'), 'm', ep.runtime_min" in card)
+    ok("the arrow is drawn only where the title may be kept", "if (this.keeps) {" in card and "DownloadArrow({" in card)
+    ok("the arrow is outside what the card says and does, so it is a control of its own",
+       card.find("DownloadArrow({") > card.find(".accessibilityGroup(true)") > 0)
+    ok("what is already kept opens its sheet over the player", "DownloadSheet({" in code)
+    ok("opening the episodes asks whether they may be kept",
+       "this.readKeeping();" in code[code.index("private openEpisodes()") : code.index("private closeEpisodes(")])
+
+
+def suite_clock() -> None:
+    print("== the player's bar is followed by what is left, as on the other phones")
+    code = no_comments((TOUCH / "Watch.ets").read_text(encoding="utf-8"))
+    bar = code[code.rfind("Row(", 0, code.index("value: this.sliderValue(),")) : code.index("Flex({ wrap: FlexWrap.Wrap", code.index("value: this.sliderValue(),"))]
+    ok("the time left stands after the bar", bar.find("Text(clock(this.leftMs()))") > bar.find("Slider({") > 0)
+    ok("and neither where the film is nor how long it is stands beside it",
+       "Text(clock(this.activePositionMs()))" not in bar and "Text(clock(this.seen.lengthMs))" not in code)
+    left = code[code.index("private leftMs()") :]
+    left = left[: left.index("\n  }")]
+    ok("a film with no length yet says where it is",
+       "this.seen.lengthMs > 0 ? this.seen.lengthMs - this.activePositionMs() : this.activePositionMs()" in left)
+
+
 def suite_places() -> None:
     print("== the numeral of a Top 10 row")
     code = no_comments((TOUCH / "Tiles.ets").read_text(encoding="utf-8"))
@@ -250,7 +313,7 @@ def suite_runtime() -> None:
     )
 
     request_methods = []
-    for name in ("readEpisodes", "syncSidecarCues"):
+    for name in ("readEpisodes", "syncSidecarCues", "readKeeping"):
         method = re.search(rf"^  private {name}\([^\n]*\): void \{{.*?^  \}}", watch_src, flags=re.M | re.S)
         assert method is not None, name
         source = method.group().replace("private ", "").replace("): void", ")")
@@ -387,6 +450,7 @@ const pending = [];
 function good(status) { return status >= 200 && status <= 299; }
 function readSeason(body) { return body; }
 function readSubtitleBody(body) { return body; }
+function readDownloadOffer(body) { return body; }
 const requests = Object.assign(new Requests(), {
   seen: { play: { active_subtitle_file: 'a' } }, detail: { title: 'tv:42' },
   shell: { ask: (path, reply) => pending.push({ path, reply }) },
@@ -415,6 +479,21 @@ pending[3].reply(200, { episodes: [{ number: 1 }] });
 check('a late season response cannot replace the selected season', pending[4].path === '/v1/titles/tv/42/seasons/2'
   && requests.season === 2 && requests.episodes[0].number === 4 && !requests.seasonLoading);
 
+requests.shell.downloads = {};
+requests.seen.downloads = { items: [] };
+pending.length = 0;
+requests.readKeeping();
+pending[0].reply(200, { total_bytes: 9 });
+check('the player asks whether this series may be kept, and keeps it only on a yes',
+  pending[0].path === '/v1/titles/tv/42/download' && requests.keeps === true);
+requests.readKeeping();
+pending[1].reply(200, {});
+check('an offer with no size offers no arrow', requests.keeps === false);
+requests.keeps = true;
+requests.shell.downloads = undefined;
+requests.readKeeping();
+check('an app with nowhere to keep a file asks nothing and offers none', pending.length === 2 && requests.keeps === false);
+
 console.log(JSON.stringify(results));
 """
     )
@@ -430,6 +509,8 @@ console.log(JSON.stringify(results));
 def main() -> int:
     suite_wiring()
     suite_choices()
+    suite_cards()
+    suite_clock()
     suite_places()
     suite_sides()
     suite_runtime()

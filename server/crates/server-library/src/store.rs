@@ -115,10 +115,21 @@ pub trait LibraryRead: Send + Sync {
         profile: ProfileId,
         title: TitleKey,
     ) -> Row<(bool, Option<contract::Rating>)>;
-    /// The newest positions, hidden titles left out.
+    /// The newest positions. Hidden titles are left out, and so is a position in a series that
+    /// names no episode, as old versions kept them: see [`EpisodeProgress::is_placed`].
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>>;
-    /// The newest position of one title, or none when it is hidden.
-    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>>;
+    /// Every position of one title that `recent` would hold, newest first, as they are in the store
+    /// at one moment. Never answered from what is kept: a write another server made counts.
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>>;
+    /// The same, from what is kept where that holds them all. For a page, which is read far more
+    /// often than played.
+    async fn kept_places_of(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+    ) -> Row<Vec<EpisodeProgress>> {
+        self.places_of(profile, title).await
+    }
     /// Every saved position, newest first, hidden titles included. `recent` is what rows are
     /// built from; this is what a person is owed when they ask for their viewing activity, which
     /// must not stop at the titles they hid.

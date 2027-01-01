@@ -15,12 +15,23 @@
 // over the part the words sit on, exactly as `src/screens/Rows.tsx` does for the open card's foot,
 // and draws no side shade at all rather than a flat band that would darken the artwork evenly.
 
-import { Show, createMemo } from "@roku-sdk/solid";
+import { For, Show, createMemo } from "@roku-sdk/solid";
 
 import { wide } from "../art";
 import type { Tile, TitleDetail } from "../contract";
 import { facts as factsOf } from "../facts";
-import { BUTTON_GAP, HERO, HERO_NAME, SHADE, headHigh, heroLogo, heroStack, shadeTop } from "../hero";
+import {
+  BUTTON_GAP,
+  HERO,
+  HERO_ART,
+  HERO_NAME,
+  SHADE,
+  cornerRows,
+  headHigh,
+  heroLogo,
+  heroStack,
+  shadeTop,
+} from "../hero";
 import { ICON, icon } from "../icons";
 import { COLOUR, ROUND, STORY_LINE, STORY_LINES, STORY_SIZE, TITLE_LOGO, across, lineStart } from "../numbers";
 import { badgeHigh, black, white } from "../parts";
@@ -73,16 +84,18 @@ export function Hero(props: {
       />
       <Show when={wide(props.lead.images, HERO.wide)} keyed>
         {(url: string) => (
-          <poster
-            width={HERO.wide}
-            height={HERO.high}
-            loadWidth={HERO.wide}
-            loadHeight={HERO.high}
-            loadDisplayMode="scaleToZoom"
-            shaderCompatible={true}
-            effect={<effect borderRadius={ROUND.panel} />}
-            uri={url}
-          />
+          <group clippingRect={[0, 0, HERO.wide, HERO.high]}>
+            <poster
+              width={HERO_ART.wide}
+              height={HERO_ART.high}
+              loadWidth={HERO_ART.wide}
+              loadHeight={HERO_ART.high}
+              loadDisplayMode="scaleToZoom"
+              shaderCompatible={true}
+              effect={<effect borderRadius={[ROUND.panel, ROUND.panel, 0, 0]} />}
+              uri={url}
+            />
+          </group>
         )}
       </Show>
       {/* Side gradient scrim on the reading-start side (`HeroCard.kt:43`, `02-home-first-screen-hero-1920x1080.jpg`). */}
@@ -116,6 +129,22 @@ export function Hero(props: {
           />
         }
       />
+      {/* The two feet of the card, rounded again over the cut still. */}
+      <For each={cornerRows(ROUND.panel)}>
+        {(row) => (
+          <rectangle translation={[0, HERO.high - row.up - 1]} width={row.wide} height={1} color={COLOUR.background} />
+        )}
+      </For>
+      <For each={cornerRows(ROUND.panel)}>
+        {(row) => (
+          <rectangle
+            translation={[HERO.wide - row.wide, HERO.high - row.up - 1]}
+            width={row.wide}
+            height={1}
+            color={COLOUR.background}
+          />
+        )}
+      </For>
       {/* Crisp thin light border drawn OVER the artwork and scrims (`HeroView.java:70`, `02-home-first-screen-hero-1920x1080.jpg`). */}
       <rectangle
         width={HERO.wide}

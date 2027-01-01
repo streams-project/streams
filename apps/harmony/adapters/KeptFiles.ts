@@ -273,7 +273,7 @@ export class KeptFiles {
   }
 
   /** Renews an already-verified whole file's expiry without network transfer. */
-  async renew(order: KeptOrder): Promise<boolean> {
+  async renew(order: KeptOrder, current: () => boolean = () => true): Promise<boolean> {
     if (this.now() >= order.expiresAtMs) {
       return false;
     }
@@ -284,7 +284,7 @@ export class KeptFiles {
     if (!(await this.whole(held))) {
       return false;
     }
-    return this.writeOrder(order, 'meta');
+    return current() && this.writeOrder(order, 'meta');
   }
 
   /** Accepts a downloaded part file only after size and SHA-256 match the order. */

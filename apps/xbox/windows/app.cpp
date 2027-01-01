@@ -5,7 +5,9 @@
 // the STA window thread.
 //
 // NOTE: Written against Microsoft's UWP C++/WinRT docs. Not compiled on macOS (no Windows SDK).
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -13,7 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_set>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -27,6 +29,7 @@
 #include "brand_shape.h"
 #include "../app/app.h"
 #include "../app/core_wire_bridge.h"
+#include "../app/frame_schedule.h"
 #include "d2d_painter.h"
 #include "input.h"
 #include "ports.h"
@@ -129,9 +132,12 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             [this](const CoreWindow &, const WindowSizeChangedEventArgs &args) {
                 painter_.resize(static_cast<std::uint32_t>(args.Size().Width),
                                 static_cast<std::uint32_t>(args.Size().Height));
+                frame_schedule_.invalidate();
             });
         visibility_token_ = window.VisibilityChanged(
             [this](const CoreWindow &, const VisibilityChangedEventArgs &args) {
+                visible_ = args.Visible();
+                frame_schedule_.invalidate();
                 if (app_) {
                     app_->onVisibility(args.Visible(), TimerPort::wallMs(), TimerPort::nowMs());
                     drainOutbox();
@@ -144,6 +150,7 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
 
     void Run() {
         window_.Activate();
+        visible_ = window_.Visible();
         std::vector<streams::remote::Word> words_this_frame;
         std::vector<std::uint64_t> due_timers;
         std::int64_t last_position_report_ms = 0;
@@ -159,8 +166,6 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             const std::int64_t now_ms = TimerPort::wallMs();
             const std::int64_t mono_ms = TimerPort::nowMs();
 
-            drainCompletedAsync(now_ms, mono_ms);
-
             input_.poll(mono_ms, words_this_frame);
             if (!words_this_frame.empty()) {
                 app_->setInputSource(input_.lastSource());
@@ -168,6 +173,9 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
             for (streams::remote::Word w : words_this_frame) {
                 app_->press(w, now_ms, mono_ms);
             }
+
+            video_.serviceOpen();
+            drainCompletedAsync(now_ms, mono_ms);
 
             timers_.drainDue(mono_ms, due_timers);
             for (std::uint64_t tid : due_timers) {
@@ -187,16 +195,35 @@ struct TelevisionView : winrt::implements<TelevisionView, IFrameworkView> {
                 app_->onPlayerEvent(video_.generation(), pos, now_ms, mono_ms);
             }
 
+            if (auto tracks = video_.pollTracks()) {
+                app_->onPlayerEvent(video_.generation(), *tracks, now_ms, mono_ms);
+            }
             drainOutbox();
             if (closed_) break;
 
-            display_.setKeepAwake(app_->keepScreenAwake());
-            display_.applyMode(app_->desiredDisplayMode());
-            video_.syncMediaControls(app_->mediaControlState());
+            if (native_state_dirty_) {
+                native_state_dirty_ = false;
+                display_.setKeepAwake(app_->keepScreenAwake());
+                display_.applyMode(app_->desiredDisplayMode());
+                video_.syncMediaControls(app_->mediaControlState());
+            }
 
-            const auto &frame = app_->render(now_ms, mono_ms);
-            requestMissingPictures(frame);
-            painter_.paint(frame, app_->videoActive() ? video_.currentFrameSurface() : nullptr);
+            const bool watch = app_->videoActive();
+            const bool show_subtitles = watch && !app_->watchOverlayOpen();
+            const bool new_picture = video_.takeFrameUpdate(show_subtitles);
+            const bool artwork_due = next_artwork_retry_ && mono_ms >= *next_artwork_retry_;
+            if (frame_schedule_.shouldDraw(visible_, app_->animating(mono_ms),
+                                           watch && new_picture, artwork_due)) {
+                const auto &frame = app_->render(now_ms, mono_ms);
+                requestMissingPictures(frame, mono_ms);
+                const auto painted = painter_.paint(frame, watch ? video_.currentFrameSurface() : nullptr,
+                                                     video_.subtitleSurface(show_subtitles));
+                if (painted == S_OK) continue;
+                frame_schedule_.invalidate();
+            }
+            // Gamepads are polled; the next timer can shorten the idle wait.
+            const auto delay = timers_.delayUntilNext(TimerPort::nowMs(), 12);
+            if (delay > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
         }
     }
 
@@ -346,25 +373,16 @@ private:
                                     : std::string()});
     }
 
-    void requestMissingPictures(const streams::scene::Frame &frame) {
+    void requestMissingPictures(const streams::scene::Frame &frame, std::int64_t mono_ms) {
+        next_artwork_retry_.reset();
         for (const auto &cmd : frame.commands()) {
             if (cmd.kind != streams::scene::Kind::Picture) continue;
-            const std::string_view sv = frame.view(cmd.span);
-            if (sv.empty()) continue;
-            std::string url(sv);
-            if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) {
-                if (url.front() == '/' && !app_->server().empty()) {
-                    url = app_->server() + url;
-                } else {
-                    continue;
-                }
+            auto url = streams::app::artworkUrl(frame.view(cmd.span), app_->server());
+            if (artwork_requests_.request(url, painter_.hasBitmap(url), mono_ms)) {
+                fetchImageAsync(std::move(url));
+            } else if (const auto retry = artwork_requests_.retryAt(url)) {
+                if (!next_artwork_retry_ || *retry < *next_artwork_retry_) next_artwork_retry_ = retry;
             }
-            if (loaded_images_.find(url) != loaded_images_.end() ||
-                in_flight_images_.find(url) != in_flight_images_.end()) {
-                continue;
-            }
-            in_flight_images_.insert(url);
-            fetchImageAsync(std::move(url));
         }
     }
 
@@ -395,6 +413,7 @@ private:
 
         if (start_cfg.has_value()) {
             app_->start(*start_cfg, now_ms, mono_ms);
+            painter_.setArtworkOrigin(app_->server());
         }
         if (do_resume && app_) {
             sound_.onResume();
@@ -416,13 +435,11 @@ private:
             app_->onStoreDone(s.id, s.res.value, s.res.keys, !s.res.ok, now_ms, mono_ms);
         }
         for (auto &img : img_batch) {
-            in_flight_images_.erase(img.url);
-            loaded_images_.insert(img.url);
-            if (!img.bytes.empty()) {
+            const bool resident = !img.bytes.empty() && SUCCEEDED(
                 painter_.uploadBitmap(img.url,
-                                      reinterpret_cast<const std::uint8_t *>(img.bytes.data()),
-                                      img.bytes.size());
-            }
+                    reinterpret_cast<const std::uint8_t *>(img.bytes.data()), img.bytes.size()));
+            artwork_requests_.complete(img.url, resident, mono_ms);
+            frame_schedule_.invalidate();
         }
         for (auto &p : player_batch) {
             app_->onPlayerEvent(p.generation, p.event, now_ms, mono_ms);
@@ -431,6 +448,10 @@ private:
 
     void drainOutbox() {
         auto &out = app_->outbox();
+        if (out.needs_redraw || !out.player.empty()) {
+            frame_schedule_.invalidate();
+            native_state_dirty_ = true;
+        }
         if (out.sound != streams::app::SoundCue::None) {
             sound_.play(out.sound);
         }
@@ -472,7 +493,7 @@ private:
         for (auto &p : player_ops) {
             switch (p.kind) {
             case streams::app::PlayerOp::Kind::Open:
-                video_.open(p.url, p.generation, p.start_at_ms);
+                video_.open(p);
                 break;
             case streams::app::PlayerOp::Kind::Play:
                 video_.play();
@@ -493,8 +514,14 @@ private:
                 video_.stop();
                 break;
             case streams::app::PlayerOp::Kind::SelectAudio:
+                video_.selectAudio(p.track);
+                break;
             case streams::app::PlayerOp::Kind::SelectText:
+                video_.selectText(p.track);
+                break;
             case streams::app::PlayerOp::Kind::SetSubtitleLift:
+                video_.setSubtitleLift(p.lift_share);
+                break;
             case streams::app::PlayerOp::Kind::SetSubtitleLook:
                 break;
             }
@@ -560,8 +587,11 @@ private:
     std::deque<DonePlayer> done_player_;
     std::deque<streams::app::MediaControlCmd> pending_media_cmds_;
 
-    std::unordered_set<std::string> in_flight_images_;
-    std::unordered_set<std::string> loaded_images_;
+    streams::app::ArtworkRequests artwork_requests_;
+    std::optional<std::int64_t> next_artwork_retry_;
+    streams::app::FrameSchedule frame_schedule_;
+    bool native_state_dirty_ = true;
+    bool visible_ = false;
 };
 
 struct TelevisionViewSource : winrt::implements<TelevisionViewSource, IFrameworkViewSource> {

@@ -173,12 +173,9 @@ void App::retryCore(std::int64_t now_ms, std::int64_t mono_ms) {
         core_open_ = false;
     }
     retrying_.clear();
-    auto pending = std::move(waiting_);
     waiting_.clear();
     in_flight_http_.clear();
-    for (auto &[id, fn] : pending) {
-        if (fn) fn(0, std::string());
-    }
+    clearProfileData();
     lost_ = false;
     if (!server_.empty()) {
         openCore(now_ms, mono_ms);
@@ -255,6 +252,8 @@ void App::applyOut(const CoreOutMsg &out, std::int64_t now_ms, std::int64_t mono
 void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono_ms) {
     const auto prev_route = route_;
     const auto prev_active = active_profile_;
+    const auto prev_scope = session_scope_;
+    const auto prev_user = session_user_;
     const auto prev_play = play_view_;
 
     // Hello: brand, limits, features, initial strings fetch (`Host.kt:384-386`).
@@ -280,9 +279,6 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         if (hello.limits.pin_digits > 0) {
             pin_digits_ = static_cast<int>(hello.limits.pin_digits);
         }
-        if (words_.empty()) {
-            fetchWords(language_, brand_, now_ms, mono_ms);
-        }
     }
 
     // Session state (`Merge.kt:15-26`, `Host.kt:388-392`).
@@ -291,21 +287,10 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         if (signed_out) {
             active_profile_.reset();
             session_scope_.reset();
+            session_user_.clear();
             inside_ = false;
             profile_menu_open_ = false;
             trail_.clear();
-            if (!retrying_.empty()) {
-                auto expired = std::move(retrying_);
-                retrying_.clear();
-                for (const auto &id : expired) {
-                    auto it = waiting_.find(id);
-                    if (it != waiting_.end()) {
-                        auto fn = std::move(it->second);
-                        waiting_.erase(it);
-                        if (fn) fn(401, std::string());
-                    }
-                }
-            }
         } else {
             if (view.session->profile.has_value()) {
                 active_profile_ = *view.session->profile;
@@ -313,7 +298,26 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
             if (view.session->scope.has_value()) {
                 session_scope_ = *view.session->scope;
             }
+            if (!view.session->user_id.empty()) session_user_ = view.session->user_id;
         }
+    }
+    const bool account_changed = session_user_ != prev_user;
+    const bool profile_changed =
+        account_changed || active_profile_ != prev_active || session_scope_ != prev_scope;
+    if (profile_changed) {
+        clearProfileData();
+        if (account_changed) {
+            profiles_.clear();
+            gate_ = streams::gate::Gate({}, profiles_max_, pin_digits_, inside_, profile_name_max_,
+                                        language_);
+        }
+    }
+    if (view.session.has_value() && view.session->state == "signed_out") {
+        for (const auto &id : retrying_) {
+            waiting_.erase(id);
+            in_flight_http_.erase(id);
+        }
+        retrying_.clear();
     }
 
     if (view.profiles.has_value()) {
@@ -363,6 +367,18 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         }
     }
 
+    if (route_ != prev_route || profile_changed) {
+        ++route_generation_;
+        ++first_episode_generation_;
+        ++help_reading_generation_;
+        ++help_check_generation_;
+        ++subtitle_file_generation_;
+        watch_loaded_subtitle_file_.clear();
+    }
+    if (words_.empty() && (view.hello || profile_changed)) {
+        fetchWords(language_, brand_, now_ms, mono_ms);
+    }
+
     if (view.play.has_value()) {
         const auto &pv = *view.play;
         bool play_changed = !prev_play.has_value() ||
@@ -374,6 +390,7 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         play_view_ = pv;
         watch_play_ = streams::reading::playOf(pv);
         if (detail_.has_value() && detail_->title.value == pv.title.value) {
+            watch_detail_ = streams::reading::detailOf(*detail_, config_.screen_wide);
             watch_play_.name = detail_->name;
             watch_title_logo_ = streams::reading::logo(detail_->images);
             watch_backdrop_ = streams::reading::wide(detail_->images, config_.screen_wide);
@@ -383,9 +400,13 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
             watch_text_.clear();
             watch_loaded_subtitle_file_.clear();
             watch_ = streams::watch::Watch(watch_play_);
+            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
+            watch_.setCanReport(canReportNow());
             watch_last_shown_ = watch_.shown();
         } else {
             watch_.arrived(watch_play_);
+            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
+            watch_.setCanReport(canReportNow());
         }
         fetchWatchSubtitlesIfNeeded(now_ms, mono_ms);
         syncWatchControlsTimers(now_ms, mono_ms);
@@ -404,11 +425,11 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
 
     matchProfileLanguage(now_ms, mono_ms);
 
-    if (active_profile_.has_value() && active_profile_ != prev_active) {
+    if (active_profile_.has_value() && profile_changed) {
         refreshNotifications(now_ms, mono_ms);
     }
 
-    if (route_ != prev_route || active_profile_ != prev_active) {
+    if (route_ != prev_route || profile_changed) {
         onRouteChanged(now_ms, mono_ms);
     } else if (route_.has_value() &&
                (route_->target == "home" || route_->target == "kids_home" ||
@@ -418,6 +439,36 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
     }
 
     outbox_.needs_redraw = true;
+}
+
+void App::clearProfileData() {
+    ++session_generation_;
+    latest_screen_request_.clear();
+    screen_answer_ = nullptr;
+    screen_answers_.clear();
+    active_browse_ptr_ = nullptr;
+    active_browse_story_ = nullptr;
+    browse_pages_.clear();
+    browse_detail_cache_.clear();
+    active_story_key_.clear();
+    pending_browse_detail_key_.clear();
+    active_title_ptr_ = nullptr;
+    title_pages_.clear();
+    detail_.reset();
+    nav_.clear();
+    unread_notifications_ = 0;
+    notifications_ = streams::notifications::Spot();
+    notifications_busy_ = false;
+    search_ = streams::search::Search();
+    search_offered_loaded_ = false;
+    settings_loaded_ = false;
+    settings_profile_.clear();
+    help_ = streams::help::GetHelp();
+    help_loaded_ = false;
+    gate_feature_busy_.clear();
+    gate_features_.clear();
+    gate_meta_loaded_ = false;
+    matched_language_.clear();
 }
 
 void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int64_t mono_ms) {
@@ -432,7 +483,11 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
                 break;
             }
         }
-        in_flight_http_[effect.id] = InFlightHttp{req.path, req.to_screen, carried_token};
+        auto [entry, created] = in_flight_http_.try_emplace(
+            effect.id, InFlightHttp{req.path, req.to_screen, carried_token, session_generation_,
+                                    route_generation_});
+        entry->second.carried_token = carried_token;
+        if (created && req.to_screen) latest_screen_request_[req.path] = effect.id;
         outbox_.http.push_back(std::move(req));
         break;
     }
@@ -473,9 +528,11 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
             effect.player.kind == PlayerOp::Kind::Close) {
             watch_audio_.clear();
             watch_text_.clear();
-            watch_.tick(0, 0);
+            watch_.resetClock();
             if (effect.player.kind == PlayerOp::Kind::Open) {
                 watch_generation_ = effect.player.generation;
+            } else {
+                watch_generation_ = 0;
             }
         }
         outbox_.player.push_back(effect.player);
@@ -498,7 +555,7 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
     }
     case CoreEffect::Kind::ViewBody: {
         auto it = in_flight_http_.find(effect.body_request_id);
-        if (it != in_flight_http_.end()) {
+        if (it != in_flight_http_.end() && wantsScreenReply(it->first, it->second)) {
             keepScreenBody(it->second.path, effect.body_bytes, now_ms, mono_ms);
         }
         break;
@@ -523,6 +580,13 @@ void App::performEffect(const CoreEffect &effect, std::int64_t now_ms, std::int6
     }
 }
 
+bool App::wantsScreenReply(const std::string &id, const InFlightHttp &info) const {
+    if (!info.to_screen || info.session != session_generation_) return false;
+    const auto latest = latest_screen_request_.find(info.path);
+    return latest != latest_screen_request_.end() && latest->second == id &&
+           (info.route == route_generation_ || info.path == "/v1/nav");
+}
+
 void App::keepScreenBody(const std::string &path, const std::string &body, std::int64_t now_ms,
                          std::int64_t mono_ms) {
     if (!bridge_) return;
@@ -536,14 +600,14 @@ void App::keepScreenBody(const std::string &path, const std::string &body, std::
             outbox_.needs_redraw = true;
         }
     } else if (path.rfind("/v1/screens/", 0) == 0) {
-        if (auto scr = bridge_->decodeScreen(body)) {
-            screen_ = std::move(*scr);
-            last_screen_loaded_wall_ms_ = now_ms;
+        if (auto scr = bridge_->decodeScreen(body); scr && scr->name.value == currentBrowseScreenName()) {
+            screen_answer_ = &screen_answers_.insert_or_assign(
+                currentBrowsePageKey(), ScreenAnswer{std::move(*scr), now_ms}).first->second;
             if (offline_timer_active_) {
                 const std::string current = currentBrowseScreenName();
                 if (streams::help::screenHere(route_ ? route_->target : "",
                                               route_ ? route_->screen : std::nullopt,
-                                              screen_->name.value)) {
+                                              screen_answer_->page.name.value)) {
                     offline_timer_active_ = false;
                     cancelTimer(kTimerOffline);
                     problem_.resetWait(true);
@@ -564,6 +628,8 @@ void App::keepScreenBody(const std::string &path, const std::string &body, std::
             detail_ = std::move(*det);
             syncTitlePage(now_ms, mono_ms);
             if (play_view_.has_value() && detail_->title.value == play_view_->title.value) {
+                watch_detail_ = streams::reading::detailOf(*detail_, config_.screen_wide);
+                watch_.setHasEpisodes(!watch_detail_.seasons.empty());
                 watch_play_.name = detail_->name;
                 watch_title_logo_ = streams::reading::logo(detail_->images);
                 watch_backdrop_ = streams::reading::wide(detail_->images, config_.screen_wide);
@@ -578,20 +644,21 @@ void App::onHttpDone(const std::string &id, int status,
                      const std::map<std::string, std::string> &headers, const std::string &body,
                      std::int64_t now_ms, std::int64_t mono_ms) {
     updateTodayFromNowMs(now_ms);
-    InFlightHttp info;
-    if (auto it = in_flight_http_.find(id); it != in_flight_http_.end()) {
-        info = std::move(it->second);
-        in_flight_http_.erase(it);
-    }
+    const auto it = in_flight_http_.find(id);
+    if (it == in_flight_http_.end()) return;
+    const InFlightHttp info = it->second;
+    const bool stale_screen = info.to_screen && !wantsScreenReply(id, info);
 
     const bool good = (status >= 200 && status <= 299);
     const bool to_screen = info.to_screen && good;
-    if (to_screen) {
+    if (to_screen && !stale_screen) {
         keepScreenBody(info.path, body, now_ms, mono_ms);
     }
 
     AskReply callback;
-    if (status == 401 && info.carried_token && retrying_.insert(id).second) {
+    const bool retry = !stale_screen && status == 401 && info.carried_token &&
+                       retrying_.insert(id).second;
+    if (retry) {
         // Core answers 401 on a token-carrying request by refreshing and re-emitting the same id.
     } else {
         retrying_.erase(id);
@@ -603,7 +670,7 @@ void App::onHttpDone(const std::string &id, int status,
 
     CoreEventMsg ev;
     ev.id = id;
-    ev.kind = CoreEventMsg::Kind::HttpDone;
+    ev.kind = stale_screen ? CoreEventMsg::Kind::Cancelled : CoreEventMsg::Kind::HttpDone;
     ev.status = static_cast<std::uint32_t>(std::max(0, status));
     for (const auto &[k, v] : headers) {
         if (equalsIgnoreCase(k, "etag")) {
@@ -614,15 +681,19 @@ void App::onHttpDone(const std::string &id, int status,
         ev.body = body;
     }
     deliverOne(std::move(ev), now_ms, mono_ms);
+    if (!retry) in_flight_http_.erase(id);
 
     if (callback) {
-        callback(status, body);
+        callback(status, body, {now_ms, mono_ms});
     }
 }
 
 void App::onHttpFailed(const std::string &id, const std::string &reason, std::int64_t now_ms,
                        std::int64_t mono_ms) {
-    in_flight_http_.erase(id);
+    const auto it = in_flight_http_.find(id);
+    if (it == in_flight_http_.end()) return;
+    const bool stale_screen = it->second.to_screen && !wantsScreenReply(id, it->second);
+    in_flight_http_.erase(it);
     retrying_.erase(id);
     AskReply callback;
     if (auto wit = waiting_.find(id); wit != waiting_.end()) {
@@ -632,12 +703,12 @@ void App::onHttpFailed(const std::string &id, const std::string &reason, std::in
 
     CoreEventMsg ev;
     ev.id = id;
-    ev.kind = CoreEventMsg::Kind::HttpFailed;
+    ev.kind = stale_screen ? CoreEventMsg::Kind::Cancelled : CoreEventMsg::Kind::HttpFailed;
     ev.fail_reason = reason.empty() ? "offline" : reason;
     deliverOne(std::move(ev), now_ms, mono_ms);
 
     if (callback) {
-        callback(0, std::string());
+        callback(0, std::string(), {now_ms, mono_ms});
     }
 }
 
@@ -671,6 +742,7 @@ void App::onSecretDone(const std::string &id, const std::optional<std::string> &
 
 void App::onPlayerEvent(std::uint32_t generation, const PlayerEvent &event, std::int64_t now_ms,
                         std::int64_t mono_ms) {
+    if (generation != watch_generation_ || activeScreen() != ActiveScreen::Watch) return;
     if (event.has_video_width) {
         watch_hdr_ = (event.video_width >= 3840);
     }
@@ -785,13 +857,14 @@ void App::onResume(std::int64_t now_ms, std::int64_t mono_ms) {
 
     // Determine staleness against the active screen's server TTL (bounded by `kResumeStaleMs`).
     std::int64_t stale_ms = kResumeStaleMs;
-    if (screen_.has_value() && screen_->ttl_s > 0) {
+    if (screen_answer_ != nullptr && screen_answer_->page.ttl_s > 0) {
         stale_ms = std::min<std::int64_t>(kResumeStaleMs,
-                                          static_cast<std::int64_t>(screen_->ttl_s) * 1000LL);
+                                          static_cast<std::int64_t>(screen_answer_->page.ttl_s) * 1000LL);
     }
+    const auto loaded_wall_ms = screen_answer_ ? screen_answer_->loaded_wall_ms : 0;
     const std::int64_t age_ms =
-        (last_screen_loaded_wall_ms_ > 0 && now_ms > last_screen_loaded_wall_ms_)
-            ? (now_ms - last_screen_loaded_wall_ms_)
+        (loaded_wall_ms > 0 && now_ms > loaded_wall_ms)
+            ? (now_ms - loaded_wall_ms)
             : away_ms;
 
     const ActiveScreen scr = activeScreen();
@@ -930,9 +1003,9 @@ void App::onTimer(std::uint64_t timer_id, std::int64_t now_ms, std::int64_t mono
     if (timer_id == kTimerOffline) {
         offline_timer_active_ = false;
         const bool has_matching =
-            screen_.has_value() &&
+            screen_answer_ != nullptr &&
             streams::help::screenHere(route_ ? route_->target : "",
-                                      route_ ? route_->screen : std::nullopt, screen_->name.value);
+                                      route_ ? route_->screen : std::nullopt, screen_answer_->page.name.value);
         problem_.tick(kOfflineWaitMs, has_matching);
         outbox_.needs_redraw = true;
         return;
@@ -1024,12 +1097,19 @@ void App::ask(const std::string &path, AskReply reply, std::int64_t now_ms, std:
     sendRequest("GET", path, std::nullopt, std::move(reply), now_ms, mono_ms);
 }
 
+App::AskReply App::whileCurrent(const std::uint64_t &generation, AskReply reply) {
+    return [&generation, wanted = generation, reply = std::move(reply)](
+               int status, const std::string &body, ReplyTime time) {
+        if (generation == wanted) reply(status, body, time);
+    };
+}
+
 void App::sendRequest(const std::string &method, const std::string &path,
                       const std::optional<std::string> &body, AskReply reply, std::int64_t now_ms,
                       std::int64_t mono_ms) {
     ask_seq_ += 1;
     std::string id = "ask-" + std::to_string(ask_seq_);
-    waiting_[id] = std::move(reply);
+    if (reply) waiting_[id] = whileCurrent(session_generation_, std::move(reply));
 
     CoreEventMsg ev;
     ev.id = id;
@@ -1044,10 +1124,12 @@ void App::sendRequest(const std::string &method, const std::string &path,
 void App::fetchWords(const std::string &lang, const std::string &brand_name, std::int64_t now_ms,
                      std::int64_t mono_ms) {
     const std::string wanted = lang.empty() ? "en" : lang;
+    ++language_generation_;
     ask("/v1/strings/" + wanted,
-        [this, wanted, brand_name](int status, const std::string &body) {
+        whileCurrent(language_generation_,
+        [this, wanted, brand_name](int status, const std::string &body, ReplyTime time) {
             if ((status < 200 || status > 299) && wanted != "en") {
-                fetchWords("en", brand_name, 0, 0);
+                fetchWords("en", brand_name, time.wall, time.mono);
                 return;
             }
             if (status >= 200 && status <= 299 && bridge_) {
@@ -1061,7 +1143,7 @@ void App::fetchWords(const std::string &lang, const std::string &brand_name, std
                     outbox_.needs_redraw = true;
                 }
             }
-        },
+        }),
         now_ms, mono_ms);
 }
 
@@ -1074,6 +1156,7 @@ void App::applyStrings(const contract::Strings &strings, const std::string &bran
     }
     settings_.setUiLanguage(language_);
     gate_.setUiLanguage(language_);
+    watch_.setCanReport(canReportNow());
 }
 
 void App::matchProfileLanguage(std::int64_t now_ms, std::int64_t mono_ms) {
@@ -1088,8 +1171,10 @@ void App::matchProfileLanguage(std::int64_t now_ms, std::int64_t mono_ms) {
 
 void App::refreshNotifications(std::int64_t now_ms, std::int64_t mono_ms) {
     if (!active_profile_.has_value()) return;
+    ++notification_count_generation_;
     ask("/v1/notifications/count",
-        [this](int status, const std::string &body) {
+        whileCurrent(notification_count_generation_,
+        [this](int status, const std::string &body, ReplyTime) {
             if (status >= 200 && status <= 299 && bridge_) {
                 if (auto count = bridge_->decodeNotificationCount(body)) {
                     unread_notifications_ = streams::reading::unreadCountOf(*count);
@@ -1097,7 +1182,7 @@ void App::refreshNotifications(std::int64_t now_ms, std::int64_t mono_ms) {
                     outbox_.needs_redraw = true;
                 }
             }
-        },
+        }),
         now_ms, mono_ms);
 }
 
@@ -1140,7 +1225,7 @@ ActiveScreen App::activeScreen() const {
             return ActiveScreen::Problem;
         }
         const BrowsePageState *bs = activeBrowseState();
-        if (!screen_.has_value() || bs == nullptr) {
+        if (bs == nullptr) {
             return ActiveScreen::Waiting;
         }
         if (bs->feed.rows.empty() && !bs->feed.has_hero) {
@@ -1152,6 +1237,12 @@ ActiveScreen App::activeScreen() const {
 }
 
 void App::onRouteChanged(std::int64_t now_ms, std::int64_t mono_ms) {
+    ++gate_step_generation_;
+    ++gate_edit_generation_;
+    screen_answer_ = nullptr;
+    if (auto answer = screen_answers_.find(currentBrowsePageKey()); answer != screen_answers_.end()) {
+        screen_answer_ = &answer->second;
+    }
     profile_menu_open_ = false;
     cancelTimer(kTimerBrowseDetail);
     cancelTimer(kTimerOffline);
@@ -1164,7 +1255,7 @@ void App::onRouteChanged(std::int64_t now_ms, std::int64_t mono_ms) {
         if (!door_trending_loaded_) {
             door_trending_loaded_ = true;
             ask("/v1/public/trending",
-                [this](int status, const std::string &body) {
+                [this](int status, const std::string &body, ReplyTime) {
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto pub = bridge_->decodePublicTitles(body)) {
                             std::vector<streams::door::Card> cards;
@@ -1224,9 +1315,9 @@ void App::onRouteChanged(std::int64_t now_ms, std::int64_t mono_ms) {
     } else if (t == "screen" && route_->screen.has_value() && *route_->screen == "help") {
         enterHelpScreen(now_ms, mono_ms);
     } else if (t == "home" || t == "kids_home" || t == "screen") {
-        const bool matched =
-            screen_.has_value() &&
-            streams::help::screenHere(t, route_->screen, screen_->name.value);
+        const bool matched = streams::help::screenHere(
+            t, route_->screen,
+            screen_answer_ ? std::optional<std::string>(screen_answer_->page.name.value) : std::nullopt);
         problem_ = streams::help::Problem(streams::help::ProblemKind::Offline);
         problem_.resetWait(matched);
         if (!matched) {
@@ -1290,7 +1381,7 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
             return;
         }
     }
-    if (!screen_.has_value()) {
+    if (!screen_answer_ && current != "games") {
         active_browse_ptr_ = nullptr;
         return;
     }
@@ -1304,9 +1395,12 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
     st.current_genre = route_->genre.value_or(std::string());
 
     const auto asked = route_->screen;
-    const bool mine = streams::reading::answerIsThisPage(current, asked, screen_->name.value);
-    const std::string cursor = screen_->cursor.value_or(std::string());
+    const contract::Screen empty;
+    const auto &answer = screen_answer_ ? screen_answer_->page : empty;
+    const bool mine = streams::reading::answerIsThisPage(current, asked, answer.name.value);
+    const std::string cursor = answer.cursor.value_or(std::string());
     if (mine && st.from_cursor != cursor) {
+        ++st.pagination_generation;
         st.from_cursor = cursor;
         st.next_cursor = cursor;
         st.extra_sections.clear();
@@ -1316,7 +1410,7 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
         st.row_busy.clear();
     }
 
-    auto rows = streams::reading::rowsOn(current, asked, screen_->name.value, screen_->sections,
+    auto rows = streams::reading::rowsOn(current, asked, answer.name.value, answer.sections,
                                          st.extra_sections);
     if (!st.row_extra_tiles.empty()) {
         for (auto &sec : rows) {
@@ -1327,7 +1421,7 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
             }
         }
     }
-    const auto lead = streams::reading::heroOn(current, screen_->sections);
+    const auto lead = streams::reading::heroOn(current, answer.sections);
     std::string empty_text;
     if (rows.empty() && !lead.has_value()) {
         const std::string empty_key = (current == "games") ? "games.soon" : "mine.empty";
@@ -1353,10 +1447,10 @@ void App::syncBrowsePage(std::int64_t now_ms, std::int64_t mono_ms) {
 
 void App::maybeFetchBrowsePagination(std::int64_t now_ms, std::int64_t mono_ms) {
     BrowsePageState *st = activeBrowseState();
-    if (!st || !screen_.has_value()) return;
+    if (!st || screen_answer_ == nullptr) return;
     const std::string &current = st->current_screen;
     if (!streams::reading::answerIsThisPage(current, route_ ? route_->screen : std::nullopt,
-                                            screen_->name.value)) {
+                                            screen_answer_->page.name.value)) {
         return;
     }
 
@@ -1366,9 +1460,9 @@ void App::maybeFetchBrowsePagination(std::int64_t now_ms, std::int64_t mono_ms) 
         const std::string page_key = active_browse_key_;
         const std::string cursor = st->next_cursor;
         ask("/v1/more/" + cursor,
-            [this, page_key](int status, const std::string &body) {
+            [this, page_key, generation = st->pagination_generation](int status, const std::string &body, ReplyTime time) {
                 auto it = browse_pages_.find(page_key);
-                if (it == browse_pages_.end()) return;
+                if (it == browse_pages_.end() || it->second.pagination_generation != generation) return;
                 it->second.page_busy = false;
                 if (status < 200 || status > 299 || !bridge_) return;
                 if (auto more = bridge_->decodeMore(body)) {
@@ -1383,7 +1477,7 @@ void App::maybeFetchBrowsePagination(std::int64_t now_ms, std::int64_t mono_ms) 
                     }
                     it->second.next_cursor =
                         (more->cursor.has_value() && added) ? *more->cursor : std::string();
-                    syncBrowsePage(0, 0);
+                    if (&it->second == activeBrowseState()) syncBrowsePage(time.wall, time.mono);
                     outbox_.needs_redraw = true;
                 }
             },
@@ -1407,9 +1501,10 @@ void App::maybeFetchBrowsePagination(std::int64_t now_ms, std::int64_t mono_ms) 
                     const std::string row_id = row->id;
                     const std::string page_key = active_browse_key_;
                     ask("/v1/more/" + std::string(cursor),
-                        [this, page_key, row_id](int status, const std::string &body) {
+                        [this, page_key, row_id, generation = st->pagination_generation](
+                            int status, const std::string &body, ReplyTime time) {
                             auto it = browse_pages_.find(page_key);
-                            if (it == browse_pages_.end()) return;
+                            if (it == browse_pages_.end() || it->second.pagination_generation != generation) return;
                             it->second.row_busy.erase(row_id);
                             if (status < 200 || status > 299 || !bridge_) return;
                             if (auto more = bridge_->decodeMore(body)) {
@@ -1421,7 +1516,7 @@ void App::maybeFetchBrowsePagination(std::int64_t now_ms, std::int64_t mono_ms) 
                                 if (has_tiles) {
                                     auto &dst = it->second.row_extra_tiles[row_id];
                                     dst.insert(dst.end(), more->tiles->begin(), more->tiles->end());
-                                    syncBrowsePage(0, 0);
+                                    if (&it->second == activeBrowseState()) syncBrowsePage(time.wall, time.mono);
                                     outbox_.needs_redraw = true;
                                 }
                             }
@@ -1493,7 +1588,7 @@ void App::fetchBrowseDetailNow(std::int64_t now_ms, std::int64_t mono_ms) {
         return;
     }
     ask("/v1/titles/" + titlePathFromKey(key),
-        [this, key](int status, const std::string &body) {
+        [this, key](int status, const std::string &body, ReplyTime) {
             if (status < 200 || status > 299 || !bridge_) return;
             if (auto det = bridge_->decodeTitleDetail(body)) {
                 streams::scene::BrowseStory story;
@@ -1549,6 +1644,58 @@ void App::syncTitlePage(std::int64_t now_ms, std::int64_t mono_ms) {
     }
 }
 
+void App::hideFromContinueWatching(const std::string &title_key) {
+    // Drop the hidden title from every cached Continue Watching section for this profile so
+    // returning to Home reflects the removal immediately before the next screen refresh.
+    for (auto &[key, answer] : screen_answers_) {
+        bool changed = false;
+        auto &sections = answer.page.sections;
+        for (auto &sec : sections) {
+            if (sec.kind.value != contract::SectionKind::continue_ || !sec.tiles.has_value()) {
+                continue;
+            }
+            auto &tiles = *sec.tiles;
+            const auto prev = tiles.size();
+            tiles.erase(std::remove_if(tiles.begin(), tiles.end(),
+                                       [&](const contract::Tile &tile) {
+                                           return tile.title.value == title_key;
+                                       }),
+                        tiles.end());
+            if (tiles.size() != prev) changed = true;
+        }
+        if (changed) {
+            sections.erase(std::remove_if(sections.begin(), sections.end(),
+                                          [](const contract::Section &sec) {
+                                              return sec.kind.value ==
+                                                         contract::SectionKind::continue_ &&
+                                                     (!sec.tiles.has_value() || sec.tiles->empty());
+                                          }),
+                           sections.end());
+        }
+    }
+    for (auto &[key, page] : browse_pages_) {
+        bool changed = false;
+        for (auto &row : page.feed.rows) {
+            if (!row.isContinue()) continue;
+            const auto prev = row.cards.size();
+            row.cards.erase(std::remove_if(row.cards.begin(), row.cards.end(),
+                                           [&](const streams::place::Feed::Card &card) {
+                                               return card.key == title_key;
+                                           }),
+                            row.cards.end());
+            if (row.cards.size() != prev) changed = true;
+        }
+        if (changed) {
+            page.feed.rows.erase(std::remove_if(page.feed.rows.begin(), page.feed.rows.end(),
+                                                [](const streams::place::Feed::Row &row) {
+                                                    return row.isContinue() && row.cards.empty();
+                                                }),
+                                 page.feed.rows.end());
+            page.place.arrived(page.feed);
+        }
+    }
+}
+
 void App::fetchSeasonIfNeeded(TitlePageState &state, std::int64_t now_ms, std::int64_t mono_ms) {
     auto *eps = state.title.episodes();
     if (!eps) return;
@@ -1558,16 +1705,22 @@ void App::fetchSeasonIfNeeded(TitlePageState &state, std::int64_t now_ms, std::i
     const std::string page_key = active_title_key_;
     const std::string path = titlePathFromKey(state.detail.key);
     ask("/v1/titles/" + path + "/seasons/" + std::to_string(season_num),
-        [this, page_key, season_num](int status, const std::string &body) {
+        [this, page_key, season_num](int status, const std::string &body, ReplyTime time) {
             auto it = title_pages_.find(page_key);
             if (it == title_pages_.end()) return;
             it->second.season_busy = false;
-            if (status < 200 || status > 299 || !bridge_) return;
-            if (auto s = bridge_->decodeSeason(body)) {
-                it->second.fetched_season = season_num;
-                if (auto *e = it->second.title.episodes()) {
-                    e->arrived(season_num, streams::reading::episodesOf(*s, config_.screen_wide));
+            auto *episodes = it->second.title.episodes();
+            if (!episodes) return;
+            if (episodes->asking() != season_num) {
+                if (&it->second == activeTitleState() && activeScreen() == ActiveScreen::Episodes) {
+                    fetchSeasonIfNeeded(it->second, time.wall, time.mono);
                 }
+                return;
+            }
+            if (status < 200 || status > 299 || !bridge_) return;
+            if (auto s = bridge_->decodeSeason(body); s && s->number == season_num) {
+                it->second.fetched_season = season_num;
+                episodes->arrived(season_num, streams::reading::episodesOf(*s, config_.screen_wide));
                 outbox_.needs_redraw = true;
             }
         },
@@ -1599,7 +1752,7 @@ void App::syncGateState(std::int64_t now_ms, std::int64_t mono_ms) {
         if (!gate_meta_loaded_) {
             gate_meta_loaded_ = true;
             ask("/v1/avatars",
-                [this](int status, const std::string &body) {
+                [this](int status, const std::string &body, ReplyTime) {
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto sets = bridge_->decodeAvatarSets(body)) {
                             const std::string hist =
@@ -1611,7 +1764,7 @@ void App::syncGateState(std::int64_t now_ms, std::int64_t mono_ms) {
                 },
                 now_ms, mono_ms);
             ask("/v1/languages",
-                [this](int status, const std::string &body) {
+                [this](int status, const std::string &body, ReplyTime) {
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto list = bridge_->decodeLanguageList(body)) {
                             cached_languages_ = streams::reading::languagesOf(list->languages);
@@ -1633,7 +1786,7 @@ void App::fetchGateFeature(const std::string &profile_id, std::int64_t now_ms,
     if (gate_features_.find(profile_id) != gate_features_.end()) return;
     if (!gate_feature_busy_.insert(profile_id).second) return;
     ask("/v1/profiles/gate",
-        [this, profile_id](int status, const std::string &body) {
+        [this, profile_id](int status, const std::string &body, ReplyTime) {
             gate_feature_busy_.erase(profile_id);
             if (status >= 200 && status <= 299 && bridge_) {
                 if (auto pg = bridge_->decodeProfileGate(body)) {
@@ -1673,7 +1826,7 @@ void App::enterSearchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
     if (!search_offered_loaded_) {
         search_offered_loaded_ = true;
         ask("/v1/screens/search",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto scr = bridge_->decodeScreen(body)) {
                         auto rec = streams::reading::recommendedFromScreen(*scr, config_.screen_wide);
@@ -1685,7 +1838,7 @@ void App::enterSearchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
                     }
                 }
                 ask("/v1/screens/home",
-                    [this](int st2, const std::string &body2) {
+                    [this](int st2, const std::string &body2, ReplyTime) {
                         if (st2 >= 200 && st2 <= 299 && bridge_) {
                             if (auto scr = bridge_->decodeScreen(body2)) {
                                 std::vector<streams::place::Feed::Card> tiles;
@@ -1722,7 +1875,7 @@ void App::enterSearchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
         search_.markInitialSuggestStarted();
         const int gen = search_.nextSuggestGeneration();
         ask("/v1/search/suggest?q=" + urlEncode(streams::search::trimQuery(search_.text())),
-            [this, gen](int status, const std::string &body) {
+            [this, gen](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto sug = bridge_->decodeSuggestions(body)) {
                         search_.landSuggestions(gen, streams::reading::suggestionsOf(*sug));
@@ -1739,7 +1892,7 @@ void App::runSearchFetch(std::int64_t now_ms, std::int64_t mono_ms) {
     const std::string q = urlEncode(trimmed);
     const int sgen = search_.nextSuggestGeneration();
     ask("/v1/search/suggest?q=" + q,
-        [this, sgen](int status, const std::string &body) {
+        [this, sgen](int status, const std::string &body, ReplyTime) {
             if (status >= 200 && status <= 299 && bridge_) {
                 if (auto sug = bridge_->decodeSuggestions(body)) {
                     search_.landSuggestions(sgen, streams::reading::suggestionsOf(*sug));
@@ -1758,7 +1911,7 @@ void App::runSearchFetch(std::int64_t now_ms, std::int64_t mono_ms) {
     const int rgen = search_.nextSearchGeneration();
     search_.beginLoading();
     ask("/v1/search?q=" + q,
-        [this, rgen](int status, const std::string &body) {
+        [this, rgen](int status, const std::string &body, ReplyTime) {
             if (status < 200 || status > 299 || !bridge_) {
                 search_.landFailed(rgen);
                 outbox_.needs_redraw = true;
@@ -1794,8 +1947,10 @@ void App::enterNotificationsScreen(std::int64_t now_ms, std::int64_t mono_ms) {
         notifications_ = streams::notifications::Spot();
     }
     notifications_busy_ = true;
+    ++notification_feed_generation_;
     ask("/v1/notifications",
-        [this](int status, const std::string &body) {
+        whileCurrent(notification_feed_generation_,
+        [this](int status, const std::string &body, ReplyTime) {
             notifications_busy_ = false;
             if (status >= 200 && status <= 299 && bridge_) {
                 if (auto n = bridge_->decodeNotifications(body)) {
@@ -1803,7 +1958,7 @@ void App::enterNotificationsScreen(std::int64_t now_ms, std::int64_t mono_ms) {
                     outbox_.needs_redraw = true;
                 }
             }
-        },
+        }),
         now_ms, mono_ms);
 }
 
@@ -1823,7 +1978,7 @@ void App::enterSettingsScreen(std::int64_t now_ms, std::int64_t mono_ms) {
     if (!settings_loaded_) {
         settings_loaded_ = true;
         ask("/v1/languages",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto l = bridge_->decodeLanguageList(body)) {
                         cached_languages_ = streams::reading::languagesOf(l->languages);
@@ -1835,7 +1990,7 @@ void App::enterSettingsScreen(std::int64_t now_ms, std::int64_t mono_ms) {
             },
             now_ms, mono_ms);
         ask("/v1/profiles/me/settings",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto ps = bridge_->decodeProfileSettings(body)) {
                         auto prefs = streams::reading::preferencesOf(*ps);
@@ -1848,7 +2003,7 @@ void App::enterSettingsScreen(std::int64_t now_ms, std::int64_t mono_ms) {
             },
             now_ms, mono_ms);
         ask("/v1/devices",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto dl = bridge_->decodeDeviceList(body)) {
                         settings_.setDevices(streams::reading::devicesOf(dl->devices));
@@ -1858,7 +2013,7 @@ void App::enterSettingsScreen(std::int64_t now_ms, std::int64_t mono_ms) {
             },
             now_ms, mono_ms);
         ask("/v1/account",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto acc = bridge_->decodeAccount(body)) {
                         settings_.setAccount(streams::reading::accountOf(*acc));
@@ -1889,7 +2044,7 @@ void App::enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms) {
 
     if (info.signed_in) {
         ask("/v1/account",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto acc = bridge_->decodeAccount(body)) {
                         auto cur = help_.info();
@@ -1904,7 +2059,7 @@ void App::enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms) {
     if (!help_loaded_) {
         help_loaded_ = true;
         ask("/v1/hello",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto h = bridge_->decodeHello(body)) {
                         if (!h->brand.support_email.empty()) {
@@ -1926,9 +2081,21 @@ void App::enterHelpScreen(std::int64_t now_ms, std::int64_t mono_ms) {
 void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
     watch_hdr_ = false;
     watch_.settleSeek();
+    watch_.setHasEpisodes(false);
+    watch_.setCanReport(canReportNow());
+    watch_.report().close();
+    watch_detail_ = {};
+    watch_episodes_.reset();
+    watch_episodes_seasons_.clear();
+    watch_episodes_open_ = false;
+    watch_episodes_resume_ = false;
+    watch_report_resume_ = false;
+    ++watch_episodes_generation_;
+    ++watch_report_generation_;
     if (session_scope_.has_value()) {
         ask("/v1/profiles/me/settings",
-            [this](int status, const std::string &body) {
+            whileCurrent(route_generation_,
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto ps = bridge_->decodeProfileSettings(body)) {
                         auto prefs = streams::reading::preferencesOf(*ps);
@@ -1944,17 +2111,20 @@ void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
                         outbox_.needs_redraw = true;
                     }
                 }
-            },
+            }),
             now_ms, mono_ms);
     }
     if (route_.has_value() && route_->title.has_value()) {
         const std::string &tkey = *route_->title;
         if (!detail_.has_value() || detail_->title.value != tkey) {
             ask("/v1/titles/" + titlePathFromKey(tkey),
-                [this, tkey](int status, const std::string &body) {
+                whileCurrent(route_generation_,
+                [this, tkey](int status, const std::string &body, ReplyTime) {
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto det = bridge_->decodeTitleDetail(body)) {
                             detail_ = *det;
+                            watch_detail_ = streams::reading::detailOf(*det, config_.screen_wide);
+                            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
                             watch_play_.name = det->name;
                             watch_title_logo_ = streams::reading::logo(det->images);
                             watch_backdrop_ =
@@ -1971,9 +2141,11 @@ void App::enterWatchScreen(std::int64_t now_ms, std::int64_t mono_ms) {
                             outbox_.needs_redraw = true;
                         }
                     }
-                },
+                }),
                 now_ms, mono_ms);
         } else {
+            watch_detail_ = streams::reading::detailOf(*detail_, config_.screen_wide);
+            watch_.setHasEpisodes(!watch_detail_.seasons.empty());
             watch_title_logo_ = streams::reading::logo(detail_->images);
             watch_backdrop_ = streams::reading::wide(detail_->images, config_.screen_wide);
             watch_play_.name = detail_->name;
@@ -1995,21 +2167,112 @@ void App::fetchWatchSubtitlesIfNeeded(std::int64_t now_ms, std::int64_t mono_ms)
     const std::string &active_file = watch_.play().active_subtitle_file;
     if (active_file == watch_loaded_subtitle_file_) return;
     watch_loaded_subtitle_file_ = active_file;
+    ++subtitle_file_generation_;
     if (active_file.empty()) {
         watch_.setCues({});
         return;
     }
     ask("/v1/subtitles/" + active_file,
-        [this, active_file](int status, const std::string &body) {
-            if (active_file != watch_loaded_subtitle_file_) return;
+        whileCurrent(subtitle_file_generation_,
+        [this](int status, const std::string &body, ReplyTime) {
             if (status >= 200 && status <= 299 && bridge_) {
                 if (auto sb = bridge_->decodeSubtitleBody(body)) {
                     watch_.setCues(streams::reading::cuesOf(*sb));
                     outbox_.needs_redraw = true;
                 }
             }
-        },
+        }),
         now_ms, mono_ms);
+}
+
+void App::fetchWatchEpisodeSeasonIfNeeded(std::int64_t now_ms, std::int64_t mono_ms) {
+    if (!watch_episodes_open_ || !watch_episodes_.has_value()) return;
+    const std::int64_t season_num = watch_episodes_->asking();
+    if (watch_episodes_->holding() == season_num) return;
+    if (auto it = watch_episodes_seasons_.find(season_num); it != watch_episodes_seasons_.end()) {
+        watch_episodes_->arrived(season_num, it->second);
+        outbox_.needs_redraw = true;
+        return;
+    }
+    const std::string tkey = !watch_.play().title.empty()
+                                 ? watch_.play().title
+                                 : (route_.has_value() && route_->title.has_value()
+                                        ? *route_->title
+                                        : std::string());
+    if (tkey.empty()) return;
+    ask("/v1/titles/" + titlePathFromKey(tkey) + "/seasons/" + std::to_string(season_num),
+        whileCurrent(watch_episodes_generation_,
+        [this, season_num](int status, const std::string &body, ReplyTime) {
+            if (!watch_episodes_open_ || !watch_episodes_.has_value()) return;
+            if (status >= 200 && status <= 299 && bridge_) {
+                if (auto sd = bridge_->decodeSeason(body); sd && sd->number == season_num) {
+                    auto eps = streams::reading::episodesOf(*sd, config_.screen_wide);
+                    watch_episodes_seasons_[season_num] = eps;
+                    if (watch_episodes_->asking() == season_num) {
+                        watch_episodes_->arrived(season_num, eps);
+                    }
+                    outbox_.needs_redraw = true;
+                }
+            }
+        }),
+        now_ms, mono_ms);
+}
+
+void App::closeWatchEpisodes(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms) {
+    const bool should_resume = resume_playback && watch_episodes_resume_;
+    watch_episodes_open_ = false;
+    watch_episodes_resume_ = false;
+    ++watch_episodes_generation_;
+    if (should_resume && watch_.paused()) {
+        CoreActionMsg a;
+        a.kind = CoreActionMsg::Kind::Unpause;
+        act(std::move(a), now_ms, mono_ms);
+    }
+    syncWatchControlsTimers(now_ms, mono_ms);
+    outbox_.needs_redraw = true;
+}
+
+bool App::canReportNow() const {
+    return inside_ && words_.find("report.problem") != words_.end() &&
+           words_.find("report.sent") != words_.end();
+}
+
+std::string App::watchReportDetail() const {
+    const auto &play = watch_.play();
+    const char *state = "resolving";
+    switch (play.state) {
+    case streams::watch::State::Resolving: state = "resolving"; break;
+    case streams::watch::State::Starting: state = "starting"; break;
+    case streams::watch::State::Playing: state = "playing"; break;
+    case streams::watch::State::Paused: state = "paused"; break;
+    case streams::watch::State::Stalled: state = "stalled"; break;
+    case streams::watch::State::Switching: state = "switching"; break;
+    case streams::watch::State::Ended: state = "ended"; break;
+    case streams::watch::State::Failed: state = "failed"; break;
+    }
+    std::string out = "title=" + play.title;
+    if (play.has_episode) {
+        out += " episode=" + std::to_string(play.episode.season) + "x" +
+               std::to_string(play.episode.episode);
+    }
+    out += " at_ms=" + std::to_string(std::max<std::int64_t>(0, watch_.positionMs()));
+    out += " state=";
+    out += state;
+    return out;
+}
+
+void App::closeWatchReport(bool resume_playback, std::int64_t now_ms, std::int64_t mono_ms) {
+    const bool should_resume = resume_playback && watch_report_resume_;
+    watch_.report().close();
+    watch_report_resume_ = false;
+    ++watch_report_generation_;
+    if (should_resume && watch_.paused()) {
+        CoreActionMsg a;
+        a.kind = CoreActionMsg::Kind::Unpause;
+        act(std::move(a), now_ms, mono_ms);
+    }
+    syncWatchControlsTimers(now_ms, mono_ms);
+    outbox_.needs_redraw = true;
 }
 
 void App::syncWatchControlsTimers(std::int64_t /*now_ms*/, std::int64_t /*mono_ms*/) {
@@ -2020,7 +2283,7 @@ void App::syncWatchControlsTimers(std::int64_t /*now_ms*/, std::int64_t /*mono_m
         lift.lift_share = watch_.wordsLift();
         outbox_.player.push_back(lift);
     }
-    if (watch_.shown() && !watch_.paused() && !watch_.panel().open()) {
+    if (watch_.shown() && !watch_.paused() && !watchOverlayOpen()) {
         setTimer(kTimerWatchHide, streams::watch::ShownMs);
     } else {
         cancelTimer(kTimerWatchHide);
@@ -2260,7 +2523,13 @@ void App::pressDoorSignIn(streams::remote::Word word, std::int64_t now_ms, std::
 }
 
 void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    const auto previous = gate_.step();
+    const auto *editor = gate_.editor();
+    const auto edit_step = editor ? std::optional(editor->step()) : std::nullopt;
     const auto did = gate_.press(word);
+    if (gate_.step() != previous) ++gate_step_generation_;
+    editor = gate_.editor();
+    if ((editor ? std::optional(editor->step()) : std::nullopt) != edit_step) ++gate_edit_generation_;
     switch (did) {
     case streams::gate::Did::Moved:
         if (gate_.step() == streams::gate::Step::Chooser) {
@@ -2301,14 +2570,15 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
         if (const auto *who = gate_.entered()) {
             const std::string pid = who->id;
             ask("/v1/profiles/" + pid + "/limits",
-                [this](int status, const std::string &body) {
+                whileCurrent(gate_step_generation_,
+                [this](int status, const std::string &body, ReplyTime) {
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto lim = bridge_->decodeProfileLimits(body)) {
                             gate_.setAgeRating(lim->age_rating);
                             outbox_.needs_redraw = true;
                         }
                     }
-                },
+                }),
                 now_ms, mono_ms);
         }
         outbox_.needs_redraw = true;
@@ -2320,11 +2590,14 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
     case streams::gate::Did::Asks: {
         const auto *who = gate_.entered();
         if (who != nullptr && bridge_) {
-            gate_pin_profile_id_ = who->id;
+            ++gate_step_generation_;
             const std::string pin_val = gate_.pin();
             const std::string body = bridge_->encodeProfileEnter(pin_val);
             sendRequest("POST", "/v1/profiles/" + who->id + "/enter", body,
-                        [this, pid = who->id, pin_val](int status, const std::string &) {
+                        whileCurrent(gate_step_generation_,
+                        [this, pid = who->id, pin_val](int status, const std::string &, ReplyTime time) {
+                            const auto *entered = gate_.entered();
+                            if (!entered || entered->id != pid) return;
                             const auto res = gate_.answered(status);
                             if (res == streams::gate::Did::Enter) {
                                 CoreActionMsg a;
@@ -2332,10 +2605,10 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
                                 a.profile = pid;
                                 a.pin = pin_val;
                                 gate_.forget();
-                                act(std::move(a), 0, 0);
+                                act(std::move(a), time.wall, time.mono);
                             }
                             outbox_.needs_redraw = true;
-                        },
+                        }),
                         now_ms, mono_ms);
         }
         break;
@@ -2345,7 +2618,7 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
             const std::string body =
                 bridge_->encodeProfileCreate(adder->pendingName(), adder->pendingKids());
             sendRequest("POST", "/v1/profiles", body,
-                        [this](int status, const std::string &resp) {
+                        [this, generation = gate_step_generation_](int status, const std::string &resp, ReplyTime time) {
                             const bool ok = (status >= 200 && status <= 299);
                             std::string made_id;
                             if (ok && bridge_) {
@@ -2357,6 +2630,10 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
                             std::vector<streams::gate::Person> updated;
                             for (const auto &pr : profiles_) {
                                 updated.push_back(streams::reading::personOf(pr, server_));
+                            }
+                            if (gate_step_generation_ != generation) {
+                                if (ok) syncGateState(time.wall, time.mono);
+                                return;
                             }
                             gate_.created(ok, made_id, updated);
                             outbox_.needs_redraw = true;
@@ -2370,7 +2647,7 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
             const std::string pid = ed->person().id;
             const std::string body = bridge_->encodeProfileUpdate(ed->pendingPatch());
             sendRequest("PATCH", "/v1/profiles/" + pid, body,
-                        [this, pid](int status, const std::string &resp) {
+                        [this, pid, generation = gate_edit_generation_](int status, const std::string &resp, ReplyTime time) {
                             const bool ok = (status >= 200 && status <= 299);
                             streams::gate::Person updated_person;
                             if (ok && bridge_) {
@@ -2380,6 +2657,10 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
                                     }
                                     updated_person = streams::reading::personOf(*p, server_);
                                 }
+                            }
+                            if (gate_edit_generation_ != generation) {
+                                if (ok) syncGateState(time.wall, time.mono);
+                                return;
                             }
                             gate_.savedEdit(ok, updated_person);
                             outbox_.needs_redraw = true;
@@ -2392,7 +2673,7 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
         if (const auto *ed = gate_.editor()) {
             const std::string pid = ed->person().id;
             sendRequest("DELETE", "/v1/profiles/" + pid, std::nullopt,
-                        [this, pid](int status, const std::string &) {
+                        [this, pid, generation = gate_edit_generation_](int status, const std::string &, ReplyTime time) {
                             const bool ok = (status >= 200 && status <= 299);
                             if (ok) {
                                 profiles_.erase(std::remove_if(profiles_.begin(), profiles_.end(),
@@ -2404,6 +2685,10 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
                             std::vector<streams::gate::Person> updated;
                             for (const auto &pr : profiles_) {
                                 updated.push_back(streams::reading::personOf(pr, server_));
+                            }
+                            if (gate_edit_generation_ != generation) {
+                                if (ok) syncGateState(time.wall, time.mono);
+                                return;
                             }
                             gate_.deletedEdit(ok, updated);
                             outbox_.needs_redraw = true;
@@ -2417,10 +2702,11 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
             const std::string body = bridge_->encodeConfirm(ed->lockFlow().password());
             ed->lockFlow().forget();
             sendRequest("POST", "/v1/auth/confirm", body,
-                        [this](int status, const std::string &) {
+                        whileCurrent(gate_edit_generation_,
+                        [this](int status, const std::string &, ReplyTime) {
                             gate_.passwordConfirmed(status >= 200 && status <= 299);
                             outbox_.needs_redraw = true;
-                        },
+                        }),
                         now_ms, mono_ms);
         }
         break;
@@ -2434,12 +2720,17 @@ void App::pressProfileGate(streams::remote::Word word, std::int64_t now_ms, std:
             ed->lockFlow().forget();
             const std::string body = bridge_->encodePinSet(pin);
             sendRequest("PUT", "/v1/profiles/" + pid + "/pin", body,
-                        [this, pid, has = pin.has_value()](int status, const std::string &) {
+                        [this, pid, has = pin.has_value(), generation = gate_edit_generation_](
+                            int status, const std::string &, ReplyTime time) {
                             const bool ok = (status >= 200 && status <= 299);
                             if (ok) {
                                 for (auto &pr : profiles_) {
                                     if (pr.id == pid) pr.has_pin = has;
                                 }
+                            }
+                            if (gate_edit_generation_ != generation) {
+                                if (ok) syncGateState(time.wall, time.mono);
+                                return;
                             }
                             gate_.pinSaved(ok);
                             outbox_.needs_redraw = true;
@@ -2621,6 +2912,7 @@ void App::pressTitle(streams::remote::Word word, std::int64_t now_ms, std::int64
 
     const auto prev_page = st->title.page();
     const auto did = st->title.press(word);
+    if (st->title.page() != prev_page) ++first_episode_generation_;
     switch (did) {
     case streams::title::Did::Moved:
         if (st->title.page() == streams::title::Page::Episodes &&
@@ -2655,7 +2947,26 @@ void App::pressTitle(streams::remote::Word word, std::int64_t now_ms, std::int64
         outbox_.needs_redraw = true;
         break;
     }
+    case streams::title::Did::Hidden: {
+        CoreActionMsg a;
+        a.kind = CoreActionMsg::Kind::Command;
+        a.command.kind = CoreCommandMsg::Kind::Hide;
+        a.command.title = st->detail.key;
+        act(std::move(a), now_ms, mono_ms);
+        st->detail.has_resume = false;
+        st->detail.resume_episode = false;
+        st->detail.resume_season = 0;
+        st->detail.resume_number = 0;
+        st->detail.resume_position_s = 0;
+        if (detail_.has_value() && detail_->title.value == st->detail.key) {
+            detail_->resume.reset();
+        }
+        hideFromContinueWatching(st->detail.key);
+        outbox_.needs_redraw = true;
+        break;
+    }
     case streams::title::Did::Watch: {
+        ++first_episode_generation_;
         const auto &w = st->title.watching();
         const std::string path = titlePathFromKey(st->detail.key);
         if (!w.episode) {
@@ -2667,17 +2978,16 @@ void App::pressTitle(streams::remote::Word word, std::int64_t now_ms, std::int64
         } else {
             const std::int64_t season_num = w.season > 0 ? w.season : 1;
             ask("/v1/titles/" + path + "/seasons/" + std::to_string(season_num),
-                [this, path, season_num](int status, const std::string &body) {
-                    std::int64_t ep = 1;
-                    if (status >= 200 && status <= 299 && bridge_) {
-                        if (auto s = bridge_->decodeSeason(body)) {
-                            if (!s->episodes.empty()) ep = s->episodes[0].number;
-                        }
-                    }
-                    go(std::string(contract::Address::watch) + path + "/" +
-                           std::to_string(season_num) + "/" + std::to_string(ep),
-                       0, 0);
-                },
+                whileCurrent(first_episode_generation_,
+                    [this, path, season_num](int status, const std::string &body, ReplyTime time) {
+                        if (status < 200 || status > 299 || !bridge_) return;
+                        const auto season = bridge_->decodeSeason(body);
+                        if (!season || season->number != season_num || season->episodes.empty()) return;
+                        go(std::string(contract::Address::watch) + path + "/" +
+                               std::to_string(season_num) + "/" +
+                               std::to_string(season->episodes.front().number),
+                           time.wall, time.mono);
+                    }),
                 now_ms, mono_ms);
         }
         break;
@@ -2772,7 +3082,7 @@ void App::pressSearch(streams::remote::Word word, std::int64_t now_ms, std::int6
         const int rgen = search_.nextSearchGeneration();
         search_.beginLoading();
         ask("/v1/search?q=" + urlEncode(trimmed),
-            [this, rgen](int status, const std::string &body) {
+            [this, rgen](int status, const std::string &body, ReplyTime) {
                 if (status < 200 || status > 299 || !bridge_) {
                     search_.landFailed(rgen);
                     outbox_.needs_redraw = true;
@@ -2835,7 +3145,7 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
                     notifications_.arrived(notifications_.feed().withRead(nid));
                     const std::string body = bridge_->encodeNotificationRead(nid);
                     sendRequest("POST", "/v1/notifications/read", body,
-                                [this](int, const std::string &) { refreshNotifications(0, 0); },
+                                [this](int, const std::string &, ReplyTime) { refreshNotifications(0, 0); },
                                 now_ms, mono_ms);
                 }
                 if (!key.empty()) {
@@ -2862,7 +3172,8 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
             notifications_busy_ = true;
             const std::string cursor = notifications_.feed().cursor;
             ask("/v1/notifications?cursor=" + urlEncode(cursor),
-                [this](int status, const std::string &body) {
+                whileCurrent(notification_feed_generation_,
+                [this](int status, const std::string &body, ReplyTime) {
                     notifications_busy_ = false;
                     if (status >= 200 && status <= 299 && bridge_) {
                         if (auto n = bridge_->decodeNotifications(body)) {
@@ -2876,7 +3187,7 @@ void App::pressNotifications(streams::remote::Word word, std::int64_t now_ms,
                             outbox_.needs_redraw = true;
                         }
                     }
-                },
+                }),
                 now_ms, mono_ms);
         }
         outbox_.needs_redraw = true;
@@ -2932,14 +3243,14 @@ void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::in
     case SD::RemoveDevice: {
         const std::string dev_id = settings_.pendingDeviceId();
         sendRequest("DELETE", "/v1/devices?id=" + urlEncode(dev_id), std::nullopt,
-                    [this](int status, const std::string &) {
+                    [this](int status, const std::string &, ReplyTime) {
                         if (status == 403) {
                             settings_.requestStepUp();
                         } else if (status < 200 || status > 299) {
                             settings_.refused();
                         }
                         ask("/v1/devices",
-                            [this](int st2, const std::string &body2) {
+                            [this](int st2, const std::string &body2, ReplyTime) {
                                 if (st2 >= 200 && st2 <= 299 && bridge_) {
                                     if (auto dl = bridge_->decodeDeviceList(body2)) {
                                         settings_.setDevices(
@@ -2956,14 +3267,14 @@ void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::in
     }
     case SD::RemoveOtherDevices:
         sendRequest("DELETE", "/v1/devices", std::nullopt,
-                    [this](int status, const std::string &) {
+                    [this](int status, const std::string &, ReplyTime) {
                         if (status == 403) {
                             settings_.requestStepUp();
                         } else if (status < 200 || status > 299) {
                             settings_.refused();
                         }
                         ask("/v1/devices",
-                            [this](int st2, const std::string &body2) {
+                            [this](int st2, const std::string &body2, ReplyTime) {
                                 if (st2 >= 200 && st2 <= 299 && bridge_) {
                                     if (auto dl = bridge_->decodeDeviceList(body2)) {
                                         settings_.setDevices(
@@ -2986,7 +3297,7 @@ void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::in
     }
     case SD::DeleteAccount:
         sendRequest("DELETE", "/v1/account", std::nullopt,
-                    [this](int status, const std::string &) {
+                    [this](int status, const std::string &, ReplyTime) {
                         if (status == 403) {
                             settings_.requestStepUp();
                         } else if (status < 200 || status > 299) {
@@ -3006,7 +3317,7 @@ void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::in
             const std::string body = bridge_->encodeConfirm(settings_.stepUpPassword());
             settings_.forgetStepUpPassword();
             sendRequest("POST", "/v1/auth/confirm", body,
-                        [this](int status, const std::string &) {
+                        [this](int status, const std::string &, ReplyTime) {
                             if (status < 200 || status > 299) {
                                 settings_.refused();
                             }
@@ -3022,10 +3333,12 @@ void App::pressSettings(streams::remote::Word word, std::int64_t now_ms, std::in
 
 void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
     const bool was_in_centre = help_.inCentre();
+    const bool was_reading = help_.centre().reading();
     const auto did = help_.press(word, words_);
+    if (was_reading != help_.centre().reading()) ++help_reading_generation_;
     if (!was_in_centre && help_.inCentre() && !help_.centre().loaded() && !help_.centre().asked()) {
         ask("/v1/help",
-            [this](int status, const std::string &body) {
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto hh = bridge_->decodeHelpHome(body)) {
                         help_.centre().arrived(streams::reading::helpHomeOf(*hh));
@@ -3051,15 +3364,17 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
         go(std::string(contract::Address::settings), now_ms, mono_ms);
         break;
     case streams::help::Did::Check:
+        ++help_check_generation_;
         help_check_start_mono_ms_ = mono_ms;
         ask("/v1/ready",
-            [this](int status, const std::string &) {
+            whileCurrent(help_check_generation_,
+            [this](int status, const std::string &, ReplyTime time) {
                 const bool ok = (status >= 200 && status <= 299);
                 const std::int64_t took =
-                    std::max<std::int64_t>(0, ctx_.time_ms - help_check_start_mono_ms_);
+                    std::max<std::int64_t>(0, time.mono - help_check_start_mono_ms_);
                 help_.checked(ok, took);
                 outbox_.needs_redraw = true;
-            },
+            }),
             now_ms, mono_ms);
         break;
     case streams::help::Did::Reload:
@@ -3078,28 +3393,30 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
     case streams::help::Did::OpenArticle: {
         const std::string slug = help_.centre().readingTarget();
         ask("/v1/help/articles/" + urlEncode(slug),
-            [this](int status, const std::string &body) {
+            whileCurrent(help_reading_generation_,
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto art = bridge_->decodeHelpArticle(body)) {
                         help_.centre().openedDocument(streams::reading::helpArticleOf(*art));
                         outbox_.needs_redraw = true;
                     }
                 }
-            },
+            }),
             now_ms, mono_ms);
         break;
     }
     case streams::help::Did::OpenPolicy: {
         const std::string pid = help_.centre().readingTarget();
         ask("/v1/help/policies/" + urlEncode(pid),
-            [this](int status, const std::string &body) {
+            whileCurrent(help_reading_generation_,
+            [this](int status, const std::string &body, ReplyTime) {
                 if (status >= 200 && status <= 299 && bridge_) {
                     if (auto pol = bridge_->decodeHelpPolicy(body)) {
                         help_.centre().openedDocument(streams::reading::helpPolicyOf(*pol));
                         outbox_.needs_redraw = true;
                     }
                 }
-            },
+            }),
             now_ms, mono_ms);
         break;
     }
@@ -3124,6 +3441,71 @@ void App::pressHelp(streams::remote::Word word, std::int64_t now_ms, std::int64_
 }
 
 void App::pressWatch(streams::remote::Word word, std::int64_t now_ms, std::int64_t mono_ms) {
+    if (watch_.report().open()) {
+        using RD = streams::watch::ReportPanel::Did;
+        switch (watch_.report().press(word)) {
+        case RD::Moved:
+            outbox_.needs_redraw = true;
+            break;
+        case RD::Closed:
+            closeWatchReport(true, now_ms, mono_ms);
+            break;
+        case RD::Send:
+            if (bridge_) {
+                const std::string code = streams::watch::troubleCode(watch_.report().chosen());
+                std::string build = "xbox " + config_.version;
+                if (build.size() > 80) build.resize(80);
+                const std::string body =
+                    bridge_->encodeReport(code, build, watchReportDetail());
+                ++watch_report_generation_;
+                sendRequest("POST", "/v1/reports", body,
+                            whileCurrent(watch_report_generation_,
+                                         [this](int status, const std::string &, ReplyTime) {
+                                             watch_.report().answered(status >= 200 &&
+                                                                      status <= 299);
+                                             outbox_.needs_redraw = true;
+                                         }),
+                            now_ms, mono_ms);
+                outbox_.needs_redraw = true;
+            }
+            break;
+        case RD::Nothing:
+            break;
+        }
+        return;
+    }
+
+    if (watch_episodes_open_ && watch_episodes_.has_value()) {
+        const auto ep_did = watch_episodes_->press(word);
+        switch (ep_did) {
+        case streams::title::Did::Moved:
+            fetchWatchEpisodeSeasonIfNeeded(now_ms, mono_ms);
+            outbox_.needs_redraw = true;
+            break;
+        case streams::title::Did::Went:
+            closeWatchEpisodes(true, now_ms, mono_ms);
+            break;
+        case streams::title::Did::Watch: {
+            const auto req = watch_episodes_->play();
+            if (req.episode && req.known) {
+                const std::string path = titlePathFromKey(watch_.play().title);
+                closeWatchEpisodes(false, now_ms, mono_ms);
+                watch_.resetFocus();
+                swap(std::string(contract::Address::watch) + path + "/" +
+                         std::to_string(req.season) + "/" + std::to_string(req.number),
+                     now_ms, mono_ms);
+            }
+            break;
+        }
+        default:
+            if (word == streams::remote::Word::Back) {
+                closeWatchEpisodes(true, now_ms, mono_ms);
+            }
+            break;
+        }
+        return;
+    }
+
     const auto did = watch_.press(word, words_);
     switch (did) {
     case streams::watch::Did::Moved:
@@ -3212,6 +3594,43 @@ void App::pressWatch(streams::remote::Word word, std::int64_t now_ms, std::int64
         outbox_.needs_redraw = true;
         break;
     }
+    case streams::watch::Did::Episodes: {
+        if (watch_detail_.seasons.empty()) break;
+        watch_episodes_resume_ = !watch_.paused();
+        if (watch_episodes_resume_) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Pause;
+            act(std::move(a), now_ms, mono_ms);
+        }
+        streams::title::Detail ep_detail = watch_detail_;
+        if (watch_.play().has_episode) {
+            ep_detail.has_resume = true;
+            ep_detail.resume_episode = true;
+            ep_detail.resume_season = watch_.play().episode.season;
+            ep_detail.resume_number = watch_.play().episode.episode;
+        }
+        watch_episodes_.emplace(ep_detail);
+        watch_episodes_open_ = true;
+        ++watch_episodes_generation_;
+        fetchWatchEpisodeSeasonIfNeeded(now_ms, mono_ms);
+        syncWatchControlsTimers(now_ms, mono_ms);
+        outbox_.needs_redraw = true;
+        break;
+    }
+    case streams::watch::Did::Report: {
+        if (!canReportNow()) break;
+        watch_report_resume_ = !watch_.paused() && !watch_.failed();
+        if (watch_report_resume_) {
+            CoreActionMsg a;
+            a.kind = CoreActionMsg::Kind::Pause;
+            act(std::move(a), now_ms, mono_ms);
+        }
+        watch_.report().show();
+        ++watch_report_generation_;
+        syncWatchControlsTimers(now_ms, mono_ms);
+        outbox_.needs_redraw = true;
+        break;
+    }
     case streams::watch::Did::Nothing:
         break;
     }
@@ -3254,6 +3673,15 @@ void App::pressProblem(streams::remote::Word word, std::int64_t now_ms, std::int
 }
 
 // ------------------------------------------------------------------------------- Rendering
+
+bool App::animating(std::int64_t mono_ms) const {
+    const auto screen = activeScreen();
+    if (screen == ActiveScreen::DoorLanding) {
+        return door_from_page_ != landing_.page() && mono_ms - door_move_start_mono_ms_ < 320;
+    }
+    return screen == ActiveScreen::Browse && browse_rise_dir_ != 0 &&
+           mono_ms - browse_rise_start_mono_ms_ < paint::Glide::RISE_MS;
+}
 
 const streams::scene::Frame &App::render(std::int64_t /*now_ms*/, std::int64_t mono_ms) {
     frame_.reset();
@@ -3367,7 +3795,9 @@ const streams::scene::Frame &App::render(std::int64_t /*now_ms*/, std::int64_t m
         streams::scene::buildWatchScene(
             frame_,
             {&watch_, &watch_audio_, &watch_text_, watch_title_logo_, watch_backdrop_,
-             watch_sub_style_},
+             watch_sub_style_,
+             (watch_episodes_open_ && watch_episodes_.has_value()) ? &watch_detail_ : nullptr,
+             (watch_episodes_open_ && watch_episodes_.has_value()) ? &*watch_episodes_ : nullptr},
             ctx_);
         break;
     case ActiveScreen::Problem:

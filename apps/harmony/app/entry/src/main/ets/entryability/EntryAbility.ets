@@ -73,4 +73,12 @@ export default class EntryAbility extends UIAbility {
     // Ability has back to background
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
   }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    const edges = AppStorageV2.connect(Edges, () => new Edges());
+    if (edges !== undefined) {
+      edges.memoryLevel = level;
+      edges.memorySeq += 1;
+    }
+  }
 }

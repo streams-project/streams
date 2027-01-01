@@ -2,8 +2,10 @@ import Contract
 import Ports
 import SwiftUI
 
+// The words' side is the page's own colour and stays dense past where the longest line ends, so a bright
+// picture does not show through them.
 private let side = LinearGradient(
-    stops: [.init(color: .black.opacity(0.82), location: 0), .init(color: .black.opacity(0.12), location: 0.62)],
+    stops: [.init(color: Back.opacity(0.96), location: 0), .init(color: Back.opacity(0.77), location: 0.52), .init(color: Back.opacity(0.25), location: 1)],
     startPoint: .leading, endPoint: .trailing
 )
 private let foot = LinearGradient(
@@ -13,7 +15,7 @@ private let foot = LinearGradient(
 
 private enum Part { case reactions, menu }
 enum TitleView { case title, episodes, more, remind }
-private enum Line { case play, episodes, more, list, remind }
+private enum Line { case play, episodes, more, list, remove, remind }
 
 extension TitleDetail {
     var isSeries: Bool { title.rawValue.hasPrefix("tv:") }
@@ -30,10 +32,19 @@ struct TitleBackdrop: View {
     var body: some View {
         ZStack {
             Art(pictures, wide(data.images), box: CGSize(width: pageWide, height: pageHigh))
+            TitleShade()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The shade over the picture: from the side the words start at, and up from the foot.
+struct TitleShade: View {
+    var body: some View {
+        ZStack {
             side
             foot
         }
-        .accessibilityHidden(true)
     }
 }
 
@@ -134,12 +145,15 @@ private struct Summary: View {
     @State private var reaction = 1
     @State private var rating: Rating?
     @State private var saved = false
+    /// Taken out of Continue Watching here, before the server's next answer says so.
+    @State private var removed = false
 
     var body: some View {
         var lines: [Line] = [.play]
         if !(data.seasons ?? []).isEmpty { lines.append(.episodes) }
         if !(data.moreLikeThis ?? []).isEmpty { lines.append(.more) }
         lines.append(.list)
+        if data.hasResume && !removed { lines.append(.remove) }
         // A title that has not arrived yet can be asked about. `available_from` is the server's own
         // answer to "is it here", and it is the condition the phone's button hangs on and the one
         // `Coming(_:)` states. Last in the menu because Play is first on every title page and this
@@ -194,6 +208,9 @@ private struct Summary: View {
                 case .episodes: open(.episodes)
                 case .list: toggleList()
                 case .more: open(.more)
+                case .remove:
+                    removed = true
+                    shell.act(.command(ActionCommand(command: .hide(CommandHide(title: data.title)))))
                 case .remind: open(.remind)
                 }
             // From the ratings Back returns to the menu first, then leaves the title. On Apple TV a
@@ -211,6 +228,7 @@ private struct Summary: View {
             case .more: return MenuLine(word: seen.say("title.more_like"), icon: "icon_grid")
             case .list:
                 return MenuLine(word: seen.say(saved ? "list.added" : "list.add"), icon: saved ? "icon_check" : "icon_plus")
+            case .remove: return MenuLine(word: seen.say("row.continue.remove"), icon: "icon_erase")
             // The phone's own pair on the phone's own two pictures: the bell to ask, the tick once
             // asked.
             case .remind:
@@ -267,6 +285,7 @@ private struct Summary: View {
         .onChange(of: data.title, initial: true) { _, _ in
             rating = data.hasRating ? data.rating : nil
             saved = data.inList == true
+            removed = false
         }
     }
 }

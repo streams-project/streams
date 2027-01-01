@@ -270,16 +270,17 @@ impl LibraryRead for Arc<MemoryLibrary> {
                 .map_or((false, None), |row| (row.in_list, row.rating))
         }))
     }
-    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
-        let rows = self.recent(profile, usize::MAX).await?;
-        Ok(rows.into_iter().find(|row| row.title == title))
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+        let mut rows = self.recent(profile, usize::MAX).await?;
+        rows.retain(|row| row.title == title);
+        Ok(rows)
     }
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>> {
         Ok(self.with(profile, |p| {
             let mut rows: Vec<&EpisodeProgress> = p
                 .progress
                 .values()
-                .filter(|r| !p.hidden.contains_key(&r.title))
+                .filter(|r| r.is_placed() && !p.hidden.contains_key(&r.title))
                 .collect();
             rows.sort_by_key(|r| std::cmp::Reverse((r.changed_ms, r.seq)));
             rows.into_iter().take(limit).cloned().collect()

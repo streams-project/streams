@@ -122,8 +122,30 @@ const char *controlKey(Control control) {
         case Control::Back: return "player.back";
         case Control::Restart: return "player.restart";
         case Control::Next: return "player.next";
+        case Control::Episodes: return "title.episodes";
+        case Control::Report: return "report.problem";
     }
     return "player.back";
+}
+
+const char *troubleKey(Trouble trouble) {
+    switch (trouble) {
+        case Trouble::Playback: return "settings.playback";
+        case Trouble::Sound: return "player.audio";
+        case Trouble::Subtitles: return "player.subtitles";
+        case Trouble::Other: return "player.other";
+    }
+    return "settings.playback";
+}
+
+const char *troubleCode(Trouble trouble) {
+    switch (trouble) {
+        case Trouble::Playback: return "viewer_playback";
+        case Trouble::Sound: return "viewer_audio";
+        case Trouble::Subtitles: return "viewer_subtitles";
+        case Trouble::Other: return "viewer_other";
+    }
+    return "viewer_playback";
 }
 
 const char *rateKey(Rate rate) {
@@ -542,6 +564,50 @@ std::string TrackPanel::saying(const std::vector<Track> &audio, const std::vecto
     return std::string();
 }
 
+// ------------------------------------------------------------------------------- the report panel
+
+ReportPanel::Did ReportPanel::press(Word word) {
+    if (!open_) return Did::Nothing;
+    if (word == Word::Back) {
+        close();
+        return Did::Closed;
+    }
+    if (stands_ == Stands::Sent) {
+        if (word == Word::Ok) {
+            close();
+            return Did::Closed;
+        }
+        return Did::Nothing;
+    }
+    if (stands_ == Stands::Sending) {
+        return Did::Nothing;
+    }
+    switch (word) {
+        case Word::Up:
+            if (line_ > 0) {
+                line_ -= 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Down:
+            if (line_ < TroubleCount) {
+                line_ += 1;
+                return Did::Moved;
+            }
+            return Did::Nothing;
+        case Word::Ok:
+            if (line_ >= TroubleCount) {
+                close();
+                return Did::Closed;
+            }
+            chosen_ = static_cast<Trouble>(line_);
+            stands_ = Stands::Sending;
+            return Did::Send;
+        default:
+            return Did::Nothing;
+    }
+}
+
 // ------------------------------------------------------------------------------- the player
 
 Watch::Watch(const Play &play) : play_(play) {}
@@ -631,6 +697,12 @@ std::vector<Control> Watch::controls() const {
         if (play_.has_next_episode) {
             out.push_back(Control::Next);
         }
+        if (has_episodes_) {
+            out.push_back(Control::Episodes);
+        }
+    }
+    if (can_report_) {
+        out.push_back(Control::Report);
     }
     return out;
 }
@@ -710,6 +782,19 @@ Did Watch::press(Word word, const Words &words) {
     const bool was_hidden = !shown_;
     shown_ = true;
     if (failed()) {
+        if (can_report_) {
+            if (word == Word::Right && failed_at_ == 0) {
+                failed_at_ = 1;
+                return Did::Moved;
+            }
+            if (word == Word::Left && failed_at_ == 1) {
+                failed_at_ = 0;
+                return Did::Moved;
+            }
+            if (word == Word::Ok && failed_at_ == 1) {
+                return Did::Report;
+            }
+        }
         return was_hidden ? Did::Moved : Did::Nothing;
     }
 
@@ -895,6 +980,10 @@ Did Watch::press(Word word, const Words &words) {
                         case Control::Next:
                             next_episode_ = play_.next_episode;
                             return Did::Next;
+                        case Control::Episodes:
+                            return has_episodes_ ? Did::Episodes : Did::Nothing;
+                        case Control::Report:
+                            return can_report_ ? Did::Report : Did::Nothing;
                     }
                     return Did::Nothing;
                 default:

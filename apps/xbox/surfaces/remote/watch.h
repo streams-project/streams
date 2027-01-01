@@ -107,7 +107,12 @@ enum class State : std::uint8_t {
 enum class Reach : std::uint8_t { Top, Rate, Bar, Tracks };
 
 // The icons at the top left of the player. `Watch.kt:87`, `Watch.swift:18`.
-enum class Control : std::uint8_t { Back, Restart, Next };
+enum class Control : std::uint8_t { Back, Restart, Next, Episodes, Report };
+
+// What went wrong in playback, matching Web/Desktop/Mac (`report.rs` / `MacReport.swift`).
+enum class Trouble : std::uint8_t { Playback, Sound, Subtitles, Other };
+
+constexpr int TroubleCount = 4;
 
 // The three rating pills shown while paused, in left-to-right order. `Watch.kt:120-124`.
 enum class Rate : std::uint8_t { Down, Up, Love };
@@ -274,6 +279,10 @@ enum class Did : std::uint8_t {
     Rate,
     // The viewer asked to cycle to another sidecar subtitle file (`ActionNextSubtitleFile`).
     NextSubtitleFile,
+    // The viewer asked to open the in-player Episodes picker for a series.
+    Episodes,
+    // The viewer asked to open the in-player "Report a problem" dialog.
+    Report,
 };
 
 // The first window in `windows` whose `kind` is in `kinds` and that holds `position_ms`, or
@@ -292,6 +301,8 @@ std::string ageAt(const Play &play, std::int64_t position_ms);
 // The `strings/*.json` key for a top control, a rating pill, the transport button, or a
 // still-watching choice. `Watch.kt:94-98, 109, 120-124, 441`.
 const char *controlKey(Control control);
+const char *troubleKey(Trouble trouble);
+const char *troubleCode(Trouble trouble);
 const char *rateKey(Rate rate);
 const char *transportKey(bool playing);
 const char *stillKey(int stay);
@@ -368,6 +379,43 @@ private:
     int line_ = 0;
 };
 
+// In-player "Report a problem" card (`POST /v1/reports`), matching Web/Desktop/Mac trouble codes.
+class ReportPanel {
+public:
+    enum class Stands : std::uint8_t { Asking, Sending, Failed, Sent };
+    enum class Did : std::uint8_t { Nothing, Moved, Send, Closed };
+
+    bool open() const { return open_; }
+    Stands stands() const { return stands_; }
+    int line() const { return line_; }
+    Trouble chosen() const { return chosen_; }
+
+    void show() {
+        open_ = true;
+        stands_ = Stands::Asking;
+        line_ = 0;
+        chosen_ = Trouble::Playback;
+    }
+
+    void close() {
+        open_ = false;
+        stands_ = Stands::Asking;
+    }
+
+    void answered(bool ok) {
+        if (!open_ || stands_ != Stands::Sending) return;
+        stands_ = ok ? Stands::Sent : Stands::Failed;
+    }
+
+    Did press(Word word);
+
+private:
+    bool open_ = false;
+    Stands stands_ = Stands::Asking;
+    int line_ = 0;
+    Trouble chosen_ = Trouble::Playback;
+};
+
 // The player state machine. `Watch.kt:230-501`, `Watch.swift:181-462`.
 class Watch {
 public:
@@ -398,6 +446,15 @@ public:
 
     // Clears the accumulated seek aim once `SeekCatchUpMs` has elapsed. `Watch.kt:305-311`.
     void settleSeek() { has_aim_ = false; }
+
+    // Clears the player clock before the next source reports a real position/duration so a fresh
+    // VOD open is not treated as a zero-duration live stream.
+    void resetClock() {
+        has_clock_ = false;
+        position_ms_ = 0;
+        length_ms_ = 0;
+        has_aim_ = false;
+    }
 
     const Play &play() const { return play_; }
     std::int64_t positionMs() const { return position_ms_; }
@@ -434,8 +491,27 @@ public:
     Rate rating() const { return rating_; }
     void setRating(bool has_rating, Rate rating);
 
+    bool hasEpisodes() const { return has_episodes_; }
+    void setHasEpisodes(bool has_episodes) { has_episodes_ = has_episodes; }
+    bool canReport() const { return can_report_; }
+    void setCanReport(bool can_report) {
+        can_report_ = can_report;
+        if (!can_report_) failed_at_ = 0;
+    }
+    int failedFocus() const { return can_report_ ? failed_at_ : 0; }
+    void resetFocus() {
+        zone_ = Reach::Bar;
+        top_ = 0;
+        failed_at_ = 0;
+        shown_ = true;
+        has_aim_ = false;
+    }
+
     const TrackPanel &panel() const { return panel_; }
     TrackPanel &panel() { return panel_; }
+
+    const ReportPanel &report() const { return report_; }
+    ReportPanel &report() { return report_; }
 
     // The active `TimeWindow` moment pill (`SkipIntro`, `SkipRecap`, or `NextEpisode`), or
     // `MomentKind::None` when no window covers `position_ms_`, playback has failed, or a live
@@ -484,6 +560,9 @@ private:
     int rate_ = FirstRate;
     bool has_rating_ = false;
     Rate rating_ = Rate::Up;
+    bool has_episodes_ = false;
+    bool can_report_ = false;
+    int failed_at_ = 0;
     int stay_ = 0;
     int track_ = 0;
     bool has_aim_ = false;
@@ -498,6 +577,7 @@ private:
     std::string language_ = "en";
 
     TrackPanel panel_;
+    ReportPanel report_;
     bool chose_audio_ = false;
     Track chosen_audio_;
     bool chose_text_ = false;

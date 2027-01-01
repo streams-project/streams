@@ -252,6 +252,11 @@ export class WatchSession {
     return this.watchSessionId;
   }
 
+  /** The episode the server's answer named: the one every place saved from now on belongs to. */
+  bindEpisode(episode: EpisodeRef | undefined): void {
+    this.episode = episode;
+  }
+
   markStarted(): void {
     this.started = true;
   }
@@ -307,7 +312,9 @@ export class WatchSession {
     durationMs: number,
     intent: PositionIntent,
     baseVersion?: number,
-  ): PositionCommand {
+  ): PositionCommand | null {
+    // A place in a series that names no episode would stand in front of the viewer's real one.
+    if (this.episode === undefined && this.title?.startsWith("tv:") === true) return null;
     const out: PositionCommand = {
       command: "position",
       title: this.title as TitleKey,

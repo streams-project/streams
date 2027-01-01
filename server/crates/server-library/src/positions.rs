@@ -5,7 +5,7 @@ use contract::command::{Outcome, PositionIntent};
 use contract::{EpisodeRef, TitleKey, TitleKind, is_completed};
 use server_domain::ProfileId;
 
-use crate::model::{EpisodeProgress, EpisodeWatchSession};
+use crate::model::{EpisodeProgress, EpisodeWatchSession, names_episode};
 
 const WATCH_SESSION_MAX: usize = 64;
 
@@ -132,10 +132,13 @@ impl PositionAsk {
     /// its episodes: a place without one would hide the place the viewer has.
     #[must_use]
     pub fn is_sound(&self) -> bool {
-        let series = self.title.kind() == TitleKind::Tv;
+        let fits = match self.title.kind() {
+            TitleKind::Tv => names_episode(self.episode.as_ref()),
+            _ => self.episode.is_none(),
+        };
         let session = self.watch_session_id.as_deref();
         self.duration_s > 0
-            && series == self.episode.is_some()
+            && fits
             && !session.is_some_and(|id| id.is_empty() || id.len() > WATCH_SESSION_MAX)
             && !matches!(self.intent, Some(PositionIntent::Unknown))
     }

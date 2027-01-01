@@ -30,6 +30,28 @@ extension SwiftUI.View {
         #endif
     }
 
+    /// System glass capsule for floating bars and pills.
+    @ViewBuilder
+    public func glassCapsule() -> some SwiftUI.View {
+        #if os(visionOS)
+        glassBackgroundEffect(in: .capsule)
+        #else
+        background(Raised.opacity(0.92), in: Capsule())
+            .overlay(Capsule().stroke(Quiet, lineWidth: 1))
+        #endif
+    }
+
+    /// System glass circle for floating round controls.
+    @ViewBuilder
+    public func glassCircle() -> some SwiftUI.View {
+        #if os(visionOS)
+        glassBackgroundEffect(in: .circle)
+        #else
+        background(Raised.opacity(0.92), in: Circle())
+            .overlay(Circle().stroke(Quiet, lineWidth: 1))
+        #endif
+    }
+
     /// Brings a thing off the page towards the viewer, for the few that float.
     @ViewBuilder
     public func forward(_ depth: CGFloat) -> some SwiftUI.View {

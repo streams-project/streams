@@ -12,7 +12,8 @@ use crate::dataset::DataSet;
 use crate::manifest::role;
 use crate::people::{Told, told_of};
 use crate::seasons::{
-    EpisodeFact, SeasonFact, SeasonStart, episode_after, episodes_of, seasons_of, seasons_starting,
+    EpisodeFact, SeasonFact, SeasonStart, episode_after, episodes_of, is_whole_season, seasons_of,
+    seasons_starting,
 };
 use crate::sqlite::Readers;
 
@@ -127,13 +128,34 @@ impl DataSet {
     /// One season's name and episodes.
     #[must_use]
     pub fn episodes_of(&self, series: u32, season: u32) -> Arc<Season> {
+        self.season(series, season).unwrap_or_default()
+    }
+
+    /// None when the file could not be read for it.
+    fn season(&self, series: u32, season: u32) -> Option<Arc<Season>> {
         let read = || {
             self.read_file(|file| episodes_of(file, series, season))
                 .map(Arc::new)
         };
         let key = (series, season);
         let kept = self.kept.episodes.optionally_get_with(key, read);
-        kept.unwrap_or_else(|| self.failed(Arc::default()))
+        kept.or_else(|| self.failed(None))
+    }
+
+    /// Whether this episode, a special too, is gone: its season is here in full without it. False
+    /// when the season is missing or only partly listed, as a pull that lost something leaves it,
+    /// and when the file could not be read. Neither says anything of the episode.
+    #[must_use]
+    pub fn lost_episode(&self, series: u32, season: u32, episode: u32) -> bool {
+        let Some(kept) = self.season(series, season) else {
+            return false;
+        };
+        let mut listed = kept.iter().flat_map(|(_, episodes)| episodes);
+        if listed.any(|one| one.number == episode) {
+            return false;
+        }
+        self.read_file(|file| is_whole_season(file, series, season))
+            .unwrap_or_else(|| self.failed(false))
     }
 
     /// The episode after this one in the set's order, across seasons, or none after the last.

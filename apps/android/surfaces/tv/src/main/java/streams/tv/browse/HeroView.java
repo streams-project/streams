@@ -82,6 +82,7 @@ final class HeroView extends RefLayout implements Words.Bound {
         setForeground(Round.edged(context, Round.PANEL, Color.TRANSPARENT, 2, Ink.white(28)));
 
         art = new Art(context, pictures, null);
+        art.fromTop();
         addView(art, RefLayout.at(0, 0, Ref.W - 2 * Round.PAGE_EDGE, HIGH));
 
         // `HeroCard.kt:43`: dark on the side the words start from, fading out by 0.62 across.

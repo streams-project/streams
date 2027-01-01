@@ -27,6 +27,7 @@ int main() {
         {"settings.autoplay_previews", "Autoplay previews"},
         {"settings.audio_language", "Audio language"},
         {"settings.subtitle_language", "Subtitle language"},
+        {"profile.language.help", "Choose a language."},
         {"settings.subtitle_size", "Text size"},
         {"settings.size_small", "Small"},
         {"settings.size_medium", "Medium"},
@@ -64,7 +65,7 @@ int main() {
     }
     assert(saw_preview);
 
-    // Move to Languages -> Audio language -> TickGrid language picker.
+    // Move to Languages -> Audio language -> TickGrid language picker headed by what it changes.
     st.press(streams::remote::Word::Left, words);
     st.press(streams::remote::Word::Up, words); // Languages
     st.press(streams::remote::Word::Right, words);
@@ -74,6 +75,41 @@ int main() {
     buildSettingsScene(frame, {&st}, ctx);
     assert(clipsAndOpacityBalanced(frame));
     assert(countFocused(frame, Role::MenuItem) == 1);
+    {
+        bool audio_heading = false;
+        bool settings_heading = false;
+        for (const auto &c : frame.commands()) {
+            if (c.role == Role::Heading && frame.view(c.span) == "Audio language") {
+                audio_heading = true;
+            }
+            if (c.role == Role::Heading && frame.view(c.span) == "Settings") {
+                settings_heading = true;
+            }
+        }
+        assert(audio_heading && !settings_heading);
+    }
+
+    // Back -> Subtitle language -> TickGrid language picker headed by Subtitle language.
+    st.press(streams::remote::Word::Back, words);
+    st.press(streams::remote::Word::Down, words);
+    st.press(streams::remote::Word::Ok, words);
+    assert(st.pickingLanguage());
+    frame.reset();
+    buildSettingsScene(frame, {&st}, ctx);
+    assert(clipsAndOpacityBalanced(frame));
+    {
+        bool sub_heading = false;
+        bool settings_heading = false;
+        for (const auto &c : frame.commands()) {
+            if (c.role == Role::Heading && frame.view(c.span) == "Subtitle language") {
+                sub_heading = true;
+            }
+            if (c.role == Role::Heading && frame.view(c.span) == "Settings") {
+                settings_heading = true;
+            }
+        }
+        assert(sub_heading && !settings_heading);
+    }
 
     // Back -> History -> Clear viewing history -> Confirm prompt.
     st.press(streams::remote::Word::Back, words);

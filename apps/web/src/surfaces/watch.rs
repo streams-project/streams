@@ -805,7 +805,7 @@ fn SpeedPopover(rate: RwSignal<u16>, close: Callback<()>, touched: Callback<()>)
             aria-label=txt(shared, "player.speed")
         >
             <h3 class="watch-speed-title">{txt(shared, "player.speed")}</h3>
-            <div class="watch-speed-track">
+            <div class="watch-speed-track" dir="ltr">
                 <div class="watch-speed-line" aria-hidden="true"></div>
                 {RATE_STEPS.into_iter().map(|(percent, label)| {
                     let chosen = move || rate.get() == percent;
@@ -885,6 +885,7 @@ pub fn Watch() -> impl IntoView {
     });
 
     stage.on_load(move |element| {
+        player::preload();
         player::attach(&element, shared);
         let style = caption_style.get_untracked();
         player::caption_style(
@@ -1584,7 +1585,7 @@ pub fn Watch() -> impl IntoView {
                         </button>
                     })}
                     <div class="watch-bottom">
-                        <div class="watch-scrubber-row">
+                        <div class="watch-scrubber-row" dir="ltr">
                             <div
                                 class="watch-scrubber"
                                 on:pointermove=move |event| {
@@ -1646,6 +1647,7 @@ pub fn Watch() -> impl IntoView {
                                 <input
                                     class="watch-scrub-input"
                                     type="range"
+                                    dir="ltr"
                                     min="0"
                                     step="1000"
                                     aria-label=txt(shared, "say.position")
@@ -1659,7 +1661,7 @@ pub fn Watch() -> impl IntoView {
                             </div>
                             <span class="watch-clock">{remaining_clock}</span>
                         </div>
-                        <div class="watch-row">
+                        <div class="watch-row" dir="ltr">
                             <div class="watch-cluster">
                                 <button
                                     class="watch-icon-btn watch-icon-play"
@@ -1707,7 +1709,7 @@ pub fn Watch() -> impl IntoView {
                                         {icons::icon(icons::RESTART)}
                                     </button>
                                 })}
-                                <div class="watch-volume">
+                                <div class="watch-volume" dir="ltr">
                                     <button
                                         class="watch-icon-btn watch-mute"
                                         type="button"
@@ -1745,8 +1747,8 @@ pub fn Watch() -> impl IntoView {
                                     let ep = shared.play.with(|p| p.as_ref().and_then(|p| p.episode.clone()));
                                     let ep_text = ep.map(|e| episode_code(e.season, e.episode, &shared.digits.get()));
                                     view! {
-                                        <span class="watch-title-name">{detail.name}</span>
-                                        {ep_text.map(|code| view! { <span class="watch-title-ep">{code}</span> })}
+                                        <span class="watch-title-name" dir="auto">{detail.name}</span>
+                                        {ep_text.map(|code| view! { <span class="watch-title-ep" dir="auto">{code}</span> })}
                                     }
                                 })}
                             </div>
@@ -2435,5 +2437,62 @@ mod tests {
             ),
             "watch age ticket position must align with Desktop and Mac (top 96px, leading 28px)"
         );
+    }
+
+    #[test]
+    fn player_time_and_transport_stay_left_to_right_while_text_panels_follow_locale() {
+        let css = crate::surfaces::tests_support::flat(
+            &crate::surfaces::tests_support::without_css_comments(&source("apps/web/style.css")),
+        );
+        let rs = crate::surfaces::tests_support::flat(
+            source("apps/web/src/surfaces/watch.rs")
+                .split("#[cfg(test)]")
+                .next()
+                .expect("watch surface"),
+        );
+        for selector in [
+            ".watch-scrubber-row {",
+            ".watch-row {",
+            ".watch-speed-track {",
+            ".watch-volume {",
+        ] {
+            let body = css
+                .split_once(selector)
+                .unwrap_or_else(|| panic!("missing {selector} in style.css"))
+                .1
+                .split_once('}')
+                .expect("closing brace")
+                .0;
+            assert!(
+                body.contains("direction: ltr;"),
+                "{selector} must stay LTR in every language; got: {body}"
+            );
+        }
+        assert!(
+            css.contains(r#"[dir="rtl"] .watch-title-center { direction: rtl; }"#),
+            "centred title text must keep RTL order inside the LTR transport row"
+        );
+        let pause_badge = css
+            .split_once(".watch-pause-badge {")
+            .expect("missing .watch-pause-badge")
+            .1
+            .split_once('}')
+            .expect("closing brace")
+            .0;
+        assert!(
+            pause_badge.contains("inset-inline-end: 44px;"),
+            ".watch-pause-badge must sit opposite the pause metadata in RTL; got: {pause_badge}"
+        );
+        for snippet in [
+            r#"class="watch-scrubber-row" dir="ltr""#,
+            r#"class="watch-scrub-input" type="range" dir="ltr""#,
+            r#"class="watch-row" dir="ltr""#,
+            r#"class="watch-speed-track" dir="ltr""#,
+        ] {
+            assert!(
+                rs.contains(snippet),
+                "watch.rs must mark timeline/transport LTR: missing {snippet}"
+            );
+        }
     }
 }

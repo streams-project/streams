@@ -428,6 +428,9 @@ pub struct Surface {
     down: f64,
     /// How far the title page over it is scrolled, in pixels.
     detail_down: f64,
+    /// Last computed title scroll travel for `(layout_fingerprint, travel)` so wheel ticks reuse
+    /// the height measured during draw instead of laying the whole page out twice per scroll step.
+    detail_travel_cache: Cell<Option<(u64, f64)>>,
     search: search::Search,
     /// The page Search, Settings or Help was opened from, and how far down it was.
     came_from: Option<(String, f64)>,
@@ -561,6 +564,7 @@ impl Surface {
             new_kids: false,
             down: 0.0,
             detail_down: 0.0,
+            detail_travel_cache: Cell::new(None),
             search: search::Search::default(),
             came_from: None,
             under: None,
@@ -826,14 +830,17 @@ impl Surface {
         if key == "Escape" {
             if self.tracks_panel_open {
                 self.tracks_panel_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.speed_panel_open {
                 self.speed_panel_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.profile_menu_open {
                 self.profile_menu_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.genres_from.take().is_some() {
@@ -859,6 +866,7 @@ impl Surface {
             }
             if self.detail_season_menu_open {
                 self.detail_season_menu_open = false;
+                self.focus = None;
                 return Vec::new();
             }
             if self.door_languages_open {
@@ -880,7 +888,14 @@ impl Surface {
                 return self.does(Ask::Local(LocalMove::SearchFor(String::new())));
             }
         }
-        if self.title_page_open() {
+        let popup_open = self.popup_menu_open();
+        let watch_modal = self.watch_modal_open();
+        if popup_open && matches!(key, "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight") {
+            let forward = matches!(key, "ArrowDown" | "ArrowRight");
+            self.step_focus(forward);
+            return Vec::new();
+        }
+        if self.title_page_open() && !popup_open && self.report.is_none() {
             let window = self.last_window.get();
             let page = window.high * 0.85;
             let by = match key {
@@ -897,7 +912,8 @@ impl Surface {
                 return Vec::new();
             }
         }
-        if (key == "Enter" || (key == " " && self.caret.is_none() && self.face() != Face::Watch))
+        if (key == "Enter"
+            || (key == " " && self.caret.is_none() && (self.face() != Face::Watch || watch_modal)))
             && let Some(idx) = self.focus
         {
             let scene = self.draw(self.last_window.get());
@@ -914,6 +930,7 @@ impl Surface {
                         }
                     }
                     Touch::Does(ask) => self.does(ask),
+                    Touch::Scrub => Vec::new(),
                 };
             }
         }
@@ -921,6 +938,8 @@ impl Surface {
             // The card over the picture has the keys while it is up.
             (Face::Watch, _) if self.report.is_some() => Vec::new(),
             (Face::Watch, "Escape") => vec![Ask::Act(Action::Stop)],
+            // Player menus and modals block playback shortcuts underneath them.
+            (Face::Watch, _) if watch_modal => Vec::new(),
             (Face::Watch, "m") => self.does(Ask::Local(LocalMove::Mute)),
             (Face::Watch, "ArrowUp") => self.does(Ask::Local(LocalMove::Louder(true))),
             (Face::Watch, "ArrowDown") => self.does(Ask::Local(LocalMove::Louder(false))),
@@ -978,6 +997,24 @@ impl Surface {
         }
     }
 
+    fn popup_menu_open(&self) -> bool {
+        self.tracks_panel_open
+            || self.speed_panel_open
+            || self.profile_menu_open
+            || self.genres_from.is_some()
+            || self.detail_season_menu_open
+            || self.door_languages_open
+    }
+
+    fn watch_modal_open(&self) -> bool {
+        self.report.is_some()
+            || self.tracks_panel_open
+            || self.speed_panel_open
+            || self.play.as_ref().is_some_and(|play| {
+                play.still_asking || play.state == contract::core_msg::PlayState::Failed
+            })
+    }
+
     fn step_focus(&mut self, forward: bool) {
         let scene = self.draw(self.last_window.get());
         let interactive: Vec<(usize, Touch)> = scene
@@ -1032,7 +1069,7 @@ impl Surface {
         }
         self.caret = match touch {
             Touch::Field(field) => Some(*field),
-            Touch::Does(_) => None,
+            Touch::Does(_) | Touch::Scrub => None,
         };
         // A line being typed in is drawn with more parts than one that is not, so the part is
         // found again where it now stands.
@@ -1883,17 +1920,35 @@ impl Surface {
             }
             for part in &mut scene.parts {
                 // The wall leans one way on a page of either direction, as a picture does.
-                if part.rect.wide < window.wide && part.turn == 0.0 {
+                // Film-time controls stay in place across every language.
+                if !part.keep_x && part.rect.wide < window.wide && part.turn == 0.0 {
                     let across = window.wide - part.rect.x - part.rect.wide;
                     part.rect.x = if part.past { across } else { across.max(0.0) };
                 }
-                if let Mark::Scrim { dir, .. } = &mut part.mark {
+                if !part.ltr
+                    && let Mark::Scrim { dir, .. } = &mut part.mark
+                {
                     *dir = match *dir {
                         ScrimDir::LeftToRight => ScrimDir::RightToLeft,
                         ScrimDir::RightToLeft => ScrimDir::LeftToRight,
                         other => other,
                     };
                 }
+            }
+        }
+        for part in &mut scene.parts {
+            if let Some(Touch::Field(which)) = part.touch {
+                let typed = self.text_in(which);
+                let eye = matches!(
+                    which,
+                    Field::Password | Field::NewPassword | Field::StepUpPassword
+                );
+                let shown = if which.secret() && !(eye && self.password_shown) {
+                    "\u{2022}".repeat(typed.chars().count())
+                } else {
+                    typed.to_owned()
+                };
+                part.field_value = Some(shown);
             }
         }
         if let Some(idx) = self.focus
@@ -1990,7 +2045,12 @@ impl Surface {
         if self.stir() {
             return Vec::new();
         }
-        let Some(touch) = self.draw(window).touch(x, y).cloned() else {
+        let scene = self.draw(window);
+        let Some(idx) = scene.at(x, y) else {
+            return Vec::new();
+        };
+        let part = &scene.parts[idx];
+        let Some(touch) = part.touch.clone() else {
             return Vec::new();
         };
         match touch {
@@ -2000,6 +2060,15 @@ impl Surface {
                 Vec::new()
             }
             Touch::Does(ask) => self.does(ask),
+            Touch::Scrub => {
+                if self.duration_ms == 0 || part.rect.wide <= 0.0 {
+                    return Vec::new();
+                }
+                // Film time runs left to right in every language.
+                let frac = ((x - part.rect.x) / part.rect.wide).clamp(0.0, 1.0);
+                let to_ms = (self.duration_ms as f64 * frac).round() as u64;
+                vec![Ask::Act(Action::Seek { to_ms })]
+            }
         }
     }
 
@@ -2137,6 +2206,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleProfileMenu) => {
                 self.profile_menu_open = !self.profile_menu_open;
+                self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::ToggleGenres) => {
@@ -2146,6 +2216,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleTracksPanel) => {
                 self.tracks_panel_open = !self.tracks_panel_open;
+                self.focus = None;
                 if self.tracks_panel_open {
                     self.speed_panel_open = false;
                     self.report = None;
@@ -2154,6 +2225,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleSpeedPanel) => {
                 self.speed_panel_open = !self.speed_panel_open;
+                self.focus = None;
                 if self.speed_panel_open {
                     self.tracks_panel_open = false;
                     self.report = None;
@@ -2166,6 +2238,7 @@ impl Surface {
             }
             Ask::Local(LocalMove::ToggleSeasonMenu) => {
                 self.detail_season_menu_open = !self.detail_season_menu_open;
+                self.focus = None;
                 Vec::new()
             }
             Ask::Local(LocalMove::ToggleDoorLanguages) => {
@@ -3115,6 +3188,70 @@ impl Surface {
             return false;
         };
         self.profiles.iter().any(|p| p.id == profile_id && !p.kids)
+    }
+
+    /// The CLDR plural category a count takes in a language, matching `apps/web/src/surfaces/words.rs`
+    /// and `Theme.kt`.
+    #[must_use]
+    pub(super) fn plural_of(n: u32, lang: &str) -> &'static str {
+        let lang = lang.split('-').next().unwrap_or(lang);
+        match lang {
+            "ar" => match n {
+                0 => "zero",
+                1 => "one",
+                2 => "two",
+                _ if (3..=10).contains(&(n % 100)) => "few",
+                _ if (11..=99).contains(&(n % 100)) => "many",
+                _ => "other",
+            },
+            "ru" | "uk" => match (n % 10, n % 100) {
+                (1, hundred) if hundred != 11 => "one",
+                (2..=4, hundred) if !(12..=14).contains(&hundred) => "few",
+                _ => "many",
+            },
+            "pl" => match (n, n % 10, n % 100) {
+                (1, _, _) => "one",
+                (_, 2..=4, hundred) if !(12..=14).contains(&hundred) => "few",
+                _ => "many",
+            },
+            "he" | "iw" => match n {
+                1 => "one",
+                2 => "two",
+                _ => "other",
+            },
+            "ja" | "ko" | "zh" => "other",
+            "fa" => {
+                if n == 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+            "fr" | "pt" | "hi" => {
+                if n <= 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+            _ => {
+                if n == 1 {
+                    "one"
+                } else {
+                    "other"
+                }
+            }
+        }
+    }
+
+    /// A counted string: `{base}.{form}` for the language's plural category, falling back through
+    /// `other`, `many`, and `one`, with `{n}` filled in the active digit family.
+    pub(super) fn counted(&self, base: &str, n: u32) -> Option<String> {
+        let form = Self::plural_of(n, &self.lang);
+        let digits = self.in_digits(&n.to_string());
+        [form, "other", "many", "one"]
+            .into_iter()
+            .find_map(|kind| self.filled(&format!("{base}.{kind}"), "n", &digits))
     }
 
     /// Format plain ASCII digits using the active locale's digit family (`latn`, `arab`, `arabext`).

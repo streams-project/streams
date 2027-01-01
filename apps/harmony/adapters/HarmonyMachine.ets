@@ -1,5 +1,6 @@
-// Device facts required by Host: monotonic clock, CSPRNG seed, and system language.
-import { systemDateTime } from '@kit.BasicServicesKit';
+// Device facts required by Host: monotonic clock, CSPRNG seed, system language, and device info.
+import { bundleManager } from '@kit.AbilityKit';
+import { deviceInfo, systemDateTime } from '@kit.BasicServicesKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { i18n } from '@kit.LocalizationKit';
 import { Machine } from '../core/Host';
@@ -32,6 +33,44 @@ export class HarmonyMachine implements Machine {
       return i18n.System.getSystemLanguage();
     } catch (_err) {
       return null;
+    }
+  }
+
+  appVersion(): string {
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
+      return (info.versionName ?? '').trim();
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  softwareVersion(): string {
+    try {
+      const full = (deviceInfo.osFullName ?? '').trim();
+      if (full.length > 0) {
+        return full;
+      }
+      return (deviceInfo.displayVersion ?? '').trim();
+    } catch (_err) {
+      return '';
+    }
+  }
+
+  deviceModel(): string {
+    try {
+      const market = (deviceInfo.marketName ?? '').trim();
+      if (market.length > 0) {
+        return market;
+      }
+      const mfr = (deviceInfo.manufacture ?? '').trim();
+      const mdl = (deviceInfo.productModel ?? '').trim();
+      if (mfr.length === 0) {
+        return mdl;
+      }
+      return mdl.toLowerCase().startsWith(mfr.toLowerCase()) ? mdl : (mdl.length > 0 ? mfr + ' ' + mdl : mfr);
+    } catch (_err) {
+      return '';
     }
   }
 }

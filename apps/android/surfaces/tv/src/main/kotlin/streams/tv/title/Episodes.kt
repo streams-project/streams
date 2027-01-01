@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import contract.Address
 import contract.v1.Episode
+import contract.v1.EpisodeRef
 import contract.v1.ImageRole
 import contract.v1.Season
 import contract.v1.SeasonSummary
@@ -208,13 +209,16 @@ internal fun Episodes(
     seen: Seen,
     data: TitleDetail,
     memory: TitleMemory? = null,
+    // The player gives its own: the episode it is on, and that the one chosen takes its place.
+    on: EpisodeRef? = null,
+    open: (String) -> Unit = shell::go,
     leave: () -> Unit,
 ) {
     val words = seen.words
     val seasons = data.seasonsList
     val path = data.title.text.replace(':', '/')
     // Restore the season/card left before Watch when returning; otherwise open on the resume episode.
-    val onNow = data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode
+    val onNow = on ?: data.takeIf { it.hasResume() }?.resume?.takeIf { it.hasEpisode() }?.episode
     val initialSeason = memory?.seasonNumber ?: onNow?.season?.toLong()
     var chosen by remember { mutableIntStateOf(seasons.indexOfFirst { it.number.toLong() == initialSeason }.coerceAtLeast(0)) }
     var inList by remember { mutableStateOf(false) }
@@ -300,7 +304,7 @@ internal fun Episodes(
                     memory?.seasonNumber = arrived.season
                     memory?.episodeCard = card
                     memory?.episodePlaced = true
-                    shell.go("${Address.WATCH}$path/${arrived.season}/${it.number}")
+                    open("${Address.WATCH}$path/${arrived.season}/${it.number}")
                 }
             }
             Word.BACK -> leave()
