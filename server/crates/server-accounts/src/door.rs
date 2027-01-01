@@ -636,7 +636,28 @@ impl Door {
     /// `Refused("kids_profile")` when the active profile is Kids, `Unauthorized` when the session is
     /// gone, or the store's refusal.
     pub async fn require_not_kids(&self, member: &Member) -> Result<(), DoorError> {
-        let Some(profile_id) = self.active_now(member).await? else {
+        self.not_from_kids(member, None).await
+    }
+
+    /// The same for what is about one profile, which a Kids profile may read of itself.
+    ///
+    /// # Errors
+    /// As [`Door::require_not_kids`].
+    pub async fn require_own_or_not_kids(
+        &self,
+        member: &Member,
+        about: ProfileId,
+    ) -> Result<(), DoorError> {
+        self.not_from_kids(member, Some(about)).await
+    }
+
+    async fn not_from_kids(
+        &self,
+        member: &Member,
+        about: Option<ProfileId>,
+    ) -> Result<(), DoorError> {
+        let active = self.active_now(member).await?;
+        let Some(profile_id) = active.filter(|_| active != about) else {
             return Ok(());
         };
         if let Some(profile) = self.store.profile(member.account(), profile_id).await?

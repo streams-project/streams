@@ -89,11 +89,16 @@ pub async fn list(
     send(&headers, &list, Keep::Never)
 }
 
-/// The Kids profile this session is inside, if it is inside one. The chooser opens over it, so
-/// what the chooser shows is still seen by a child.
-fn inside_kids<'a>(member: &Member, rows: &'a [Profile]) -> Option<&'a Profile> {
-    rows.iter()
-        .find(|row| Some(row.id) == member.active_profile() && row.kind == ProfileKind::Kids)
+/// The profiles of the account, and the Kids one this session is inside, if it is inside one. The
+/// chooser opens over it, so what the chooser shows is still seen by a child. Which one it is comes
+/// from the session's own row: what this server keeps may be older than a switch made on another.
+async fn chooser(state: &Shared, member: &Member) -> ApiResult<(Vec<Profile>, Option<Profile>)> {
+    let door = door(state)?;
+    let rows = deadline::store(door.profiles(member)).await?;
+    let active = deadline::store(door.active_now(member)).await?;
+    let inside = |row: &&Profile| Some(row.id) == active && row.kind == ProfileKind::Kids;
+    let kids = rows.iter().find(inside).cloned();
+    Ok((rows, kids))
 }
 
 /// `GET /v1/profiles/{id}/feature`: one title for the picker, chosen for this profile's age.
@@ -103,7 +108,7 @@ pub async fn feature(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let rows = deadline::store(door(&state)?.profiles(&member)).await?;
+    let (rows, kids) = chooser(&state, &member).await?;
     let row = rows
         .iter()
         .find(|row| row.id.to_string() == id)
@@ -111,11 +116,10 @@ pub async fn feature(
     // The viewer is made from the whole row, as for the profile's own pages: the saved age limit
     // wins over the older level, a Kids profile never rises above PG, a limit that cannot be read
     // answers 503 rather than Adult, and a blocked title is not shown here either.
-    let kids = inside_kids(&member, &rows);
     let mut blocked = row.blocked_names.clone();
     blocked.extend(kids.iter().flat_map(|kids| kids.blocked_names.clone()));
     let mut viewer = Viewer::of_parts(&row.age_limit, &row.maturity, row.kind, &blocked)?;
-    if let Some(kids) = kids {
+    if let Some(kids) = &kids {
         viewer = viewer.at_most(Tier::of_profile(kids)?);
     }
     let set = data(&state)?;
@@ -135,9 +139,9 @@ pub async fn gate(
     Caller(member): Caller,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let rows = deadline::store(door(&state)?.profiles(&member)).await?;
+    let (rows, kids) = chooser(&state, &member).await?;
     let tier = Tier::of_account(&rows).ok_or_else(|| ApiError::off("gate"))?;
-    let viewer = match inside_kids(&member, &rows) {
+    let viewer = match &kids {
         Some(kids) => Viewer::of_parts(
             &kids.age_limit,
             &kids.maturity,
@@ -338,9 +342,7 @@ pub async fn limits(
 ) -> ApiResult<Response> {
     let profile = ProfileId::parse(&id)?;
     let d = door(&state)?;
-    if member.active_profile() != Some(profile) {
-        deadline::store(d.require_not_kids(&member)).await?;
-    }
+    deadline::store(d.require_own_or_not_kids(&member, profile)).await?;
     let row = deadline::store(d.profile(&member, profile)).await?;
     let answer = ProfileLimits {
         age_rating: row.age_limit,

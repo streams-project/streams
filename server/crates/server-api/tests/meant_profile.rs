@@ -137,3 +137,52 @@ async fn the_account_is_shut_as_soon_as_a_kids_profile_is_entered_anywhere() {
     let list = get("/v1/profiles").token(&token).on(&server.state).await;
     assert_eq!(list.body["active"], kids.as_str());
 }
+
+/// The chooser opens over the profile in use, and its routes ask for no profile.
+#[tokio::test]
+async fn the_chooser_keeps_to_a_child_as_soon_as_a_kids_profile_is_entered_anywhere() {
+    let server = harness(&[("IMAGE_BASE", "https://images.host.example/t/w780")]);
+    let (_, token) = member(&server.door).await;
+    let list = get("/v1/profiles").token(&token).on(&server.state).await;
+    let id = |kids: bool| {
+        let all = list.body["profiles"].as_array().unwrap();
+        let found = all.iter().find(|row| row["kids"] == kids).unwrap();
+        found["id"].as_str().unwrap().to_owned()
+    };
+    let (main, kids) = (id(false), id(true));
+    let limited = call(Method::PUT, &format!("/v1/profiles/{kids}/limits"))
+        .token(&token)
+        .json(json!({ "age_rating": "U", "blocked_titles": [] }))
+        .on(&server.state)
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.body);
+
+    let (feature, limits) = (
+        format!("/v1/profiles/{main}/feature"),
+        format!("/v1/profiles/{main}/limits"),
+    );
+    let read = async |path: &str| get(path).token(&token).on(&server.state).await;
+    let chooser = async || {
+        let gate = read("/v1/profiles/gate").await.body["titles"].clone();
+        let feature = read(&feature).await.body["title"].clone();
+        (gate, feature, read(&limits).await.status)
+    };
+    // What a child sees, learnt on a server that knows where the session is.
+    enter(&server, &token, &kids).await;
+    let for_a_child = chooser().await;
+    assert_eq!(for_a_child.2, StatusCode::FORBIDDEN);
+    enter(&server, &token, &main).await;
+    let before = chooser().await;
+    assert_ne!(before.0, for_a_child.0);
+    assert_ne!(before.1, for_a_child.1);
+    assert_eq!(before.2, StatusCode::OK);
+
+    switched_elsewhere(&server, &token, &kids).await;
+    let after = chooser().await;
+    assert_eq!(after.0, for_a_child.0, "the pictures of the chooser");
+    assert_eq!(after.1, for_a_child.1, "the title beside a profile");
+    assert_eq!(after.2, for_a_child.2, "the limits of the grown up");
+    // And back: a grown up is not kept to a child's pictures either.
+    switched_elsewhere(&server, &token, &main).await;
+    assert_eq!(chooser().await, before);
+}

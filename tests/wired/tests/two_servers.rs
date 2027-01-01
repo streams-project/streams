@@ -357,5 +357,12 @@ async fn right_after_entering_a_kids_profile_no_server_opens_the_account() {
         two.until("/v1/devices", &token, 200).await;
         one.enter(&token, &kids).await;
         assert_eq!(two.status("/v1/devices", &token).await, 403, "turn {turn}");
+
+        // The limits of the profile that was left are the grown up's own only while they are in it.
+        let limits = format!("/v1/profiles/{main}/limits");
+        one.enter(&token, &main).await;
+        two.until(SETTINGS, &token, 200).await;
+        one.enter(&token, &kids).await;
+        assert_eq!(two.status(&limits, &token).await, 403, "turn {turn}");
     }
 }
