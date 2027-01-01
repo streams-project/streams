@@ -1089,19 +1089,21 @@ fn a_switch_with_no_clear_answer_is_asked_about_before_a_batch_goes() {
         }
     }
 
-    // A server that does not say leaves things as they were, and so does one with no answer.
-    for answer in [Some(None), None] {
+    // A server that does not say leaves things as they were. One with no answer is asked again, and
+    // until then nobody knows whose list the batch would change.
+    for unanswered in [false, true] {
         let mut core = inside_p1();
         let out = step(&mut core, 6, vec![enter("p2")]);
         let id = effect_id(&out, ENTER_P2);
         step(&mut core, 7, vec![batch("b1")]);
         let out = step(&mut core, 8, vec![http_done(&id, 503, None)]);
-        let asked = effect_id(&out, PROFILES);
-        let answer = match answer {
-            Some(active) => list_in(&asked, active),
-            None => http_done(&asked, 503, None),
-        };
-        let out = step(&mut core, 9, vec![answer]);
+        let mut asked = effect_id(&out, PROFILES);
+        if unanswered {
+            let out = step(&mut core, 9, vec![http_done(&asked, 503, None)]);
+            assert_eq!(sent(&out, COMMANDS), 0);
+            asked = effect_id(&step(&mut core, 2_009, Vec::new()), PROFILES);
+        }
+        let out = step(&mut core, 2_010, vec![list_in(&asked, None)]);
         assert_eq!(effect_id(&out, COMMANDS), "b1");
     }
 }
@@ -1264,4 +1266,192 @@ fn a_press_that_did_nothing_says_so() {
     let out = step(&mut core, 6, vec![press(&unasked)]);
     let out = step(&mut core, 7, vec![refused(&out)[1].clone()]);
     assert_eq!(told(&out), [""; 0]);
+}
+
+/// Inside `p1` with the list asked for at sign in still unanswered, and a page refused because the
+/// session is in another profile. Gives the ids of that list and of the question.
+fn two_lists_asked() -> (Core, String, String) {
+    let (mut core, out) = member(3_600);
+    let first = effect_id(&out, PROFILES);
+    let out = step(&mut core, 4, vec![enter("p1")]);
+    let id = effect_id(&out, "/v1/profiles/p1/enter");
+    step(&mut core, 5, vec![entered(&id, "p1"), batch("b1")]);
+    let out = step(&mut core, 6, vec![another_profile("b1")]);
+    let asked = effect_id(&out, PROFILES);
+    (core, first, asked)
+}
+
+#[test]
+fn only_the_answer_to_the_question_says_which_profile_is_in_use() {
+    // The older list comes first, and the question is still open.
+    for older in [list_in("", Some("p1")), http_done("", 503, None)] {
+        let (mut core, first, asked) = two_lists_asked();
+        let older = Event {
+            id: Some(first),
+            ..older
+        };
+        let out = step(&mut core, 7, vec![older]);
+        assert_eq!(in_profile(&out), None, "{:?}", out.view);
+        let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+        assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+    }
+    // It comes last, and is only a list for the picker.
+    let (mut core, first, asked) = two_lists_asked();
+    step(&mut core, 7, vec![list_in(&asked, Some("p2"))]);
+    let out = step(&mut core, 8, vec![list_in(&first, Some("p1"))]);
+    assert!(
+        out.view
+            .as_ref()
+            .is_some_and(|view| view.profiles.is_some())
+    );
+    assert_eq!(in_profile(&out), None, "{:?}", out.view);
+    let out = step(&mut core, 9, vec![batch("b2")]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p2")]);
+}
+
+#[test]
+fn a_new_sign_in_ends_what_was_asked_of_the_session_before() {
+    for user in ["u1", "u2"] {
+        let mut core = inside_p1();
+        step(&mut core, 6, vec![batch("b1")]);
+        let out = step(&mut core, 7, vec![another_profile("b1")]);
+        let asked = effect_id(&out, PROFILES);
+        let again = ev(
+            json!({"id": "s2", "type": "action", "action": {"action": "sign_in",
+            "email": "c@d.example", "password": "x"}}),
+        );
+        let out = step(&mut core, 8, vec![again]);
+        let sign_in = effect_id(&out, "/v1/auth/password");
+        let tokens = pb::<SignedIn>(json!({"user_id": user, "email": "c@d.example",
+            "access_token": "at2", "refresh_token": "rt2", "expires_in": 3_600}));
+        step(&mut core, 9, vec![http_done(&sign_in, 200, Some(tokens))]);
+        let out = step(&mut core, 10, vec![list_in(&asked, Some("p2"))]);
+        assert!(out.view.is_none(), "{user}: {:?}", out.view);
+        assert_eq!(out.effects.len(), 0, "{user}: {:?}", out.effects);
+
+        // The same for a switch the session before had asked for.
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let switch = effect_id(&out, ENTER_P2);
+        let again = ev(
+            json!({"id": "s2", "type": "action", "action": {"action": "sign_in",
+            "email": "c@d.example", "password": "x"}}),
+        );
+        let out = step(&mut core, 8, vec![again]);
+        let sign_in = effect_id(&out, "/v1/auth/password");
+        let tokens = pb::<SignedIn>(json!({"user_id": user, "email": "c@d.example",
+            "access_token": "at2", "refresh_token": "rt2", "expires_in": 3_600}));
+        step(&mut core, 9, vec![http_done(&sign_in, 200, Some(tokens))]);
+        let out = step(&mut core, 10, vec![entered(&switch, "p2")]);
+        assert_eq!(in_profile(&out), None, "{user}: {:?}", out.view);
+    }
+}
+
+#[test]
+fn nothing_of_one_account_plays_on_into_another() {
+    let mut core = inside_p1();
+    let film = ev(json!({"id": "a1", "type": "action",
+        "action": {"action": "play", "title": "movie:7"}}));
+    let out = step(&mut core, 6, vec![film]);
+    let play = effect_id(&out, "/v1/play");
+    let again = ev(
+        json!({"id": "s2", "type": "action", "action": {"action": "sign_in",
+        "email": "c@d.example", "password": "x"}}),
+    );
+    let out = step(&mut core, 8, vec![again]);
+    let sign_in = effect_id(&out, "/v1/auth/password");
+    let tokens = pb::<SignedIn>(json!({"user_id": "u2", "email": "c@d.example",
+        "access_token": "at2", "refresh_token": "rt2", "expires_in": 3_600}));
+    step(&mut core, 9, vec![http_done(&sign_in, 200, Some(tokens))]);
+    let answer = pb::<contract::play::PlayAnswer>(json!({"play_id": "x1", "start_at_ms": 0,
+        "dropped": 0, "more": false, "attempts": [{"id": "one", "url": "https://m.example/a.mp4",
+        "kind": "hls", "group": "g1", "headers": {}, "verified": true}]}));
+    let out = step(&mut core, 10, vec![http_done(&play, 200, Some(answer))]);
+    assert_eq!(out.effects.len(), 0, "{:?}", out.effects);
+}
+
+/// What the question can come back with and say nothing.
+fn no_word() -> [EventBody; 4] {
+    let done = |status, body| EventBody::HttpDone {
+        status,
+        headers: BTreeMap::new(),
+        body,
+    };
+    [
+        done(503, None),
+        done(200, Some(Body::from("not a list"))),
+        EventBody::Cancelled,
+        EventBody::HttpFailed {
+            reason: contract::core_msg::NoAnswerReason::Timeout,
+        },
+    ]
+}
+
+#[test]
+fn the_question_is_asked_again_until_it_is_answered() {
+    for body in no_word() {
+        let mut core = inside_p1();
+        step(&mut core, 6, vec![batch("b1")]);
+        let out = step(&mut core, 7, vec![another_profile("b1")]);
+        let mut asked = effect_id(&out, PROFILES);
+        let mut clock = 7;
+        for wait in [2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000] {
+            let id = Some(asked);
+            let body = body.clone();
+            let out = step(&mut core, clock, vec![Event { id, body }]);
+            assert_eq!(http_paths(&out), [""; 0], "not at once");
+            assert!(out.next_wake_ms.is_some_and(|at| at <= clock + wait));
+            assert_eq!(
+                sent(&step(&mut core, clock + wait - 1, Vec::new()), PROFILES),
+                0
+            );
+            clock += wait;
+            asked = effect_id(&step(&mut core, clock, Vec::new()), PROFILES);
+        }
+        let out = step(&mut core, clock + 1, vec![list_in(&asked, Some("p2"))]);
+        assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+        let out = step(&mut core, clock + 60_000, Vec::new());
+        assert_eq!(sent(&out, PROFILES), 0, "it is known now");
+    }
+}
+
+#[test]
+fn a_switch_answered_with_something_unreadable_is_asked_about() {
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    let out = step(
+        &mut core,
+        7,
+        vec![http_done(&id, 200, Some(Body::from("odd")))],
+    );
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+}
+
+#[test]
+fn a_pick_does_not_wait_for_a_question_nobody_answers() {
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![another_profile("b1")]);
+    let asked = effect_id(&out, PROFILES);
+    step(
+        &mut core,
+        8,
+        vec![batch("b2"), http_done(&asked, 503, None)],
+    );
+    let out = step(&mut core, 9, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    assert_eq!(sent(&out, COMMANDS), 0, "it is not known to be about p1");
+    // While the switch is on its way nothing is asked, and its answer is the word.
+    let out = step(&mut core, 5_000, Vec::new());
+    assert_eq!(http_paths(&out), [""; 0]);
+    assert!(out.next_wake_ms.is_none_or(|at| at > 5_000), "{out:?}");
+    step(&mut core, 5_001, vec![entered(&id, "p2")]);
+    let out = step(&mut core, 90_000, vec![batch("b3")]);
+    assert_eq!(
+        (sent(&out, PROFILES), meant(&out, COMMANDS)),
+        (0, vec![Some("p2")])
+    );
 }

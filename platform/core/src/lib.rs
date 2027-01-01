@@ -109,8 +109,9 @@ pub struct Core {
     route: Option<RouteTarget>,
     /// The switch of profile the viewer asked for while a batch of this one had no answer yet.
     enter_next: Option<Request>,
-    /// True while only the server knows which profile the session is in, and was asked.
-    lost: bool,
+    /// When to ask the server again which profile the session is in, after it gave no word.
+    ask_at: Option<u64>,
+    ask_backoff: Backoff,
     nav_loaded: bool,
     visible: bool,
     run: String,
@@ -159,7 +160,8 @@ impl Core {
             asked: None,
             route: None,
             enter_next: None,
-            lost: false,
+            ask_at: None,
+            ask_backoff: Backoff::default(),
             nav_loaded: false,
             visible: true,
             run,
@@ -244,10 +246,13 @@ impl Core {
     /// A batch and a switch of profile are never on their way together: whichever the server read
     /// second would decide whose list the batch changes.
     fn settle_switch(&mut self, now: Now, out: &mut Out) {
-        if self.lost || self.net.switching() {
+        if self.net.switching() || self.net.asking() {
             return;
         }
-        self.release(|held| held.parked, out);
+        if self.ask_at.is_none() {
+            self.release(|held| held.parked, out);
+        }
+        // A question nobody answers does not keep the viewer here: the switch answers it too.
         if !self.net.sending_batch()
             && let Some(request) = self.enter_next.take()
         {
@@ -255,33 +260,78 @@ impl Core {
         }
     }
 
+    /// True while only the server knows which profile the session is in.
+    fn unsure(&self) -> bool {
+        self.net.asking() || self.ask_at.is_some()
+    }
+
     /// A switch got no clear answer, or the server has the session in another profile than this
     /// core thinks. Nothing is guessed: the server says which one it is.
     fn lose_track(&mut self, now: Now, out: &mut Out) {
-        if !core::mem::replace(&mut self.lost, true) {
-            let request = Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles);
-            self.send(now, request, out);
+        if !self.unsure() {
+            self.ask(now, out);
         }
+    }
+
+    fn ask(&mut self, now: Now, out: &mut Out) {
+        self.ask_at = None;
+        let request = Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Active);
+        self.send(now, request, out);
+    }
+
+    /// The question got no word, so it stays open.
+    fn ask_later(&mut self, now: Now) {
+        self.ask_at = Some(now.mono_ms + self.ask_backoff.next_wait());
+    }
+
+    /// When the question is asked again. A switch on its way answers it first.
+    fn ask_wake(&self) -> Option<u64> {
+        self.ask_at.filter(|_| !self.net.switching())
+    }
+
+    /// The profile is known, or it is asked of another session now. An answer still on its way is
+    /// too old to say.
+    fn ask_no_more(&mut self) {
+        self.ask_at = None;
+        self.ask_backoff.reset();
+        self.net
+            .forget(|request| request.purpose == Purpose::Active);
     }
 
     /// The server named the profile the session is in, or nothing, as an older one does.
     fn found(&mut self, now: Now, list: &ProfileList, out: &mut Out) {
-        if !core::mem::take(&mut self.lost) || self.net.switching() {
+        if self.net.switching() {
+            self.ask_later(now);
             return;
         }
-        let Some(active) = &list.active else { return };
-        if self.session.profile() == Some(active) {
-            return;
+        self.ask_no_more();
+        let here = self.session.profile();
+        let moved = list
+            .active
+            .as_deref()
+            .filter(|active| here != Some(*active));
+        let row = moved.and_then(|active| list.profiles.iter().find(|row| row.id == active));
+        let Some(row) = row else { return };
+        self.entered(now, row.id.clone(), row.kids, out);
+    }
+
+    /// Act for this profile from here on. Nothing of the one before goes on under its name.
+    fn adopt(&mut self, now: Now, profile: String, kids: bool, out: &mut Out) {
+        self.stop_play(now, out);
+        // A press that only waited for a new token is not made for the profile entered.
+        if self.session.profile() != Some(&profile) && self.net.forget_profile() {
+            self.problem(Problem::Failed, None, out);
         }
-        if let Some(row) = list.profiles.iter().find(|row| row.id == *active) {
-            self.entered(now, row.id.clone(), row.kids, out);
-        }
+        self.session.set_profile(profile, kids);
+        self.nav_loaded = false;
+        out.view.session = Some(self.session.view());
+        self.keep_session(out);
     }
 
     fn emit(&mut self, id: String, request: Request, retried: bool, out: &mut Out) {
         // A press of the viewer is not held: the layer around this core keeps it for its profile.
         let prepared = request.is_batch() && request.purpose == Purpose::Passed;
-        if prepared && (self.lost || self.net.switching()) {
+        if prepared && (self.unsure() || self.net.switching()) {
             self.net.hold(Held {
                 id,
                 request,
@@ -655,7 +705,7 @@ impl Core {
         self.session.end(reason);
         self.net.forget_session();
         self.enter_next = None;
-        self.lost = false;
+        self.ask_no_more();
         self.gate.clear();
         self.nav_loaded = false;
         let name = self.wire.session_secret();
@@ -731,6 +781,14 @@ impl Core {
     fn signed_in(&mut self, now: Now, answer: SignedIn, out: &mut Out) {
         self.pairing.stop();
         self.account.clear();
+        // What the session before was still asked says nothing about this one.
+        self.ask_no_more();
+        self.net.forget(|request| request.purpose == Purpose::Enter);
+        if self.session.is_of_another(&answer.user_id) {
+            self.stop_play(now, out);
+            self.net.forget_session();
+            self.enter_next = None;
+        }
         self.session.accept(answer, now);
         self.after_tokens(now, out);
         self.settle(now, out);
@@ -1068,6 +1126,7 @@ impl Core {
                 pending.request.purpose,
                 Purpose::Hello
                     | Purpose::Refresh
+                    | Purpose::Active
                     | Purpose::Play(_)
                     | Purpose::More(_)
                     | Purpose::Press
@@ -1080,8 +1139,6 @@ impl Core {
                 self.http_failed(now, pending, NoAnswerReason::Cancelled, out);
             } else if pending.request.purpose == Purpose::Enter {
                 self.lose_track(now, out);
-            } else if pending.request.purpose == Purpose::Profiles {
-                self.lost = false;
             }
         }
     }
@@ -1181,6 +1238,7 @@ impl Core {
             self.hello_next_mono = Some(now.mono_ms);
         }
         self.session.cut_wait();
+        self.ask_at = self.ask_at.map(|_| now.mono_ms);
         self.pairing.cut_wait(now.mono_ms);
     }
 
@@ -1291,21 +1349,27 @@ impl Core {
                 None => self.pairing.no_answer(serial, None, now.mono_ms),
             },
             Purpose::DevicePoll(serial) => self.device_polled(now, serial, &text, out),
-            Purpose::Profiles => {
+            Purpose::Profiles | Purpose::Active => {
+                let asked = purpose == Purpose::Active;
                 if let Some(list) = wire.read::<ProfileList>(&text) {
                     self.gate.set_profiles(list.profiles.len());
-                    self.found(now, &list, out);
-                    out.view.profiles = Some(list);
-                    // the question needs this count, and after a restart it may be due now
+                    // the picker needs this count, and after a restart it may be due now
                     self.used(now, out);
+                    if asked {
+                        self.found(now, &list, out);
+                    }
+                    out.view.profiles = Some(list);
+                } else if asked {
+                    self.ask_later(now);
                 }
             }
-            Purpose::Enter => {
-                if let Some(entered) = wire.read::<ProfileEntered>(&text) {
+            Purpose::Enter => match wire.read::<ProfileEntered>(&text) {
+                Some(entered) => {
                     let kids = entered.home == ScreenName::Kids;
                     self.entered(now, entered.profile.id, kids, out);
                 }
-            }
+                None => self.lose_track(now, out),
+            },
             Purpose::Card => {
                 if wire
                     .read::<DeviceCardAnswer>(&text)
@@ -1378,22 +1442,13 @@ impl Core {
         }
     }
 
+    /// The viewer came in on this device.
     fn entered(&mut self, now: Now, profile: String, kids: bool, out: &mut Out) {
         let from_gate = self.session.profile().is_none() || self.gate.asking();
-        self.stop_play(now, out);
-        self.lost = false;
-        if self.session.profile() != Some(&profile) {
-            // A press that only waited for a new token is not made for the profile entered.
-            if self.net.forget_profile() {
-                self.problem(Problem::Failed, None, out);
-            }
-        }
-        self.session.set_profile(profile, kids);
-        self.nav_loaded = false;
+        self.ask_no_more();
         self.gate.answered(now.wall_ms);
         out.view.gate = Some(GateView { ask: false });
-        out.view.session = Some(self.session.view());
-        self.keep_session(out);
+        self.adopt(now, profile, kids, out);
         let asked = self.asked.clone().filter(|_| from_gate);
         let route = asked.map(|address| decide(&address, &self.who()));
         let mut home = target(self.home());
@@ -1488,14 +1543,13 @@ impl Core {
                 self.account_failed(serial, problem, error, out);
             }
             Purpose::Enter | Purpose::Profiles => {
-                if purpose == Purpose::Profiles {
-                    self.lost = false;
-                } else if status == 0 || status >= 500 {
-                    // The server may have switched all the same.
+                // The server may have switched all the same.
+                if purpose == Purpose::Enter && (status == 0 || status >= 500) {
                     self.lose_track(now, out);
                 }
                 self.problem(problem, error, out);
             }
+            Purpose::Active => self.ask_later(now),
             Purpose::SignOut
             | Purpose::Card
             | Purpose::Marks(_)
@@ -1566,6 +1620,9 @@ impl Core {
         if self.session.renewal_due(now) {
             self.refresh(out);
         }
+        if self.ask_wake().is_some_and(|at| now.mono_ms >= at) {
+            self.ask(now, out);
+        }
         self.device_tick(now, out);
         let deadline = self.config.start_deadline_ms();
         let mut tick = Tick::default();
@@ -1598,6 +1655,7 @@ impl Core {
         [
             self.hello_next_mono,
             self.session.next_wake(),
+            self.ask_wake(),
             self.pairing.next_wake(),
             self.player.next_wake(),
         ]

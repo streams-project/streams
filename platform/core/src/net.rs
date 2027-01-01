@@ -178,7 +178,10 @@ pub(crate) enum Purpose {
     DevicePoll(u32),
     SignOut,
     Card,
+    /// The profiles, for the picker.
     Profiles,
+    /// The same list, asked for to learn which of them the session is in.
+    Active,
     Enter,
     Page,
     Play(u32),
@@ -363,9 +366,16 @@ impl Net {
             || self.held.iter().any(|held| named(&held.request))
     }
 
-    /// True while the server may still get, or have got, a batch it has not answered.
+    /// True while the server may still get, or have got, a batch it has not answered. One that waits
+    /// for a switch to end is not in its way.
     pub(crate) fn sending_batch(&self) -> bool {
-        self.on_its_way(Request::is_batch)
+        self.pending.values().any(|sent| sent.request.is_batch())
+            || (self.held.iter()).any(|held| !held.parked && held.request.is_batch())
+    }
+
+    /// True while the server is asked which profile the session is in.
+    pub(crate) fn asking(&self) -> bool {
+        self.on_its_way(|request| request.purpose == Purpose::Active)
     }
 
     /// True while a switch of profile has no answer.
@@ -385,6 +395,12 @@ impl Net {
             }
         }
         missed
+    }
+
+    /// Forget these, sent or not: an answer that still comes is nobody's.
+    pub(crate) fn forget(&mut self, these: fn(&Request) -> bool) {
+        self.held.retain(|held| !these(&held.request));
+        self.pending.retain(|_, sent| !these(&sent.request));
     }
 
     /// Forget everything that belongs to the session that ended.

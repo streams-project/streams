@@ -100,6 +100,11 @@ impl Session {
         self.expires_mono = None;
     }
 
+    /// True when somebody else is signed in.
+    pub(crate) fn is_of_another(&self, user_id: &str) -> bool {
+        self.user_id.as_deref().is_some_and(|here| here != user_id)
+    }
+
     /// Hold tokens from a sign in or a refresh.
     pub(crate) fn accept(&mut self, signed_in: SignedIn, now: Now) {
         let same_user = self.user_id.as_deref() == Some(signed_in.user_id.as_str());
