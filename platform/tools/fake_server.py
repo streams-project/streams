@@ -126,8 +126,9 @@ class FakeServer:
         names = []
         for parameter in operation["parameters"]:
             if "$ref" in parameter:
-                name = parameter["$ref"].rsplit("/", 1)[1]
-                names.append(self.document["components"]["parameters"][name]["name"])
+                named = self.document["components"]["parameters"][parameter["$ref"].rsplit("/", 1)[1]]
+                if named.get("required"):
+                    names.append(named["name"])
         return names
 
     def answer(self, method, path, headers=None, body=None, case=None):
