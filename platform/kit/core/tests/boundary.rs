@@ -121,7 +121,10 @@ use serde_json::{Value, json};
 /// asked again until it is answered, and a picker that waits is opened only on this device. Without
 /// it a film's place or a list change could land in another profile or vanish. It first measured
 /// 2_065; one walk over the requests serves every question about them and every forgetting.
-const SIZE_CEILING: u64 = 548_790;
+///
+/// 2027-01-01: from 548_790, for 10 bytes: the question which profile is in use goes before a batch
+/// after a renewal, and the picker that asks after idle time is still there after a restart.
+const SIZE_CEILING: u64 = 548_800;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -154,7 +157,8 @@ const SIZE_CEILING: u64 = 548_790;
 /// reconciliation and sign-out refresh drop written above `SIZE_CEILING`.
 /// 2027-01-01: from 158_780, for 694 bytes, for the play, the press, the question and the picker
 /// written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 159_474;
+/// 2027-01-01: from 159_474, for 17 bytes, for the order and the restart written above it.
+const GZIP_CEILING: u64 = 159_491;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
