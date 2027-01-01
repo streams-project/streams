@@ -191,14 +191,14 @@ fn seen<'set>(set: &'set DataSet, viewer: &Viewer, key: TitleKey) -> ApiResult<V
         .ok_or_else(|| ApiError::refused("title_refused"))
 }
 
-/// Where a title picks up: the same place, or the next episode of one that finished. A finished
-/// film, or the last episode, starts over from the top. The title page and Play both ask this.
+/// Where a title picks up: the same place, or the next episode of one that finished or has left the
+/// catalogue. A finished film, or the last episode, starts over from the top. The title page and Play both ask this.
 fn resume_from(set: &DataSet, key: TitleKey, place: &Reached) -> Option<ResumeAt> {
     if key.kind() != TitleKind::Tv {
         return (!place.finished).then_some((None, place.position_s));
     }
     let now = place.episode.as_ref()?;
-    if !place.finished {
+    if !place.finished && !set.lost_episode(key.id(), now.season, now.episode) {
         return Some((Some((now.season, now.episode)), place.position_s));
     }
     let next = set.next_episode(key.id(), now.season, now.episode)?;

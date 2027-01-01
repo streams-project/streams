@@ -373,6 +373,46 @@ async fn a_series_that_starts_over_starts_at_its_very_beginning() {
     );
 }
 
+/// Series 105 has episodes 1 and 3 of all it once had, and 114 lists none.
+const SHORTENED_SERIES: &str = "
+    DELETE FROM episodes WHERE title_id = 105 AND episode_number = 2;
+    DELETE FROM episodes WHERE title_id = 114;
+    DELETE FROM seasons WHERE title_id = 114;";
+
+/// An unfinished episode that has left the catalogue is not asked of anybody: the next one there
+/// is plays, and after the last the series starts over. The title page says the same.
+#[tokio::test]
+async fn an_unfinished_episode_that_left_the_catalogue_gives_way_to_the_next() {
+    let finder = finding(4);
+    let server = common::harness_play_on(finder.clone(), &[], SHORTENED_SERIES);
+    let token = enter(&server, false).await;
+    let resume = async |id: u32| {
+        let page = get(&format!("/v1/titles/tv/{id}"));
+        let page = page.token(&token).on(&server.state).await;
+        page.body.get("resume").map(|at| at["episode"].clone())
+    };
+    watched(&server, &token, "tv:105", 2, 900).await;
+    assert_eq!(plays(&server, &token, "tv:105").await, (1, 3, 0));
+    assert_eq!(
+        resume(105).await,
+        Some(json!({ "season": 1, "episode": 3 }))
+    );
+    watched(&server, &token, "tv:105", 3, 400).await;
+    watched(&server, &token, "tv:105", 2, 950).await;
+    assert_eq!(plays(&server, &token, "tv:105").await, (1, 3, 400_000));
+    watched(&server, &token, "tv:105", 5, 900).await;
+    assert_eq!(plays(&server, &token, "tv:105").await, (1, 1, 0));
+    assert_eq!(resume(105).await, None);
+
+    // A catalogue that lists no episodes of a series does not say that this one is gone.
+    watched(&server, &token, "tv:114", 1, 600).await;
+    assert_eq!(plays(&server, &token, "tv:114").await, (1, 1, 600_000));
+    assert_eq!(
+        resume(114).await,
+        Some(json!({ "season": 1, "episode": 1 }))
+    );
+}
+
 /// One series starts at episode 5 and has a special before it, and one has no episodes.
 const ODD_SERIES: &str = "
     UPDATE episodes SET episode_number = episode_number + 4 WHERE title_id = 105;
@@ -437,21 +477,19 @@ async fn a_series_with_no_episode_is_held_to_the_rules_before_one_is_picked() {
 /// A viewer in the middle of a series is never sent back to its start by a file that will not read.
 #[tokio::test]
 async fn a_catalogue_that_will_not_read_picks_no_episode() {
-    let finder = finding(1);
-    let server = harness_play(finder.clone());
-    let token = enter(&server, false).await;
-    let series = format!("tv:{}", special::SHARED_ID);
-    watched(&server, &token, &series, 1, 2_990).await;
-    let file = server.dir.join("catalog.db");
-    std::fs::rename(&file, file.with_extension("away")).expect("moved away");
-    let answer = play(&series).token(&token).on(&server.state).await;
-    assert_eq!(
-        answer.status,
-        StatusCode::SERVICE_UNAVAILABLE,
-        "{}",
-        answer.body
-    );
-    assert!(finder.seen.lock().unwrap().is_empty());
+    for position_s in [600, 2_990] {
+        let finder = finding(1);
+        let server = harness_play(finder.clone());
+        let token = enter(&server, false).await;
+        let series = format!("tv:{}", special::SHARED_ID);
+        watched(&server, &token, &series, 1, position_s).await;
+        let file = server.dir.join("catalog.db");
+        std::fs::rename(&file, file.with_extension("away")).expect("moved away");
+        let answer = play(&series).token(&token).on(&server.state).await;
+        let status = StatusCode::SERVICE_UNAVAILABLE;
+        assert_eq!(answer.status, status, "{position_s}: {}", answer.body);
+        assert!(finder.seen.lock().unwrap().is_empty());
+    }
 }
 
 #[tokio::test]
