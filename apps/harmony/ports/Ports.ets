@@ -328,6 +328,16 @@ export class Seen {
   /** Device model name shown in About/Device settings. */
   deviceModel: string = '';
 
+  /** True while the profile picker stands in place of every page: after time away, until it is answered. */
+  asksWho(): boolean {
+    return this.gateAsks && this.profiles.length > 0;
+  }
+
+  /** Where the app stands: at the picker while it asks, and otherwise where the core says. */
+  stands(): string {
+    return this.asksWho() ? 'profiles' : this.route?.target ?? '';
+  }
+
   /**
    * This, as a second object with the same fields.
    *
@@ -344,16 +354,6 @@ export class Seen {
    * are, not cloned: the host replaces them rather than writing into them, which is what the Kotlin
    * `copy` does too.
    */
-  /** True while the profile picker stands in place of every page: after time away, until it is answered. */
-  asksWho(): boolean {
-    return this.gateAsks && this.profiles.length > 0;
-  }
-
-  /** Where the app stands: at the picker while it asks, and otherwise where the core says. */
-  stands(): string {
-    return this.asksWho() ? 'profiles' : this.route?.target ?? '';
-  }
-
   copy(): Seen {
     const made = new Seen();
     made.route = this.route;
