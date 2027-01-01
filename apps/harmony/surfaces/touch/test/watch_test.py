@@ -114,6 +114,10 @@ def suite_wiring() -> None:
         and bar_fn.count(".direction(Direction.Ltr)") >= 3,
     )
     ok(
+        "Watch.ets keeps the top bar title beside the back arrow in Arabic instead of letting Column align it to the report flag",
+        "justifyContent(FlexAlign.Start)" in top_bar and top_bar.count(".direction(Direction.Ltr)") >= 2,
+    )
+    ok(
         "Watch.ets draws the skip pill even when the timeline bar has hidden after the timeout",
         "if ((skipWindow(this.seen) !== null || this.shown)" in watch_text
         and "if (skipWindow(this.seen) !== null)" in watch_text,

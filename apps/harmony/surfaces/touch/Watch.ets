@@ -820,27 +820,31 @@ export struct Watch {
       .accessibilityLevel(READ_ANYWAY)
       .accessibilityText(word(this.seen, 'player.back'))
 
-      Column() {
-        if (this.detail !== null && this.detail.name.length > 0) {
-          Text(this.detail.name)
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(WATCH_TITLE_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Row() {
+        Column() {
+          if (this.detail !== null && this.detail.name.length > 0) {
+            Text(this.detail.name)
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(WATCH_TITLE_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          if (this.seen.play?.episode !== undefined) {
+            Text(fill(word(this.seen, 'title.season.number'), 'n', this.seen.play.episode.season)
+              + ' · ' + fill(word(this.seen, 'title.episode'), 'n', this.seen.play.episode.episode))
+              .fontFamily(brandFont(this.seen))
+              .fontSize(WATCH_EPISODE_TYPE)
+              .fontColor(argb(INK, 0.75))
+              .maxLines(1)
+          }
         }
-        if (this.seen.play?.episode !== undefined) {
-          Text(fill(word(this.seen, 'title.season.number'), 'n', this.seen.play.episode.season)
-            + ' · ' + fill(word(this.seen, 'title.episode'), 'n', this.seen.play.episode.episode))
-            .fontFamily(brandFont(this.seen))
-            .fontSize(WATCH_EPISODE_TYPE)
-            .fontColor(argb(INK, 0.75))
-            .maxLines(1)
-        }
+        .alignItems(HorizontalAlign.Start)
       }
       .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+      .direction(Direction.Ltr)
+      .justifyContent(FlexAlign.Start)
 
       if (reportOffered(this.seen.profiles.length, this.seen.words)) {
         Stack() {
