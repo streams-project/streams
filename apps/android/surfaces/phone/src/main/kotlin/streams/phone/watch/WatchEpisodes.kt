@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +41,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -175,7 +178,17 @@ internal fun WatchEpisodes(shell: Shell, seen: Seen, detail: TitleDetail, playin
                                 Text(episodeLength(words, episode.runtimeMin), color = Muted, fontSize = 13.sp)
                             }
                             if (episode.overview.isNotBlank()) {
-                                Text(episode.overview, color = Muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                // An English story on an Arabic page keeps its own direction so punctuation stays at the end.
+                                Text(
+                                    episode.overview,
+                                    Modifier.fillMaxWidth(),
+                                    color = Muted,
+                                    fontSize = 13.sp,
+                                    textAlign = if (seen.rtl) TextAlign.Right else TextAlign.Left,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                                )
                             }
                         }
                     }
