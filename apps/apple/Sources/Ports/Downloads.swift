@@ -28,4 +28,6 @@ public protocol Downloads: AnyObject, Sendable {
     func storage() async -> Storage
     /// Plays a whole file over the app. False when there is none that may be played, or it cannot be.
     @MainActor func play(_ key: String) async -> Bool
+    /// Takes away the film that `play` laid over the app, if one is there.
+    @MainActor func stopPlaying()
 }

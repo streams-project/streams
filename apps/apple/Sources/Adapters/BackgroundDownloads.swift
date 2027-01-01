@@ -32,6 +32,8 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
     private var watch: NWPathMonitor?
     private var reach = Reach.free
     private var orders: [String: KeptFiles.Order] = [:]
+    /// The system's film page that `play` laid over the app.
+    @MainActor private weak var over: AVPlayerViewController?
     private var tasks: [String: URLSessionDownloadTask] = [:]
     private struct Stopping {
         let task: URLSessionDownloadTask
@@ -168,7 +170,14 @@ public final class BackgroundDownloads: NSObject, Downloads, URLSessionDownloadD
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         top.present(page, animated: true) { page.player?.play() }
+        over = page
         return true
+    }
+
+    @MainActor public func stopPlaying() {
+        over?.player?.pause()
+        over?.dismiss(animated: false)
+        over = nil
     }
 
     // The line.

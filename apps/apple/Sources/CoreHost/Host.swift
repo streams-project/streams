@@ -89,6 +89,7 @@ public final class Host: Shell, @unchecked Sendable {
     private var currentScreenPath: String? = nil
     private var currentProfile: String? = nil
     private var currentScope: String? = nil
+    private var asksWho = false
     private var activeScreenRequestId: String? = nil
     private var trail: [String] = []
     private var here: String = "/"
@@ -153,7 +154,8 @@ public final class Host: Shell, @unchecked Sendable {
         }
 
         player.setRemoteHandler { [weak self] action in
-            self?.act(action)
+            // The keys of a headset or a locked screen do not play the film on behind the picker.
+            self?.queue.async { if self?.asksWho == false { self?.act(action) } }
         }
 
         player.listen { [weak self] generation, event in
@@ -408,6 +410,7 @@ public final class Host: Shell, @unchecked Sendable {
         currentScreenPath = nil
         currentProfile = nil
         currentScope = nil
+        asksWho = false
         activeScreenRequestId = nil
         for reply in pending.values { reply(0, Data()) }
     }
@@ -481,6 +484,7 @@ public final class Host: Shell, @unchecked Sendable {
             if view.hasRoute {
                 currentScreenPath = view.route.screenPath
             }
+            if view.hasGate { asksWho = view.gate.ask }
             if view.hasSession {
                 currentScope = view.session.hasScope ? view.session.scope : nil
                 if view.session.hasProfile {
@@ -507,6 +511,8 @@ public final class Host: Shell, @unchecked Sendable {
                     if let now = self.seen.take(view), now != prev {
                         self.refreshNotifications()
                     }
+                    // A kept film lies over the whole app, so it would lie over the picker too.
+                    if view.hasGate, view.gate.ask { self.downloads?.stopPlaying() }
                     if view.hasPlay {
                         let pl = view.play
                         if let title = self.seen.detail?.name, !title.isEmpty {

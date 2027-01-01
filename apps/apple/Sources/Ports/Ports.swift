@@ -283,6 +283,8 @@ public final class Seen {
     public var screenOrigin: ScreenOrigin? = nil
     public var nav: [NavItem] = []
     public var active: String? = nil
+    /// The core's own word that who is watching is asked again. Screens read `asksWho`.
+    public var gateAsks: Bool = false
     /// Opaque account/profile scope carried by the current session and HTTP effects.
     public var scope: String? = nil
     public var words: [String: String] = [:]
@@ -313,6 +315,13 @@ public final class Seen {
 }
 
 extension Seen {
+    /// True while the profile picker stands in place of every page: after time away, until it is
+    /// answered.
+    public var asksWho: Bool { gateAsks && !profiles.isEmpty }
+
+    /// Where the app stands: at the picker while it asks, and otherwise where the core says.
+    public var stands: RouteTarget? { asksWho ? RouteTarget.with { $0.target = .profiles } : route }
+
     /// What a server's hello says that a screen draws: whose brand this is, and whether a visitor
     /// may look round without an account.
     ///
@@ -350,6 +359,7 @@ extension Seen {
         if view.hasPlay { play = view.play }
         if view.hasHello { take(view.hello) }
         if view.hasDownloads { downloads = view.downloads }
+        if view.hasGate { gateAsks = view.gate.ask }
         var enteredProfile: String? = nil
         if view.hasSession {
             scope = view.session.hasScope ? view.session.scope : nil
@@ -358,6 +368,7 @@ extension Seen {
                 enteredProfile = view.session.profile
             } else if view.session.state != .signedIn {
                 active = nil
+                gateAsks = false
             }
         }
         // What the profile before was shown goes with it, and the screens wait as at a first start.
