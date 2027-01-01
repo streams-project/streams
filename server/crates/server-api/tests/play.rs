@@ -166,14 +166,25 @@ async fn c34_a_series_takes_an_episode_and_a_film_takes_none() {
 
 /// Saves how far this profile got in an episode of 3000 s.
 async fn watched(server: &Harness, token: &str, title: &str, episode: u32, position_s: u32) {
+    watched_in(server, token, title, (1, episode), position_s).await;
+}
+
+/// The same in any season.
+async fn watched_in(
+    server: &Harness,
+    token: &str,
+    title: &str,
+    (season, episode): (u32, u32),
+    position_s: u32,
+) {
     server.clock.advance_ms(1_000);
     let sent = call(Method::POST, "/v1/commands")
         .token(token)
         .json(json!({ "ops": [{
-            "op_id": format!("{title}-{episode}-{position_s}"),
+            "op_id": format!("{title}-{season}-{episode}-{position_s}"),
             "command": "position",
             "title": title,
-            "episode": { "season": 1, "episode": episode },
+            "episode": { "season": season, "episode": episode },
             "position_s": position_s,
             "duration_s": 3_000,
         }] }))
@@ -202,7 +213,6 @@ async fn a_series_with_no_episode_plays_where_this_profile_is_in_it() {
     let server = harness_play(finder.clone());
     let token = enter(&server, false).await;
     let series = format!("tv:{}", special::SHARED_ID);
-    let page = format!("/v1/titles/tv/{}", special::SHARED_ID);
     // What was watched last, then the episode that plays and where it starts.
     let steps = [
         (None, 1, 0, "one never started plays its first episode"),
@@ -236,10 +246,8 @@ async fn a_series_with_no_episode_plays_where_this_profile_is_in_it() {
         let asked = finder.seen.lock().unwrap().last().unwrap().episode.clone();
         assert_eq!(json!(asked), chosen, "the finder looks for it: {why}");
         // The button of the title page never names another episode than the one Play starts.
-        let page = get(&page).token(&token).on(&server.state).await;
-        if let Some(resume) = page.body.get("resume") {
-            assert_eq!(resume["episode"], chosen, "{why}");
-        }
+        let page = resumes(&server, &token, &series).await;
+        assert!(page.is_none_or(|(_, named, _)| named == episode), "{why}");
     }
 }
 
@@ -289,6 +297,20 @@ async fn plays(server: &Harness, token: &str, title: &str) -> (u64, u64, u64) {
         number(&answer.body["episode"]["episode"]),
         number(&answer.body["start_at_ms"]),
     )
+}
+
+/// Where the title page says a series goes on, as [`plays`] says it, or none when it starts over.
+async fn resumes(server: &Harness, token: &str, title: &str) -> Option<(u64, u64, u64)> {
+    let page = format!("/v1/titles/{}", title.replace(':', "/"));
+    let page = get(&page).token(token).on(&server.state).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let resume = page.body.get("resume")?;
+    let number = |value: &serde_json::Value| value.as_u64().expect("a number");
+    Some((
+        number(&resume["episode"]["season"]),
+        number(&resume["episode"]["episode"]),
+        number(&resume["position_s"]) * 1000,
+    ))
 }
 
 /// A finder that says when it was asked, and answers when it is told to.
@@ -389,9 +411,10 @@ async fn a_series_goes_on_over_a_season_that_is_missing() {
     assert_eq!(plays(&server, &token, "tv:105").await, (4, 2, 0));
 }
 
-/// Series 105 has episodes 1 and 3 of all it once had, and 114 lists none.
+/// Series 105 has episodes 1 and 3 and says that is all of its season. 114 lists none.
 const SHORTENED_SERIES: &str = "
     DELETE FROM episodes WHERE title_id = 105 AND episode_number = 2;
+    UPDATE seasons SET episode_count = 2 WHERE title_id = 105;
     DELETE FROM episodes WHERE title_id = 114;
     DELETE FROM seasons WHERE title_id = 114;";
 
@@ -402,31 +425,71 @@ async fn an_unfinished_episode_that_left_the_catalogue_gives_way_to_the_next() {
     let finder = finding(4);
     let server = common::harness_play_on(finder.clone(), &[], SHORTENED_SERIES);
     let token = enter(&server, false).await;
-    let resume = async |id: u32| {
-        let page = get(&format!("/v1/titles/tv/{id}"));
-        let page = page.token(&token).on(&server.state).await;
-        page.body.get("resume").map(|at| at["episode"].clone())
-    };
     watched(&server, &token, "tv:105", 2, 900).await;
     assert_eq!(plays(&server, &token, "tv:105").await, (1, 3, 0));
-    assert_eq!(
-        resume(105).await,
-        Some(json!({ "season": 1, "episode": 3 }))
-    );
+    assert_eq!(resumes(&server, &token, "tv:105").await, Some((1, 3, 0)));
     watched(&server, &token, "tv:105", 3, 400).await;
     watched(&server, &token, "tv:105", 2, 950).await;
-    assert_eq!(plays(&server, &token, "tv:105").await, (1, 3, 400_000));
+    let own_place = (1, 3, 400_000);
+    assert_eq!(plays(&server, &token, "tv:105").await, own_place);
     watched(&server, &token, "tv:105", 5, 900).await;
     assert_eq!(plays(&server, &token, "tv:105").await, (1, 1, 0));
-    assert_eq!(resume(105).await, None);
+    assert_eq!(resumes(&server, &token, "tv:105").await, None);
 
     // A catalogue that lists no episodes of a series does not say that this one is gone.
     watched(&server, &token, "tv:114", 1, 600).await;
     assert_eq!(plays(&server, &token, "tv:114").await, (1, 1, 600_000));
     assert_eq!(
-        resume(114).await,
-        Some(json!({ "season": 1, "episode": 1 }))
+        resumes(&server, &token, "tv:114").await,
+        Some((1, 1, 600_000))
     );
+}
+
+/// A catalogue can be pulled in part. An unfinished episode gives way only when its season is there
+/// in full without it, else the viewer stays where they are.
+#[tokio::test]
+async fn an_unfinished_episode_stays_while_its_season_may_be_only_partly_known() {
+    // Seasons 1 and 3 of series 105 are there in full, with 3 and 2 episodes.
+    const THIRD: &str = "INSERT INTO seasons VALUES ('tv',105,3,'Season 3','','','',2);
+        INSERT INTO episodes VALUES ('tv',105,3,1,'','','','',40,0), ('tv',105,3,2,'','','','',40,0);";
+    let cases = [
+        ("", (2, 3), (2, 3, 600_000), "season 2 is missing"),
+        (
+            "INSERT INTO seasons VALUES ('tv',105,2,'Season 2','','','',5);
+             INSERT INTO episodes VALUES ('tv',105,2,1,'','','','',40,0), ('tv',105,2,5,'','','','',40,0);",
+            (2, 3),
+            (2, 3, 600_000),
+            "season 2 is half listed",
+        ),
+        (
+            "INSERT INTO seasons VALUES ('tv',105,2,'Season 2','','','',0);",
+            (2, 3),
+            (2, 3, 600_000),
+            "season 2 is named and nothing more",
+        ),
+        (
+            "INSERT INTO episodes VALUES ('tv',105,2,1,'','','','',40,0);",
+            (2, 3),
+            (2, 3, 600_000),
+            "nothing says how long season 2 is",
+        ),
+        (
+            "INSERT INTO seasons VALUES ('tv',105,2,'Season 2','','','',2);
+             INSERT INTO episodes VALUES ('tv',105,2,1,'','','','',40,0), ('tv',105,2,4,'','','','',40,0);",
+            (2, 3),
+            (2, 4, 0),
+            "season 2 is there in full without it",
+        ),
+        ("", (1, 4), (3, 1, 0), "season 1 is, and there is no season 2"),
+    ];
+    for (second, unfinished, expected, why) in cases {
+        let server = common::harness_play_on(finding(1), &[], &format!("{THIRD}{second}"));
+        let token = enter(&server, false).await;
+        watched_in(&server, &token, "tv:105", unfinished, 600).await;
+        assert_eq!(plays(&server, &token, "tv:105").await, expected, "{why}");
+        let page = resumes(&server, &token, "tv:105").await;
+        assert_eq!(page, Some(expected), "{why}");
+    }
 }
 
 /// One series starts at episode 5 and has a special before it, and one has no episodes.
