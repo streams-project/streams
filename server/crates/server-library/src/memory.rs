@@ -270,9 +270,6 @@ impl LibraryRead for Arc<MemoryLibrary> {
                 .map_or((false, None), |row| (row.in_list, row.rating))
         }))
     }
-    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
-        Ok(self.places_of(profile, title).await?.into_iter().next())
-    }
     async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
         let mut rows = self.recent(profile, usize::MAX).await?;
         rows.retain(|row| row.title == title);

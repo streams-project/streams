@@ -558,8 +558,9 @@ async fn a_position_in_a_series_that_names_no_episode_is_rejected() {
     w.clock.advance_ms(10);
     let unnamed = w.one(None, pos(series(7), None, 500, 1000)).await;
     assert_eq!(unnamed, Outcome::Rejected);
-    let last = w.library.last_watched(w.scope.profile(), series(7)).await;
-    assert_eq!(last.unwrap().unwrap().episode, ep(3, 4));
+    let places = w.library.kept_places(w.scope.profile(), series(7)).await;
+    let episodes: Vec<_> = places.unwrap().into_iter().map(|at| at.episode).collect();
+    assert_eq!(episodes, [ep(3, 4)]);
 }
 
 /// A device that kept such a place while it was offline sends it with others: only that one is

@@ -245,9 +245,10 @@ async fn a_series_with_no_episode_plays_where_this_profile_is_in_it() {
         assert_eq!(answer.body.get("next_episode").cloned(), next, "{why}");
         let asked = finder.seen.lock().unwrap().last().unwrap().episode.clone();
         assert_eq!(json!(asked), chosen, "the finder looks for it: {why}");
-        // The button of the title page never names another episode than the one Play starts.
-        let page = resumes(&server, &token, &series).await;
-        assert!(page.is_none_or(|(_, named, _)| named == episode), "{why}");
+        // The title page says the same episode and the same place, and nothing of a series that
+        // starts over.
+        let goes_on = (start_at_ms > 0).then_some((1, episode, start_at_ms));
+        assert_eq!(resumes(&server, &token, &series).await, goes_on, "{why}");
     }
 }
 
@@ -432,6 +433,7 @@ async fn an_unfinished_episode_that_left_the_catalogue_gives_way_to_the_next() {
     watched(&server, &token, "tv:105", 2, 950).await;
     let own_place = (1, 3, 400_000);
     assert_eq!(plays(&server, &token, "tv:105").await, own_place);
+    assert_eq!(resumes(&server, &token, "tv:105").await, Some(own_place));
     watched(&server, &token, "tv:105", 5, 900).await;
     assert_eq!(plays(&server, &token, "tv:105").await, (1, 1, 0));
     assert_eq!(resumes(&server, &token, "tv:105").await, None);

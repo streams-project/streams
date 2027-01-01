@@ -236,8 +236,8 @@ impl Watched {
             "{after}"
         );
         assert_eq!(
-            kept.newest_of(profile, series()).await.unwrap(),
-            real.newest_of(profile, series()).await.unwrap(),
+            kept.kept_places_of(profile, series()).await.unwrap(),
+            real.places_of(profile, series()).await.unwrap(),
             "{after}"
         );
     }
@@ -461,8 +461,9 @@ async fn an_old_place_that_names_no_episode_is_passed_over() {
 
     let stores: [&dyn LibraryStore; 2] = [&w.real, &w.kept];
     for store in stores {
-        let newest = store.newest_of(w.profile, series()).await.unwrap();
-        assert_eq!(newest.expect("a place").episode, real.episode);
+        let kept = store.kept_places_of(w.profile, series()).await.unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].episode, real.episode);
         let recent = store.recent(w.profile, 9).await.unwrap();
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].episode, real.episode);

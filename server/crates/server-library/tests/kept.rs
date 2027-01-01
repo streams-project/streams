@@ -181,11 +181,51 @@ async fn an_old_place_that_names_no_episode_is_passed_over() {
     });
     let stores: [Arc<dyn LibraryStore>; 2] = [Arc::new(store), Arc::new(kept)];
     for books in stores {
-        let newest = books.newest_of(profile, title).await.unwrap();
-        assert_eq!(newest.unwrap().episode, real);
+        let places = books.kept_places_of(profile, title).await.unwrap();
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].episode, real);
         let library = Library::new(books, Arc::new(ManualClock::new(30)));
         let row = library.continue_watching(profile, 10).await.unwrap();
         assert_eq!(row.len(), 1);
         assert_eq!(row[0].episode, real);
     }
+}
+
+/// A title page asks the database nothing for the places of a title, until a profile has more than
+/// are kept: then an old one may be missing, so the database is asked.
+#[tokio::test]
+async fn the_places_of_a_title_are_answered_from_memory_while_all_are_kept() {
+    let (store, kept) = both();
+    let profile = new_profile_id();
+    let title = TitleKey::new(TitleKind::Tv, 7).unwrap();
+    let places = async || -> Vec<u32> {
+        let rows = kept.kept_places_of(profile, title).await.unwrap();
+        let episodes = rows.into_iter().filter_map(|row| row.episode);
+        episodes.map(|at| at.episode).collect()
+    };
+    reach(&kept, profile, Some(1), 10).await;
+    reach(&kept, profile, Some(2), 20).await;
+    assert_eq!(places().await, [2, 1]);
+    // Another server writes and this one has not heard of it: what it has read is the answer.
+    reach(&store, profile, Some(3), 30).await;
+    assert_eq!(places().await, [2, 1]);
+    assert_eq!(kept.places_of(profile, title).await.unwrap().len(), 3);
+
+    for film in 1..=600 {
+        let mut tx = kept.begin(profile).await.unwrap();
+        let mut row = store.places_of(profile, title).await.unwrap().remove(0);
+        (row.title, row.episode) = (self::film(film), None);
+        (row.changed_ms, row.seq) = (100 + u64::from(film), tx.next_seq().await.unwrap());
+        tx.put_progress(&row).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(places().await, [3, 2, 1]);
+    // A film has one place, so one that is kept is the whole answer.
+    let mut tx = store.begin(profile).await.unwrap();
+    let mut row = kept.kept_places_of(profile, film(600)).await.unwrap();
+    row[0].position_s += 1;
+    tx.put_progress(&row[0]).await.unwrap();
+    tx.commit().await.unwrap();
+    row[0].position_s -= 1;
+    assert_eq!(kept.kept_places_of(profile, film(600)).await.unwrap(), row);
 }

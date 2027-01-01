@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use contract::command::{Change, Outcome, SettingKey};
-use contract::{EpisodeRef, Rating, TitleKey};
+use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
 use moka::sync::Cache;
 use server_domain::ProfileId;
 use server_domain::epochs::Epochs;
@@ -295,17 +295,23 @@ impl LibraryRead for KeptLibrary {
         Ok(self.history(profile).await?.list.first(limit))
     }
 
-    async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>> {
-        let history = self.history(profile).await?;
-        let list = &history.list;
-        let found = list.rows.iter().find(|row| row.title == title).cloned();
-        if found.is_some() || list.whole {
-            return Ok(found);
-        }
-        self.store.newest_of(profile, title).await
+    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+        self.store.places_of(profile, title).await
     }
 
-    async fn places_of(&self, profile: ProfileId, title: TitleKey) -> Row<Vec<EpisodeProgress>> {
+    async fn kept_places_of(
+        &self,
+        profile: ProfileId,
+        title: TitleKey,
+    ) -> Row<Vec<EpisodeProgress>> {
+        let history = self.history(profile).await?;
+        let rows = history.list.rows.iter();
+        let found: Vec<_> = rows.filter(|row| row.title == title).cloned().collect();
+        // Past the kept rows there may be older places of a series. A film has only one.
+        let all = history.list.whole || (title.kind() == TitleKind::Movie && !found.is_empty());
+        if all {
+            return Ok(found);
+        }
         self.store.places_of(profile, title).await
     }
 
@@ -654,8 +660,6 @@ impl LibraryTx for KeptTx {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
-
-    use contract::TitleKind;
 
     use super::*;
 
