@@ -42,6 +42,8 @@ export function lineGap(size: number, line: number, scale = "1"): number {
 
 /** The share of its type size a character takes, across a word, for the faces this surface draws. */
 const PER_CHARACTER = 0.56;
+/** The same for a capital of a heavy face. Over by a little, for the same reason as `textWide`. */
+const PER_CAPITAL = 0.75;
 
 /**
  * The isolation marks `fill` puts around a filled value (U+2068, U+2069). They draw nothing, so a
@@ -118,9 +120,12 @@ export const SUB_HEAD = { y: 70, logoHigh: 130, gap: 20, heading: 40 } as const;
 
 /** Where the facts of a sub-page start: under the name, however many lines it takes, or under the logo. */
 export function factsUnder(name: string | null, wide: number, most: number, scale: string): number {
+  // A heading set all in capitals runs wider than the average word, and wraps sooner.
+  const capitals = name !== null && name === name.toUpperCase() && name !== name.toLowerCase();
+  const wideOf = capitals ? (text: string, size: number) => Math.round(text.length * size * PER_CAPITAL) : textWide;
   const high =
     name === null
       ? SUB_HEAD.logoHigh
-      : wrappedLines(name, typeSize(SUB_NAME.size, scale), wide, most, textWide) * SUB_NAME.line * typeFactor(scale);
+      : wrappedLines(name, typeSize(SUB_NAME.size, scale), wide, most, wideOf) * SUB_NAME.line * typeFactor(scale);
   return SUB_HEAD.y + Math.round(high) + SUB_HEAD.gap;
 }

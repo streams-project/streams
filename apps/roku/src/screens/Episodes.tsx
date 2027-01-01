@@ -192,8 +192,9 @@ export function Episodes(props: {
         when={mark()}
         keyed
         fallback={
+          // With no wordmark of its own the title is set in capitals, as one would be.
           <label
-            text={props.data.name}
+            text={props.data.name.toUpperCase()}
             translation={[
               across(PAGE_EDGE, EPISODES_LAYOUT.leftWide, rtl(), SCREEN_WIDE),
               EPISODES_LAYOUT.headY,
@@ -230,7 +231,7 @@ export function Episodes(props: {
         words={seen().words}
         language={seen().language}
         x={PAGE_EDGE}
-        y={factsUnder(mark() === null ? props.data.name : null, EPISODES_LAYOUT.leftWide, 2, scale())}
+        y={factsUnder(mark() === null ? props.data.name.toUpperCase() : null, EPISODES_LAYOUT.leftWide, 2, scale())}
         rtl={rtl()}
         frame={SCREEN_WIDE}
       />

@@ -138,6 +138,10 @@ describe("the head of a title's other pages", () => {
     expect(factsUnder("Northern Harbour", 440, 3, "1")).toBe(214);
     expect(factsUnder("A name that is far too long for the room this page has to give it", 440, 3, "1")).toBe(276);
   });
+
+  it("allows for the width of capitals, so a heading on two lines does not lie under the facts", () => {
+    expect(factsUnder("NORTHERN HARBOUR", 640, 2, "1")).toBe(214);
+  });
 });
 
 describe("the menu's lines", () => {
