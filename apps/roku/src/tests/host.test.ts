@@ -1230,6 +1230,32 @@ describe("Play on a series that names no episode", () => {
       expect(at.seen().play?.state).toBe("resolving");
     });
 
+    it("says it cannot play when the first season cannot be read or is empty, and makes up no episode", () => {
+      const season = JSON.parse(fixture("Season.basic.json")) as Record<string, unknown>;
+      const empty = JSON.stringify({ ...season, number: 2, episodes: [] });
+      const texts = { "error.no_source": "no source", "error.try_again": "try again" };
+      const words = JSON.stringify({ lang: "en", dir: "ltr", texts });
+      const said = [[503, "", "try again"], [200, "no season", "try again"], [200, empty, "no source"]] as const;
+      for (const [status, body, notice] of said) {
+        const at = refused();
+        expect(at.network.answer("/v1/strings/en", 200, words)).toBe(true);
+        const held = JSON.parse(SERIES) as Record<string, unknown>;
+        const seasons = [{ number: 2, episode_count: 5 }];
+        at.network.answer("/v1/titles/tv/1001", 200, JSON.stringify({ ...held, seasons }));
+        expect(at.network.answer("/v1/titles/tv/1001/seasons/2", status, body)).toBe(true);
+        expect(at.seen().play?.state).toBe("failed");
+        expect(at.seen().notice).toBe(notice);
+        expect(at.plays()).toEqual([null]);
+      }
+
+      // A series that names no season has none to ask for.
+      const none = refused();
+      const held = JSON.parse(SERIES) as Record<string, unknown>;
+      none.network.answer("/v1/titles/tv/1001", 200, JSON.stringify({ ...held, seasons: [] }));
+      expect(none.seen().play?.state).toBe("failed");
+      expect(none.plays()).toEqual([null]);
+    });
+
     it("says it cannot play when the title cannot be read either, and never asks round in a circle", () => {
       const at = refused();
       at.network.answer("/v1/titles/tv/1001", 500, "");

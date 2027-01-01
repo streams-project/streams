@@ -19,6 +19,7 @@ import type {
   MovedAddress,
   PlayView,
   Profile,
+  Season,
   TitleDetail,
   Rating,
   ProfileLimits,
@@ -1259,17 +1260,26 @@ export class Host implements Shell {
         this.swap(watchAddress(title, on.season, on.episode));
         return;
       }
+      const nothing = this.state.words[KEY.errorNoSource] ?? null;
       // Season 0 holds the specials.
-      const season = detail.seasons?.find((one) => one.number > 0)?.number ?? 1;
+      const season = detail.seasons?.find((one) => one.number > 0)?.number;
+      if (season === undefined) {
+        this.failWatch(title, undefined, nothing);
+        return;
+      }
       this.ask(ROUTE.season(kind, id, season), (answered, held) => {
         if (!here()) return;
-        let first = 1;
+        let episodes: NonNullable<Season["episodes"]> | null = null;
         try {
-          if (answered >= 200 && answered <= 299) first = decodeSeason(held).episodes?.[0]?.number ?? 1;
+          if (answered >= 200 && answered <= 299) episodes = decodeSeason(held).episodes ?? [];
         } catch {
-          // Its first episode is most often number 1.
+          // Said below.
         }
-        this.swap(watchAddress(title, season, first));
+        const first = episodes?.[0]?.number;
+        // A number made up here could play, and be kept as, another episode than the first.
+        if (first !== undefined) this.swap(watchAddress(title, season, first));
+        else if (episodes !== null) this.failWatch(title, undefined, nothing);
+        else this.failWatch(title, undefined, this.errorWordFor(held, refusalKey(answered, KEY.errorNoSource)));
       });
     });
   }
