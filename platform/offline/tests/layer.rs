@@ -734,3 +734,31 @@ fn an_answer_that_comes_after_a_switch_is_not_kept_for_the_profile_before() {
     let out = step(&mut layer, 4_100, Vec::new());
     assert!(out.effects.iter().any(|effect| effect.id == "e2"));
 }
+
+/// The server took nothing: the batch was meant for a profile the session is not in. Its ops wait
+/// for that profile, and no try is made while another one is in use.
+#[test]
+fn a_batch_the_server_has_for_another_profile_is_kept_for_its_own() {
+    let (mut layer, tape) = loaded(&["qp/0000000000000000"], &[kept("u1/p1")]);
+    tape.borrow_mut().view = Some(signed_in("u1/p1"));
+    step(&mut layer, 2_000, Vec::new());
+    let id = asked(&tape, "/v1/commands");
+    let conflict: contract::error::ErrorBody = serde_json::from_value(json!({
+        "code": "conflict", "label": "error.try_again", "build": "b"
+    }))
+    .unwrap();
+    let conflict = http_done(&id, 409, &[], Wire::Proto.write(&conflict));
+    let out = step(&mut layer, 3_000, vec![conflict]);
+    assert!(!deleted(&out, "qp/0000000000000000"));
+    tape.borrow_mut().seen.clear();
+    step(&mut layer, 90_000, Vec::new());
+    assert!(
+        sent_op_ids(&tape).is_empty(),
+        "again and again to the wrong one"
+    );
+    tape.borrow_mut().view = Some(signed_in("u1/p2"));
+    step(&mut layer, 91_000, Vec::new());
+    tape.borrow_mut().view = Some(signed_in("u1/p1"));
+    step(&mut layer, 92_000, Vec::new());
+    assert_eq!(sent_op_ids(&tape), ["run-1"]);
+}

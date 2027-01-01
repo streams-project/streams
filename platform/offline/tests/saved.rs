@@ -707,3 +707,12 @@ fn a_stale_transfer_before_entering_a_profile_does_not_arm_a_zero_wake() {
         "a stale transfer with no active profile must not spin next_wake_ms at 0"
     );
 }
+
+/// The session is in another profile, which says nothing about this film.
+#[test]
+fn a_grant_asked_for_in_the_wrong_profile_waits_and_does_not_fail_the_film() {
+    let mut phone = Phone::started(true);
+    phone.grant = Box::new(|_| error(409, ErrorCode::Conflict));
+    phone.ask(DownloadOp::Add, film(7));
+    assert_eq!(phone.states(), [DownloadState::WaitingConnection]);
+}

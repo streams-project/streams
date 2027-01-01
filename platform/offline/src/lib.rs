@@ -684,6 +684,8 @@ impl<S: Step> Layer<S> {
                 Some(ErrorCode::NoSource | ErrorCode::NoLongerAvailable | ErrorCode::Refused) => {
                     Answer::Refused
                 }
+                // Asked for in another profile, which says nothing of the film.
+                Some(ErrorCode::Conflict) => Answer::Later(None),
                 _ => Answer::Failed,
             },
             _ => Answer::Later(None),
