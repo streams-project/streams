@@ -36,7 +36,13 @@ fun Seen.after(view: View): Seen {
     val playChanged = view.hasPlay() && (nextPlay?.title != play?.title || nextEp != prevEp)
     // What the profile before was shown goes with it, and the screens wait as at a first start.
     val left = nextScope != sessionScope
-    val clearLocal = left ||
+    val nextAsks = when {
+        signedOut -> false
+        view.hasGate() -> view.gate.ask
+        else -> gateAsks
+    }
+    // A kept film does not play on over the picker; what the core plays, the core has paused.
+    val clearLocal = left || (nextAsks && !gateAsks) ||
         (view.hasRoute() && nextRoute != route) ||
         playChanged
     return copy(
@@ -53,6 +59,7 @@ fun Seen.after(view: View): Seen {
         brand = if (view.hasHello() && view.hello.hasBrand()) view.hello.brand.name else brand,
         accountsRequired = accountsRequiredAfter(if (view.hasHello()) view.hello else null, accountsRequired),
         active = nextActive,
+        gateAsks = nextAsks,
         sessionScope = nextScope,
         positionMs = if (playChanged) 0L else positionMs,
         lengthMs = if (playChanged) 0L else lengthMs,

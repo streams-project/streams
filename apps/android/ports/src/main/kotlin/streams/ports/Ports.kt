@@ -227,6 +227,8 @@ data class Seen(
     val screen: Screen? = null,
     val nav: List<NavItem> = emptyList(),
     val active: String? = null,
+    /** The core's own word that who is watching is asked again. Screens read [asksWho]. */
+    val gateAsks: Boolean = false,
     /** Opaque server scope for the current signed in account and profile. */
     val sessionScope: String? = null,
     /** The words of the interface, with the brand filled in. */
@@ -260,7 +262,10 @@ data class Seen(
     val downloads: DownloadsView? = null,
     /** Private local media path handed to the app overlay while an offline item is open. */
     val localPlayback: String? = null,
-)
+) {
+    /** True while the profile picker stands in place of every page: after time away, until it is answered. */
+    val asksWho: Boolean get() = gateAsks && profiles.isNotEmpty()
+}
 
 /**
  * Whether accounts are required once the view in hand has been read.

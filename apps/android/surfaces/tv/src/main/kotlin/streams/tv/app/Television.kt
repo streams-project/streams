@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +55,8 @@ fun Television(shell: Shell) {
         // spaced every unstyled line (title page, Search) wider than Home's (TelevisionTypeTest).
         ProvideTextStyle(TelevisionType) {
             Box(Modifier.fillMaxSize().background(Back)) {
-                val target = seen.route?.target
+                // Who is watching is asked again in place of whatever is up, which makes way for it.
+                val target = if (seen.asksWho) Target.TARGET_PROFILES else seen.route?.target
                 // Under the opening the first screen is built and loading, and drawn once the first stage is over.
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (opening.shown || opening.opened) 1f else 0f }) {
                 // A right to left language mirrors every screen; the player keeps its own way (Watch).
@@ -90,7 +92,7 @@ fun Television(shell: Shell) {
                     target == Target.TARGET_START && seen.words.isEmpty() -> Reaching(shell, seen)
                     target == Target.TARGET_START -> Door(shell, seen, opening)
                     target == Target.TARGET_SIGN_IN -> SignIn(shell, seen)
-                    target == Target.TARGET_PROFILES -> Profiles(shell, seen, inside)
+                    target == Target.TARGET_PROFILES -> key(seen.asksWho) { Profiles(shell, seen, inside && !seen.asksWho) }
                     target == Target.TARGET_TITLE -> TitlePage(shell, seen)
                     target == Target.TARGET_WATCH -> Watch(shell, seen)
                     target == Target.TARGET_NOT_FOUND -> NotFoundProblem(shell, seen)

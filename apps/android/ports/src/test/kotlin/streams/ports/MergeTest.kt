@@ -8,6 +8,7 @@ import contract.v1.CoreOut
 import contract.v1.Effect
 import contract.v1.DeviceSignInView
 import contract.v1.Features
+import contract.v1.GateView
 import contract.v1.Hello
 import contract.v1.HttpMethod
 import contract.v1.Limits
@@ -170,5 +171,21 @@ class MergeTest {
         // What is about the account or the service, and what became of a change, is still said.
         assertEquals(true, kids.mayHear(request(HttpMethod.HTTP_METHOD_GET, null), askedIn = "u1/p1"))
         assertEquals(true, kids.mayHear(request(HttpMethod.HTTP_METHOD_POST, "p1"), askedIn = "u1/p1"))
+    }
+
+    private fun gate(ask: Boolean): View = View.newBuilder().setGate(GateView.newBuilder().setAsk(ask)).build()
+
+    @Test
+    fun `who is watching is asked until the core says it is answered`() {
+        val local = before.copy(localPlayback = "/a/kept/film", active = "p1", sessionScope = "u1/p1")
+        val asked = local.after(gate(true))
+        assertEquals(true, asked.asksWho)
+        assertNull(asked.localPlayback, "a kept film does not go on over the picker")
+        assertEquals(true, asked.after(View.getDefaultInstance()).asksWho, "a view that says nothing of it changes nothing")
+        assertEquals(true, asked.after(inProfile("p1")).asksWho, "nor does a new token")
+        assertEquals(false, asked.after(gate(false)).asksWho)
+        val signedOut = SessionView.newBuilder().setState(SessionState.SESSION_STATE_SIGNED_OUT)
+        assertEquals(false, asked.after(View.newBuilder().setSession(signedOut).build()).asksWho)
+        assertEquals(false, asked.copy(profiles = emptyList()).asksWho, "there is nobody to choose yet")
     }
 }
