@@ -27,7 +27,7 @@ struct ProfileFeature: View {
                 ZStack(alignment: .bottomTrailing) {
                     ZStack {
                         Art(shell.pictures, images: shown.images, box: CGSize(width: 1440, height: 1080))
-                        fromLeft
+                        fromLeft.flipsForRightToLeftLayoutDirection(true)
                         fromFoot
                     }
                     .frame(width: 1440.ref, height: 1080.ref)

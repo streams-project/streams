@@ -109,7 +109,7 @@ private struct TitleCard: View {
         ZStack(alignment: .topLeading) {
             Raised
             Slideshow(pictures: pictures, slides: slidesOf(title, pixels: pictureWidth(cardBox.width, scale)), running: current)
-            titleSide
+            titleSide.flipsForRightToLeftLayoutDirection(true)
             titleFoot
             ZStack(alignment: .bottomLeading) {
                 if let logoUrl {
