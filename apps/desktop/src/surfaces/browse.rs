@@ -3508,7 +3508,7 @@ mod tests {
             pair.mark,
             Mark::CardArt {
                 picture: "/w500/clean.jpg".into(),
-                logo: "/w92/chosen.png".into(),
+                logo: "/w500/chosen.png".into(),
                 fallback: None,
                 at: [470, 720, 300, 190],
                 white: true,
@@ -3541,9 +3541,9 @@ mod tests {
         assert_eq!(
             compact_pair.mark,
             Mark::CardArt {
-                picture: "/w500/clean.jpg".into(),
-                logo: "/w154/chosen.png".into(),
-                fallback: None,
+                picture: "/w780/clean.jpg".into(),
+                logo: "/w300/chosen.png".into(),
+                fallback: Some(("/w500/clean.jpg".into(), "/w154/chosen.png".into())),
                 at: [470, 720, 300, 190],
                 white: false,
             }
