@@ -109,7 +109,10 @@ pub struct Core {
     route: Option<RouteTarget>,
     /// The switch of profile the viewer asked for while a batch of this one had no answer yet.
     enter_next: Option<Request>,
-    /// When to ask the server again which profile the session is in, after it gave no word.
+    /// True while only the server knows which profile the session is in. A batch waits for that, and
+    /// not for the same list when it is asked for only for a picker that is owed.
+    unsure: bool,
+    /// When to ask the server for that list again, after it gave no word.
     ask_at: Option<u64>,
     ask_backoff: Backoff,
     nav_loaded: bool,
@@ -160,6 +163,7 @@ impl Core {
             asked: None,
             route: None,
             enter_next: None,
+            unsure: false,
             ask_at: None,
             ask_backoff: Backoff::default(),
             nav_loaded: false,
@@ -246,10 +250,10 @@ impl Core {
     /// A batch and a switch of profile are never on their way together: whichever the server read
     /// second would decide whose list the batch changes.
     fn settle_switch(&mut self, now: Now, out: &mut Out) {
-        if self.net.switching() || self.net.asking() {
+        if self.net.switching() || (self.unsure && self.net.asking()) {
             return;
         }
-        if self.ask_at.is_none() {
+        if !self.unsure {
             self.release(|held| held.parked, out);
         }
         // A question nobody answers does not keep the viewer here: the switch answers it too.
@@ -260,15 +264,13 @@ impl Core {
         }
     }
 
-    /// True while only the server knows which profile the session is in.
-    fn unsure(&self) -> bool {
-        self.net.asking() || self.ask_at.is_some()
-    }
-
     /// A switch got no clear answer, or the server has the session in another profile than this
-    /// core thinks. Nothing is guessed: the server says which one it is.
+    /// core thinks. Nothing is guessed: the server says which one it is. A list asked for before this
+    /// is too old to say.
     fn lose_track(&mut self, now: Now, out: &mut Out) {
-        if !self.unsure() {
+        if !self.unsure {
+            self.ask_no_more();
+            self.unsure = true;
             self.ask(now, out);
         }
     }
@@ -292,6 +294,7 @@ impl Core {
     /// The profile is known, or it is asked of another session now. An answer still on its way is
     /// too old to say.
     fn ask_no_more(&mut self) {
+        self.unsure = false;
         self.ask_at = None;
         self.ask_backoff.reset();
         self.net
@@ -300,6 +303,11 @@ impl Core {
 
     /// The server named the profile the session is in, or nothing, as an older one does.
     fn found(&mut self, now: Now, list: &ProfileList, out: &mut Out) {
+        // Asked for only for the picker, which has it now.
+        if !self.unsure {
+            self.ask_no_more();
+            return;
+        }
         if self.net.switching() {
             self.ask_later(now);
             return;
@@ -344,7 +352,7 @@ impl Core {
     fn emit(&mut self, id: String, request: Request, retried: bool, out: &mut Out) {
         // A press of the viewer is not held: the layer around this core keeps it for its profile.
         let prepared = request.is_batch() && request.purpose == Purpose::Passed;
-        if prepared && (self.unsure() || self.net.switching()) {
+        if prepared && (self.unsure || self.net.switching()) {
             self.net.hold(Held {
                 id,
                 request,

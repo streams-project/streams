@@ -1697,3 +1697,45 @@ fn one_profile_or_nobody_signed_in_is_never_held_by_an_owed_picker() {
     let out = step(&mut core, AWAY + 1_500, late);
     assert_eq!(picker(&out), None);
 }
+
+#[test]
+fn a_list_asked_for_only_for_the_picker_holds_no_batch() {
+    let (mut core, list) = back_after_a_long_time();
+    // While the list is on its way, and while it waits to be asked for again.
+    let out = step(&mut core, AWAY + 1_000, vec![batch("b1")]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")], "held for the picker");
+    let late = EventBody::HttpFailed {
+        reason: contract::core_msg::NoAnswerReason::Timeout,
+    };
+    let id = Some(list);
+    step(&mut core, AWAY + 1_100, vec![Event { id, body: late }]);
+    let home = ev(json!({"type": "address", "address": "/browse"}));
+    let out = step(&mut core, AWAY + 1_200, vec![home]);
+    let page = effect_id(&out, "/v1/screens/home");
+    step(&mut core, AWAY + 1_300, vec![http_done(&page, 200, None)]);
+    let out = step(
+        &mut core,
+        AWAY + 1_400,
+        vec![http_done("b1", 200, None), batch("b2")],
+    );
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")], "held for the picker");
+    step(&mut core, AWAY + 1_500, vec![http_done("b2", 200, None)]);
+
+    // The same list asked for again, and now a conflict: that one is a question of its own, and
+    // what was asked before it does not answer it.
+    let out = step(&mut core, AWAY + 3_100, vec![batch("b3")]);
+    assert_eq!((sent(&out, PROFILES), sent(&out, COMMANDS)), (1, 1));
+    let before = effect_id(&out, PROFILES);
+    let out = step(
+        &mut core,
+        AWAY + 3_200,
+        vec![another_profile("b3"), batch("b4")],
+    );
+    assert_eq!((sent(&out, PROFILES), sent(&out, COMMANDS)), (1, 0));
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, AWAY + 3_300, vec![list_in(&before, Some("p1"))]);
+    assert_eq!(sent(&out, COMMANDS), 0, "too old to say");
+    let out = step(&mut core, AWAY + 3_400, vec![list_in(&asked, Some("p1"))]);
+    assert_eq!(effect_id(&out, COMMANDS), "b4");
+    assert_eq!(picker(&out), Some(true), "and the picker is still owed");
+}
