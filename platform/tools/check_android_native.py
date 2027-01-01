@@ -20,6 +20,9 @@ one machine and this is the kind of fact an edit undoes silently.
   it is set     every module that builds or packages native code declares `ndkVersion` from it
   it is kept    the application module asks for the symbols to be kept for symbolising
   not undone    nothing in the build asks for the debug symbols to stay in the package
+  still opens   the wire classes keep the names of their fields: the lite runtime finds a field by its
+                name, and without the rule a release build closed as it opened (2027-01-01), which no
+                test of a debug build can see
 """
 
 from __future__ import annotations
@@ -49,6 +52,13 @@ PUTS_IT_BACK = {
     "doNotStrip": "this keeps the debug information inside the package",
     'debugSymbolLevel = "NONE"': "this throws the symbols away instead of keeping them",
 }
+
+# The rule that keeps those names, with any spacing.
+KEEPS_THE_WIRE = re.compile(
+    r"-keepclassmembers\s+class\s+\*\s+extends\s+com\.google\.protobuf\.GeneratedMessageLite\s*"
+    r"\{\s*<fields>;\s*\}"
+)
+SHRINKER_RULES = ANDROID / "app" / "keep.pro"
 
 LEAST_FILES = 3
 
@@ -116,6 +126,12 @@ def main() -> int:
         found.append(
             f"read {len(files)} build files, expected at least {LEAST_FILES}: this check is not "
             "reading the android family"
+        )
+    rules = SHRINKER_RULES.read_text("utf-8") if SHRINKER_RULES.is_file() else ""
+    if not KEEPS_THE_WIRE.search(re.sub(r"(?m)#.*$", "", rules)):
+        found.append(
+            f"{SHRINKER_RULES.relative_to(ROOT)}: the fields of GeneratedMessageLite are not kept: "
+            "a release build throws at its first message and closes as it opens"
         )
     if not application:
         found.append("no application module found: the module that packages the library is the one that strips it")
