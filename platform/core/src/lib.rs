@@ -225,7 +225,10 @@ impl Core {
         if request.acts_for_profile() {
             request.profile = self.session.profile().map(ToString::to_string);
         }
-        if request.takes_token() && self.session.must_wait(now) {
+        // A command of the core waits for nothing: a layer around it keeps it for this profile, and
+        // with none the token in hand mostly still works.
+        let own = matches!(request.purpose, Purpose::Command | Purpose::Press);
+        if !own && request.takes_token() && self.session.must_wait(now) {
             self.net.hold(Held {
                 id,
                 request,
@@ -530,7 +533,7 @@ impl Core {
         );
     }
 
-    fn command(&mut self, now: Now, command: Command, out: &mut Out) {
+    fn command(&mut self, now: Now, command: Command, purpose: Purpose, out: &mut Out) {
         if !self.session.signed_in() || self.session.profile().is_none() {
             return;
         }
@@ -543,8 +546,7 @@ impl Core {
         let Some(body) = self.wire.write(&CommandBatch { ops: vec![op] }) else {
             return;
         };
-        let request =
-            Request::new(HttpMethod::Post, "/v1/commands", Purpose::Command).with_body(body);
+        let request = Request::new(HttpMethod::Post, "/v1/commands", purpose).with_body(body);
         self.send(now, request, out);
     }
 
@@ -554,7 +556,7 @@ impl Core {
             out.push(id, EffectBody::Player { command });
         }
         for command in tick.commands {
-            self.command(now, command, out);
+            self.command(now, command, Purpose::Command, out);
         }
         if let Some(play_id) = tick.more {
             let path = format!("/v1/play/{play_id}/more");
@@ -765,7 +767,14 @@ impl Core {
                 self.cut_waits(now);
                 self.play(now, title, episode, out);
             }
-            Action::Command { command } => self.command(now, command, out),
+            Action::Command { command } => {
+                let purpose = if asked_for(&command) {
+                    Purpose::Press
+                } else {
+                    Purpose::Command
+                };
+                self.command(now, command, purpose, out);
+            }
             Action::Request { method, path, body } => {
                 if let Some(id) = id.filter(|_| path.starts_with("/v1/")) {
                     let mut request = Request::new(method, path, Purpose::Passed);
@@ -1061,6 +1070,7 @@ impl Core {
                     | Purpose::Refresh
                     | Purpose::Play(_)
                     | Purpose::More(_)
+                    | Purpose::Press
                     | Purpose::DeviceCode(_)
                     | Purpose::DevicePoll(_)
                     | Purpose::SignIn(_)
@@ -1213,9 +1223,12 @@ impl Core {
             if request.profile.as_deref() == self.session.profile() {
                 self.lose_track(now, out);
             }
-            // A play that was pressed says why nothing happens. The rest is asked for again by the
-            // home of the right profile, or kept by whoever sent it.
-            if !matches!(request.purpose, Purpose::Play(_) | Purpose::More(_)) {
+            // What was pressed says why nothing happens. The rest is asked for again by the home of
+            // the right profile, or kept by whoever sent it.
+            if !matches!(
+                request.purpose,
+                Purpose::Play(_) | Purpose::More(_) | Purpose::Press
+            ) {
                 return;
             }
         }
@@ -1340,6 +1353,7 @@ impl Core {
             Purpose::SignOut
             | Purpose::Page
             | Purpose::Command
+            | Purpose::Press
             | Purpose::Events
             | Purpose::Passed => {}
         }
@@ -1369,7 +1383,10 @@ impl Core {
         self.stop_play(now, out);
         self.lost = false;
         if self.session.profile() != Some(&profile) {
-            self.net.forget_profile();
+            // A press that only waited for a new token is not made for the profile entered.
+            if self.net.forget_profile() {
+                self.problem(Problem::Failed, None, out);
+            }
         }
         self.session.set_profile(profile, kids);
         self.nav_loaded = false;
@@ -1449,6 +1466,10 @@ impl Core {
                 }
             }
             Purpose::Command => self.log(LogLevel::Warn, "command-dropped", out),
+            Purpose::Press => {
+                self.log(LogLevel::Warn, "command-dropped", out);
+                self.problem(problem, error, out);
+            }
             Purpose::DeviceCode(serial) | Purpose::DevicePoll(serial) => match problem {
                 _ if code == ErrorCode::Unsupported => {
                     self.pairing.off(serial);
@@ -1613,6 +1634,18 @@ impl Step for Core {
             unsupported: out.unsupported,
         }
     }
+}
+
+/// True for what the viewer asked for and would miss. The rest is sent on its own and is sent again
+/// or not needed.
+const fn asked_for(command: &Command) -> bool {
+    !matches!(
+        command,
+        Command::Position { .. }
+            | Command::Feedback { .. }
+            | Command::TrailerRefused { .. }
+            | Command::Unknown
+    )
 }
 
 fn screen_word(name: ScreenName) -> Option<String> {

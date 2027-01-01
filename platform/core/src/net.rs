@@ -187,7 +187,10 @@ pub(crate) enum Purpose {
     Subtitles(u32),
     /// What a finished play did at its hosts. Nothing comes back but `done`.
     Events,
+    /// A command the core sends on its own, such as a place in a film.
     Command,
+    /// A command the viewer gave. When it does not get through, they are told.
+    Press,
     /// Prepared by whoever sent `Action::Request`. The answer is theirs.
     Passed,
 }
@@ -370,13 +373,18 @@ impl Net {
         self.on_its_way(|request| request.purpose == Purpose::Enter)
     }
 
-    /// Forget what waits to be sent for the profile that was left.
-    pub(crate) fn forget_profile(&mut self) {
-        for held in self.take_held() {
+    /// Forget what waits to be sent for the profile that was left. True when the viewer had asked
+    /// for some of it.
+    pub(crate) fn forget_profile(&mut self) -> bool {
+        let before = self.take_held();
+        let pressed = |held: &Held| held.request.purpose == Purpose::Press;
+        let missed = before.iter().any(pressed);
+        for held in before {
             if !held.request.acts_for_profile() {
                 self.hold(held);
             }
         }
+        missed
     }
 
     /// Forget everything that belongs to the session that ended.

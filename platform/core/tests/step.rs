@@ -1175,3 +1175,93 @@ fn a_press_made_during_a_switch_is_handed_on_and_not_held_back() {
     });
     assert_eq!(scope.as_deref(), Some("u1/p1"));
 }
+
+/// What the viewer is told in this step.
+fn told(out: &CoreOut) -> Vec<String> {
+    let of = |effect: &contract::core_msg::Effect| match &effect.body {
+        EffectBody::View {
+            notice: Some(notice),
+            ..
+        } => Some(notice.label.clone()),
+        _ => None,
+    };
+    out.effects.iter().filter_map(of).collect()
+}
+
+fn press(command: &Value) -> Event {
+    ev(json!({"id": "c1", "type": "action", "action": {"action": "command", "command": command}}))
+}
+
+fn add_to_list() -> Value {
+    json!({"command": "list", "title": "movie:7", "in_list": true})
+}
+
+/// A switch to `p2` on its way, and a renewal too. Gives the ids of both.
+fn switching_with_a_renewal() -> (Core, String, String) {
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![batch("b1")]);
+    assert_eq!(sent(&out, COMMANDS), 1);
+    let out = step(&mut core, 7, vec![http_done("b1", 200, None), enter("p2")]);
+    let switch = effect_id(&out, ENTER_P2);
+    let read = ev(json!({"id": "r1", "type": "action",
+        "action": {"action": "request", "method": "GET", "path": "/v1/changes"}}));
+    step(&mut core, 8, vec![read]);
+    let out = step(&mut core, 9, vec![http_done("r1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    (core, switch, refresh)
+}
+
+#[test]
+fn a_press_made_during_a_switch_and_a_renewal_waits_for_neither() {
+    // Waiting here for the token, it would be forgotten with the profile. Around a core with a
+    // queue it is kept as soon as it is handed on.
+    let (mut core, _, _) = switching_with_a_renewal();
+    let out = step(&mut core, 10, vec![press(&add_to_list())]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+    // A batch of that queue still waits for the token and for the switch.
+    let out = step(&mut core, 11, vec![batch("b2")]);
+    assert_eq!(sent(&out, COMMANDS), 0);
+}
+
+#[test]
+fn a_press_that_did_nothing_says_so() {
+    let no_answer = EventBody::HttpFailed {
+        reason: contract::core_msg::NoAnswerReason::Offline,
+    };
+    let refused = |out: &CoreOut| {
+        let id = effect_id(out, COMMANDS);
+        let body = no_answer.clone();
+        [another_profile(&id), Event { id: Some(id), body }]
+    };
+    for (event, label) in ["error.try_again", "problem-offline"].iter().enumerate() {
+        // While the switch is on its way, and after it.
+        for after in [false, true] {
+            let mut core = inside_p1();
+            let out = step(&mut core, 6, vec![enter("p2")]);
+            let id = effect_id(&out, ENTER_P2);
+            let out = step(&mut core, 7, vec![press(&add_to_list())]);
+            let answer = refused(&out)[event].clone();
+            if after {
+                step(&mut core, 8, vec![entered(&id, "p2")]);
+            }
+            let out = step(&mut core, 9, vec![answer]);
+            assert_eq!(told(&out), [*label], "after the switch: {after}");
+        }
+    }
+
+    // Refused for its token, it waits for a new one, and the switch comes first.
+    let (mut core, switch, _) = switching_with_a_renewal();
+    let out = step(&mut core, 10, vec![press(&add_to_list())]);
+    let id = effect_id(&out, COMMANDS);
+    let out = step(&mut core, 11, vec![http_done(&id, 401, None)]);
+    assert_eq!(told(&out), [""; 0], "it may still work");
+    let out = step(&mut core, 12, vec![entered(&switch, "p2")]);
+    assert_eq!(told(&out), ["problem-failed"]);
+
+    // What the viewer did not ask for is nothing to tell them of.
+    let unasked = json!({"command": "feedback", "title": "movie:7", "event": "click"});
+    let mut core = inside_p1();
+    let out = step(&mut core, 6, vec![press(&unasked)]);
+    let out = step(&mut core, 7, vec![refused(&out)[1].clone()]);
+    assert_eq!(told(&out), [""; 0]);
+}
