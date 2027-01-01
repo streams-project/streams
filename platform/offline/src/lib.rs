@@ -240,7 +240,7 @@ impl<S: Step> Layer<S> {
     }
 
     fn load(&mut self, out: &mut Merged) {
-        if !self.durable {
+        if !self.durable || (self.config.downloads_only && !KEEPS_DOWNLOADS) {
             self.phase = Phase::Ready;
             return;
         }
@@ -1174,7 +1174,9 @@ impl<S: Step> Step for Layer<S> {
         let wake = [
             self.inner_wake,
             self.queue.next_wake(),
-            self.saved.next_wake().filter(|_| KEEPS_DOWNLOADS),
+            self.saved
+                .next_wake()
+                .filter(|_| KEEPS_DOWNLOADS && self.durable && self.scope.is_some()),
         ]
         .into_iter()
         .flatten()

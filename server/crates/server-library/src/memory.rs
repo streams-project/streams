@@ -17,7 +17,7 @@ use crate::model::{
 };
 use crate::positions::PositionAsk;
 use crate::reads::SettingsView;
-use crate::store::{LibraryRead, LibraryStore, LibraryTx, Row};
+use crate::store::{LibraryError, LibraryRead, LibraryStore, LibraryTx, Row};
 use crate::taste::Taste;
 
 type ProgressKey = (TitleKey, u32, u32);
@@ -439,10 +439,18 @@ impl LibraryStore for Arc<MemoryLibrary> {
     }
 
     async fn report(&self, asks: &[PositionAsk], now_ms: u64) -> Row<Vec<Outcome>> {
-        let mut open = Vec::with_capacity(asks.len());
+        let mut profiles: Vec<ProfileId> = asks.iter().map(|ask| ask.profile).collect();
+        profiles.sort_unstable_by_key(|profile| profile.0);
+        profiles.dedup();
+        let mut open = HashMap::with_capacity(profiles.len());
+        for profile in profiles {
+            open.insert(profile, self.begin(profile).await?);
+        }
         let mut outcomes = Vec::with_capacity(asks.len());
         for ask in asks {
-            let mut tx = self.begin(ask.profile).await?;
+            let tx = open
+                .get_mut(&ask.profile)
+                .ok_or(LibraryError::Unavailable)?;
             outcomes.push(match tx.seen_op(&ask.op_id).await? {
                 Some(old) => old,
                 None => {
@@ -451,9 +459,8 @@ impl LibraryStore for Arc<MemoryLibrary> {
                     outcome
                 }
             });
-            open.push(tx);
         }
-        for tx in open {
+        for (_, tx) in open {
             tx.commit().await?;
         }
         Ok(outcomes)
@@ -473,5 +480,67 @@ impl LibraryStore for Arc<MemoryLibrary> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&profile);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use contract::{TitleKey, TitleKind};
+
+    use super::*;
+
+    fn ask(profile: ProfileId, op_id: &str) -> PositionAsk {
+        PositionAsk {
+            profile,
+            op_id: op_id.to_owned(),
+            title: TitleKey::new(TitleKind::Movie, 7).unwrap(),
+            episode: None,
+            position_s: 60,
+            duration_s: 600,
+            watch_session_id: None,
+            intent: None,
+            base_version: None,
+            at: 1_000,
+            age_known: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_reports_in_opposite_profile_order_do_not_deadlock() {
+        let store = Arc::new(MemoryLibrary::default());
+        let first = ProfileId(uuid::Uuid::from_u128(1));
+        let second = ProfileId(uuid::Uuid::from_u128(2));
+
+        // Hold both writer locks so both tasks enter their first lock wait before either proceeds.
+        let hold_first = store.begin(first).await.unwrap();
+        let hold_second = store.begin(second).await.unwrap();
+
+        let (s1, s2) = (store.clone(), store.clone());
+        let one = tokio::spawn(async move {
+            s1.report(&[ask(first, "a1"), ask(second, "a2")], 1_000)
+                .await
+        });
+        let two = tokio::spawn(async move {
+            s2.report(&[ask(second, "b1"), ask(first, "b2")], 1_000)
+                .await
+        });
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        drop(hold_first);
+        drop(hold_second);
+
+        let done = tokio::time::timeout(Duration::from_millis(500), async {
+            let r1 = one.await.unwrap().unwrap();
+            let r2 = two.await.unwrap().unwrap();
+            (r1, r2)
+        })
+        .await;
+        assert!(done.is_ok(), "opposite-order report batches deadlocked");
+        let (r1, r2) = done.unwrap();
+        assert_eq!(r1, [Outcome::Applied, Outcome::Applied]);
+        assert_eq!(r2, [Outcome::Applied, Outcome::Applied]);
     }
 }

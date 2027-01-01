@@ -537,3 +537,173 @@ fn a_host_that_keeps_only_downloads_sends_pages_and_commands_as_with_no_layer() 
     phone.act(Action::Command { command });
     assert_eq!(phone.paths, ["/v1/commands"]);
 }
+
+#[test]
+fn pausing_while_a_grant_is_in_flight_does_not_retry_the_paused_download() {
+    let mut phone = Phone::started(true);
+    let add = Action::Download {
+        op: DownloadOp::Add,
+        title: film(7),
+        episode: None,
+        card: Some(DownloadCard {
+            name: "A film".into(),
+            episode_name: None,
+            image: None,
+            runtime_min: None,
+        }),
+    };
+    let out = phone.step(vec![Event {
+        id: None,
+        body: EventBody::Action { action: add },
+    }]);
+    let grant_id = out
+        .effects
+        .iter()
+        .find_map(|effect| match &effect.body {
+            EffectBody::Http { path, .. } if path == "/v1/downloads" => Some(effect.id.clone()),
+            _ => None,
+        })
+        .expect("grant request in flight");
+
+    // Viewer pauses before the grant request comes back.
+    let pause = Action::Download {
+        op: DownloadOp::Pause,
+        title: film(7),
+        episode: None,
+        card: None,
+    };
+    phone.step(vec![Event {
+        id: None,
+        body: EventBody::Action { action: pause },
+    }]);
+    assert_eq!(phone.states(), [DownloadState::Paused]);
+
+    // The in-flight grant request fails transiently while offline, then the network comes back.
+    phone.send(vec![Event {
+        id: Some(grant_id),
+        body: EventBody::HttpFailed {
+            reason: NoAnswerReason::Offline,
+        },
+    }]);
+    phone.mono += 120_000;
+    phone.network(true);
+    assert_eq!(phone.states(), [DownloadState::Paused]);
+    assert!(
+        phone.asked.is_empty(),
+        "a paused download must not be re-queued for grant retries: {:?}",
+        phone.asked
+    );
+}
+
+#[test]
+fn wifi_only_reaches_an_expired_download_restarted_by_a_renewed_grant() {
+    let mut phone = Phone::started(true);
+    phone.ask(DownloadOp::Add, film(7));
+    phone.report(film(7), TransferState::Done, None);
+
+    // Expire locally, then restart online with a renewed grant for the same file.
+    phone.online = false;
+    phone.mono += DAY;
+    phone.send(Vec::new());
+    assert_eq!(phone.states(), [DownloadState::Expired]);
+
+    phone.online = true;
+    phone.grant = Box::new(|ask| {
+        let grant = grant(ask.title, None, 'a', NOW + 3 * DAY);
+        (200, Wire::Proto.write(&grant))
+    });
+    phone.restart();
+    assert_eq!(phone.states(), [DownloadState::Queued]);
+    assert_eq!(phone.ops(), [TransferOp::Start]);
+
+    // Toggling wifi_only while the host is re-checking/moving it must reach the transfer.
+    phone.told.clear();
+    phone.act(Action::DownloadsWifiOnly { on: false });
+    assert_eq!(
+        phone.ops(),
+        [TransferOp::Start],
+        "wifi_only change must reach a renewed transfer: {:?}",
+        phone.told
+    );
+    assert!(!phone.told[0].2.as_ref().unwrap().wifi_only);
+}
+
+#[test]
+fn a_stale_transfer_of_another_profile_does_not_request_a_grant_under_the_active_profile() {
+    let mut phone = Phone::started(true);
+    phone.ask(DownloadOp::Add, film(7));
+    phone.report(film(7), TransferState::Running, Some(100));
+
+    // Switch to another profile while p1's transfer is still moving on the host.
+    phone.session = Wire::Proto.write(&KeptSession {
+        refresh_token: "rt".into(),
+        user_id: "u1".into(),
+        email: "a@b.example".into(),
+        profile: Some("p2".into()),
+        kids: false,
+        seen_ms: None,
+    });
+    phone.restart();
+    assert!(phone.asked.is_empty());
+    assert!(phone.told.is_empty());
+
+    // Host reports p1's transfer went stale while p2 is active.
+    phone.send(vec![Event {
+        id: None,
+        body: EventBody::Transfer {
+            key: key_of(SCOPE, film(7), None),
+            state: TransferState::Stale,
+            bytes: None,
+        },
+    }]);
+    assert!(
+        phone.asked.is_empty(),
+        "p2 must not ask /v1/downloads for p1's title: {:?}",
+        phone.asked
+    );
+    assert!(
+        phone.told.is_empty(),
+        "p2's grant must not restart p1's transfer: {:?}",
+        phone.told
+    );
+
+    // Switching back to p1 asks for p1's fresh grant under p1's own session.
+    phone.session = Some(session());
+    phone.restart();
+    assert_eq!(phone.asked.len(), 1);
+    assert_eq!(phone.asked[0].title, film(7));
+    assert_eq!(phone.ops(), [TransferOp::Start]);
+}
+
+#[test]
+fn a_stale_transfer_before_entering_a_profile_does_not_arm_a_zero_wake() {
+    let mut phone = Phone::started(true);
+    phone.ask(DownloadOp::Add, film(7));
+    phone.report(film(7), TransferState::Running, Some(100));
+
+    // Restart signed in on the profile picker (no active profile scope).
+    phone.session = Wire::Proto.write(&KeptSession {
+        refresh_token: "rt".into(),
+        user_id: "u1".into(),
+        email: "a@b.example".into(),
+        profile: None,
+        kids: false,
+        seen_ms: None,
+    });
+    phone.restart();
+    assert!(!phone.signed_in);
+
+    let out = phone.step(vec![Event {
+        id: None,
+        body: EventBody::Transfer {
+            key: key_of(SCOPE, film(7), None),
+            state: TransferState::Stale,
+            bytes: None,
+        },
+    }]);
+    assert_ne!(
+        out.next_wake_ms,
+        Some(0),
+        "a stale transfer with no active profile must not spin next_wake_ms at 0"
+    );
+}

@@ -628,3 +628,37 @@ fn c2_h20_ops_held_for_the_session_are_capped_so_a_full_store_is_not_unbounded_m
         "past the cap the op is refused rather than held"
     );
 }
+
+#[cfg(not(feature = "saved"))]
+#[test]
+fn downloads_only_without_saved_feature_starts_ready_instead_of_hanging_in_loading() {
+    let fake = Fake::default();
+    let tape = fake.tape.clone();
+    tape.borrow_mut().effects = vec![Effect {
+        id: String::from("e1"),
+        body: EffectBody::Http {
+            method: HttpMethod::Get,
+            path: String::from("/v1/hello"),
+            headers: BTreeMap::new(),
+            body: None,
+            deadline_ms: 10_000,
+            class: HttpClass::Plain,
+            to: BodyTarget::Core,
+            scope: None,
+        },
+    }];
+    let mut layer = Layer::new(
+        fake,
+        Config {
+            downloads_only: true,
+            ..config()
+        },
+    );
+    let out = step(&mut layer, 1_000, Vec::new());
+    assert_eq!(
+        out.effects.len(),
+        1,
+        "without saved support there is nothing to load, so the core must step immediately: {:?}",
+        out.effects
+    );
+}
