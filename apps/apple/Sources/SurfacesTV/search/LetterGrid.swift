@@ -166,7 +166,7 @@ struct LetterGrid: View {
                 }
                 // A key with words takes them; the 123 key falls through to the word it draws.
                 // `says("")` does that fall-through itself, so one call answers both.
-                .says(wordOf(keys.tops[part]), on: here)
+                .spoken(wordOf(keys.tops[part]), on: here)
             }
             ForEach(1..<keys.lines, id: \.self) { line in
                 ForEach(0..<across, id: \.self) { column in

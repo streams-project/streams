@@ -132,6 +132,6 @@ struct ReportPanel: View {
             .padding(.vertical, 12.ref)
             .frame(maxWidth: .infinity, minHeight: 64.ref, alignment: .leading)
             .background(on ? Color.white : .clear, in: shapeOf(Round.field))
-            .says(text, on: on)
+            .spoken(text, on: on)
     }
 }

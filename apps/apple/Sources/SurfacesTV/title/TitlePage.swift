@@ -42,7 +42,7 @@ struct TitleBackdrop: View {
 struct TitleShade: View {
     var body: some View {
         ZStack {
-            side
+            side.flipsForRightToLeftLayoutDirection(true)
             foot
         }
     }

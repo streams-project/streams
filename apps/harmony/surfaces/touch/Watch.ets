@@ -820,27 +820,31 @@ export struct Watch {
       .accessibilityLevel(READ_ANYWAY)
       .accessibilityText(word(this.seen, 'player.back'))
 
-      Column() {
-        if (this.detail !== null && this.detail.name.length > 0) {
-          Text(this.detail.name)
-            .fontFamily(brandFont(this.seen, 700))
-            .fontSize(WATCH_TITLE_TYPE)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(INK)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Row() {
+        Column() {
+          if (this.detail !== null && this.detail.name.length > 0) {
+            Text(this.detail.name)
+              .fontFamily(brandFont(this.seen, 700))
+              .fontSize(WATCH_TITLE_TYPE)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(INK)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          if (this.seen.play?.episode !== undefined) {
+            Text(fill(word(this.seen, 'title.season.number'), 'n', this.seen.play.episode.season)
+              + ' · ' + fill(word(this.seen, 'title.episode'), 'n', this.seen.play.episode.episode))
+              .fontFamily(brandFont(this.seen))
+              .fontSize(WATCH_EPISODE_TYPE)
+              .fontColor(argb(INK, 0.75))
+              .maxLines(1)
+          }
         }
-        if (this.seen.play?.episode !== undefined) {
-          Text(fill(word(this.seen, 'title.season.number'), 'n', this.seen.play.episode.season)
-            + ' · ' + fill(word(this.seen, 'title.episode'), 'n', this.seen.play.episode.episode))
-            .fontFamily(brandFont(this.seen))
-            .fontSize(WATCH_EPISODE_TYPE)
-            .fontColor(argb(INK, 0.75))
-            .maxLines(1)
-        }
+        .alignItems(HorizontalAlign.Start)
       }
       .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+      .direction(Direction.Ltr)
+      .justifyContent(FlexAlign.Start)
 
       if (reportOffered(this.seen.profiles.length, this.seen.words)) {
         Stack() {
@@ -872,6 +876,7 @@ export struct Watch {
       bottom: LengthMetrics.vp(WATCH_BAR_PAD_HIGH),
     })
     .alignItems(VerticalAlign.Center)
+    .direction(Direction.Ltr)
     .position({ top: LengthMetrics.vp(0), start: LengthMetrics.vp(0) })
   }
 
@@ -943,6 +948,7 @@ export struct Watch {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
+    .direction(Direction.Ltr)
     .hitTestBehavior(HitTestMode.Transparent)
   }
 
@@ -1087,6 +1093,7 @@ export struct Watch {
           }
         }
         .alignItems(VerticalAlign.Center)
+        .direction(Direction.Ltr)
         .margin({ bottom: WATCH_CLOCK_BOTTOM })
 
         Stack()
@@ -1107,6 +1114,7 @@ export struct Watch {
             .trackColor(argb(INK, 0.33))
             .selectedColor(ACCENT)
             .trackThickness(WATCH_BAR_HIGH)
+            .direction(Direction.Ltr)
             .enabled(canSeek(this.seen))
             .onChange((value: number, mode: SliderChangeMode) => {
               if (!canSeek(this.seen)) {
@@ -1132,6 +1140,7 @@ export struct Watch {
             .maxLines(1)
         }
         .width('100%')
+        .direction(Direction.Ltr)
       }
 
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceAround, alignItems: ItemAlign.Center }) {
@@ -1272,6 +1281,7 @@ export struct Watch {
         }
       }
       .width('100%')
+      .direction(Direction.Ltr)
       .padding({ top: LengthMetrics.vp(WATCH_ACTIONS_TOP) })
     }
     .width('100%')
@@ -1283,7 +1293,12 @@ export struct Watch {
     Column({ space: WATCH_EPISODE_PANEL_GAP }) {
       Row({ space: WATCH_EPISODE_CONTENT_GAP }) {
         Stack() {
-          Image(ICON_BACK).width(BAR_ICON).height(BAR_ICON).fillColor(INK).accessibilityLevel(SKIP_ALL)
+          Image(ICON_BACK)
+            .width(BAR_ICON)
+            .height(BAR_ICON)
+            .fillColor(INK)
+            .scale(this.seen.rtl ? { x: -1 } : { x: 1 })
+            .accessibilityLevel(SKIP_ALL)
         }
         .width(BAR_BOX)
         .height(BAR_BOX)
@@ -1300,6 +1315,7 @@ export struct Watch {
           .layoutWeight(1)
       }
       .width('100%')
+      .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
       if ((detail.seasons ?? []).length > 1) {
         Scroll() {
           Row({ space: WATCH_EPISODE_CONTENT_GAP }) {
@@ -1316,9 +1332,11 @@ export struct Watch {
                 .accessibilitySelected(choice.number === this.season)
             }, (choice: SeasonSummary) => choice.number.toString())
           }
+          .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
         }
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
+        .align(Alignment.TopStart)
         .width('100%')
       }
       if (this.seasonLoading) {
@@ -1347,13 +1365,19 @@ export struct Watch {
         }
         .listDirection(Axis.Horizontal)
         .scrollBar(BarState.Off)
+        .direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)
         .width('100%')
         .layoutWeight(1)
       }
     }
     .width('100%')
     .height('100%')
-    .padding(WATCH_PAD)
+    .padding({
+      start: LengthMetrics.vp(WATCH_PAD),
+      end: LengthMetrics.vp(WATCH_PAD),
+      top: LengthMetrics.vp(WATCH_EPISODE_CONTENT_GAP),
+      bottom: LengthMetrics.vp(WATCH_EPISODE_CONTENT_GAP),
+    })
     .alignItems(HorizontalAlign.Start)
     .backgroundColor(argb(BLACK, 0.91))
   }
@@ -1385,15 +1409,18 @@ export struct Watch {
           .fontSize(WATCH_OPTION_TYPE)
           .fontWeight(FontWeight.Bold)
           .fontColor(INK)
+          .width('100%')
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           // Room for the arrow, which lies over the card as a control of its own.
           .padding({ end: LengthMetrics.vp(this.keeps ? BAR_BOX : 0) })
         if (ep.runtime_min !== undefined && ep.runtime_min > 0) {
           Text(fill(word(this.seen, 'title.length.minutes'), 'm', ep.runtime_min))
+            .textAlign(lead(this.seen, fill(word(this.seen, 'title.length.minutes'), 'm', ep.runtime_min)))
             .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontColor(MUTED)
+            .width('100%')
         }
         if ((ep.overview ?? '').length > 0) {
           Text(ep.overview ?? '')
@@ -1401,6 +1428,7 @@ export struct Watch {
             .fontFamily(brandFont(this.seen))
             .fontSize(WATCH_CLOCK_TYPE)
             .fontColor(MUTED)
+            .width('100%')
             .maxLines(3)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }

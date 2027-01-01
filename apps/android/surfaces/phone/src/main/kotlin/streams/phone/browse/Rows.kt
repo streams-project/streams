@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import contract.v1.BadgeKind
 import contract.v1.Section
@@ -643,7 +642,7 @@ private fun FullPageGrid(
     onClose: () -> Unit,
     open: (Tile) -> Unit,
 ) {
-    Dialog(
+    PageDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {

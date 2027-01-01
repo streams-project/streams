@@ -70,7 +70,7 @@ public struct Lost: View {
                     .padding(.vertical, 20.ref)
                     .background(Color.white, in: Capsule())
                     .padding(.top, 56.ref)
-                    .says(sayBoth(again, seen.server), on: true)
+                    .spoken(sayBoth(again, seen.server), on: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

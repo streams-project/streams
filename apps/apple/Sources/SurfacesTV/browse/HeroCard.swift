@@ -107,7 +107,7 @@ struct HeroCard: View {
             Plate
             // The card is wider than the still: what is lost is lost from the foot, never a head.
             Art(shell.pictures, wide(lead.images), box: CGSize(width: heroWide, height: heroHigh), hold: 0)
-            side
+            side.flipsForRightToLeftLayoutDirection(true)
             foot
             VStack(alignment: .leading, spacing: 0) {
                 if let logoUrl {

@@ -170,7 +170,7 @@ public struct SettingsRowItem: View {
         // `label: "Autoplay next episode, On", value: ""`. That reads as one long name, so a reader
         // offering to change the setting cannot say what it would change to, and nothing answers a
         // viewer who asks only for the value. Hence the two apart.
-        .says(row.label, state: row.value)
+        .spoken(row.label, state: row.value)
         .accessibilityAddTraits(on ? [.isSelected] : [])
     }
 }

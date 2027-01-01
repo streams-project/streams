@@ -87,6 +87,15 @@ def suite_wiring() -> None:
         "so do the episodes and the sheet of a kept one",
         "DownloadSheet({" in over and ".direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)" in over,
     )
+    ep_panel = watch_text[watch_text.index("episodesPanel(detail:") : watch_text.index("private isCurrentEpisode(")]
+    goes_under = root_text[root_text.index("goesUnderBars(): boolean") : root_text.index("canBrowseDownloads():")]
+    ok(
+        "the player draws full screen and its episodes panel mirrors Back, aligns seasons to start, and uses compact vertical padding",
+        "this.target() === 'watch'" in goes_under
+        and ".scale(this.seen.rtl ? { x: -1 } : { x: 1 })" in ep_panel
+        and ".align(Alignment.TopStart)" in ep_panel
+        and "top: LengthMetrics.vp(WATCH_EPISODE_CONTENT_GAP)" in ep_panel,
+    )
     ok(
         "Watch.ets hands the XComponent surface id to shell.player.picture",
         "XComponentType.SURFACE" in watch_text and "this.shell.player.picture(surfaceId)" in watch_text,
@@ -94,6 +103,19 @@ def suite_wiring() -> None:
     ok(
         "Watch.ets keeps the player timeline left-to-right in every language",
         ".direction(Direction.Ltr)" in watch_text,
+    )
+    top_bar = watch_text[watch_text.index("topBar() {") : watch_text.index("centerTransport() {")]
+    transport = watch_text[watch_text.index("centerTransport() {") : watch_text.index("skipPill(window:")]
+    bar_fn = watch_text[watch_text.index("bar() {") : watch_text.index("episodesPanel(detail:")]
+    ok(
+        "Watch.ets sets Direction.Ltr directly on its top bar, seek transport, slider, scrub row and action row",
+        ".direction(Direction.Ltr)" in top_bar
+        and ".direction(Direction.Ltr)" in transport
+        and bar_fn.count(".direction(Direction.Ltr)") >= 3,
+    )
+    ok(
+        "Watch.ets keeps the top bar title beside the back arrow in Arabic instead of letting Column align it to the report flag",
+        "justifyContent(FlexAlign.Start)" in top_bar and top_bar.count(".direction(Direction.Ltr)") >= 2,
     )
     ok(
         "Watch.ets draws the skip pill even when the timeline bar has hidden after the timeout",
@@ -262,6 +284,11 @@ def suite_sides() -> None:
             if fills and "Span(" not in said and "textAlign" not in said:
                 bare.append(f"{path.name}:{at + 1}")
     ok(f"every text that fills its line says which side: {bare[:6]}", not bare)
+    parts = no_comments((TOUCH / "Parts.ets").read_text(encoding="utf-8"))
+    ok(
+        "PageBar aligns its heading to the page's leading edge rather than the heading's script",
+        ".textAlign(lead(this.seen, this.name))" in parts,
+    )
 
 
 def strip_types_for_node(ts_code: str) -> str:

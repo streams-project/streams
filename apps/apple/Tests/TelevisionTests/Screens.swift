@@ -43,6 +43,7 @@ let tvWords: [String: String] = [
     "player.still.yes": "Continue Watching",
     "player.up": "I like this",
     "profile.add": "Add Profile",
+    "profile.badge.kids": "kids",
     "profile.edit": "Edit profile",
     "say.avatar_in_set": "Picture {n} in {set}",
     "say.chosen": "Selected",

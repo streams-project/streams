@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
 import coil3.compose.AsyncImage
 import streams.ports.ActionCommand
 import contract.Address
@@ -562,7 +561,7 @@ fun Title(shell: Shell, seen: Seen, tv: Boolean = false, openDownloads: (() -> U
                                         if (rateMenuOpen) {
                                             val popupYOffset = with(density) { (-64).dp.roundToPx() }
                                             val pillShape = RoundedCornerShape(Corner.BUTTON.dp)
-                                            Popup(
+                                            PagePopup(
                                                 alignment = Alignment.TopCenter,
                                                 offset = IntOffset(0, popupYOffset),
                                                 onDismissRequest = { rateMenuOpen = false },

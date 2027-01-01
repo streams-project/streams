@@ -292,6 +292,7 @@ export struct Root {
   /** The pages that draw under the status bar and the gesture bar and keep their own room there. */
   private goesUnderBars(): boolean {
     return this.target() === 'profiles' || this.target() === 'title' || this.target() === 'start'
+      || this.target() === 'watch'
       || this.isNotifications() || this.isSettings() || this.isSearch() || this.isBrowse();
   }
 

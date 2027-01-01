@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import streams.shared.Corner
 import streams.shared.SheetPlate
@@ -67,7 +66,7 @@ internal data class MenuRow(val icon: Int, val word: String, val go: () -> Unit)
  */
 @Composable
 internal fun MenuSheet(name: String, closeWord: String, rows: List<MenuRow>, close: () -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    PageDialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(
             Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close),
             contentAlignment = Alignment.BottomCenter,

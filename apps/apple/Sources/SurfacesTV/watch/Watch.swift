@@ -94,7 +94,7 @@ private struct TopIcons: View {
                     // The word under the icon is drawn only for the one in focus, so two of the
                     // three are pictures with nothing beside them at any moment: each is given its
                     // own word instead of gathering one that may not be there.
-                    .says(label, on: on)
+                    .spoken(label, on: on)
                 if on {
                     // The word for the control above, drawn once it is in focus. The control says
                     // it already, so a reader that stopped here would say it twice.
@@ -201,7 +201,7 @@ struct Bar: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .says(seen.say(playing ? "say.pause" : "common.play"), on: on)
+        .spoken(seen.say(playing ? "say.pause" : "common.play"), on: on)
         .accessibilityValue(where_)
     }
 }

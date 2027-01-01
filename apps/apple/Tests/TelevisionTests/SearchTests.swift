@@ -256,7 +256,11 @@ private final class SearchTellingShell: Shell {
     let seen: Seen
     let answers: [String: Data]
     let shown = ToldPictures()
-    private(set) var asked: [String] = []
+    // `Shell.read` is a nonisolated async method, so two reads of one screen call `ask` from
+    // worker threads at once while the test reads what was asked for on the main actor.
+    private let lock = NSLock()
+    private var askedPaths: [String] = []
+    var asked: [String] { lock.withLock { askedPaths } }
     private(set) var backs = 0
 
     init(seen: Seen, answers: [String: Data]) {
@@ -273,7 +277,7 @@ private final class SearchTellingShell: Shell {
     func back() { backs += 1 }
     func act(_ action: Action) {}
     func ask(_ path: String, reply: @escaping (Int, Data) -> Void) {
-        asked.append(path)
+        lock.withLock { askedPaths.append(path) }
         if let body = answers[path] { reply(200, body) } else { reply(404, Data()) }
     }
     func send(_ method: String, _ path: String, _ body: Data, reply: @escaping (Int, Data) -> Void) {

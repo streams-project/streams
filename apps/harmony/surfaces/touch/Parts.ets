@@ -11,7 +11,7 @@ import {
   SWITCH_KNOB, SWITCH_WIDE, TOP_BAR,
 } from './Sizes';
 import { ACCENT, argb, brandFont, CORNER_BUTTON, INK, RAISED, round } from './Theme';
-import { word } from './Words';
+import { lead, word } from './Words';
 
 /** The second line of a card and the story of a title: words that are not the first to read. */
 export const SECOND_INK: string = argb(INK, 0.75);
@@ -60,7 +60,7 @@ export struct PageBar {
         // The bar does not grow, so its words follow the viewer's text size only so far.
         .maxFontScale(BAR_TYPE_GROWS)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(TextAlign.Start)
+        .textAlign(lead(this.seen, this.name))
         .layoutWeight(1)
         .margin({ start: LengthMetrics.vp(BACK_NAME_GAP), end: LengthMetrics.vp(PAGE_NAME_END) })
       this.end()

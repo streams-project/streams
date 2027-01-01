@@ -49,7 +49,7 @@ struct PosterGrid: View {
                     .overlay(shape.strokeBorder(.white, lineWidth: index == focus ? 4.ref : 0))
                     // The focus is drawn as a white outline, which says nothing to a person
                     // listening, so the poster the remote is on says it is the selected one.
-                    .says(tile.name, on: index == focus)
+                    .spoken(tile.name, on: index == focus)
                     .offset(
                         x: (CGFloat(index % postersAcross) * (wide + gapX)).ref,
                         y: (CGFloat(row - line) * (high + gapY)).ref

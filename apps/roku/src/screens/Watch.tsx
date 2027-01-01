@@ -1042,11 +1042,13 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                       : ctrl === "episodes"
                         ? ICON.episodes
                         : ICON.next;
-              const cx = PLAYER.top.x + idx() * PLAYER.top.step;
+              // Read where it is drawn: a control joins the row later, when the film can be moved
+              // about or its episodes are known, and a place read once would leave two on one spot.
+              const cx = () => PLAYER.top.x + idx() * PLAYER.top.step;
               const word = () => say(seen().words, labelKey);
               return (
                 <group>
-                  <group translation={[cx, PLAYER.top.y]}>
+                  <group translation={[cx(), PLAYER.top.y]}>
                     <rectangle
                       width={PLAYER.top.size}
                       height={PLAYER.top.size}
@@ -1065,7 +1067,7 @@ export function Watch(props: { shell: Shell; player?: VideoSurfacePort | undefin
                   <Show when={focused() && word() !== ""}>
                     <label
                       text={word()}
-                      translation={[cx - 90, PLAYER.top.wordY]}
+                      translation={[cx() - 90, PLAYER.top.wordY]}
                       width={252}
                       horizAlign="center"
                       font={scaledFont(PLAYER.top.word, false, scale())}
