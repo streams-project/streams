@@ -124,7 +124,11 @@ use serde_json::{Value, json};
 ///
 /// 2027-01-01: from 548_790, for 10 bytes: the question which profile is in use goes before a batch
 /// after a renewal, and the picker that asks after idle time is still there after a restart.
-const SIZE_CEILING: u64 = 548_800;
+///
+/// 2027-01-01: from 548_800, for 115 bytes: after a restart the picker stays owed until the
+/// profiles are known, and their list is asked for until it comes. A key pressed early opened a
+/// locked profile without its PIN.
+const SIZE_CEILING: u64 = 548_915;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -158,7 +162,8 @@ const SIZE_CEILING: u64 = 548_800;
 /// 2027-01-01: from 158_780, for 694 bytes, for the play, the press, the question and the picker
 /// written above `SIZE_CEILING`.
 /// 2027-01-01: from 159_474, for 17 bytes, for the order and the restart written above it.
-const GZIP_CEILING: u64 = 159_491;
+/// 2027-01-01: from 159_491, for 47 bytes, for the picker that stays owed.
+const GZIP_CEILING: u64 = 159_538;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
