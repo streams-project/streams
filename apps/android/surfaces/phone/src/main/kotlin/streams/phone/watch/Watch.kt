@@ -1097,6 +1097,8 @@ private fun Film(shell: Shell, seen: Seen, tv: Boolean, page: LayoutDirection) {
                         .padding(top = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                    // The buttons are not all one height, and their words are read along one line.
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!live) {
                         Row(

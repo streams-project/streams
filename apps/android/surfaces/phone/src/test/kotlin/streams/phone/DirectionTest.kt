@@ -82,6 +82,18 @@ class DirectionTest {
         compose.onNodeWithText("١.٠x", useUnmergedTree = true).assertExists()
     }
 
+    @Test fun `the buttons under the scrub bar stand on one line`() {
+        val seen = paused(book, "en")
+        compose.setContent { Brand { Watch(Showing(seen), seen, tv = false) } }
+        compose.waitForIdle()
+        fun middle(key: String) = compose.onNodeWithText(book.getValue(key), useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().let { (it.top + it.bottom).value / 2 }
+        val first = middle("player.restart")
+        for (key in listOf("title.episodes_more", "player.lock", "player.speed", "player.audio_subtitles")) {
+            assertEquals(key, first, middle(key), 1f)
+        }
+    }
+
     @Test fun `an Arabic player keeps left to right and its episodes read right to left`() {
         val title = requireNotNull(titleKey("tv:102"))
         val series = TitleDetail.newBuilder().setTitle(title).setName("Lantern Hill")
