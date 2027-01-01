@@ -647,8 +647,10 @@ fn perform(effect: Effect, results: &mut Vec<Event>) {
                 headers,
                 body,
                 deadline_ms,
-                to,
-                shared().and_then(scope_in_use),
+                network::Asked {
+                    to,
+                    scope: shared().and_then(scope_in_use),
+                },
             ));
         }
         EffectBody::Secret { op, name, value } => {

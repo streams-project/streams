@@ -14,6 +14,12 @@ use crate::host::{
     title_path, window,
 };
 
+/// Whom an answer is for: a screen or the core, and the scope that was in use when it was asked.
+pub struct Asked {
+    pub to: BodyTarget,
+    pub scope: Option<String>,
+}
+
 pub async fn perform(
     id: String,
     method: HttpMethod,
@@ -21,9 +27,9 @@ pub async fn perform(
     headers: BTreeMap<String, String>,
     body: Option<Body>,
     deadline_ms: u32,
-    to: BodyTarget,
-    asked_in: Option<String>,
+    asked: Asked,
 ) {
+    let Asked { to, scope } = asked;
     let carried_token = headers.contains_key("Authorization");
     let title = to == BodyTarget::Screen && title_path(&path).is_some();
     if title && !current_title_request(&id) {
@@ -31,7 +37,7 @@ pub async fn perform(
         return;
     }
     let result = send(method, &path, &headers, body, deadline_ms).await;
-    let mine = may_hear(method, &headers, asked_in.as_deref());
+    let mine = may_hear(method, &headers, scope.as_deref());
     if title && !current_title_request(&id) {
         step(vec![answer(id, EventBody::Cancelled)]);
         return;
@@ -49,7 +55,7 @@ pub async fn perform(
             let good = (200..300).contains(&status);
             let to_screen = to == BodyTarget::Screen && good;
             if to_screen {
-                keep_page(&id, &path, asked_in.as_deref(), &text);
+                keep_page(&id, &path, scope.as_deref(), &text);
             }
             if title && status == 401 && carried_token {
                 retry_title_request(&id);
