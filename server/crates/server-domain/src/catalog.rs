@@ -26,6 +26,7 @@ pub struct CatalogItem {
     pub logo_path: Option<Box<str>>,
     /// A poster with no words on it, for a tall screen. Absent when every poster carries text.
     pub art_path: Option<Box<str>>,
+    pub card_art: Option<Box<CardChoice>>,
     pub vote_average: f32,
     pub popularity: f32,
     pub is_anime: bool,
@@ -52,6 +53,43 @@ pub struct CatalogItem {
     pub other_names: Box<[Box<str>]>,
     /// Bit flags computed once at load (see FLAG_*), so page builders never scan titles or keywords per request
     pub flags: u8,
+}
+
+/// The measured choice stored in the catalogue. Asset paths name files under the image host.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct CardChoice {
+    pub picture: Box<str>,
+    pub logo: Box<str>,
+    pub at: [u32; 4],
+    #[serde(default)]
+    pub white: bool,
+}
+
+impl CardChoice {
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        fn path(value: &str, extensions: &[&str]) -> bool {
+            let Some((name, extension)) = value.strip_prefix('/').and_then(|s| s.rsplit_once('.'))
+            else {
+                return false;
+            };
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                && extensions.contains(&extension)
+        }
+        let [left, top, wide, high] = self.at;
+        // An approved bitmap can have transparent padding just outside the crop.
+        left < 1000
+            && top < 1000
+            && wide > 0
+            && high > 0
+            && left.saturating_add(wide) <= 1050
+            && top.saturating_add(high) <= 1050
+            && path(&self.picture, &["jpg", "png", "webp"])
+            && path(&self.logo, &["png", "webp"])
+    }
 }
 
 pub const FLAG_CHRISTMAS: u8 = 1;

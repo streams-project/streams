@@ -162,6 +162,28 @@ def test_clean_leaves_out_rows_past_the_refresh_limit(context, key_file):
     assert any("1 older than the refresh limit" in line for line in ctx.said)
 
 
+def test_clean_keeps_only_valid_card_choices_for_the_right_titles(context, key_file):
+    ctx = pulled(context, key_file)
+    (ctx.work / "card_art.jsonl").write_text(
+        '{"kind":"movie","id":1,"picture":"/clean.jpg","logo":"/mark.png",'
+        '"at":[44,60,300,200],"white":true}\n'
+        '{"kind":"tv","id":2,"picture":"/clean.jpg","logo":"/mark.png",'
+        '"at":[900,0,200,100]}\n'
+    )
+    clean(ctx)
+    with sqlite3.connect(ctx.work / "titles.db") as db:
+        assert db.execute(
+            "SELECT media_type, card_art FROM titles ORDER BY media_type"
+        ).fetchall() == [
+            (
+                "movie",
+                '{"picture":"/clean.jpg","logo":"/mark.png","at":[44,60,300,200],"white":true}',
+            ),
+            ("tv", None),
+        ]
+    assert any("1 titles have a chosen card, 1 choices refused" in line for line in ctx.said)
+
+
 def test_clean_with_no_pull_says_what_to_do(context):
     with pytest.raises(StageFailed, match="no pull file"):
         clean(context())

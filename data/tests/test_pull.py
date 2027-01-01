@@ -23,6 +23,7 @@ from databuild.pull.tmdb import (
     parse_season,
     parse_title,
     pick_art,
+    pick_backdrop,
     pick_logo,
     season_numbers,
 )
@@ -206,6 +207,11 @@ def test_logo_rule_is_english_then_no_text_then_any():
     )
     assert pick_logo([{"iso_639_1": "fr", "file_path": "/f"}]) == "/f"
     assert pick_logo([]) is None
+    drawing = {"iso_639_1": "en", "file_path": "/en.svg"}
+    assert pick_logo([drawing, {"iso_639_1": "en", "file_path": "/en.png"}]) == "/en.png"
+    assert pick_logo([drawing, {"iso_639_1": None, "file_path": "/n.png"}]) == "/n.png"
+    # A name in another language is never shown in place of the English one.
+    assert pick_logo([{"iso_639_1": "fr", "file_path": "/f.png"}, drawing]) == "/en.svg"
 
 
 def test_art_is_the_best_poster_with_no_words():
@@ -220,6 +226,33 @@ def test_art_is_the_best_poster_with_no_words():
     doc = movie_doc()
     doc["images"]["posters"] = posters
     assert parse_title("movie", doc, ("en-US",), 0)["art_path"] == "/plain-high.jpg"
+
+
+def test_the_picture_behind_the_name_has_no_words_when_there_is_one():
+    def wide(path, language, rating=1.0, width=1920, height=1080):
+        return {
+            "iso_639_1": language,
+            "file_path": path,
+            "vote_average": rating,
+            "width": width,
+            "height": height,
+        }
+
+    pictures = [
+        wide("/plain.jpg", None, 9.0),
+        wide("/french.jpg", "fr", 8.0),
+        wide("/named-low.jpg", "en", 2.0),
+        wide("/named.jpg", "en", 5.0),
+    ]
+    assert pick_backdrop("/named.jpg", pictures) == "/plain.jpg"
+    assert pick_backdrop("/other.jpg", pictures) == "/other.jpg"
+    assert pick_backdrop("/named.jpg", pictures[2:]) == "/named.jpg"
+    assert pick_backdrop(None, pictures) == "/plain.jpg"
+    assert pick_backdrop(None, []) is None
+    doc = movie_doc()
+    doc["images"]["backdrops"] = pictures
+    doc["backdrop_path"] = "/named-low.jpg"
+    assert parse_title("movie", doc, ("en-US",), 0)["backdrop_path"] == "/plain.jpg"
 
 
 def test_an_old_pull_file_gains_the_art_column(tmp_path):

@@ -16,7 +16,11 @@ pub fn json_list(raw: Option<String>, lower: bool) -> Vec<String> {
 }
 
 /// One row of the catalog query as an item, of words that were `said` before where they were.
-pub fn row_to_item(row: &rusqlite::Row, said: &mut Said) -> rusqlite::Result<CatalogItem> {
+fn row_to_item(
+    row: &rusqlite::Row,
+    said: &mut Said,
+    card_art: Option<Box<server_domain::catalog::CardChoice>>,
+) -> rusqlite::Result<CatalogItem> {
     let text = |at: usize| row.get::<_, Option<String>>(at).unwrap_or(None);
     let path = |at: usize| row.get::<_, Option<Box<str>>>(at);
 
@@ -62,6 +66,7 @@ pub fn row_to_item(row: &rusqlite::Row, said: &mut Said) -> rusqlite::Result<Cat
         backdrop_path,
         logo_path: path(23).unwrap_or(None),
         art_path: path(24).unwrap_or(None).filter(|path| !path.is_empty()),
+        card_art,
         vote_average: row.get::<_, f64>(8).unwrap_or(0.0) as f32,
         popularity: row.get::<_, f64>(9).unwrap_or(0.0) as f32,
         is_anime,
@@ -113,7 +118,7 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
         "SELECT {id_col}, media_type, title, release_year, genres,
                 overview, poster_path, backdrop_path,
                 vote_average, popularity, is_anime, NULL, director,
-                {vc}, {ad}, {ol}, {tt}, {oc}, {kw}, {rt}, {ce}, {nw}, {on}, {lg}, {ar}
+                {vc}, {ad}, {ol}, {tt}, {oc}, {kw}, {rt}, {ce}, {nw}, {on}, {lg}, {ar}, {ca}
          FROM catalog",
         vc = opt("vote_count", "0"),
         ad = opt("adult", "0"),
@@ -127,6 +132,7 @@ pub fn catalog_sql(conn: &Connection) -> Result<(String, &'static str)> {
         on = opt("other_names", "NULL"),
         lg = opt("logo_path", "NULL"),
         ar = opt("art_path", "NULL"),
+        ca = opt("card_art", "NULL"),
     );
     Ok((sql, id_col))
 }
@@ -194,8 +200,26 @@ pub(super) fn read_catalog(
         None => stmt.query([])?,
     };
     let (mut items, mut said) = (Vec::new(), Said::default());
+    let mut refused = 0;
     while let Some(row) = rows.next()? {
-        items.push(row_to_item(row, &mut said)?);
+        let value = row.get_ref(25)?;
+        let card_art = if value == rusqlite::types::ValueRef::Null {
+            None
+        } else {
+            let choice = value
+                .as_str()
+                .ok()
+                .and_then(|text| {
+                    serde_json::from_str::<server_domain::catalog::CardChoice>(text).ok()
+                })
+                .filter(server_domain::catalog::CardChoice::valid);
+            refused += usize::from(choice.is_none());
+            choice.map(Box::new)
+        };
+        items.push(row_to_item(row, &mut said, card_art)?);
+    }
+    if refused > 0 {
+        tracing::warn!(refused, "Invalid card artwork choices ignored");
     }
     Ok(items)
 }

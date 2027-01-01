@@ -500,6 +500,25 @@ data class CapabilityCard(
     @SerialName("version") val version: String,
 )
 
+/** Approved artwork and lettering for a wide card. Image roles are backdrop and logo. Coordinates are physical, measured from the left and top in whole thousandths of a 16:9 picture. The rectangle includes the logo file's transparent margins. */
+@Serializable
+data class CardArt(
+    @SerialName("high") val high: Long,
+    @SerialName("images") val images: List<Image>? = null,
+    @SerialName("left") val left: Long,
+    @SerialName("logo") val logo: String? = null,
+    /** Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500. */
+    @SerialName("logo_widths") val logoWidths: List<Long>? = null,
+    /** Templates use one `{width}` placeholder for the numeric width. */
+    @SerialName("picture") val picture: String? = null,
+    /** Empty means the standard card backdrop widths, 500, 780 and 1280. */
+    @SerialName("picture_widths") val pictureWidths: List<Long>? = null,
+    @SerialName("top") val top: Long,
+    /** When true, use the logo's alpha as a mask in the text colour. */
+    @SerialName("white") val white: Boolean? = null,
+    @SerialName("wide") val wide: Long,
+)
+
 /** One change a device reads. */
 @Serializable
 @JsonClassDiscriminator("change")
@@ -2708,6 +2727,8 @@ value class TextDirection(val value: String) {
 @Serializable
 data class Tile(
     @SerialName("badges") val badges: List<Badge>? = null,
+    /** The chosen artwork for wide cards, when the catalogue has one. */
+    @SerialName("card") val card: CardArt? = null,
     @SerialName("episode") val episode: EpisodeRef? = null,
     @SerialName("images") val images: List<Image>? = null,
     @SerialName("name") val name: String,

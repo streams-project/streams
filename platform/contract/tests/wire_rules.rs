@@ -601,3 +601,60 @@ fn found_source_cache_metadata_is_optional_and_unknown_reads_safely() {
     let unknown: FoundSource = serde_json::from_value(future).unwrap();
     assert_eq!(unknown.cache_scope, Some(CacheScope::Unknown));
 }
+
+#[test]
+fn card_art_compact_url_selects_narrowest_width_and_uses_standard_defaults() {
+    use contract::screen::{CardArt, ImageRole};
+
+    let standard = CardArt {
+        images: Vec::new(),
+        picture: Some("https://images.example/w{width}/clean.jpg".into()),
+        logo: Some("https://images.example/w{width}/mark.png".into()),
+        picture_widths: Vec::new(),
+        logo_widths: Vec::new(),
+        left: 44,
+        top: 60,
+        wide: 300,
+        high: 200,
+        white: None,
+    };
+    assert_eq!(
+        standard.compact_url(ImageRole::Backdrop, 230).as_deref(),
+        Some("https://images.example/w500/clean.jpg")
+    );
+    assert_eq!(
+        standard.compact_url(ImageRole::Backdrop, 640).as_deref(),
+        Some("https://images.example/w780/clean.jpg")
+    );
+    assert_eq!(
+        standard.compact_url(ImageRole::Backdrop, 1920).as_deref(),
+        Some("https://images.example/w1280/clean.jpg")
+    );
+    assert_eq!(
+        standard.compact_url(ImageRole::Logo, 72).as_deref(),
+        Some("https://images.example/w92/mark.png")
+    );
+    assert_eq!(
+        standard.compact_url(ImageRole::Logo, 140).as_deref(),
+        Some("https://images.example/w154/mark.png")
+    );
+    assert_eq!(
+        standard.compact_url(ImageRole::Logo, 800).as_deref(),
+        Some("https://images.example/w500/mark.png")
+    );
+    assert_eq!(standard.compact_url(ImageRole::Poster, 300), None);
+
+    let custom = CardArt {
+        picture_widths: vec![780, 1280],
+        logo_widths: vec![154, 300],
+        ..standard
+    };
+    assert_eq!(
+        custom.compact_url(ImageRole::Backdrop, 230).as_deref(),
+        Some("https://images.example/w780/clean.jpg")
+    );
+    assert_eq!(
+        custom.compact_url(ImageRole::Logo, 80).as_deref(),
+        Some("https://images.example/w154/mark.png")
+    );
+}

@@ -495,6 +495,14 @@ pub enum Mark {
     /// A picture from this address, filling the part and clipped to its corner. The plate under it
     /// is a part of its own, so a picture that has not arrived leaves the plate showing.
     Picture { url: String },
+    /// One artwork/lettering pair. Both layers use the same picture coordinate system.
+    CardArt {
+        picture: String,
+        logo: String,
+        fallback: Option<(String, String)>,
+        at: [u32; 4],
+        white: bool,
+    },
     /// The light the picture at this address throws on the page, strongest at the top of the part and
     /// gone at its foot. A painter reads the colour off the picture, and draws nothing until it can.
     Glow { url: String },

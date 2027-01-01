@@ -294,7 +294,8 @@ pub fn build_notifications(ask: &NotificationFeedAsk<'_>) -> NotificationFeed {
         .into_iter()
         .filter_map(|c| {
             let unread = is_unread(&c.id, &c.date, ask.read_state, &today);
-            let safe_tile = SafeTile::new(c.visible, ask.images, TileExtras::default())?;
+            let safe_tile =
+                SafeTile::new(c.visible, ask.images, TileExtras::default())?.without_card();
             let date = CalendarDay::parse(&c.date)
                 .unwrap_or_else(|_| CalendarDay::parse(&today).expect("valid today"));
             Some(NoticeItem {

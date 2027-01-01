@@ -1227,9 +1227,31 @@ video::cue {
   display: block;
   pointer-events: none;
 }
+.chosen-card, .card-pair { position: absolute; inset: 0; pointer-events: none; }
+.card-pair { visibility: hidden; }
+.card-pair.ready { visibility: visible; }
+.card-pair > .card-img { object-fit: fill; }
+.card-lettering { position: absolute; object-fit: fill; }
+.card-mask-def { position: absolute; }
+@media (max-width: 959px) {
+  .tile .badge-moved { top: auto; bottom: 6px; }
+}
+@media (min-width: 960px) {
+  .tile .badge-moved { top: 8px; bottom: auto; }
+  .peek .peek-ten.badge-moved { top: auto; bottom: 12px; }
+}
 .card-img-poster {
   object-fit: contain;
   background: var(--raised);
+}
+/* What a card says where its picture does not: the title's lettering, else its name. Shares of the
+   card, so it holds at every width. */
+.card-told { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 5% 5%; pointer-events: none; background: linear-gradient(to top, rgb(from var(--background) r g b / 80%), rgb(from var(--background) r g b / 60%) 16.67%, rgb(from var(--background) r g b / 20%) 33.33%, transparent 50%); font-size: clamp(13px, 1.1vw, 18px); font-weight: 700; line-height: 1.2; text-align: start;
+  & > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+}
+@media (min-width: 960px) {
+  .tile.ranked .card-told { display: none; }
+  .tile:has(.badge) .card-told { padding-bottom: 36px; }
 }
 .hero-img {
   position: absolute;
@@ -1563,6 +1585,7 @@ body:has(.watch) .notice { bottom: 136px; }
   }
   .grid.found { grid-template-columns: repeat(var(--found-across), minmax(0, 1fr)); gap: var(--found-between) 8px; padding: 0 var(--edge) 40px;
     & .badge, & .card-name { display: none; }
+    & .chosen-card-name { display: grid; }
     & .card-foot { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 12px 11px; background: linear-gradient(to top, rgb(from var(--background) r g b / 80%), rgb(from var(--background) r g b / 74.6%) 8.33%, rgb(from var(--background) r g b / 60%) 16.67%, rgb(from var(--background) r g b / 40%) 25%, rgb(from var(--background) r g b / 20%) 33.33%, rgb(from var(--background) r g b / 5.4%) 41.67%, transparent 50%); font-size: 15px; font-weight: 700; line-height: 18px; text-align: start;
       & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     }
@@ -2087,7 +2110,6 @@ body:has(.watch) .notice { bottom: 136px; }
   }
   .peek-name { position: absolute; inset: 0; display: flex; align-items: flex-end; padding: 0 16px 14px; background: linear-gradient(to top, rgb(from var(--surface) r g b / 80%), rgb(from var(--surface) r g b / 74.6%) 8.33%, rgb(from var(--surface) r g b / 60%) 16.67%, rgb(from var(--surface) r g b / 40%) 25%, rgb(from var(--surface) r g b / 20%) 33.33%, rgb(from var(--surface) r g b / 5.4%) 41.67%, transparent 50%); font-size: 18px; font-weight: 700; line-height: 22px; text-align: start;
     & > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    & > img { max-width: 50%; max-height: 56px; }
   }
   .peek-ten { position: absolute; top: 12px; inset-inline-start: 12px; display: grid; place-items: center; width: 32px; height: 34px; background: var(--join); color: var(--join-text); font-size: 11px; font-weight: 800; line-height: 12px; text-align: center; border-radius: var(--radius-face); }
   .peek-does { display: flex; gap: 8px; padding: 20px 16px 0; }

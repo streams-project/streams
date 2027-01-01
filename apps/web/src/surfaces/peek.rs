@@ -18,7 +18,7 @@ use super::age::AgeTicket;
 use super::sizes::page_edge;
 use super::title::{length_of, play_first, play_from};
 use super::{
-    display_metrics, drawn_px, icons, image_for_width, image_with_role, label_text, on_window,
+    ChosenCard, display_metrics, drawn_px, icons, image_for_width, label_text, on_window,
     title_address, txt, watch_address,
 };
 use crate::host;
@@ -311,8 +311,10 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
     let base_failed = RwSignal::new(false);
     let hi_ready = RwSignal::new(false);
     let hi_failed = RwSignal::new(false);
-    let lettering = image_with_role(&tile.images, &[ImageRole::Logo]).map(|(url, _)| url);
-    let lettering_failed = RwSignal::new(false);
+    let peek_badge_moves = tile
+        .card
+        .as_ref()
+        .is_some_and(|card| card.top + card.high / 2 < 500);
     let name = tile.name.clone();
     let says = tile.name.clone();
     let art_says = tile.name.clone();
@@ -391,6 +393,13 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
             on:pointerleave=move |_| peek.leave()
         >
             <button class="peek-art" tabindex="-1" aria-label=art_says on:click=move |_| host::go(&details)>
+                {if let Some(card) = tile.card {
+                    view! {
+                        <ChosenCard card=*card name=name.clone() pixels=drawn_px(place.wide, dpr)
+                            fallback_pixels=drawn_px(place.wide / GROWN, dpr) loading="eager"/>
+                    }.into_any()
+                } else {
+                    view! {
                 {move || {
                     let base = card_picture.clone().filter(|_| !base_failed.get());
                     let wide = wide_picture.clone().filter(|_| !hi_failed.get());
@@ -435,16 +444,13 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
                         (None, None) => ().into_any(),
                     }
                 }}
-                <span class="peek-name" aria-hidden="true">
-                    {move || match lettering.clone().filter(|_| !lettering_failed.get()) {
-                        Some(url) => view! {
-                            <img src=url alt="" decoding="async" on:error=move |_| lettering_failed.set(true)/>
-                        }.into_any(),
-                        None => view! { <span>{name.clone()}</span> }.into_any(),
-                    }}
-                </span>
+                <span class="peek-name" aria-hidden="true"><span>{name}</span></span>
+                    }.into_any()
+                }}
                 {ranked.then(|| view! {
-                    <span class="peek-ten" aria-hidden="true">{txt(shared, "badge.top_10")}</span>
+                    <span class="peek-ten" class:badge-moved=peek_badge_moves aria-hidden="true">
+                        {txt(shared, "badge.top_10")}
+                    </span>
                 })}
             </button>
             <div class="peek-does">

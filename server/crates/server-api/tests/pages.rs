@@ -4,7 +4,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{Answer, Harness, call, get, harness, harness_composed, member};
+use common::{Answer, Harness, call, get, harness, harness_composed, harness_with_cards, member};
 use contract::screen::{ImageRole, More, Screen, Section, SectionKind};
 use serde_json::json;
 use server_catalog::sample::special;
@@ -882,5 +882,255 @@ async fn anonymous_browse_cache_returns_public_swr_etag_and_never_leaks_across_p
         all_ids(&kids_screen),
         all_ids(&vis_screen),
         "kids profile must never inherit visitor-12 browse slice"
+    );
+}
+
+fn strip_cursors(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => map
+            .into_iter()
+            .filter(|(k, _)| k != "cursor")
+            .map(|(k, v)| (k, strip_cursors(v)))
+            .collect(),
+        serde_json::Value::Array(items) => items.into_iter().map(strip_cursors).collect(),
+        other => other,
+    }
+}
+
+#[tokio::test]
+async fn older_and_non_wide_clients_receive_exact_legacy_answers_while_compact_clients_get_templates()
+ {
+    use contract::screen::{CARD_ART_COMPACT, CARD_ART_HEADER, TitleDetail};
+
+    let cfg = &[
+        ("ACCOUNTS_REQUIRED", "false"),
+        ("VISITOR_TIER", "15"),
+        ("IMAGE_BASE", "https://images.host.example/t/p"),
+    ];
+    let plain = harness(cfg);
+    let with_cards = harness_with_cards(cfg);
+
+    // 1. Every non-wide device class (phone, TV / Roku / Harmony TV, box / Xbox, tablet) and
+    //    older Web / Desktop / Vision Pro clients (no opt-in header) must get the exact same JSON
+    //    as a catalogue without card_art — even if a phone/tv/box sends the compact header.
+    let legacy_callers: &[(&str, Option<&str>)] = &[
+        ("phone", None),
+        ("phone", Some(CARD_ART_COMPACT)),
+        ("tv", None),
+        ("tv", Some(CARD_ART_COMPACT)),
+        ("box", None),
+        ("box", Some(CARD_ART_COMPACT)),
+        ("tablet", None),
+        ("tablet", Some(CARD_ART_COMPACT)),
+        ("web", None),
+        ("desktop", None),
+    ];
+    for &(class, opt_in) in legacy_callers {
+        async fn ask(server: &Harness, path: &str, class: &str, opt_in: Option<&str>) -> Answer {
+            let mut req = get(path).header("client-class", class);
+            if let Some(value) = opt_in {
+                req = req.header(CARD_ART_HEADER, value);
+            }
+            req.on(&server.state).await
+        }
+        let baseline = ask(&plain, "/v1/screens/home", class, opt_in).await;
+        let candidate = ask(&with_cards, "/v1/screens/home", class, opt_in).await;
+        assert_eq!(candidate.status, StatusCode::OK);
+        assert_eq!(
+            strip_cursors(candidate.body.clone()),
+            strip_cursors(baseline.body),
+            "class={class} opt_in={opt_in:?} diverged from legacy Home answer"
+        );
+        let parsed = screen(candidate);
+        assert!(
+            parsed
+                .sections
+                .iter()
+                .flat_map(|s| &s.tiles)
+                .all(|t| t.card.is_none()),
+            "class={class} opt_in={opt_in:?} unexpectedly received card art"
+        );
+    }
+
+    // 2. Web and Desktop with `client-card-art: compact` receive compact templates on Home, More,
+    //    Search and TitleDetail.more_like_this, while Hero drops `card`, poster stays intact,
+    //    and redundant backdrop/logo entries are omitted from `tile.images`.
+    for class in ["web", "desktop"] {
+        let home_ans = get("/v1/screens/home")
+            .header("client-class", class)
+            .header(CARD_ART_HEADER, CARD_ART_COMPACT)
+            .on(&with_cards.state)
+            .await;
+        assert_eq!(home_ans.status, StatusCode::OK);
+        let vary: Vec<String> = home_ans
+            .headers
+            .get_all("vary")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|line| line.split(','))
+            .map(|name| name.trim().to_ascii_lowercase())
+            .collect();
+        assert!(
+            vary.iter().any(|name| name == "client-card-art"),
+            "Vary missing header: {vary:?}"
+        );
+        let home = screen(home_ans);
+        let hero = home
+            .sections
+            .iter()
+            .find(|s| s.kind == SectionKind::Hero)
+            .expect("hero");
+        assert!(hero.tiles.iter().all(|t| t.card.is_none()));
+        let row_tiles: Vec<_> = home
+            .sections
+            .iter()
+            .filter(|s| s.kind != SectionKind::Hero)
+            .flat_map(|s| &s.tiles)
+            .collect();
+        let chosen_count = row_tiles.iter().filter(|t| t.card.is_some()).count();
+        assert!(chosen_count > 0, "compact {class} Home must carry card art");
+        for tile in row_tiles.into_iter().filter(|t| t.card.is_some()) {
+            let card = tile.card.as_deref().unwrap();
+            assert!(
+                card.images.is_empty(),
+                "compact card omits expanded image list"
+            );
+            assert!(
+                card.picture
+                    .as_deref()
+                    .is_some_and(|u| u.contains("/w{width}/")),
+                "compact picture template: {:?}",
+                card.picture
+            );
+            assert!(
+                card.logo
+                    .as_deref()
+                    .is_some_and(|u| u.contains("/w{width}/")),
+                "compact logo template: {:?}",
+                card.logo
+            );
+            assert!(card.picture_widths.is_empty(), "standard widths omitted");
+            assert!(card.logo_widths.is_empty(), "standard widths omitted");
+            if tile.images.iter().any(|img| img.role == ImageRole::Poster) {
+                assert!(
+                    tile.images
+                        .iter()
+                        .all(|img| !matches!(img.role, ImageRole::Backdrop | ImageRole::Logo)),
+                    "duplicate backdrop/logo removed when poster remains"
+                );
+            }
+        }
+
+        // Pagination (`/v1/more/{cursor}`): compact vs legacy stay isolated.
+        if let Some(cursor) = &home.cursor {
+            let more_path = format!("/v1/more/{}", cursor.0);
+            let compact_more: More = serde_json::from_value(
+                get(&more_path)
+                    .header("client-class", class)
+                    .header(CARD_ART_HEADER, CARD_ART_COMPACT)
+                    .on(&with_cards.state)
+                    .await
+                    .body,
+            )
+            .unwrap();
+            assert!(
+                compact_more
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.tiles)
+                    .any(|t| t.card.as_ref().is_some_and(|c| c.picture.is_some())),
+                "compact /v1/more must carry compact card art"
+            );
+            let legacy_more: More = serde_json::from_value(
+                get(&more_path)
+                    .header("client-class", "tv")
+                    .on(&with_cards.state)
+                    .await
+                    .body,
+            )
+            .unwrap();
+            assert!(
+                legacy_more
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.tiles)
+                    .all(|t| t.card.is_none()),
+                "legacy /v1/more must omit card art"
+            );
+        }
+
+        // Search and TitleDetail.more_like_this also isolate compact vs legacy cleanly.
+        let compact_search = screen(
+            get("/v1/search?q=twin")
+                .header("client-class", class)
+                .header(CARD_ART_HEADER, CARD_ART_COMPACT)
+                .on(&with_cards.state)
+                .await,
+        );
+        assert!(
+            compact_search
+                .sections
+                .iter()
+                .flat_map(|s| &s.tiles)
+                .any(|t| t.card.as_ref().is_some_and(|c| c.picture.is_some()))
+        );
+        let legacy_search = screen(
+            get("/v1/search?q=twin")
+                .header("client-class", "phone")
+                .on(&with_cards.state)
+                .await,
+        );
+        assert!(
+            legacy_search
+                .sections
+                .iter()
+                .flat_map(|s| &s.tiles)
+                .all(|t| t.card.is_none())
+        );
+
+        let compact_detail: TitleDetail = serde_json::from_value(
+            get("/v1/titles/movie/100")
+                .header("client-class", class)
+                .header(CARD_ART_HEADER, CARD_ART_COMPACT)
+                .on(&with_cards.state)
+                .await
+                .body,
+        )
+        .unwrap();
+        assert!(
+            compact_detail
+                .more_like_this
+                .iter()
+                .any(|t| t.card.as_ref().is_some_and(|c| c.picture.is_some()))
+        );
+        let legacy_detail: TitleDetail = serde_json::from_value(
+            get("/v1/titles/movie/100")
+                .header("client-class", "phone")
+                .on(&with_cards.state)
+                .await
+                .body,
+        )
+        .unwrap();
+        assert!(
+            legacy_detail
+                .more_like_this
+                .iter()
+                .all(|t| t.card.is_none())
+        );
+    }
+
+    // 3. Re-querying Home as a phone/tv/older web client AFTER the anonymous browse cache has been
+    //    warmed by compact web/desktop must still return the exact legacy answer (no cache bleed).
+    let after_cache_phone = get("/v1/screens/home")
+        .header("client-class", "phone")
+        .on(&with_cards.state)
+        .await;
+    let baseline_phone = get("/v1/screens/home")
+        .header("client-class", "phone")
+        .on(&plain.state)
+        .await;
+    assert_eq!(
+        strip_cursors(after_cache_phone.body),
+        strip_cursors(baseline_phone.body)
     );
 }

@@ -119,6 +119,10 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     }
 
     public func fetch(_ want: Want, done: @escaping (Ports.Picture) -> Void) -> Stop {
+        load(want, priority: URLSessionTask.defaultPriority, done: done)
+    }
+
+    private func load(_ want: Want, priority: Float, done: @escaping (Ports.Picture) -> Void) -> Stop {
         let once = Once()
         // Claim delivery on main, so cancellation also wins while an answer is in transit.
         @Sendable func deliver(_ result: Ports.Picture) {
@@ -133,6 +137,9 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
             return Stop { once.close() }
         }
         if let flight = flights[key] {
+            if let task = flight.task, priority > task.priority {
+                task.priority = priority
+            }
             flight.listeners[id] = deliver
             lock.unlock()
         } else {
@@ -147,6 +154,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
                 guard let flight else { return }
                 self.received(data, response, error, key: key, flight: flight)
             }
+            task.priority = priority
             flight.task = task
             flights[key] = flight
             lock.unlock()
@@ -207,7 +215,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
     }
 
     public func warm(_ want: Want, done: @escaping () -> Void) {
-        _ = fetch(want) { _ in done() }
+        _ = load(want, priority: URLSessionTask.lowPriority) { _ in done() }
     }
 
     /// Bytes into a picture.

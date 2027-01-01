@@ -16,7 +16,7 @@ import type { Message } from "../../runtime/index.js";
  * Describes the file contract/v1/screen.proto.
  */
 export const file_contract_v1_screen: GenFile = /*@__PURE__*/
-  fileDesc("Chhjb250cmFjdC92MS9zY3JlZW4ucHJvdG8SC2NvbnRyYWN0LnYxIoMBCgVJbWFnZRIxCgRyb2xlGAEgASgOMhYuY29udHJhY3QudjEuSW1hZ2VSb2xlQgaKtRgCCAFIAIgBARIYCgN1cmwYAiABKAlCBoq1GAIIAUgBiAEBEhIKBXdpZHRoGAMgASgNSAKIAQFCBwoFX3JvbGVCBgoEX3VybEIICgZfd2lkdGgiXwoFQmFkZ2USMQoEa2luZBgBIAEoDjIWLmNvbnRyYWN0LnYxLkJhZGdlS2luZEIGirUYAggBSACIAQESEQoEcmFuaxgCIAEoDUgBiAEBQgcKBV9raW5kQgcKBV9yYW5rIosCCgRUaWxlEiwKBXRpdGxlGAEgASgLMhUuY29udHJhY3QudjEuVGl0bGVLZXlCBoq1GAIIARIZCgRuYW1lGAIgASgJQgaKtRgCCAFIAIgBARIiCgZpbWFnZXMYAyADKAsyEi5jb250cmFjdC52MS5JbWFnZRIiCgZiYWRnZXMYBCADKAsyEi5jb250cmFjdC52MS5CYWRnZRIMCgR0YWdzGAUgAygJEi0KB2VwaXNvZGUYBiABKAsyFy5jb250cmFjdC52MS5FcGlzb2RlUmVmSAGIAQESFAoHcGVyY2VudBgHIAEoDUgCiAEBQgcKBV9uYW1lQgoKCF9lcGlzb2RlQgoKCF9wZXJjZW50IvwBCgdTZWN0aW9uEhcKAmlkGAEgASgJQgaKtRgCCAFIAIgBARIzCgRraW5kGAIgASgOMhguY29udHJhY3QudjEuU2VjdGlvbktpbmRCBoq1GAIIAUgBiAEBEhIKBXRpdGxlGAMgASgJSAKIAQESIAoFdGlsZXMYBCADKAsyES5jb250cmFjdC52MS5UaWxlEhMKBmN1cnNvchgFIAEoCUgDiAEBEigKBm5vdGljZRgGIAEoCzITLmNvbnRyYWN0LnYxLk5vdGljZUgEiAEBQgUKA19pZEIHCgVfa2luZEIICgZfdGl0bGVCCQoHX2N1cnNvckIJCgdfbm90aWNlIuwBCgZTY3JlZW4SMgoEbmFtZRgBIAEoDjIXLmNvbnRyYWN0LnYxLlNjcmVlbk5hbWVCBoq1GAIIAUgAiAEBEi4KCHNlY3Rpb25zGAIgAygLMhQuY29udHJhY3QudjEuU2VjdGlvbkIGirUYAjABEhoKBXR0bF9zGAMgASgNQgaKtRgCCAFIAYgBARIvCgpyZWZyZXNoX29uGAQgAygOMhsuY29udHJhY3QudjEuUmVmcmVzaFRyaWdnZXISEwoGY3Vyc29yGAUgASgJSAKIAQFCBwoFX25hbWVCCAoGX3R0bF9zQgkKB19jdXJzb3IicAoETW9yZRImCghzZWN0aW9ucxgBIAMoCzIULmNvbnRyYWN0LnYxLlNlY3Rpb24SIAoFdGlsZXMYAiADKAsyES5jb250cmFjdC52MS5UaWxlEhMKBmN1cnNvchgDIAEoCUgAiAEBQgkKB19jdXJzb3IirgEKB05hdkl0ZW0SFwoCaWQYASABKAlCBoq1GAIIAUgAiAEBEhoKBWxhYmVsGAIgASgJQgaKtRgCCAFIAYgBARI0CgZzY3JlZW4YAyABKA4yFy5jb250cmFjdC52MS5TY3JlZW5OYW1lQgaKtRgCCAFIAogBARISCgVnZW5yZRgEIAEoCUgDiAEBQgUKA19pZEIICgZfbGFiZWxCCQoHX3NjcmVlbkIICgZfZ2VucmUiWAoDTmF2EisKBWl0ZW1zGAEgAygLMhQuY29udHJhY3QudjEuTmF2SXRlbUIGirUYAjABEhoKBXR0bF9zGAIgASgNQgaKtRgCCAFIAIgBAUIICgZfdHRsX3Mi6QEKB0VwaXNvZGUSGwoGbnVtYmVyGAEgASgNQgaKtRgCCAFIAIgBARIZCgRuYW1lGAIgASgJQgaKtRgCCAFIAYgBARIVCghvdmVydmlldxgDIAEoCUgCiAEBEhgKC3J1bnRpbWVfbWluGAQgASgNSAOIAQESIgoGaW1hZ2VzGAUgAygLMhIuY29udHJhY3QudjEuSW1hZ2USFAoHcGVyY2VudBgGIAEoDUgEiAEBQgkKB19udW1iZXJCBwoFX25hbWVCCwoJX292ZXJ2aWV3Qg4KDF9ydW50aW1lX21pbkIKCghfcGVyY2VudCJ8CgZTZWFzb24SGwoGbnVtYmVyGAEgASgNQgaKtRgCCAFIAIgBARIRCgRuYW1lGAIgASgJSAGIAQESLgoIZXBpc29kZXMYAyADKAsyFC5jb250cmFjdC52MS5FcGlzb2RlQgaKtRgCMAFCCQoHX251bWJlckIHCgVfbmFtZSJtCg1TZWFzb25TdW1tYXJ5EhsKBm51bWJlchgBIAEoDUIGirUYAggBSACIAQESIgoNZXBpc29kZV9jb3VudBgCIAEoDUIGirUYAggBSAGIAQFCCQoHX251bWJlckIQCg5fZXBpc29kZV9jb3VudCJpCgdBZ2VNYXJrEhoKBWxhYmVsGAEgASgJQgaKtRgCCAFIAIgBARIvCgR0b25lGAIgASgOMhQuY29udHJhY3QudjEuQWdlVG9uZUIGirUYAggBSAGIAQFCCAoGX2xhYmVsQgcKBV90b25lInMKBlJlc3VtZRItCgdlcGlzb2RlGAEgASgLMhcuY29udHJhY3QudjEuRXBpc29kZVJlZkgAiAEBEh8KCnBvc2l0aW9uX3MYAiABKA1CBoq1GAIIAUgBiAEBQgoKCF9lcGlzb2RlQg0KC19wb3NpdGlvbl9zIv8ECgtUaXRsZURldGFpbBIsCgV0aXRsZRgBIAEoCzIVLmNvbnRyYWN0LnYxLlRpdGxlS2V5QgaKtRgCCAESGQoEbmFtZRgCIAEoCUIGirUYAggBSACIAQESFQoIb3ZlcnZpZXcYAyABKAlIAYgBARIRCgR5ZWFyGAQgASgNSAKIAQESGAoLcnVudGltZV9taW4YBSABKA1IA4gBARIOCgZnZW5yZXMYBiADKAkSJgoDYWdlGAcgASgLMhQuY29udHJhY3QudjEuQWdlTWFya0gEiAEBEiIKBmltYWdlcxgIIAMoCzISLmNvbnRyYWN0LnYxLkltYWdlEisKB3NlYXNvbnMYCSADKAsyGi5jb250cmFjdC52MS5TZWFzb25TdW1tYXJ5EikKDm1vcmVfbGlrZV90aGlzGAogAygLMhEuY29udHJhY3QudjEuVGlsZRIPCgdpbl9saXN0GAsgASgIEigKBnJhdGluZxgMIAEoDjITLmNvbnRyYWN0LnYxLlJhdGluZ0gFiAEBEigKBnJlc3VtZRgNIAEoCzITLmNvbnRyYWN0LnYxLlJlc3VtZUgGiAEBEjUKDmF2YWlsYWJsZV9mcm9tGA4gASgLMhguY29udHJhY3QudjEuQ2FsZW5kYXJEYXlIB4gBARIUCgxyZW1pbmRlcl9zZXQYDyABKAgSDAoEY2FzdBgQIAMoCRIPCgdtYWRlX2J5GBEgAygJQgcKBV9uYW1lQgsKCV9vdmVydmlld0IHCgVfeWVhckIOCgxfcnVudGltZV9taW5CBgoEX2FnZUIJCgdfcmF0aW5nQgkKB19yZXN1bWVCEQoPX2F2YWlsYWJsZV9mcm9tIiQKC1N1Z2dlc3Rpb25zEhUKBWl0ZW1zGAEgAygJQgaKtRgCMAEiQAoMUHVibGljVGl0bGVzEjAKBnRpdGxlcxgBIAMoCzIYLmNvbnRyYWN0LnYxLlRpdGxlRGV0YWlsQgaKtRgCMAEi2QEKCEdhdGVMaW5lEjQKBGtpbmQYASABKA4yGS5jb250cmFjdC52MS5HYXRlTGluZUtpbmRCBoq1GAIIAUgAiAEBEisKBGRhdGUYAiABKAsyGC5jb250cmFjdC52MS5DYWxlbmRhckRheUgBiAEBEhEKBHJhbmsYAyABKA1IAogBARIyCgVtZWRpYRgEIAEoDjIWLmNvbnRyYWN0LnYxLlRpdGxlS2luZEIGirUYAiABSAOIAQFCBwoFX2tpbmRCBwoFX2RhdGVCBwoFX3JhbmtCCAoGX21lZGlhImEKCUdhdGVUaXRsZRInCgR0aWxlGAEgASgLMhEuY29udHJhY3QudjEuVGlsZUIGirUYAggBEisKBGxpbmUYAiABKAsyFS5jb250cmFjdC52MS5HYXRlTGluZUIGirUYAggBImMKC1Byb2ZpbGVHYXRlEi4KBnRpdGxlcxgBIAMoCzIWLmNvbnRyYWN0LnYxLkdhdGVUaXRsZUIGirUYAjABEhoKBXR0bF9zGAIgASgNQgaKtRgCCAFIAIgBAUIICgZfdHRsX3NCBVABugIAYgZwcm90bzM", [file_contract_constraints_v1_constraints, file_contract_v1_common]);
+  fileDesc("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IAMoCzISLmNvbnRyYWN0LnYxLkltYWdlEisKB3NlYXNvbnMYCSADKAsyGi5jb250cmFjdC52MS5TZWFzb25TdW1tYXJ5EikKDm1vcmVfbGlrZV90aGlzGAogAygLMhEuY29udHJhY3QudjEuVGlsZRIPCgdpbl9saXN0GAsgASgIEigKBnJhdGluZxgMIAEoDjITLmNvbnRyYWN0LnYxLlJhdGluZ0gFiAEBEigKBnJlc3VtZRgNIAEoCzITLmNvbnRyYWN0LnYxLlJlc3VtZUgGiAEBEjUKDmF2YWlsYWJsZV9mcm9tGA4gASgLMhguY29udHJhY3QudjEuQ2FsZW5kYXJEYXlIB4gBARIUCgxyZW1pbmRlcl9zZXQYDyABKAgSDAoEY2FzdBgQIAMoCRIPCgdtYWRlX2J5GBEgAygJQgcKBV9uYW1lQgsKCV9vdmVydmlld0IHCgVfeWVhckIOCgxfcnVudGltZV9taW5CBgoEX2FnZUIJCgdfcmF0aW5nQgkKB19yZXN1bWVCEQoPX2F2YWlsYWJsZV9mcm9tIiQKC1N1Z2dlc3Rpb25zEhUKBWl0ZW1zGAEgAygJQgaKtRgCMAEiQAoMUHVibGljVGl0bGVzEjAKBnRpdGxlcxgBIAMoCzIYLmNvbnRyYWN0LnYxLlRpdGxlRGV0YWlsQgaKtRgCMAEi2QEKCEdhdGVMaW5lEjQKBGtpbmQYASABKA4yGS5jb250cmFjdC52MS5HYXRlTGluZUtpbmRCBoq1GAIIAUgAiAEBEisKBGRhdGUYAiABKAsyGC5jb250cmFjdC52MS5DYWxlbmRhckRheUgBiAEBEhEKBHJhbmsYAyABKA1IAogBARIyCgVtZWRpYRgEIAEoDjIWLmNvbnRyYWN0LnYxLlRpdGxlS2luZEIGirUYAiABSAOIAQFCBwoFX2tpbmRCBwoFX2RhdGVCBwoFX3JhbmtCCAoGX21lZGlhImEKCUdhdGVUaXRsZRInCgR0aWxlGAEgASgLMhEuY29udHJhY3QudjEuVGlsZUIGirUYAggBEisKBGxpbmUYAiABKAsyFS5jb250cmFjdC52MS5HYXRlTGluZUIGirUYAggBImMKC1Byb2ZpbGVHYXRlEi4KBnRpdGxlcxgBIAMoCzIWLmNvbnRyYWN0LnYxLkdhdGVUaXRsZUIGirUYAjABEhoKBXR0bF9zGAIgASgNQgaKtRgCCAFIAIgBAUIICgZfdHRsX3NCBVABugIAYgZwcm90bzM", [file_contract_constraints_v1_constraints, file_contract_v1_common]);
 
 /**
  * One image address. Images go straight from the host to the viewer.
@@ -48,6 +48,70 @@ export const ImageSchema: GenMessage<Image> = /*@__PURE__*/
   messageDesc(file_contract_v1_screen, 0);
 
 /**
+ * Approved wide-card artwork. The logo rectangle is in physical thousandths of the picture.
+ *
+ * @generated from message contract.v1.CardArt
+ */
+export type CardArt = Message<"contract.v1.CardArt"> & {
+  /**
+   * @generated from field: repeated contract.v1.Image images = 1;
+   */
+  images: Image[];
+
+  /**
+   * @generated from field: optional uint32 left = 2;
+   */
+  left?: number;
+
+  /**
+   * @generated from field: optional uint32 top = 3;
+   */
+  top?: number;
+
+  /**
+   * @generated from field: optional uint32 wide = 4;
+   */
+  wide?: number;
+
+  /**
+   * @generated from field: optional uint32 high = 5;
+   */
+  high?: number;
+
+  /**
+   * @generated from field: optional bool white = 6;
+   */
+  white?: boolean;
+
+  /**
+   * @generated from field: optional string picture = 7;
+   */
+  picture?: string;
+
+  /**
+   * @generated from field: optional string logo = 8;
+   */
+  logo?: string;
+
+  /**
+   * @generated from field: repeated uint32 picture_widths = 9;
+   */
+  pictureWidths: number[];
+
+  /**
+   * @generated from field: repeated uint32 logo_widths = 10;
+   */
+  logoWidths: number[];
+};
+
+/**
+ * Describes the message contract.v1.CardArt.
+ * Use `create(CardArtSchema)` to create a new message.
+ */
+export const CardArtSchema: GenMessage<CardArt> = /*@__PURE__*/
+  messageDesc(file_contract_v1_screen, 1);
+
+/**
  * A mark on a tile.
  *
  * @generated from message contract.v1.Badge
@@ -69,7 +133,7 @@ export type Badge = Message<"contract.v1.Badge"> & {
  * Use `create(BadgeSchema)` to create a new message.
  */
 export const BadgeSchema: GenMessage<Badge> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 1);
+  messageDesc(file_contract_v1_screen, 2);
 
 /**
  * One title in a section. refused/Tile.bare_id.json and
@@ -116,6 +180,11 @@ export type Tile = Message<"contract.v1.Tile"> & {
    * @generated from field: optional uint32 percent = 7;
    */
   percent?: number;
+
+  /**
+   * @generated from field: contract.v1.CardArt card = 8;
+   */
+  card?: CardArt;
 };
 
 /**
@@ -123,7 +192,7 @@ export type Tile = Message<"contract.v1.Tile"> & {
  * Use `create(TileSchema)` to create a new message.
  */
 export const TileSchema: GenMessage<Tile> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 2);
+  messageDesc(file_contract_v1_screen, 3);
 
 /**
  * One row, hero, grid or notice of a screen.
@@ -173,7 +242,7 @@ export type Section = Message<"contract.v1.Section"> & {
  * Use `create(SectionSchema)` to create a new message.
  */
 export const SectionSchema: GenMessage<Section> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 3);
+  messageDesc(file_contract_v1_screen, 4);
 
 /**
  * A built page.
@@ -216,7 +285,7 @@ export type Screen = Message<"contract.v1.Screen"> & {
  * Use `create(ScreenSchema)` to create a new message.
  */
 export const ScreenSchema: GenMessage<Screen> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 4);
+  messageDesc(file_contract_v1_screen, 5);
 
 /**
  * The next part of a screen or a section.
@@ -251,7 +320,7 @@ export type More = Message<"contract.v1.More"> & {
  * Use `create(MoreSchema)` to create a new message.
  */
 export const MoreSchema: GenMessage<More> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 5);
+  messageDesc(file_contract_v1_screen, 6);
 
 /**
  * One entry of the menu.
@@ -285,7 +354,7 @@ export type NavItem = Message<"contract.v1.NavItem"> & {
  * Use `create(NavItemSchema)` to create a new message.
  */
 export const NavItemSchema: GenMessage<NavItem> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 6);
+  messageDesc(file_contract_v1_screen, 7);
 
 /**
  * The menu for this class and profile.
@@ -309,7 +378,7 @@ export type Nav = Message<"contract.v1.Nav"> & {
  * Use `create(NavSchema)` to create a new message.
  */
 export const NavSchema: GenMessage<Nav> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 7);
+  messageDesc(file_contract_v1_screen, 8);
 
 /**
  * One episode.
@@ -355,7 +424,7 @@ export type Episode = Message<"contract.v1.Episode"> & {
  * Use `create(EpisodeSchema)` to create a new message.
  */
 export const EpisodeSchema: GenMessage<Episode> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 8);
+  messageDesc(file_contract_v1_screen, 9);
 
 /**
  * One season with its episodes.
@@ -384,7 +453,7 @@ export type Season = Message<"contract.v1.Season"> & {
  * Use `create(SeasonSchema)` to create a new message.
  */
 export const SeasonSchema: GenMessage<Season> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 9);
+  messageDesc(file_contract_v1_screen, 10);
 
 /**
  * A season named on a title page.
@@ -408,7 +477,7 @@ export type SeasonSummary = Message<"contract.v1.SeasonSummary"> & {
  * Use `create(SeasonSummarySchema)` to create a new message.
  */
 export const SeasonSummarySchema: GenMessage<SeasonSummary> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 10);
+  messageDesc(file_contract_v1_screen, 11);
 
 /**
  * An age mark, as this viewer reads it. Each screen picks its shape.
@@ -432,7 +501,7 @@ export type AgeMark = Message<"contract.v1.AgeMark"> & {
  * Use `create(AgeMarkSchema)` to create a new message.
  */
 export const AgeMarkSchema: GenMessage<AgeMark> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 11);
+  messageDesc(file_contract_v1_screen, 12);
 
 /**
  * Where play picks up: the episode of a series, and 0 for one not started yet.
@@ -456,7 +525,7 @@ export type Resume = Message<"contract.v1.Resume"> & {
  * Use `create(ResumeSchema)` to create a new message.
  */
 export const ResumeSchema: GenMessage<Resume> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 12);
+  messageDesc(file_contract_v1_screen, 13);
 
 /**
  * Facts of one title.
@@ -575,7 +644,7 @@ export type TitleDetail = Message<"contract.v1.TitleDetail"> & {
  * Use `create(TitleDetailSchema)` to create a new message.
  */
 export const TitleDetailSchema: GenMessage<TitleDetail> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 13);
+  messageDesc(file_contract_v1_screen, 14);
 
 /**
  * Search suggestions.
@@ -594,7 +663,7 @@ export type Suggestions = Message<"contract.v1.Suggestions"> & {
  * Use `create(SuggestionsSchema)` to create a new message.
  */
 export const SuggestionsSchema: GenMessage<Suggestions> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 14);
+  messageDesc(file_contract_v1_screen, 15);
 
 /**
  * Titles a visitor may look at before signing in, most watched first.
@@ -613,7 +682,7 @@ export type PublicTitles = Message<"contract.v1.PublicTitles"> & {
  * Use `create(PublicTitlesSchema)` to create a new message.
  */
 export const PublicTitlesSchema: GenMessage<PublicTitles> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 15);
+  messageDesc(file_contract_v1_screen, 16);
 
 /**
  * The facts of the line under a title's logo on the profile chooser. Never words:
@@ -663,7 +732,7 @@ export type GateLine = Message<"contract.v1.GateLine"> & {
  * Use `create(GateLineSchema)` to create a new message.
  */
 export const GateLineSchema: GenMessage<GateLine> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 16);
+  messageDesc(file_contract_v1_screen, 17);
 
 /**
  * One title shown over the profile chooser: its tile, with art, logo and poster,
@@ -688,7 +757,7 @@ export type GateTitle = Message<"contract.v1.GateTitle"> & {
  * Use `create(GateTitleSchema)` to create a new message.
  */
 export const GateTitleSchema: GenMessage<GateTitle> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 17);
+  messageDesc(file_contract_v1_screen, 18);
 
 /**
  * Titles shown over the profile chooser before anyone has chosen a profile, at most
@@ -715,5 +784,5 @@ export type ProfileGate = Message<"contract.v1.ProfileGate"> & {
  * Use `create(ProfileGateSchema)` to create a new message.
  */
 export const ProfileGateSchema: GenMessage<ProfileGate> = /*@__PURE__*/
-  messageDesc(file_contract_v1_screen, 18);
+  messageDesc(file_contract_v1_screen, 19);
 

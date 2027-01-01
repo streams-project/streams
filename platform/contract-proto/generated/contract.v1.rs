@@ -2230,6 +2230,30 @@ pub struct Image {
     #[prost(uint32, optional, tag = "3")]
     pub width: ::core::option::Option<u32>,
 }
+/// Approved wide-card artwork. The logo rectangle is in physical thousandths of the picture.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CardArt {
+    #[prost(message, repeated, tag = "1")]
+    pub images: ::prost::alloc::vec::Vec<Image>,
+    #[prost(uint32, optional, tag = "2")]
+    pub left: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "3")]
+    pub top: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "4")]
+    pub wide: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "5")]
+    pub high: ::core::option::Option<u32>,
+    #[prost(bool, optional, tag = "6")]
+    pub white: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "7")]
+    pub picture: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "8")]
+    pub logo: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, repeated, tag = "9")]
+    pub picture_widths: ::prost::alloc::vec::Vec<u32>,
+    #[prost(uint32, repeated, tag = "10")]
+    pub logo_widths: ::prost::alloc::vec::Vec<u32>,
+}
 /// A mark on a tile.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Badge {
@@ -2259,6 +2283,8 @@ pub struct Tile {
     /// Whole percent watched.
     #[prost(uint32, optional, tag = "7")]
     pub percent: ::core::option::Option<u32>,
+    #[prost(message, optional, tag = "8")]
+    pub card: ::core::option::Option<CardArt>,
 }
 /// One row, hero, grid or notice of a screen.
 #[derive(Clone, PartialEq, ::prost::Message)]

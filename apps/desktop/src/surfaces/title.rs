@@ -794,14 +794,21 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
                 .touched(Touch::Does(Ask::Go(address(tile.title))))
                 .saying(tile.name.clone()),
         );
-        if let Some((url, role)) =
-            super::browse::image_for_width(&tile.images, &ART, scene.window.drawn_px(rect.wide))
-        {
+        if let Some(pair) = super::browse::chosen_card(scene, rect, tile, Corner::Card, None) {
+            scene.add(pair);
+        } else if let Some((url, role)) = super::browse::image_for_width(
+            &tile.images,
+            &super::browse::TILE_ART,
+            scene.window.drawn_px(rect.wide),
+        ) {
             scene.add(
                 Part::picture(rect, Corner::Card, url)
                     .fitted(role == ImageRole::Poster)
                     .saying(tile.name.clone()),
             );
+            if !super::browse::says_its_name(role) {
+                super::browse::draw_wide_card_overlay(scene, rect, tile, false);
+            }
         } else {
             let words = Rect::new(x + 8.0, y, wide - 16.0, high);
             scene.add(Part::words(words, Ink::Text, tile.name.clone(), 15.0, 600).middle());

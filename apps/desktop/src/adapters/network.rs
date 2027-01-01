@@ -151,11 +151,24 @@ impl Network for HttpNetwork {
             } = call;
             // The deadline covers reading the answer as well as reaching the server: a server that
             // sends its headers at once and then stalls would otherwise hold a call open for ever.
+            let card_page = url.split_once("/v1/").is_some_and(|(_, path)| {
+                path.starts_with("screens/")
+                    || path.starts_with("more/")
+                    || path == "search"
+                    || path.starts_with("search?")
+                    || (path.starts_with("titles/") && !path.contains("/seasons/"))
+            });
             let mut request = client
                 .request(method_of(method), url)
                 .timeout(Duration::from_millis(u64::from(deadline_ms)));
             for (name, value) in &headers {
                 request = request.header(name, value);
+            }
+            if card_page {
+                request = request.header(
+                    contract::screen::CARD_ART_HEADER,
+                    contract::screen::CARD_ART_COMPACT,
+                );
             }
             // The media type is the core's, in `headers`: this host's handle sends protobuf.
             if let Some(body) = body {

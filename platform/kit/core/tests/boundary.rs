@@ -89,7 +89,18 @@ use serde_json::{Value, json};
 /// and writes. `twiggy top` names 9_468 bytes of them, the largest 580 (`DownloadView`); the rest
 /// is in `Action`, `Event` and `View`, which grew by a branch each. About 1_500 bytes are the drop
 /// of the list's unused map, the one part that could still be taken out.
-const SIZE_CEILING: u64 = 543_063;
+///
+/// 2026-12-31: from 543_063, for 4 bytes. Same-worktree comparison against `integrate/speed`
+/// (543_063 raw, 156_980 compressed) shows the function section (2,607 bytes) and data section
+/// (38,207 bytes) are unchanged and no `CardArt` code or strings are linked into `core.wasm`.
+/// Adding `CardArt` to `contract.v1.rs` and `validate.rs` shifted generated validator line numbers
+/// and function layout in `contract-proto`, adding 4 bytes to the code section (501,604 to
+/// 501,608).
+///
+/// 2026-12-31: from 543_067, for 128 bytes: a pause while a film is still starting now clears the
+/// start deadline and playing again sets it anew, and a client that only keeps downloads starts
+/// ready. Both are faults a viewer met, so the bytes stay.
+const SIZE_CEILING: u64 = 543_195;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -113,7 +124,10 @@ const SIZE_CEILING: u64 = 543_063;
 /// the line numbers of panic places in the generated validators, which moved when a title gained
 /// its cast and who made it. No code was added.
 /// 2026-12-29: from 153_068, for the downloads types written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 156_980;
+/// 2026-12-31: from 156_980, for 4 bytes from the `contract-proto` layout and validator line-number
+/// shift written above `SIZE_CEILING`; no `CardArt` code or data reaches `core.wasm`.
+/// 2026-12-31: from 156_984, for the two fixes written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 157_020;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {

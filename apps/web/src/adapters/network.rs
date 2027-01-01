@@ -112,6 +112,17 @@ async fn send(
     if let Some(body) = body {
         init.set_body(&js_sys::Uint8Array::from(body.as_bytes()).into());
     }
+    if path.starts_with("/v1/screens/")
+        || path.starts_with("/v1/more/")
+        || path == "/v1/search"
+        || path.starts_with("/v1/search?")
+        || (path.starts_with("/v1/titles/") && !path.contains("/seasons/"))
+    {
+        let _ = list.set(
+            contract::screen::CARD_ART_HEADER,
+            contract::screen::CARD_ART_COMPACT,
+        );
+    }
     init.set_headers(&list);
     let _deadline = Deadline::stops(deadline_ms, &abort);
     let answer = JsFuture::from(window().fetch_with_str_and_init(path, &init)).await;

@@ -133,6 +133,24 @@ impl SafeTile {
         }
     }
 
+    /// Drop chosen wide-card artwork for clients that do not ask for it.
+    #[must_use]
+    pub fn without_card(self) -> Self {
+        if self.wire().card.is_none() {
+            return self;
+        }
+        let mut tile = self.into_inner();
+        tile.card = None;
+        Self::of(tile)
+    }
+
+    fn for_cards(self, hero: bool) -> Self {
+        if self.wire().card.is_none() {
+            return self;
+        }
+        Self::of(compact_tile(self.into_inner(), hero))
+    }
+
     /// What `write` makes of the tile, kept for whoever sends it next. One server writes tiles in
     /// one way only.
     ///
@@ -145,6 +163,69 @@ impl SafeTile {
         let written = write(&self.0.tile)?.into_boxed_slice();
         Ok(self.0.written.get_or_init(|| written))
     }
+}
+
+/// Compact one tile's chosen wide-card artwork into width templates, dropping Hero choices and
+/// duplicate backdrop/logo entries when a poster remains for ranked and narrow fallbacks.
+fn compact_tile(mut tile: Tile, hero: bool) -> Tile {
+    if hero {
+        tile.card = None;
+        return tile;
+    }
+    let Some(card) = tile.card.as_deref() else {
+        return tile;
+    };
+    use contract::screen::{CARD_LOGO_WIDTHS, CARD_PICTURE_WIDTHS};
+    let Some((picture, mut picture_widths)) = card_template(&card.images, ImageRole::Backdrop)
+    else {
+        return tile;
+    };
+    let Some((logo, mut logo_widths)) = card_template(&card.images, ImageRole::Logo) else {
+        return tile;
+    };
+    if picture_widths == CARD_PICTURE_WIDTHS {
+        picture_widths.clear();
+    }
+    if logo_widths == CARD_LOGO_WIDTHS {
+        logo_widths.clear();
+    }
+    if let Some(card) = tile.card.as_mut() {
+        card.images.clear();
+        card.picture = Some(picture);
+        card.logo = Some(logo);
+        card.picture_widths = picture_widths;
+        card.logo_widths = logo_widths;
+    }
+    // The poster still serves the ranked row. With no poster, keep the old fallbacks.
+    if tile
+        .images
+        .iter()
+        .any(|image| image.role == ImageRole::Poster)
+    {
+        tile.images
+            .retain(|image| !matches!(image.role, ImageRole::Backdrop | ImageRole::Logo));
+    }
+    tile
+}
+
+/// Collapse the addresses only if they are exact variants of the same file.
+fn card_template(images: &[Image], role: ImageRole) -> Option<(String, Vec<u32>)> {
+    let mut variants = images.iter().filter(|image| image.role == role);
+    let first = variants.next()?;
+    let first_width = first.width?;
+    let (parent, name) = first.url.rsplit_once('/')?;
+    let base = parent.strip_suffix(&format!("/w{first_width}"))?;
+    let mut widths = vec![first_width];
+    for variant in variants {
+        let width = variant.width?;
+        if variant.url != format!("{base}/w{width}/{name}") {
+            return None;
+        }
+        widths.push(width);
+    }
+    widths.sort_unstable();
+    widths.dedup();
+    Some((format!("{base}/w{{width}}/{name}"), widths))
 }
 
 impl Serialize for SafeTile {
@@ -171,6 +252,21 @@ pub struct SafeSection {
 }
 
 impl SafeSection {
+    fn for_cards(mut self) -> Self {
+        let hero = self.head.kind == SectionKind::Hero;
+        self.tiles = self
+            .tiles
+            .into_iter()
+            .map(|tile| tile.for_cards(hero))
+            .collect();
+        self
+    }
+
+    fn without_cards(mut self) -> Self {
+        self.tiles = self.tiles.into_iter().map(SafeTile::without_card).collect();
+        self
+    }
+
     /// All of it but its tiles.
     #[must_use]
     pub const fn head(&self) -> &Section {
@@ -208,6 +304,28 @@ pub struct SafeMore {
 }
 
 impl SafeScreen {
+    /// The page representation requested by a client that understands compact card artwork.
+    #[must_use]
+    pub fn for_compact_cards(mut self) -> Self {
+        self.sections = self
+            .sections
+            .into_iter()
+            .map(SafeSection::for_cards)
+            .collect();
+        self
+    }
+
+    /// The page representation for clients that do not ask for wide-card artwork.
+    #[must_use]
+    pub fn without_cards(mut self) -> Self {
+        self.sections = self
+            .sections
+            .into_iter()
+            .map(SafeSection::without_cards)
+            .collect();
+        self
+    }
+
     /// All of it but its sections.
     #[must_use]
     pub const fn head(&self) -> &Screen {
@@ -230,6 +348,34 @@ impl SafeScreen {
 }
 
 impl SafeMore {
+    /// The page representation requested by a client that understands compact card artwork.
+    #[must_use]
+    pub fn for_compact_cards(mut self) -> Self {
+        self.sections = self
+            .sections
+            .into_iter()
+            .map(SafeSection::for_cards)
+            .collect();
+        self.tiles = self
+            .tiles
+            .into_iter()
+            .map(|tile| tile.for_cards(false))
+            .collect();
+        self
+    }
+
+    /// The pagination representation for clients that do not ask for wide-card artwork.
+    #[must_use]
+    pub fn without_cards(mut self) -> Self {
+        self.sections = self
+            .sections
+            .into_iter()
+            .map(SafeSection::without_cards)
+            .collect();
+        self.tiles = self.tiles.into_iter().map(SafeTile::without_card).collect();
+        self
+    }
+
     /// All of it but its sections and tiles.
     #[must_use]
     pub const fn head(&self) -> &More {
@@ -359,6 +505,8 @@ pub struct Images {
     other: Option<Place>,
     /// Where a tile's backdrop is narrower than the full one.
     narrower: Vec<Place>,
+    /// Raster logo sizes supported by the image host.
+    card_logos: Vec<Place>,
 }
 
 impl Images {
@@ -397,6 +545,10 @@ impl Images {
             logo: under(&sizes.logo),
             avatar: under(&sizes.avatar),
             other: under("w780"),
+            card_logos: ["w45", "w92", "w154", "w185", "w300", "w500"]
+                .iter()
+                .filter_map(|size| under(size))
+                .collect(),
             narrower: sizes
                 .tile
                 .iter()
@@ -447,6 +599,35 @@ impl Images {
         .into_iter()
         .flatten()
         .collect()
+    }
+
+    fn card(&self, item: &CatalogItem) -> Option<Box<contract::screen::CardArt>> {
+        let choice = item.card_art.as_deref()?;
+        let backdrop = self.backdrop.as_ref()?;
+        let images = std::iter::once(backdrop)
+            .chain(&self.narrower)
+            .map(|place| Image {
+                width: place.width,
+                ..place.image(ImageRole::Backdrop, &choice.picture)
+            })
+            .chain(self.card_logos.iter().map(|place| Image {
+                width: place.width,
+                ..place.image(ImageRole::Logo, &choice.logo)
+            }))
+            .collect();
+        let [left, top, wide, high] = choice.at;
+        Some(Box::new(contract::screen::CardArt {
+            images,
+            left,
+            top,
+            wide,
+            high,
+            white: choice.white.then_some(true),
+            picture: None,
+            logo: None,
+            picture_widths: Vec::new(),
+            logo_widths: Vec::new(),
+        }))
     }
 
     /// The pictures of a tile. A tile is drawn at many sizes, so its backdrop is offered in
@@ -503,6 +684,7 @@ impl SafeTile {
             tags: extras.tags,
             episode: extras.episode,
             percent: extras.percent,
+            card: images.card(item),
         }))
     }
 
@@ -726,6 +908,27 @@ impl SafeTitleDetail {
         );
         self
     }
+
+    /// Compact More Like This tiles for clients that ask for compact wide-card artwork.
+    #[must_use]
+    pub fn for_compact_cards(mut self) -> Self {
+        self.0.more_like_this = self
+            .0
+            .more_like_this
+            .into_iter()
+            .map(|tile| compact_tile(tile, false))
+            .collect();
+        self
+    }
+
+    /// Strip chosen wide-card artwork from More Like This tiles for older and non-wide-card clients.
+    #[must_use]
+    pub fn without_cards(mut self) -> Self {
+        for tile in &mut self.0.more_like_this {
+            tile.card = None;
+        }
+        self
+    }
 }
 
 impl SafePublicTitles {
@@ -746,7 +949,7 @@ impl SafeProfileGate {
             titles: titles
                 .into_iter()
                 .map(|(tile, line)| GateTitle {
-                    tile: tile.into_inner(),
+                    tile: tile.without_card().into_inner(),
                     line,
                 })
                 .collect(),
@@ -927,5 +1130,102 @@ mod tests {
         assert_eq!(avatar.url, "https://images.example/t/p/w185/a.jpg");
         let art = images.image(ImageRole::Art, Some("/art.jpg")).unwrap();
         assert_eq!(art.url, "https://images.example/t/p/w1280/art.jpg");
+    }
+
+    #[test]
+    fn compact_cards_template_urls_drop_hero_choices_and_without_cards_strips_all() {
+        use server_domain::catalog::CardChoice;
+        let images = Images::new(Some("https://images.example/t/p"));
+        let item = CatalogItem {
+            poster_path: Some("/poster.jpg".into()),
+            backdrop_path: Some("/back.jpg".into()),
+            logo_path: Some("/logo.png".into()),
+            card_art: Some(Box::new(CardChoice {
+                picture: "/clean.jpg".into(),
+                logo: "/wordmark.png".into(),
+                at: [120, 480, 320, 210],
+                white: true,
+            })),
+            ..crate::eligibility::tests::item(&[], &[], false, 0)
+        };
+        let tile = SafeTile::of(Tile {
+            title: TitleKey::new(TitleKind::Movie, 42).unwrap(),
+            name: String::from("Pilot"),
+            images: images.of_tile(&item),
+            badges: Vec::new(),
+            tags: Vec::new(),
+            episode: None,
+            percent: None,
+            card: images.card(&item),
+        });
+        let page = SafeScreen::new(
+            ScreenName::Home,
+            vec![
+                SafeSection::new(
+                    String::from("hero"),
+                    SectionKind::Hero,
+                    None,
+                    vec![tile.clone()],
+                    None,
+                ),
+                SafeSection::new(
+                    String::from("row"),
+                    SectionKind::Row,
+                    Some(String::from("Row")),
+                    vec![tile],
+                    None,
+                ),
+            ],
+            60,
+            Vec::new(),
+            None,
+        );
+
+        let compact = page.clone().for_compact_cards().whole();
+        let hero_tile = &compact.sections[0].tiles[0];
+        assert!(hero_tile.card.is_none(), "hero never needs wide-card art");
+        assert!(
+            hero_tile
+                .images
+                .iter()
+                .any(|img| img.role == ImageRole::Backdrop),
+            "hero keeps its backdrop"
+        );
+        let row_tile = &compact.sections[1].tiles[0];
+        let card = row_tile.card.as_deref().expect("compact card");
+        assert!(card.images.is_empty());
+        assert_eq!(
+            card.picture.as_deref(),
+            Some("https://images.example/t/p/w{width}/clean.jpg")
+        );
+        assert_eq!(
+            card.logo.as_deref(),
+            Some("https://images.example/t/p/w{width}/wordmark.png")
+        );
+        assert!(card.picture_widths.is_empty(), "standard widths omitted");
+        assert!(card.logo_widths.is_empty(), "standard widths omitted");
+        assert_eq!(
+            row_tile
+                .images
+                .iter()
+                .map(|img| img.role)
+                .collect::<Vec<_>>(),
+            vec![ImageRole::Poster]
+        );
+
+        let legacy = page.without_cards().whole();
+        assert!(
+            legacy
+                .sections
+                .iter()
+                .flat_map(|section| &section.tiles)
+                .all(|tile| tile.card.is_none()),
+            "older clients receive no card object"
+        );
+        assert_eq!(
+            legacy.sections[1].tiles[0].images.len(),
+            5,
+            "older clients keep poster, three backdrop widths and logo"
+        );
     }
 }

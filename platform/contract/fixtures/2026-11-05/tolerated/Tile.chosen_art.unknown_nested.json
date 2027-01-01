@@ -1,0 +1,24 @@
+{
+  "title": "tv:7",
+  "name": "Pilot",
+  "card": {
+    "images": [
+      {
+        "role": "backdrop",
+        "url": "https://images.example/w780/clean.jpg",
+        "width": 780
+      },
+      {
+        "role": "logo",
+        "url": "https://images.example/w185/lettering.png",
+        "width": 185
+      }
+    ],
+    "left": 44,
+    "top": 60,
+    "wide": 300,
+    "high": 200,
+    "white": true,
+    "future": "unknown"
+  }
+}

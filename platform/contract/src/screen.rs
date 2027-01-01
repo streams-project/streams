@@ -1,6 +1,6 @@
 //! Pages. The server decides what appears and in what order; the device decides how it looks.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -239,6 +239,32 @@ wire! {
         pub width: Option<u32>,
     }
 
+    /// Approved artwork and lettering for a wide card. Image roles are backdrop and logo.
+    /// Coordinates are physical, measured from the left and top in whole thousandths of
+    /// a 16:9 picture. The rectangle includes the logo file's transparent margins.
+    pub struct CardArt {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub images: Vec<Image>,
+        /// Templates use one `{width}` placeholder for the numeric width.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub picture: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub logo: Option<String>,
+        /// Empty means the standard card backdrop widths, 500, 780 and 1280.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub picture_widths: Vec<u32>,
+        /// Empty means the standard raster logo widths, 45, 92, 154, 185, 300 and 500.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub logo_widths: Vec<u32>,
+        pub left: u32,
+        pub top: u32,
+        pub wide: u32,
+        pub high: u32,
+        /// When true, use the logo's alpha as a mask in the text colour.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub white: Option<bool>,
+    }
+
     /// A mark on a tile.
     pub struct Badge {
         pub kind: BadgeKind,
@@ -261,6 +287,9 @@ wire! {
         /// Whole percent watched.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub percent: Option<u32>,
+        /// The chosen artwork for wide cards, when the catalogue has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub card: Option<alloc::boxed::Box<CardArt>>,
     }
 
     /// One row, hero, grid or notice of a screen.
@@ -442,5 +471,39 @@ wire! {
         pub titles: Vec<GateTitle>,
         /// Seconds this answer stays good.
         pub ttl_s: u32,
+    }
+}
+
+/// Opt-in for compact wide-card artwork on screen and pagination requests.
+pub const CARD_ART_HEADER: &str = "client-card-art";
+pub const CARD_ART_COMPACT: &str = "compact";
+pub const CARD_PICTURE_WIDTHS: &[u32] = &[500, 780, 1280];
+pub const CARD_LOGO_WIDTHS: &[u32] = &[45, 92, 154, 185, 300, 500];
+
+impl CardArt {
+    /// Select a compact asset for the drawn width. Callers may also read the older image list.
+    #[must_use]
+    pub fn compact_url(&self, role: ImageRole, pixels: u32) -> Option<String> {
+        let (template, supplied, standard) = match role {
+            ImageRole::Backdrop => (
+                self.picture.as_deref()?,
+                &self.picture_widths,
+                CARD_PICTURE_WIDTHS,
+            ),
+            ImageRole::Logo => (self.logo.as_deref()?, &self.logo_widths, CARD_LOGO_WIDTHS),
+            _ => return None,
+        };
+        let widths = if supplied.is_empty() {
+            standard
+        } else {
+            supplied
+        };
+        let widths = widths.iter().copied().filter(|width| *width > 0);
+        let width = widths
+            .clone()
+            .filter(|width| *width >= pixels)
+            .min()
+            .or_else(|| widths.max())?;
+        Some(template.replacen("{width}", &width.to_string(), 1))
     }
 }

@@ -1017,6 +1017,78 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       ""
     ]
   ],
+  "contract.v1.CardArt": [
+    [
+      1,
+      "images",
+      "message",
+      65,
+      "contract.v1.Image"
+    ],
+    [
+      2,
+      "left",
+      "uint",
+      20,
+      ""
+    ],
+    [
+      3,
+      "top",
+      "uint",
+      20,
+      ""
+    ],
+    [
+      4,
+      "wide",
+      "uint",
+      20,
+      ""
+    ],
+    [
+      5,
+      "high",
+      "uint",
+      20,
+      ""
+    ],
+    [
+      6,
+      "white",
+      "bool",
+      68,
+      ""
+    ],
+    [
+      7,
+      "picture",
+      "string",
+      68,
+      ""
+    ],
+    [
+      8,
+      "logo",
+      "string",
+      68,
+      ""
+    ],
+    [
+      9,
+      "picture_widths",
+      "uint",
+      65,
+      ""
+    ],
+    [
+      10,
+      "logo_widths",
+      "uint",
+      65,
+      ""
+    ]
+  ],
   "contract.v1.Change": [
     [
       1,
@@ -5590,6 +5662,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "uint",
       68,
       ""
+    ],
+    [
+      8,
+      "card",
+      "message",
+      64,
+      "contract.v1.CardArt"
     ]
   ],
   "contract.v1.TimeWindow": [

@@ -39,7 +39,7 @@ fails and names it, instead of passing quietly; CI checks both out.
 | evidence | Wikidata, no key | `evidence.db` |
 | lists | TMDB | `evidence.db` |
 | pull | TMDB, one key per deployer, `evidence.db` | `pull.db` |
-| clean | `pull.db`, `evidence.db` | `titles.db` with every title judged, `bar.json`; rows older than six months left out |
+| clean | `pull.db`, `evidence.db`, optional `card_art.jsonl` | `titles.db` with every title judged, `bar.json`; rows older than six months left out |
 | embed | `titles.db`, or a file of open text | master rows of int8 values and a scale |
 | group | master rows, optional review vectors | `groups.db`, `groups.npz` |
 | name | groups, own vocabulary, optional text model | group names, rows, vocabulary vectors |
@@ -48,6 +48,14 @@ fails and names it, instead of passing quietly; CI checks both out.
 
 `docs/bar.md` says what puts a title on the shelves and why. `docs/files.md` lists every file of a set, what writes it, whether a stranger can rebuild it, and
 what a build gives without it. The manifest stage refuses any file that table does not name.
+
+An operator can put approved wide-card choices in `card_art.jsonl` in the work directory before
+`clean`. Each line contains `kind` (`movie` or `tv`), the source `id`, the clean `picture` and
+transparent `logo` asset paths, and `at` with left, top, width and height in whole thousandths of
+the picture. The rectangle includes transparent padding in the logo file and can extend up to 5%
+past the right or bottom crop for that padding. Set `white` to `true`
+for an alpha mask painted with the text colour. The catalogue carries the first valid choice for
+each title. A title without a choice keeps its usual artwork and uses its name in wide cards.
 
 ## The open sample
 

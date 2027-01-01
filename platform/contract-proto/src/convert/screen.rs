@@ -1,10 +1,11 @@
 //! `contract.v1` screen, tile, title detail, nav, season, and profile gate conversions.
 
+use alloc::boxed::Box;
 use contract::error::Notice;
 use contract::screen::{
-    AgeMark, Badge, CalendarDay, Cursor, Episode, GateLine, GateTitle, Image, More, Nav, NavItem,
-    ProfileGate, PublicTitles, Resume, Screen, Season, SeasonSummary, Section, Suggestions, Tile,
-    TitleDetail,
+    AgeMark, Badge, CalendarDay, CardArt, Cursor, Episode, GateLine, GateTitle, Image, More, Nav,
+    NavItem, ProfileGate, PublicTitles, Resume, Screen, Season, SeasonSummary, Section,
+    Suggestions, Tile, TitleDetail,
 };
 use contract::{EpisodeRef, TitleKey};
 
@@ -58,6 +59,41 @@ impl ProtoWire for Badge {
     }
 }
 
+impl ProtoWire for CardArt {
+    type Proto = p::CardArt;
+
+    fn to_proto(&self) -> Result<Self::Proto, ConvertError> {
+        Ok(p::CardArt {
+            images: map_slice(&self.images, Image::to_proto)?,
+            left: Some(self.left),
+            top: Some(self.top),
+            wide: Some(self.wide),
+            high: Some(self.high),
+            white: self.white,
+            picture: self.picture.clone(),
+            logo: self.logo.clone(),
+            picture_widths: self.picture_widths.clone(),
+            logo_widths: self.logo_widths.clone(),
+        })
+    }
+
+    fn from_proto(wire: Self::Proto) -> Result<Self, ConvertError> {
+        v::card_art(&wire)?;
+        Ok(Self {
+            images: map_vec(wire.images, Image::from_proto)?,
+            left: req(wire.left, "CardArt.left")?,
+            top: req(wire.top, "CardArt.top")?,
+            wide: req(wire.wide, "CardArt.wide")?,
+            high: req(wire.high, "CardArt.high")?,
+            white: wire.white,
+            picture: wire.picture,
+            logo: wire.logo,
+            picture_widths: wire.picture_widths,
+            logo_widths: wire.logo_widths,
+        })
+    }
+}
+
 impl ProtoWire for Tile {
     type Proto = p::Tile;
 
@@ -70,6 +106,7 @@ impl ProtoWire for Tile {
             tags: self.tags.clone(),
             episode: map_opt_ref(self.episode.as_ref(), EpisodeRef::to_proto)?,
             percent: self.percent,
+            card: map_opt_ref(self.card.as_deref(), CardArt::to_proto)?,
         })
     }
 
@@ -83,6 +120,7 @@ impl ProtoWire for Tile {
             tags: wire.tags,
             episode: map_opt(wire.episode, EpisodeRef::from_proto)?,
             percent: wire.percent,
+            card: map_opt(wire.card, CardArt::from_proto)?.map(Box::new),
         })
     }
 }

@@ -528,6 +528,7 @@ fn stress_large_screen_and_command_batch_round_trip_smaller_than_json() {
                 episode: id,
             }),
             percent: Some(id % 100),
+            card: None,
         })
         .collect();
     let screen = Screen {

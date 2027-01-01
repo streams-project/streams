@@ -43,6 +43,7 @@ struct TitleSliceKey {
     data_hash: String,
     /// The public route's page has no seasons, so it is never the visitor's page.
     public_route: bool,
+    compact_cards: bool,
     /// Image config, so distinct image hosts never collide in the process-local cache.
     site_sig: u64,
 }
@@ -252,8 +253,10 @@ async fn title_page(
     let key = key_of(&kind, &id)?;
     let set = data(&state)?;
     let system = rating_system(&headers);
+    let compact = crate::routes::pages::compact_cards(&headers);
     let Some(watching) = &reader.watching else {
-        return visitor_title_page(&state, &set, &reader.viewer, key, system, &headers).await;
+        return visitor_title_page(&state, &set, &reader.viewer, key, system, compact, &headers)
+            .await;
     };
     // What is refused is never answered from what others were sent.
     seen(&set, &reader.viewer, key)?;
@@ -267,6 +270,7 @@ async fn title_page(
         rating: None,
         resume: None,
         reminded: false,
+        compact_cards: compact,
     };
     if let Some(library) = &state.library {
         let (profile, store) = (watching.scope.profile(), library.store());
@@ -289,6 +293,11 @@ async fn title_page(
                 position_s,
             }))
             .reminded(own.reminded);
+        let page = if compact {
+            page.for_compact_cards()
+        } else {
+            page.without_cards()
+        };
         send_cleared(headers, &page, Keep::Private)
     };
     let asked = Asked::Title(Box::new(own.clone()));
@@ -313,6 +322,7 @@ async fn visitor_title_page(
     viewer: &Viewer,
     key: TitleKey,
     system: RatingSystem,
+    compact: bool,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
     let keep = Keep::PublicSwr {
@@ -323,7 +333,12 @@ async fn visitor_title_page(
     let language = String::new();
     let page = || -> ApiResult<SafeTitleDetail> {
         let page = detail(state, set, viewer, key, system)?.with_seasons(season_list(set, key));
-        Ok(state.pages.speak_title(set, page, packed(key), &language))
+        let page = state.pages.speak_title(set, page, packed(key), &language);
+        Ok(if compact {
+            page.for_compact_cards()
+        } else {
+            page.without_cards()
+        })
     };
     // A page that counts down to a day is not kept past it.
     if let Some(day) = coming_day(state, set, key) {
@@ -337,6 +352,7 @@ async fn visitor_title_page(
         language: language.clone(),
         data_hash: set.data_hash.clone(),
         public_route: false,
+        compact_cards: compact,
         site_sig: site_signature(state),
     };
     let cache = title_slice_cache();
@@ -348,9 +364,9 @@ async fn visitor_title_page(
     Ok(send_cached_slice(headers, &slice, keep))
 }
 
-/// A visitor's title page depends on there being no token, and on the region of the language,
-/// which picks the rating system.
-const VISITOR_VARY: &str = "authorization, accept-language";
+/// A visitor's title page depends on there being no token, on the region of the language,
+/// which picks the rating system, and on whether compact wide-card art was requested.
+const VISITOR_VARY: &str = "authorization, accept-language, client-class, client-card-art";
 /// The public routes read no token. Their answers still depend on the region.
 const PUBLIC_VARY: &str = "accept-language";
 
@@ -395,7 +411,9 @@ async fn trending_list(State(state): State<Shared>, headers: HeaderMap) -> ApiRe
         .into_iter()
         .filter_map(|item| {
             let key = title_key(item)?;
-            let page = detail(&state, &set, &viewer, key, system).ok()?;
+            let page = detail(&state, &set, &viewer, key, system)
+                .ok()?
+                .without_cards();
             if key.kind() != TitleKind::Tv {
                 return Some(page);
             }
@@ -454,6 +472,7 @@ async fn public_title_page(
         language: String::new(),
         data_hash: set.data_hash.clone(),
         public_route: true,
+        compact_cards: false,
         site_sig: site_signature(&state),
     };
     let cache = title_slice_cache();
@@ -467,7 +486,7 @@ async fn public_title_page(
             },
         ));
     }
-    let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?;
+    let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?.without_cards();
     let slice = encode_cleared_precompressed(&page)?;
     cache.insert(cache_key, slice.clone());
     Ok(send_cached_slice(

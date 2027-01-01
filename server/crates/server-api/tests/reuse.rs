@@ -56,7 +56,7 @@ async fn makes_for(server: &Harness, who: &Watching) -> bool {
         &HeaderMap::new(),
         Some(who),
         &server.state.data.as_ref().unwrap().load(),
-        Asked::Screen(ScreenName::Home, None, DeviceClass::Unknown),
+        Asked::Screen(ScreenName::Home, None, DeviceClass::Unknown, false),
         async |_| {
             made.set(true);
             Ok("an answer".into_response())
