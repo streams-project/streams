@@ -5,16 +5,25 @@ import contract.v1.AccountStepState
 import contract.v1.AccountStepView
 import contract.v1.BrandValues
 import contract.v1.CoreOut
+import contract.v1.Effect
 import contract.v1.DeviceSignInView
 import contract.v1.Features
 import contract.v1.Hello
+import contract.v1.HttpMethod
 import contract.v1.Limits
+import contract.v1.Nav
+import contract.v1.NavItem
+import contract.v1.NotificationCount
 import contract.v1.PlayView
 import contract.v1.Profile
 import contract.v1.ProfileList
 import contract.v1.RouteTarget
+import contract.v1.Screen
+import contract.v1.ScreenName
+import contract.v1.SessionState
 import contract.v1.SessionView
 import contract.v1.Target
+import contract.v1.TitleDetail
 import contract.v1.View
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -106,5 +115,60 @@ class MergeTest {
         assertEquals(0L, switched.positionMs)
         assertEquals(emptyList(), switched.audio)
         assertEquals(emptyList(), switched.text)
+    }
+
+    private val adult = Seen(
+        active = "p1",
+        sessionScope = "u1/p1",
+        screen = Screen.newBuilder().setName(ScreenName.SCREEN_NAME_HOME).build(),
+        nav = listOf(NavItem.newBuilder().setLabel("Games").build()),
+        detail = TitleDetail.newBuilder().setName("For a grown up").build(),
+        unreadNotifications = 3,
+    )
+
+    private fun inProfile(id: String): View =
+        View.newBuilder().setSession(SessionView.newBuilder().setProfile(id).setScope("u1/$id")).build()
+
+    @Test
+    fun `nothing of the profile that was left stays on screen`() {
+        val kids = adult.after(inProfile("p2"))
+        assertNull(kids.screen)
+        assertNull(kids.detail)
+        assertEquals(emptyList(), kids.nav)
+        assertEquals(0, kids.unreadNotifications)
+        val signedOut = SessionView.newBuilder().setState(SessionState.SESSION_STATE_SIGNED_OUT)
+        assertNull(adult.after(View.newBuilder().setSession(signedOut).build()).screen)
+        // The same profile said again, as after a new token, leaves the page alone.
+        assertEquals(adult, adult.after(inProfile("p1")))
+    }
+
+    @Test
+    fun `a page asked for in another profile is not drawn however late it comes`() {
+        val kids = adult.after(inProfile("p2"))
+        val pages = mapOf(
+            "/v1/screens/home" to adult.screen!!.toByteArray(),
+            "/v1/nav" to Nav.newBuilder().addAllItems(adult.nav).build().toByteArray(),
+            "/v1/titles/movie/1" to adult.detail!!.toByteArray(),
+            "/v1/notifications/count" to NotificationCount.newBuilder().setUnread(3).build().toByteArray(),
+        )
+        for ((path, body) in pages) {
+            assertEquals(kids, kids.after(path, body, askedIn = "u1/p1"), path)
+            assertEquals(kids, kids.after(path, body, askedIn = null), path)
+        }
+        val asked = pages.entries.fold(kids) { now, (path, body) -> now.after(path, body, askedIn = "u1/p2") }
+        assertEquals(adult.copy(active = "p2", sessionScope = "u1/p2"), asked)
+    }
+
+    @Test
+    fun `a read for the profile that was left is told to nobody`() {
+        val kids = adult.after(inProfile("p2"))
+        fun request(method: HttpMethod, profile: String?) = Effect.Http.newBuilder().setMethod(method)
+            .apply { profile?.let { putHeaders("client-profile", it) } }.build()
+        val read = request(HttpMethod.HTTP_METHOD_GET, "p1")
+        assertEquals(false, kids.mayHear(read, askedIn = "u1/p1"))
+        assertEquals(true, adult.mayHear(read, askedIn = "u1/p1"))
+        // What is about the account or the service, and what became of a change, is still said.
+        assertEquals(true, kids.mayHear(request(HttpMethod.HTTP_METHOD_GET, null), askedIn = "u1/p1"))
+        assertEquals(true, kids.mayHear(request(HttpMethod.HTTP_METHOD_POST, "p1"), askedIn = "u1/p1"))
     }
 }

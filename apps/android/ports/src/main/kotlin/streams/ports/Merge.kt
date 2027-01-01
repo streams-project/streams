@@ -7,7 +7,13 @@
 package streams.ports
 
 import contract.v1.CoreOut
+import contract.v1.Effect
+import contract.v1.HttpMethod
+import contract.v1.Nav
+import contract.v1.NotificationCount
+import contract.v1.Screen
 import contract.v1.SessionState
+import contract.v1.TitleDetail
 import contract.v1.View
 
 /** The screens' state after a view: a part the view carries replaces the old one, an absent part keeps it. */
@@ -28,10 +34,16 @@ fun Seen.after(view: View): Seen {
     val nextEp = nextPlay?.takeIf { it.hasEpisode() }?.episode
     val prevEp = play?.takeIf { it.hasEpisode() }?.episode
     val playChanged = view.hasPlay() && (nextPlay?.title != play?.title || nextEp != prevEp)
-    val clearLocal = (view.hasSession() && nextScope != sessionScope) ||
+    // What the profile before was shown goes with it, and the screens wait as at a first start.
+    val left = nextScope != sessionScope
+    val clearLocal = left ||
         (view.hasRoute() && nextRoute != route) ||
         playChanged
     return copy(
+        screen = if (left) null else screen,
+        nav = if (left) emptyList() else nav,
+        detail = if (left) null else detail,
+        unreadNotifications = if (left) 0 else unreadNotifications,
         route = nextRoute,
         device = if (view.hasDeviceSignIn()) view.deviceSignIn else device,
         account = if (view.hasAccount()) view.account else account,
@@ -50,6 +62,32 @@ fun Seen.after(view: View): Seen {
         localPlayback = if (clearLocal) null else localPlayback,
     )
 }
+
+/**
+ * The screens' state after a page the core asked for on their behalf while [askedIn] was in use. One
+ * that comes after another profile was entered is not theirs to see.
+ */
+fun Seen.after(path: String, body: ByteArray, askedIn: String?): Seen = when {
+    askedIn != sessionScope -> null
+    path.startsWith("/v1/nav") -> readOrNull { Nav.parseFrom(body) }?.let { copy(nav = it.itemsList) }
+    path.startsWith("/v1/screens/") -> readOrNull { Screen.parseFrom(body) }?.let { copy(screen = it) }
+    path.startsWith("/v1/notifications/count") ->
+        readOrNull { NotificationCount.parseFrom(body) }?.let { copy(unreadNotifications = it.unread) }
+    path.contains("/titles/") && !path.contains("/seasons/") ->
+        readOrNull { TitleDetail.parseFrom(body) }?.let { copy(detail = it) }
+    else -> null
+} ?: this
+
+/** The header the core names a profile in, on the routes that act for one (`PROFILE_HEADER`). */
+private const val PROFILE_HEADER = "client-profile"
+
+/**
+ * Whether the screen that asked may hear the answer. A read made for a profile is nobody's once
+ * another is in use; what is about the account, and what became of a change, is still said.
+ */
+fun Seen.mayHear(request: Effect.Http, askedIn: String?): Boolean =
+    askedIn == sessionScope || request.method != HttpMethod.HTTP_METHOD_GET ||
+        request.headersMap.keys.none { it.equals(PROFILE_HEADER, ignoreCase = true) }
 
 /** How long until the core asks to be stepped again, capped, or null when it asks for no wake. */
 fun wakeAfter(out: CoreOut, nowMonoMs: Long, capMs: Long): Long? =
