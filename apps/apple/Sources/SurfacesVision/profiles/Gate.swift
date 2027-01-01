@@ -103,7 +103,8 @@ struct Gate: SwiftUI.View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            if seen.active != nil {
+            // While it asks who is watching there is nothing to go back to.
+            if seen.active != nil, !seen.asksWho {
                 RoundButton(icon: "icon_back", says: seen.say("common.back"), act: shell.back)
                     .padding(.leading, page.edge)
                     .padding(.top, 24)

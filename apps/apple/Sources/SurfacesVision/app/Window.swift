@@ -62,7 +62,7 @@ public struct Window: SwiftUI.View {
 
     /// True once there is a page to show under the opening.
     private var arrived: Bool {
-        guard !seen.words.isEmpty, let target = seen.route?.target, target != .wait else { return false }
+        guard !seen.words.isEmpty, let target = seen.stands?.target, target != .wait else { return false }
         return switch target {
         case .home, .kidsHome: screenHere(seen) || seen.offline
         default: true
@@ -73,7 +73,7 @@ public struct Window: SwiftUI.View {
     /// have the window to themselves, as on the televisions.
     private var keepsBar: Bool {
         guard !seen.nav.isEmpty else { return false }
-        return switch seen.route?.target {
+        return switch seen.stands?.target {
         case .home, .kidsHome, .screen, .title, .notFound: true
         default: false
         }
@@ -81,7 +81,8 @@ public struct Window: SwiftUI.View {
 
     @ViewBuilder
     private var screen: some SwiftUI.View {
-        switch seen.route?.target {
+        // Who is watching is asked again in place of whatever is up, which makes way for it.
+        switch seen.stands?.target {
         case .wait, nil:
             Reaching(shell: shell, seen: seen)
         case .start where seen.words.isEmpty:
@@ -93,7 +94,7 @@ public struct Window: SwiftUI.View {
         case .activate:
             Activate(shell: shell, seen: seen)
         case .profiles:
-            Gate(shell: shell, seen: seen)
+            Gate(shell: shell, seen: seen).id(seen.asksWho)
         case .watch:
             Watch(shell: shell, seen: seen, full: cinema)
                 .environment(\.layoutDirection, .leftToRight)
