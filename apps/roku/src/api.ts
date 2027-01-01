@@ -35,6 +35,9 @@ export const CLIENT_HEADERS: Record<string, string> = {
   "client-os": "roku",
 };
 
+/** The profile a request is meant for (`PROFILE_HEADER`, `platform/contract/src/api.rs`). */
+export const PROFILE_HEADER = "client-profile";
+
 /**
  * Where a tab or a screen lives, by the screen's word on the wire. The words are `ScreenName`
  * values, so a word this build does not know fails to compile. Every address is an `ADDRESS`

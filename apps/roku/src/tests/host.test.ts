@@ -1426,6 +1426,69 @@ describe("hello, visitor access, and profile tiers", () => {
     expect(all.seen().nav.length).toBeGreaterThan(0);
   });
 
+  it("drops the menu with the page at the switch, and asks once for the next one", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    const enter = (profile: Profile, fixtureName: string): void => {
+      all.host.act({ action: "enter_profile", profile: profile.id });
+      all.network.answer(`/v1/profiles/${profile.id}/enter`, 200, fixture(fixtureName));
+    };
+    const menus = (): number => all.network.paths().filter((path) => path.endsWith("/v1/nav")).length;
+    enter(MAIN_PROFILE, "ProfileEntered.main.json");
+    while (all.network.answer("/v1/nav", 200, NAV)) { /* each one that waits */ }
+    expect(all.seen().nav.length).toBeGreaterThan(0);
+    const before = menus();
+    enter(KIDS_PROFILE, "ProfileEntered.kids.json");
+    expect(all.seen().nav).toHaveLength(0);
+    expect(menus() - before).toBe(1);
+    // One that is refused leaves no old menu, and the next page asks again.
+    all.network.answer("/v1/nav", 500, "");
+    expect(all.seen().nav).toHaveLength(0);
+    all.host.go(ADDRESS.MY_LIST);
+    expect(menus() - before).toBe(2);
+    all.network.answer("/v1/nav", 200, NAV);
+    expect(all.seen().nav.length).toBeGreaterThan(0);
+  });
+
+  it("names the profile a change was made in, also when it goes again with a new token", () => {
+    const all = made(LAUNCHED);
+    all.store.put(ACCESS_TOKEN_KEY, "old");
+    all.store.put(REFRESH_TOKEN_KEY, "refresh");
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], MAIN_PROFILE.id);
+    const sent = (): Record<string, string>[] =>
+      all.network.asked.filter((one) => one.call.url.endsWith("/v1/commands")).map((one) => one.call.headers);
+    all.host.act({ action: "command", command: { command: "list", title: "movie:7", in_list: true } });
+    expect(sent()[0]?.["client-profile"]).toBe(MAIN_PROFILE.id);
+    // Refused for its token, and the profile is another by the time the new one is here.
+    all.network.answer("/v1/commands", 401, "");
+    all.host.setProfile([MAIN_PROFILE, KIDS_PROFILE], KIDS_PROFILE.id);
+    const renewed = JSON.parse(fixture("SignedIn.basic.json")) as Record<string, unknown>;
+    all.network.answer("/v1/auth/refresh", 200, JSON.stringify({ ...renewed, access_token: "new" }));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]?.["client-profile"]).toBe(MAIN_PROFILE.id);
+    expect(sent()[1]?.["authorization"]).toBe("Bearer new");
+    // The server has the session elsewhere: the change is not tried for who is here now.
+    all.network.answer("/v1/commands", 409, "");
+    all.clock.pass();
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("says a change was not taken when the server has the session in another profile", () => {
+    const all = made(LAUNCHED);
+    all.host.start();
+    all.network.answer("/v1/hello", 200, HELLO);
+    all.host.setProfile([MAIN_PROFILE], MAIN_PROFILE.id);
+    const command = { command: "list" as const, title: "movie:7" as const, in_list: true };
+    all.host.act({ action: "command", command });
+    all.network.answer("/v1/commands", 409, "");
+    all.clock.pass();
+    expect(all.network.paths().filter((path) => path.endsWith("/v1/commands"))).toHaveLength(1);
+    expect(all.seen().unsaved?.command).toEqual(command);
+  });
+
   it("loads unread notification count whenever setProfile selects an active profile", () => {
     const all = made(LAUNCHED);
     all.host.start();

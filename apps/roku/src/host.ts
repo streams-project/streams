@@ -6,7 +6,7 @@
 //
 // Nothing here is a Roku API. Every outside dependency is a port in `src/ports.ts`.
 
-import { CLIENT_HEADERS, ROUTE, watchAddress } from "./api";
+import { CLIENT_HEADERS, PROFILE_HEADER, ROUTE, watchAddress } from "./api";
 import type {
   Action,
   Attempt,
@@ -122,6 +122,8 @@ interface Waiting {
   command: Command;
   ageMs: number;
   attempts: number;
+  /** The profile it was made in. */
+  profile: string | null;
 }
 
 /** What two changes must share for the later one to stand in place of the earlier. */
@@ -211,6 +213,8 @@ export class Host implements Shell {
   private commandEpoch = 0;
   private opSeq = 0;
   private pendingCommands: Waiting[] = [];
+  /** The menu on its way, and whose it is. */
+  private menuAsked: { mine: number; active: string | null } | null = null;
   private commandInFlight = false;
   private commandRetryTimer: Stop | null = null;
   /** What the server last took for a title's place in the list, its rating or a setting, by [sameThing]. */
@@ -346,12 +350,23 @@ export class Host implements Shell {
     this.arrive(this.here);
   }
 
+  /** Once for the profile in use: the entry and its first page both want it. */
   private loadNav(): void {
+    const mine = this.connection;
     const active = this.state.active;
-    this.ofServer(ROUTE.nav(), (body) => {
+    if (this.menuAsked !== null && this.menuAsked.mine === mine && this.menuAsked.active === active) return;
+    const asked = { mine, active };
+    this.menuAsked = asked;
+    this.ask(ROUTE.nav(), (status, body) => {
+      if (this.menuAsked === asked) this.menuAsked = null;
       // A menu asked for in another profile is not for who is here now.
-      if (this.state.active !== active) return;
-      this.change({ nav: decodeNav(body).items });
+      if (mine !== this.connection || this.state.active !== active) return;
+      if (status < 200 || status > 299) return;
+      try {
+        this.change({ nav: decodeNav(body).items });
+      } catch {
+        // Left alone.
+      }
     });
   }
 
@@ -611,6 +626,7 @@ export class Host implements Shell {
     path: string,
     body: Uint8Array | null,
     reply: Reply,
+    profile: string | null = null,
     retriedAfterRefresh = false,
   ): void {
     if (this.state.server === "") {
@@ -626,6 +642,7 @@ export class Host implements Shell {
     if (attachAuth && this.accessToken !== null) {
       headers["authorization"] = `Bearer ${this.accessToken}`;
     }
+    if (profile !== null) headers[PROFILE_HEADER] = profile;
 
     const conn = this.connection;
     this.fittings.network.send(
@@ -651,7 +668,7 @@ export class Host implements Shell {
           this.refreshAccessToken((ok) => {
             if (conn !== this.connection) return;
             if (ok) {
-              this.call(method, path, body, reply, true);
+              this.call(method, path, body, reply, profile, true);
             } else {
               reply(401, answer.body);
             }
@@ -839,6 +856,7 @@ export class Host implements Shell {
     const patch: Partial<Seen> = { profiles, active, limits, tier };
     if (switchingProfile) {
       patch.screen = null;
+      patch.nav = [];
       patch.detail = null;
       patch.audio = [];
       patch.text = [];
@@ -1706,7 +1724,7 @@ export class Host implements Shell {
         if (cmd.command === "setting" && cmd.key === "audio_language") this.profileAudioDefault = cmd.value;
         if (cmd.command === "setting" && cmd.key === "subtitle_language") this.profileSubtitleDefault = cmd.value;
         const op = toCommandOp(opId, cmd, 0);
-        this.pendingCommands.push({ op, command: cmd, ageMs: 0, attempts: 0 });
+        this.pendingCommands.push({ op, command: cmd, ageMs: 0, attempts: 0, profile: this.state.active });
         if (cmd.command !== "position" && this.state.unsaved !== null) this.change({ unsaved: null });
         this.flushCommands();
         return;
@@ -1947,7 +1965,9 @@ export class Host implements Shell {
       this.pendingCommands = [];
       return;
     }
-    const batchEntries = this.pendingCommands.slice();
+    // One batch is one profile's, and says whose: the server refuses it if the session has moved on.
+    const profile = this.pendingCommands[0]?.profile ?? null;
+    const batchEntries = this.pendingCommands.filter((entry) => entry.profile === profile);
     const ops: CommandOp[] = batchEntries.map((entry) => ({
       ...entry.op,
       age_ms: entry.ageMs,
@@ -1956,7 +1976,8 @@ export class Host implements Shell {
     const epoch = this.commandEpoch;
     const conn = this.connection;
     this.commandInFlight = true;
-    this.send("POST", ROUTE.commands(), encodeOps(ops as unknown as Record<string, unknown>[]), (status, body) => {
+    const payload = encodeOps(ops as unknown as Record<string, unknown>[]);
+    this.call("POST", ROUTE.commands(), payload, (status, body) => {
       if (epoch !== this.commandEpoch || conn !== this.connection) return;
       this.commandInFlight = false;
       if (status >= 200 && status <= 299) {
@@ -2012,6 +2033,7 @@ export class Host implements Shell {
             command: entry.command,
             ageMs: entry.ageMs + delayMs,
             attempts: nextAttempts,
+            profile: entry.profile,
           });
         } else {
           given.push(entry.command);
@@ -2026,6 +2048,6 @@ export class Host implements Shell {
           this.flushCommands();
         });
       }
-    });
+    }, profile);
   }
 }
