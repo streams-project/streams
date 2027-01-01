@@ -25,3 +25,9 @@ path = ["apps/web/fonts/**", "apps/android/surfaces/shared/src/main/res/font/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2016 The Inter Project Authors"
 SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "server/crates/server-cards/model/faces.bin"
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Shiqi Yu"
+SPDX-License-Identifier = "MIT"

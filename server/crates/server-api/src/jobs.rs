@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use server_cards::Title;
 use server_catalog::DataSet;
 use tracing::{info, warn};
 
@@ -30,22 +31,52 @@ pub fn ready_index(state: &AppState, set: &DataSet) {
     }
 }
 
+/// Titles whose wide card is worked out before anyone asks. The rest follow when they are first on
+/// a page.
+const CARDS_AHEAD: usize = 2000;
+
+/// Work out the cards of the titles most people will see, beside everything else.
+pub fn cards_ahead(state: &AppState, set: &DataSet) {
+    let Some(cards) = state.cards.clone() else {
+        return;
+    };
+    let mut items: Vec<_> = set
+        .catalog
+        .values()
+        .filter(|item| item.card_art.is_none() && item.backdrop_path.is_some())
+        .map(|item| (item.popularity, item.media_type == "tv", item.title_id))
+        .collect();
+    items.sort_by(|a, b| b.0.total_cmp(&a.0));
+    items.truncate(CARDS_AHEAD);
+    tokio::spawn(async move {
+        let titles = items.into_iter();
+        cards
+            .ahead(titles.map(|(_, series, id)| Title { series, id }))
+            .await;
+    });
+}
+
 /// Read the manifest again. A refused set leaves the last good one in place, and a new one is made
 /// ready before it takes over.
 pub async fn reload_data(state: &Shared) {
     let Some(slot) = state.data.clone() else {
         return;
     };
-    let state = state.clone();
+    let pages = state.clone();
     let done = tokio::task::spawn_blocking(move || {
         slot.reload(|set| {
-            state.pages.ready(set);
-            ready_index(&state, set);
+            pages.pages.ready(set);
+            ready_index(&pages, set);
         })
     })
     .await;
     match done {
-        Ok(Ok(true)) => info!("A new data set is in use"),
+        Ok(Ok(true)) => {
+            info!("A new data set is in use");
+            if let Some(set) = state.data.as_ref().map(|slot| slot.load()) {
+                cards_ahead(state, &set);
+            }
+        }
         Ok(Ok(false)) => {}
         Ok(Err(error)) => warn!("New data set refused, the last good one stays: {error}"),
         Err(error) => warn!("Reload stopped: {error}"),

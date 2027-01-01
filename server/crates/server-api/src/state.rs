@@ -15,6 +15,7 @@ use server_accounts::{
     DEFAULT_ACCESS_TTL_MS, Door, HybridClaims, KeyRing, MemoryWebAuthnStore, RevocationCache,
     RevocationSyncSource, SystemClock, WebAuthnStore,
 };
+use server_cards::{Before, Book, Lacks};
 use server_catalog::DataSlot;
 use server_domain::session::IssuedTokens;
 use server_domain::{AccountId, Clock, DoorError, Meter, ProfileId, SessionId};
@@ -92,7 +93,7 @@ pub struct AppState {
     host_penalties_refreshing: Arc<AtomicBool>,
     host_penalties_last_inval_refresh: Arc<std::sync::Mutex<Option<Instant>>>,
     /// Bounded `DataSlot`-versioned cache for immutable anonymous browse page slices.
-    pub(crate) browse_cache: Cache<BrowseSliceKey, CachedSlice>,
+    pub(crate) browse_cache: Cache<BrowseSliceKey, (CachedSlice, Lacks)>,
     /// Whole answers of signed in viewers, used again while nothing they were made from moved.
     pub reuse: Reuse,
     /// Compressed bodies by what they hold.
@@ -105,6 +106,8 @@ pub struct AppState {
     pub mail: Option<Arc<dyn MailSender>>,
     pub live: LiveFile,
     pub images: Images,
+    /// The wide cards this server works out. Off without a service that lists pictures.
+    pub cards: Option<Arc<Book>>,
     pub calls: Meter,
     pub in_flight: Arc<Semaphore>,
     /// Lock-free per-route-group request, 5xx error, and latency-bucket counters.
@@ -220,6 +223,7 @@ impl AppState {
             mail: None,
             live,
             images,
+            cards: None,
             calls: Meter::new(CALLS_PER_MINUTE),
             in_flight: Arc::new(Semaphore::new(max_in_flight)),
             metrics: Arc::new(RouteMetrics::default()),
@@ -234,6 +238,37 @@ impl AppState {
 }
 
 impl AppState {
+    /// Where the cards stood before a page was made, for an app that draws them.
+    #[must_use]
+    pub fn cards_before(&self, compact: bool) -> Option<Before> {
+        self.cards
+            .as_ref()
+            .filter(|_| compact)
+            .map(|cards| cards.before())
+    }
+
+    /// What the page made since lacks of its cards.
+    #[must_use]
+    pub fn cards_lacking(&self, before: Option<Before>) -> Lacks {
+        let cards = self.cards.as_ref().zip(before);
+        cards.map_or_else(Lacks::default, |(cards, before)| cards.lacks(before))
+    }
+
+    /// True when nothing was found since that a kept page lacks.
+    #[must_use]
+    pub fn cards_hold(&self, lacks: Lacks) -> bool {
+        self.cards
+            .as_ref()
+            .is_none_or(|cards| cards.still_holds(lacks))
+    }
+
+    /// Use the wide cards this finds for titles the data set chose none for.
+    pub fn with_cards(&mut self, cards: Arc<Book>) {
+        self.images = self.images.clone().with_cards(cards.clone());
+        self.pages.use_cards(cards.clone());
+        self.cards = Some(cards);
+    }
+
     /// Keep playback telemetry in this log.
     pub fn keep_play_log(&mut self, log: Arc<dyn PlayLog>) {
         self.play_log = Some(log);

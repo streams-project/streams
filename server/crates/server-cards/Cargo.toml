@@ -1,0 +1,25 @@
+[package]
+name = "server-cards"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+arc-swap.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# The one network exit for this crate, as in server-play: with no `reqwest` here, a call that
+# skipped the guard cannot be written.
+net-guard = { path = "../../../platform/base/net-guard" }
+png = "0.17"
+rayon.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+server-domain.workspace = true
+server-rules.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zune-jpeg = "0.4"

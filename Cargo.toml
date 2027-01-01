@@ -41,6 +41,7 @@ contract = { path = "platform/contract" }
 contract-proto = { path = "platform/contract-proto" }
 server-domain = { path = "server/crates/server-domain" }
 server-accounts = { path = "server/crates/server-accounts" }
+server-cards = { path = "server/crates/server-cards" }
 server-catalog = { path = "server/crates/server-catalog" }
 server-rules = { path = "server/crates/server-rules" }
 server-help = { path = "server/crates/server-help" }
@@ -132,6 +133,11 @@ overflow-checks = false
 opt-level = 3
 debug-assertions = false
 overflow-checks = false
+
+# It reads pictures number by number. Unoptimised, one title takes seconds and not milliseconds, in
+# a server run by hand too.
+[profile.dev.package.server-cards]
+opt-level = 3
 
 [profile.release]
 opt-level = 3
