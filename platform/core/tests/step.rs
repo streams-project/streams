@@ -1603,3 +1603,97 @@ fn a_picker_that_waits_is_still_there_after_a_restart() {
         assert_eq!(picker(&out), Some(true), "opened with nobody picked");
     }
 }
+
+/// A host that kept a session in `p1`, last used long ago, and starts again. Gives the id of the
+/// first list of profiles.
+fn back_after_a_long_time() -> (Core, String) {
+    let (mut core, out) = member(3_600);
+    let list = effect_id(&out, PROFILES);
+    let out = step(&mut core, 4, vec![list_in(&list, None), enter("p1")]);
+    let id = effect_id(&out, "/v1/profiles/p1/enter");
+    let kept = kept_session(&step(&mut core, 5, vec![entered(&id, "p1")]));
+    let mut core = self::core();
+    let first = step(&mut core, AWAY, Vec::new());
+    let session = first.effects[1].id.clone();
+    let out = step(&mut core, AWAY + 1, vec![secret_done(&session, kept)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, AWAY + 2, vec![renewed]);
+    (core, effect_id(&out, PROFILES))
+}
+
+/// A key, and then the page put away and back: all of it is use, and none of it is a PIN.
+fn used_before_the_list_came(core: &mut Core) {
+    for (later, event) in [
+        json!({"type": "activity"}),
+        json!({"type": "visibility", "visible": false}),
+        json!({"type": "visibility", "visible": true}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = step(core, AWAY + 1_000 + later as u64, vec![ev(event)]);
+        assert_eq!(
+            picker(&out),
+            None,
+            "nobody knows yet that there is a choice"
+        );
+    }
+}
+
+#[test]
+fn a_key_pressed_before_the_profiles_are_known_does_not_pay_for_the_time_away() {
+    let (mut core, list) = back_after_a_long_time();
+    used_before_the_list_came(&mut core);
+    let out = step(&mut core, AWAY + 1_500, vec![list_in(&list, Some("p1"))]);
+    assert_eq!(picker(&out), Some(true), "opened with nobody picked");
+}
+
+#[test]
+fn the_picker_stays_owed_while_the_server_is_out_of_reach_and_holds_nobody() {
+    let (mut core, list) = back_after_a_long_time();
+    used_before_the_list_came(&mut core);
+    let gone = EventBody::HttpFailed {
+        reason: contract::core_msg::NoAnswerReason::Offline,
+    };
+    let id = Some(list);
+    let out = step(&mut core, AWAY + 1_500, vec![Event { id, body: gone }]);
+    assert_eq!(picker(&out), None);
+    // The viewer goes where they like meanwhile.
+    let films = ev(json!({"type": "address", "address": contract::address::FILMS}));
+    let out = step(&mut core, AWAY + 1_600, vec![films]);
+    assert_eq!(sent(&out, "/v1/screens/films"), 1);
+    // The list is asked for again by itself, and then the picker comes.
+    let out = step(&mut core, AWAY + 3_500, Vec::new());
+    let list = effect_id(&out, PROFILES);
+    let out = step(&mut core, AWAY + 3_600, vec![list_in(&list, Some("p1"))]);
+    assert_eq!(picker(&out), Some(true));
+}
+
+#[test]
+fn one_profile_or_nobody_signed_in_is_never_held_by_an_owed_picker() {
+    let (mut core, list) = back_after_a_long_time();
+    used_before_the_list_came(&mut core);
+    let alone = pb::<ProfileList>(json!({"profiles": [profile("p1")], "active": "p1"}));
+    let out = step(
+        &mut core,
+        AWAY + 1_500,
+        vec![http_done(&list, 200, Some(alone))],
+    );
+    assert_eq!(picker(&out), None);
+    // The time away is over for them, and is kept so.
+    let out = step(
+        &mut core,
+        AWAY + 40_000,
+        vec![ev(json!({"type": "activity"}))],
+    );
+    assert!(kept_session(&out).is_some());
+
+    let (mut core, list) = back_after_a_long_time();
+    let leave = json!({"type": "action", "action": {"action": "sign_out", "everywhere": false}});
+    let out = step(&mut core, AWAY + 1_000, vec![ev(leave)]);
+    assert_eq!(picker(&out), Some(false));
+    let late = vec![list_in(&list, Some("p1")), ev(json!({"type": "activity"}))];
+    let out = step(&mut core, AWAY + 1_500, late);
+    assert_eq!(picker(&out), None);
+}

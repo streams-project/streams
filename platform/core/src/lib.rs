@@ -1178,11 +1178,16 @@ impl Core {
         self.gate.set_active(self.session.profile().is_some());
         out.view.session = Some(self.session.view());
         self.refresh(out);
-        self.send(
-            now,
-            Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles),
-            out,
-        );
+        // A picker that is owed waits for this list, so then it is asked for until it comes.
+        if self.gate.owed(now.wall_ms) {
+            self.ask(now, out);
+        } else {
+            self.send(
+                now,
+                Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles),
+                out,
+            );
+        }
         self.send_card(now, false, out);
     }
 
