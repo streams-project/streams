@@ -96,6 +96,11 @@ class PlayerEpisodesTest {
         assertEquals(shell.swapped, shell.went)
     }
 
+    @Test fun `a title with no wordmark is headed in capitals`() {
+        browse(open())
+        assertTrue("the episodes are not headed in capitals", shown("LANTERN HILL"))
+    }
+
     @Test fun `Back returns to the film and plays it on`() {
         val shell = open()
         browse(shell)

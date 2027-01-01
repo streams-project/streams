@@ -345,8 +345,9 @@ internal fun Episodes(
                     )
                 }
             } else {
+                // With no wordmark of its own the title is set in capitals, as one would be.
                 Text(
-                    data.name,
+                    data.name.uppercase(),
                     fontSize = 56.refType,
                     lineHeight = 62.refType,
                     fontWeight = FontWeight.ExtraBold,
