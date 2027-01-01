@@ -1559,3 +1559,47 @@ fn after_a_renewal_the_question_goes_before_a_batch_that_waited_longer() {
         assert_eq!(effect_id(&out, COMMANDS), "b1");
     }
 }
+
+/// The session as the host kept it last.
+fn kept_session(out: &CoreOut) -> Option<Body> {
+    let of = |effect: &contract::core_msg::Effect| match &effect.body {
+        EffectBody::Secret { name, value, .. } if name == "session.pb" => value.clone(),
+        _ => None,
+    };
+    out.effects.iter().rev().find_map(of)
+}
+
+#[test]
+fn a_picker_that_waits_is_still_there_after_a_restart() {
+    let hide = json!({"type": "visibility", "visible": false});
+    for before_the_end in [vec![], vec![json!({"type": "activity"}), hide]] {
+        let (mut core, out) = member(3_600);
+        let list = effect_id(&out, PROFILES);
+        let out = step(&mut core, 4, vec![list_in(&list, None), enter("p1")]);
+        let id = effect_id(&out, "/v1/profiles/p1/enter");
+        let mut kept = kept_session(&step(&mut core, 5, vec![entered(&id, "p1")]));
+        let out = step(&mut core, AWAY, vec![ev(json!({"type": "activity"}))]);
+        assert_eq!(picker(&out), Some(true));
+        kept = kept_session(&out).or(kept);
+        for (later, event) in (1..).zip(before_the_end) {
+            let out = step(&mut core, AWAY + later * 60_000, vec![ev(event)]);
+            kept = kept_session(&out).or(kept);
+        }
+
+        // The app is closed and opened again at once.
+        let mut core = self::core();
+        let now = AWAY + 200_000;
+        let first = step(&mut core, now, Vec::new());
+        let session = first.effects[1].id.clone();
+        let out = step(&mut core, now + 1, vec![secret_done(&session, kept)]);
+        let refresh = effect_id(&out, "/v1/auth/refresh");
+        let out = step(
+            &mut core,
+            now + 2,
+            vec![http_done(&refresh, 200, Some(tokens(3_600)))],
+        );
+        let list = effect_id(&out, PROFILES);
+        let out = step(&mut core, now + 3, vec![list_in(&list, None)]);
+        assert_eq!(picker(&out), Some(true), "opened with nobody picked");
+    }
+}

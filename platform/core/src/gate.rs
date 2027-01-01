@@ -85,24 +85,27 @@ impl Gate {
         long && self.profiles >= 2 && self.active
     }
 
-    /// Something happened. True when this is the moment to ask.
+    /// Something happened. True when this is the moment to ask. While it asks, the time away stands:
+    /// it is kept with the session, and a restart must ask again.
     pub fn activity(&mut self, wall_ms: u64) -> bool {
         let ask_now = !self.ask && self.away(wall_ms);
         self.ask = self.ask || ask_now;
         let due = self
             .last_seen
             .is_none_or(|seen| wall_ms.saturating_sub(seen) > WRITE_EVERY_MS);
-        if due {
+        if due && !self.ask {
             self.last_seen = Some(wall_ms);
             self.moved = true;
         }
         ask_now
     }
 
-    /// The viewer left. Time away counts from now.
+    /// The viewer left. Time away counts from now, unless they left the question unanswered.
     pub const fn left(&mut self, wall_ms: u64) {
-        self.last_seen = Some(wall_ms);
-        self.moved = true;
+        if !self.ask {
+            self.last_seen = Some(wall_ms);
+            self.moved = true;
+        }
     }
 
     /// A profile was entered.
