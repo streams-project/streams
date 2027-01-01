@@ -170,6 +170,33 @@ export function close(_h: number): void {}
   assert.equal(host.seen.screen, null);
   assert.equal(host.seen.nav.length, 0, 'the menu of the profile that was left is still up');
 
+  // Who is watching is asked again after time away, in place of whatever is up.
+  const people = [{ id: 'p1', name: 'Ada' }, { id: 'p2', name: 'Bo' }];
+  host.apply({ effects: [], view: { profiles: { profiles: people }, route: { target: 'title', title: 'movie:7' } } });
+  host.trail = ['/browse'];
+  host.seen.localPlayback = '/a/kept/film';
+  assert.equal(host.seen.stands(), 'title');
+  const went = [];
+  const realBack = host.back;
+  host.back = () => went.push('back');
+  host.apply({ effects: [], view: { gate: { ask: true } } });
+  assert.equal(host.seen.stands(), 'profiles', 'the picker is up');
+  assert.equal(host.seen.copy().stands(), 'profiles', 'the copy a screen draws says so too');
+  assert.equal(host.seen.localPlayback, null, 'a kept film does not lie over it');
+  assert.equal(host.systemBack(), false, 'Back is the system\'s, as on any first page');
+  assert.deepEqual(went, [], 'and goes past it to nothing');
+  host.apply({ effects: [], view: {} });
+  host.apply({ effects: [], view: { session: { state: 'signed_in', profile: 'p2' } } });
+  assert.equal(host.seen.stands(), 'profiles', 'a view that says nothing of it changes nothing');
+  host.apply({ effects: [], view: { gate: { ask: false } } });
+  assert.equal(host.seen.stands(), 'title', 'the page that was up is back');
+  assert.equal(host.systemBack(), true);
+  assert.deepEqual(went, ['back']);
+  host.apply({ effects: [], view: { gate: { ask: true } } });
+  host.apply({ effects: [], view: { session: { state: 'signed_out' } } });
+  assert.equal(host.seen.asksWho(), false, 'signing out answers it');
+  host.back = realBack;
+
   // Verify Strings brand substitution & generation guard.
   host.applyDecodedStrings(
     wire.decode('contract.v1.Strings', encode('contract.v1.Strings', { lang: 'en', dir: 'ltr', texts: { k: 'Welcome to {brand}' } })),

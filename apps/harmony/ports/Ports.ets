@@ -281,6 +281,8 @@ export class Seen {
   screen: Screen | null = null;
   nav: NavItem[] = [];
   active: string | null = null;
+  /** The core's own word that who is watching is asked again. Screens read [asksWho]. */
+  gateAsks: boolean = false;
   /** The words of the interface, with the brand filled in. */
   words: Record<string, string> = {};
   /** Built-in words carried inside the app for offline cold-start before the server answers. */
@@ -342,6 +344,16 @@ export class Seen {
    * are, not cloned: the host replaces them rather than writing into them, which is what the Kotlin
    * `copy` does too.
    */
+  /** True while the profile picker stands in place of every page: after time away, until it is answered. */
+  asksWho(): boolean {
+    return this.gateAsks && this.profiles.length > 0;
+  }
+
+  /** Where the app stands: at the picker while it asks, and otherwise where the core says. */
+  stands(): string {
+    return this.asksWho() ? 'profiles' : this.route?.target ?? '';
+  }
+
   copy(): Seen {
     const made = new Seen();
     made.route = this.route;
@@ -351,6 +363,7 @@ export class Seen {
     made.screen = this.screen;
     made.nav = this.nav;
     made.active = this.active;
+    made.gateAsks = this.gateAsks;
     made.words = this.words;
     made.offlineWords = this.offlineWords;
     made.offlineLanguage = this.offlineLanguage;

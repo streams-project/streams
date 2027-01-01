@@ -387,6 +387,10 @@ export class Host implements Shell {
         return true;
       }
     }
+    // While who is watching is asked there is no page of this app to go back to.
+    if (this.seen.asksWho()) {
+      return false;
+    }
     if (this.seen.route?.target === 'watch') {
       this.act(stopAction());
     } else if (this.trail.length === 0) {
@@ -663,10 +667,18 @@ export class Host implements Shell {
       if (view.downloads !== undefined) {
         this.seen.downloads = view.downloads;
       }
+      if (view.gate !== undefined) {
+        this.seen.gateAsks = view.gate.ask;
+        // A kept film lies over every page, so it would lie over the picker too.
+        if (view.gate.ask) {
+          this.closeLocalPlayback();
+        }
+      }
       if (view.session !== undefined) {
         this.seen.active = view.session.profile ?? null;
         if (view.session.state === 'signed_out') {
           this.seen.profiles = [];
+          this.seen.gateAsks = false;
           this.seen.downloads = null;
           this.closeLocalPlayback();
         }

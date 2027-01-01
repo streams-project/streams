@@ -73,6 +73,10 @@ export struct Root {
     Speaking.read(this.seen);
     this.shell.watch((seen: Seen): void => {
       this.seen = seen;
+      // Who is watching is asked again in place of whatever is up, the saved films too.
+      if (seen.asksWho()) {
+        this.downloadsOpen = false;
+      }
       if (this.target() !== 'start' && this.target() !== 'sign_in') {
         this.joining = false;
       }
@@ -188,6 +192,16 @@ export struct Root {
       WaitingScreen({ seen: this.seen, shell: this.shell })
     } else if (this.target() === 'upgrade') {
       ProblemScreen({ seen: this.seen, title: word(this.seen, 'problem.upgrade'), message: word(this.seen, 'problem.upgrade.help') })
+    } else if (this.seen.asksWho()) {
+      // A branch of its own, so the picker of before goes with the PIN half typed in it.
+      Gate({
+        shell: this.shell,
+        seen: this.seen,
+        pictures: this.shell.pictures,
+        screenWide: this.wide,
+        screenHigh: this.high,
+        bottomInset: this.bottomInset,
+      })
     } else if (this.target() === 'profiles') {
       Gate({
         shell: this.shell,
@@ -305,8 +319,7 @@ export struct Root {
   }
 
   private target(): string {
-    const target = this.seen.route?.target;
-    return target === undefined ? '' : target;
+    return this.seen.stands();
   }
 
   /**
