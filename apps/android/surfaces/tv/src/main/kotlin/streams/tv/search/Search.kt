@@ -155,6 +155,10 @@ internal fun encodeQuery(raw: String): String =
         }
     }
 
+/** What is typed and found lasts for the run of the app, and is only for who typed it. */
+@Composable
+internal fun rememberSearch(active: String?): SearchState = remember(active) { SearchState() }
+
 private suspend fun fetchSuggestions(shell: Shell, state: SearchState, encodedQuery: String) {
     val mine = state.nextSuggestGeneration()
     val body = shell.read("/v1/search/suggest?q=$encodedQuery")
