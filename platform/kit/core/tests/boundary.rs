@@ -109,7 +109,13 @@ use serde_json::{Value, json};
 ///
 /// 2026-12-31: from 545_277, for 491 bytes: the answer to a play names the episode that plays, so
 /// Play on a series takes one request and not two. The bytes read, check and keep that one field.
-const SIZE_CEILING: u64 = 545_768;
+///
+/// 2027-01-01: from 545_768, for 1_643 bytes: requests on profile routes name the profile they
+/// were made for in `client-profile`, a switch with no clear answer or a `conflict` mismatch reads
+/// `/v1/profiles` (new optional `active` field) to reconcile before sending queued batches, and
+/// sign-out drops an in-flight renewal so a late answer cannot restore the session. Trimming
+/// `entered` to take only the profile id and kind saved 126 bytes raw (52 compressed).
+const SIZE_CEILING: u64 = 547_411;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -138,7 +144,9 @@ const SIZE_CEILING: u64 = 545_768;
 /// 2026-12-31: from 156_984, for the two fixes written above `SIZE_CEILING`.
 /// 2026-12-31: from 157_020, for 880 bytes, for the switch of profile written above `SIZE_CEILING`.
 /// 2026-12-31: from 157_900, for 96 bytes, for the episode of a play written above `SIZE_CEILING`.
-const GZIP_CEILING: u64 = 157_996;
+/// 2027-01-01: from 157_996, for 784 bytes, for `client-profile`, `ProfileList.active`, profile
+/// reconciliation and sign-out refresh drop written above `SIZE_CEILING`.
+const GZIP_CEILING: u64 = 158_780;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
