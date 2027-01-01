@@ -280,6 +280,11 @@ def suite_sides() -> None:
             if fills and "Span(" not in said and "textAlign" not in said:
                 bare.append(f"{path.name}:{at + 1}")
     ok(f"every text that fills its line says which side: {bare[:6]}", not bare)
+    parts = no_comments((TOUCH / "Parts.ets").read_text(encoding="utf-8"))
+    ok(
+        "PageBar aligns its heading to the page's leading edge rather than the heading's script",
+        ".textAlign(lead(this.seen, this.name))" in parts,
+    )
 
 
 def strip_types_for_node(ts_code: str) -> str:
