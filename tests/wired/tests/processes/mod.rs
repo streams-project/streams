@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 /// A process that ends with the test.
@@ -15,9 +16,16 @@ impl Drop for Running {
     }
 }
 
+/// A port that stays free until its process starts, some seconds later. One the system picks may be
+/// given to any connection made in between, so these come from below the range it picks from, each
+/// only once, and every test program begins at another place.
 pub fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
-    listener.local_addr().expect("address").port()
+    static TAKEN: AtomicU16 = AtomicU16::new(0);
+    let begin = 20_000 + (std::process::id() % 600) as u16 * 20;
+    std::iter::repeat_with(|| begin + TAKEN.fetch_add(1, Ordering::Relaxed))
+        .take(2_000)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .expect("a free port")
 }
 
 pub fn built(name: &str) -> PathBuf {
