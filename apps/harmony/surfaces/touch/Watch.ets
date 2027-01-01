@@ -872,6 +872,7 @@ export struct Watch {
       bottom: LengthMetrics.vp(WATCH_BAR_PAD_HIGH),
     })
     .alignItems(VerticalAlign.Center)
+    .direction(Direction.Ltr)
     .position({ top: LengthMetrics.vp(0), start: LengthMetrics.vp(0) })
   }
 
@@ -943,6 +944,7 @@ export struct Watch {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
+    .direction(Direction.Ltr)
     .hitTestBehavior(HitTestMode.Transparent)
   }
 
@@ -1087,6 +1089,7 @@ export struct Watch {
           }
         }
         .alignItems(VerticalAlign.Center)
+        .direction(Direction.Ltr)
         .margin({ bottom: WATCH_CLOCK_BOTTOM })
 
         Stack()
@@ -1107,6 +1110,7 @@ export struct Watch {
             .trackColor(argb(INK, 0.33))
             .selectedColor(ACCENT)
             .trackThickness(WATCH_BAR_HIGH)
+            .direction(Direction.Ltr)
             .enabled(canSeek(this.seen))
             .onChange((value: number, mode: SliderChangeMode) => {
               if (!canSeek(this.seen)) {
@@ -1132,6 +1136,7 @@ export struct Watch {
             .maxLines(1)
         }
         .width('100%')
+        .direction(Direction.Ltr)
       }
 
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceAround, alignItems: ItemAlign.Center }) {
@@ -1272,6 +1277,7 @@ export struct Watch {
         }
       }
       .width('100%')
+      .direction(Direction.Ltr)
       .padding({ top: LengthMetrics.vp(WATCH_ACTIONS_TOP) })
     }
     .width('100%')

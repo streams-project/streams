@@ -95,6 +95,15 @@ def suite_wiring() -> None:
         "Watch.ets keeps the player timeline left-to-right in every language",
         ".direction(Direction.Ltr)" in watch_text,
     )
+    top_bar = watch_text[watch_text.index("topBar() {") : watch_text.index("centerTransport() {")]
+    transport = watch_text[watch_text.index("centerTransport() {") : watch_text.index("skipPill(window:")]
+    bar_fn = watch_text[watch_text.index("bar() {") : watch_text.index("episodesPanel(detail:")]
+    ok(
+        "Watch.ets sets Direction.Ltr directly on its top bar, seek transport, slider, scrub row and action row",
+        ".direction(Direction.Ltr)" in top_bar
+        and ".direction(Direction.Ltr)" in transport
+        and bar_fn.count(".direction(Direction.Ltr)") >= 3,
+    )
     ok(
         "Watch.ets draws the skip pill even when the timeline bar has hidden after the timeout",
         "if ((skipWindow(this.seen) !== null || this.shown)" in watch_text
