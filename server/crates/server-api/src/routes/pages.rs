@@ -9,6 +9,7 @@ use axum::response::Response;
 use contract::client::DeviceClass;
 use contract::screen::ScreenName;
 use serde::Deserialize;
+use server_cards::Lacks;
 use server_pages::{Personal, ScreenAsk, personal_of};
 
 use crate::answer::{
@@ -228,16 +229,12 @@ async fn screen_page(
         data_hash: set.data_hash.clone(),
         blocked_hash: hash_blocked_rows(&ask.blocked_rows),
     };
-    if let Some(slice) = state.browse_cache.get(&key) {
-        return Ok(send_cached_slice(
-            &headers,
-            &slice,
-            Keep::PublicSwr {
-                max_age: 30,
-                swr: 60,
-            },
-        ));
+    if let Some((slice, lacks)) = state.browse_cache.get(&key)
+        && state.cards_hold(lacks)
+    {
+        return Ok(send_cached_slice(&headers, &slice, visitor_keep(lacks)));
     }
+    let before = state.cards_before(compact);
     let job = state.clone();
     let page = work(&state, move || job.pages.screen(&set, &viewer, &ask)).await??;
     let page = if compact {
@@ -246,15 +243,22 @@ async fn screen_page(
         page.without_cards()
     };
     let slice = encode_page_precompressed(&page)?;
-    state.browse_cache.insert(key, slice.clone());
-    Ok(send_cached_slice(
-        &headers,
-        &slice,
+    let lacks = state.cards_lacking(before);
+    state.browse_cache.insert(key, (slice.clone(), lacks));
+    Ok(send_cached_slice(&headers, &slice, visitor_keep(lacks)))
+}
+
+/// How long a visitor's page is used on the way to them. One that lacks cards is whole a moment
+/// later, so that one is asked for again.
+pub(crate) const fn visitor_keep(lacks: Lacks) -> Keep {
+    if lacks.nothing() {
         Keep::PublicSwr {
             max_age: 30,
             swr: 60,
-        },
-    ))
+        }
+    } else {
+        Keep::PublicSwr { max_age: 1, swr: 0 }
+    }
 }
 
 /// `GET /v1/more/{cursor}`: the screen comes from the cursor, and the rows are filtered again.

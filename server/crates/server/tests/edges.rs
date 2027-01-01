@@ -15,6 +15,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &["server-domain", "server-accounts", "contract"],
     ),
     ("server-help", &["contract"]),
+    ("server-cards", &["server-domain", "server-rules"]),
     (
         "server-pages",
         &[
@@ -42,6 +43,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
         &[
             "server-domain",
             "server-accounts",
+            "server-cards",
             "server-catalog",
             "server-rules",
             "server-help",

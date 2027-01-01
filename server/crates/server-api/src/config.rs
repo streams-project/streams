@@ -76,6 +76,19 @@ pub const SETTINGS: &[(&str, &str)] = &[
         "Size of avatars. Without it avatars use w185.",
     ),
     (
+        "CARD_LISTS_ADDRESS",
+        "Address of the service that lists a title's pictures and drawn names by the title's number. \
+         Without it only titles the data set chose a wide card for have one.",
+    ),
+    (
+        "CARD_LISTS_TOKEN",
+        "Read token of that service. Without it no card is worked out.",
+    ),
+    (
+        "CARDS_FILE",
+        "File the worked out cards are kept in. Without it they are worked out again after a start.",
+    ),
+    (
         "FINDER_URLS",
         "Comma separated addresses for remote finders. Without them only local sources are used.",
     ),
@@ -225,6 +238,9 @@ pub struct Config {
     pub image_size_still: Option<String>,
     pub image_size_logo: Option<String>,
     pub image_size_avatar: Option<String>,
+    pub card_lists_address: Option<String>,
+    pub card_lists_token: Option<String>,
+    pub cards_file: Option<PathBuf>,
     pub finder_urls: Vec<String>,
     pub finder_token: Option<String>,
     pub open_films_path: Option<PathBuf>,
@@ -341,6 +357,15 @@ impl Config {
         let image_size_still = value("IMAGE_SIZE_STILL");
         let image_size_logo = value("IMAGE_SIZE_LOGO");
         let image_size_avatar = value("IMAGE_SIZE_AVATAR");
+        let card_lists_address = value("CARD_LISTS_ADDRESS");
+        let card_lists_token = value("CARD_LISTS_TOKEN");
+        if card_lists_address.is_none() || card_lists_token.is_none() {
+            note(
+                "cards",
+                "CARD_LISTS_ADDRESS or CARD_LISTS_TOKEN is not set, only the data set's cards are used",
+            );
+        }
+        let cards_file = value("CARDS_FILE").map(PathBuf::from);
         let finder_urls: Vec<String> = value("FINDER_URLS")
             .map(|list| {
                 list.split(',')
@@ -458,6 +483,9 @@ impl Config {
             image_size_still,
             image_size_logo,
             image_size_avatar,
+            card_lists_address,
+            card_lists_token,
+            cards_file,
             finder_urls,
             finder_token,
             open_films_path,

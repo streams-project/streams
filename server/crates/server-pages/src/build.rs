@@ -28,8 +28,8 @@ use server_catalog::manifest::role;
 use server_domain::catalog::CatalogItem;
 use server_rules::age::{RatingSystem, age_mark};
 use server_rules::answer::{
-    DetailExtras, Images, SafeMore, SafeProfileGate, SafeScreen, SafeSection, SafeSuggestions,
-    SafeTile, SafeTitleDetail, TileExtras,
+    Cards, DetailExtras, Images, SafeMore, SafeProfileGate, SafeScreen, SafeSection,
+    SafeSuggestions, SafeTile, SafeTitleDetail, TileExtras,
 };
 use server_rules::{Tier, Viewer, Visible};
 use thiserror::Error;
@@ -380,6 +380,11 @@ impl Pages {
     fn games_enabled(&self) -> bool {
         self.games_enabled
             .unwrap_or_else(|| DEFAULT_GAMES_ENABLED.load(Ordering::Relaxed))
+    }
+
+    /// Use the wide cards this finds for titles the data set chose none for.
+    pub fn use_cards(&mut self, cards: Arc<dyn Cards>) {
+        self.images = self.images.clone().with_cards(cards);
     }
 
     /// The picture of one episode, under this set's image address.
@@ -749,11 +754,19 @@ impl Pages {
             today,
             key,
         };
-        self.tiles.get_with(cache_key, || {
-            let visitor = Viewer::visitor(tier);
+        let visitor = Viewer::visitor(tier);
+        let make = || {
             let (proof, tile) = self.build_base_tile(data, &visitor, key, rank, today, language)?;
             Some(CachedTile { proof, tile })
-        })
+        };
+        let held = self.tiles.get_with_by_ref(&cache_key, make)?;
+        let title = visitor.visible(data, held.proof)?;
+        if !self.images.found_since(title, &held.tile) {
+            return Some(held);
+        }
+        let made = make();
+        self.tiles.insert(cache_key, made.clone());
+        made
     }
 
     /// A tile that says nothing of who asked, kept for everyone at the tier.
@@ -791,8 +804,10 @@ impl Pages {
                 && p.en_tiles_tier == viewer.tier().as_str()
                 && let Some((proof, tile)) = p.en_tiles.get(&key)
             {
-                let _visible = viewer.visible(data, *proof)?;
-                return Some(tile.clone());
+                let title = viewer.visible(data, *proof)?;
+                if !self.images.found_since(title, tile) {
+                    return Some(tile.clone());
+                }
             }
             return self.plain_tile(data, viewer, key, rank, today, &ask.language);
         }

@@ -15,6 +15,7 @@ use server_accounts::{
     PgRevocationSyncSource, PgStore, PgWebAuthnStore, RevocationCache, SystemClock,
 };
 use server_api::{AppState, Config};
+use server_cards::{Book, Service};
 use server_catalog::{DataSlot, DataTrust};
 use server_domain::limits::DEFAULT_LIMITS;
 use server_library::{KeptLibrary, Library, PgLibrary};
@@ -49,6 +50,19 @@ fn open_data(config: &Config) -> Option<Arc<DataSlot>> {
         Ok(slot) => Some(Arc::new(slot)),
         Err(error) => {
             warn!("Data set refused, titles stay off: {error}");
+            None
+        }
+    }
+}
+
+/// The wide cards this server works out for titles the data set chose none for.
+fn open_cards(config: &Config) -> Option<Arc<Book>> {
+    let lists = config.card_lists_address.as_deref()?;
+    let token = config.card_lists_token.as_deref()?;
+    match Service::new(lists, token, config.image_base.as_deref()?) {
+        Ok(service) => Some(Book::open(service, config.cards_file.clone())),
+        Err(error) => {
+            warn!("Cards are off: {error}");
             None
         }
     }
@@ -194,7 +208,11 @@ async fn serve(config: Config) -> Result<()> {
         server_play::set_default_hedge_ms(ms);
     }
     let web_root = config.web_root.clone();
+    let cards = open_cards(&config);
     let mut state = AppState::new(config, door, data, library);
+    if let Some(cards) = cards {
+        state.with_cards(cards);
+    }
     let sync_source = pool
         .as_ref()
         .map(|p| Arc::new(PgRevocationSyncSource::new(p.clone())));
@@ -256,6 +274,7 @@ async fn serve(config: Config) -> Result<()> {
         // Nobody is let in before the pages can be made. The index may take minutes the first time,
         // so that one does not hold the door.
         state.pages.ready(&set);
+        server_api::jobs::cards_ahead(&state, &set);
         let state = state.clone();
         tokio::task::spawn_blocking(move || server_api::jobs::ready_index(&state, &set));
     }

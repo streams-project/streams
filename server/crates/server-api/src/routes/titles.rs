@@ -12,6 +12,7 @@ use contract::error::ErrorCode;
 use contract::screen::{CalendarDay, Episode, Resume, SeasonSummary};
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use moka::sync::Cache;
+use server_cards::Lacks;
 use server_catalog::{DataSet, item_key};
 use server_library::Reached;
 use server_play::PlayError;
@@ -27,6 +28,7 @@ use crate::caller::Reader;
 use crate::deadline;
 use crate::error::{ApiError, ApiResult};
 use crate::reuse::{self, Asked, ResumeAt, TitleAsked};
+use crate::routes::pages::visitor_keep;
 use crate::state::{AppState, Shared};
 
 /// Seconds a visitor's title page may be kept by anyone.
@@ -61,8 +63,8 @@ fn rating_system_code(system: RatingSystem) -> u8 {
     }
 }
 
-fn title_slice_cache() -> &'static Cache<TitleSliceKey, PreEncodedResponse> {
-    static CACHE: OnceLock<Cache<TitleSliceKey, PreEncodedResponse>> = OnceLock::new();
+fn title_slice_cache() -> &'static Cache<TitleSliceKey, (PreEncodedResponse, Lacks)> {
+    static CACHE: OnceLock<Cache<TitleSliceKey, (PreEncodedResponse, Lacks)>> = OnceLock::new();
     CACHE.get_or_init(|| {
         Cache::builder()
             .max_capacity(TITLE_CACHE_MAX)
@@ -94,13 +96,11 @@ fn public_trending_cache() -> &'static Cache<PublicTrendingKey, PreEncodedRespon
 
 /// Keep a visitor's page, unless the catalogue file could not be read while it was made: it may
 /// lack something then. That one is sent as nobody's to keep, here or on the way.
-fn keep_whole<K: Hash + Eq + Send + Sync + 'static>(
-    whole: bool,
-    cache: &Cache<K, PreEncodedResponse>,
-    key: K,
-    slice: &PreEncodedResponse,
-    keep: Keep,
-) -> Keep {
+fn keep_whole<K, V>(whole: bool, cache: &Cache<K, V>, key: K, slice: &V, keep: Keep) -> Keep
+where
+    K: Hash + Eq + Send + Sync + 'static,
+    V: Clone + Send + Sync + 'static,
+{
     if !whole {
         return Keep::Never;
     }
@@ -392,10 +392,6 @@ async fn visitor_title_page(
     compact: bool,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {
-    let keep = Keep::PublicSwr {
-        max_age: PUBLIC_SWR_MAX_AGE_S,
-        swr: PUBLIC_SWR_WINDOW_S,
-    };
     // A visitor reads English.
     let language = String::new();
     let page = || -> ApiResult<SafeTitleDetail> {
@@ -407,12 +403,16 @@ async fn visitor_title_page(
             page.without_cards()
         })
     };
-    let faults = set.faults();
+    let (faults, before) = (set.faults(), state.cards_before(compact));
     // A page that counts down to a day is not kept past it.
     if let Some(day) = coming_day(state, set, key) {
         let page = page()?.coming(Some(day));
-        let whole = set.faults() == faults;
-        return send_cleared(headers, &page, if whole { keep } else { Keep::Never });
+        let keep = if set.faults() == faults {
+            visitor_keep(state.cards_lacking(before))
+        } else {
+            Keep::Never
+        };
+        return send_cleared(headers, &page, keep);
     }
     let cache_key = TitleSliceKey {
         kind: key.kind(),
@@ -426,12 +426,17 @@ async fn visitor_title_page(
         site_sig: site_signature(state),
     };
     let cache = title_slice_cache();
-    if let Some(slice) = cache.get(&cache_key) {
-        return Ok(send_cached_slice(headers, &slice, keep));
+    if let Some((slice, lacks)) = cache.get(&cache_key)
+        && state.cards_hold(lacks)
+    {
+        return Ok(send_cached_slice(headers, &slice, visitor_keep(lacks)));
     }
     let slice = encode_cleared_precompressed(&page()?)?;
-    let keep = keep_whole(set.faults() == faults, cache, cache_key, &slice, keep);
-    Ok(send_cached_slice(headers, &slice, keep))
+    let lacks = state.cards_lacking(before);
+    let (whole, keep) = (set.faults() == faults, visitor_keep(lacks));
+    let kept = (slice, lacks);
+    let keep = keep_whole(whole, cache, cache_key, &kept, keep);
+    Ok(send_cached_slice(headers, &kept.0, keep))
 }
 
 /// A visitor's title page depends on there being no token, on the region of the language,
@@ -544,7 +549,7 @@ async fn public_title_page(
         site_sig: site_signature(&state),
     };
     let cache = title_slice_cache();
-    if let Some(slice) = cache.get(&cache_key) {
+    if let Some((slice, _)) = cache.get(&cache_key) {
         return Ok(send_cached_slice(
             &headers,
             &slice,
@@ -556,11 +561,11 @@ async fn public_title_page(
     }
     let faults = set.faults();
     let page = detail(&state, &set, &Viewer::visitor(tier), key, system)?.without_cards();
-    let slice = encode_cleared_precompressed(&page)?;
+    let kept = (encode_cleared_precompressed(&page)?, Lacks::default());
     let keep = Keep::PublicSwr {
         max_age: PUBLIC_TTL_S,
         swr: PUBLIC_SWR_WINDOW_S,
     };
-    let keep = keep_whole(set.faults() == faults, cache, cache_key, &slice, keep);
-    Ok(send_cached_slice(&headers, &slice, keep))
+    let keep = keep_whole(set.faults() == faults, cache, cache_key, &kept, keep);
+    Ok(send_cached_slice(&headers, &kept.0, keep))
 }

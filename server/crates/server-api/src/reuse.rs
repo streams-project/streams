@@ -19,6 +19,7 @@ use contract::screen::ScreenName;
 use contract::{Rating, TitleKey};
 use moka::sync::Cache;
 use server_accounts::ProfileScope;
+use server_cards::Lacks;
 use server_catalog::DataSet;
 use server_domain::{ProfileId, SessionId};
 use server_rules::Tier;
@@ -97,6 +98,17 @@ struct MadeFrom {
     slot: u64,
 }
 
+impl Asked {
+    /// True when the answer shows wide cards, some of which may still be worked out.
+    const fn shows_cards(&self) -> bool {
+        match self {
+            Self::Screen(.., cards) | Self::More(.., cards) | Self::Search(.., cards) => *cards,
+            Self::Title(title) => title.compact_cards,
+            _ => false,
+        }
+    }
+}
+
 impl MadeFrom {
     fn still_holds(&self, now: &Self) -> bool {
         self.person == now.person
@@ -108,6 +120,7 @@ impl MadeFrom {
 
 struct Sent {
     from: MadeFrom,
+    lacks: Lacks,
     headers: Box<[(HeaderName, HeaderValue)]>,
     body: Bytes,
 }
@@ -208,10 +221,12 @@ pub async fn answer(
     };
     if let Some(sent) = kept.get(&key)
         && sent.from.still_holds(&from)
+        && state.cards_hold(sent.lacks)
     {
         return Ok(sent.answer(request));
     }
     let faults = set.faults();
+    let before = state.cards_before(key.asked.shows_cards());
     // The whole body is wanted, whatever copy this client holds.
     let mut whole = request.clone();
     whole.remove(IF_NONE_MATCH);
@@ -237,6 +252,7 @@ pub async fn answer(
     let headers = parts.headers.iter();
     let sent = Arc::new(Sent {
         from,
+        lacks: state.cards_lacking(before),
         headers: headers
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect(),

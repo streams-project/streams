@@ -15,7 +15,7 @@ use contract::screen::{
 };
 use contract::{EpisodeRef, TitleKey, TitleKind};
 use serde::Serialize;
-use server_domain::catalog::CatalogItem;
+use server_domain::catalog::{CardChoice, CatalogItem};
 
 use crate::viewer::Visible;
 
@@ -508,6 +508,28 @@ impl Place {
     }
 }
 
+/// Wide cards that are worked out while the server runs, for titles the data set chose none for.
+pub trait Cards: std::fmt::Debug + Send + Sync {
+    /// The card of this title if it is known. It is asked for every tile of a page, so it must
+    /// answer at once; one that is not known yet may be there the next time.
+    fn card(&self, item: &CatalogItem) -> Option<Arc<CardChoice>>;
+}
+
+#[derive(Clone, Debug, Default)]
+struct WorkedOut(Option<Arc<dyn Cards>>);
+
+impl PartialEq for WorkedOut {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for WorkedOut {}
+
 /// Where images come from. Each deployment sets its own host; with none, images are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Images {
@@ -522,6 +544,7 @@ pub struct Images {
     narrower: Vec<Place>,
     /// Raster logo sizes supported by the image host.
     card_logos: Vec<Place>,
+    worked_out: WorkedOut,
 }
 
 impl Images {
@@ -571,7 +594,22 @@ impl Images {
                 .filter(|place| place.width.is_some() && place.width < full)
                 .collect(),
             backdrop,
+            worked_out: WorkedOut::default(),
         }
+    }
+
+    /// The same images, with the cards of titles the data set chose none for from here.
+    #[must_use]
+    pub fn with_cards(mut self, cards: Arc<dyn Cards>) -> Self {
+        self.worked_out = WorkedOut(Some(cards));
+        self
+    }
+
+    /// True when a tile was made without a card and one has been found for its title since. The
+    /// tile is then worth making again.
+    #[must_use]
+    pub fn found_since(&self, title: Visible<'_>, tile: &SafeTile) -> bool {
+        tile.wire().card.is_none() && self.card(title.item()).is_some()
     }
 
     fn image(&self, role: ImageRole, path: Option<&str>) -> Option<Image> {
@@ -617,8 +655,15 @@ impl Images {
     }
 
     fn card(&self, item: &CatalogItem) -> Option<Box<contract::screen::CardArt>> {
-        let choice = item.card_art.as_deref()?;
         let backdrop = self.backdrop.as_ref()?;
+        let worked_out;
+        let choice = match item.card_art.as_deref() {
+            Some(choice) => choice,
+            None => {
+                worked_out = self.worked_out.0.as_ref()?.card(item)?;
+                &*worked_out
+            }
+        };
         let images = std::iter::once(backdrop)
             .chain(&self.narrower)
             .map(|place| Image {
