@@ -82,8 +82,13 @@ impl EpisodeProgress {
     /// where the viewer is, so nothing that looks for their newest place may find it.
     #[must_use]
     pub fn is_placed(&self) -> bool {
-        self.title.kind() != TitleKind::Tv || self.episode.is_some()
+        self.title.kind() != TitleKind::Tv || names_episode(self.episode.as_ref())
     }
+}
+
+/// Season 0 episode 0 names none: it is how the database writes a place without one.
+pub(crate) fn names_episode(episode: Option<&EpisodeRef>) -> bool {
+    episode.is_some_and(|at| at.season > 0 || at.episode > 0)
 }
 
 /// One per-session watch history row, preserved non-destructively across restarts.

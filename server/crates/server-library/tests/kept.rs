@@ -149,10 +149,20 @@ async fn a_title_past_the_kept_rows_still_shows_as_saved() {
 
 /// A place in a series as a report leaves it, or as an old version did when it named no episode.
 async fn reach(store: &impl LibraryStore, profile: ProfileId, episode: Option<u32>, at: u64) {
+    let episode = episode.map(|episode| EpisodeRef { season: 3, episode });
+    reach_in(store, profile, episode, at).await;
+}
+
+async fn reach_in(
+    store: &impl LibraryStore,
+    profile: ProfileId,
+    episode: Option<EpisodeRef>,
+    at: u64,
+) {
     let mut tx = store.begin(profile).await.unwrap();
     let row = EpisodeProgress {
         title: TitleKey::new(TitleKind::Tv, 7).unwrap(),
-        episode: episode.map(|episode| EpisodeRef { season: 3, episode }),
+        episode,
         position_s: 300,
         duration_s: 1_000,
         completed: false,
@@ -174,6 +184,11 @@ async fn an_old_place_that_names_no_episode_is_passed_over() {
     let profile = new_profile_id();
     reach(&store, profile, Some(4), 10).await;
     reach(&store, profile, None, 20).await;
+    let zero = EpisodeRef {
+        season: 0,
+        episode: 0,
+    };
+    reach_in(&store, profile, Some(zero), 30).await;
     let title = TitleKey::new(TitleKind::Tv, 7).unwrap();
     let real = Some(EpisodeRef {
         season: 3,

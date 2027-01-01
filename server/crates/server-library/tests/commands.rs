@@ -556,11 +556,16 @@ async fn a_position_in_a_series_that_names_no_episode_is_rejected() {
     let w = world(false).await;
     w.one(None, pos(series(7), ep(3, 4), 300, 1000)).await;
     w.clock.advance_ms(10);
-    let unnamed = w.one(None, pos(series(7), None, 500, 1000)).await;
-    assert_eq!(unnamed, Outcome::Rejected);
+    // The database keeps a place without an episode as season 0 episode 0, so that names none.
+    for unnamed in [None, ep(0, 0)] {
+        let sent = w.one(None, pos(series(7), unnamed, 500, 1000)).await;
+        assert_eq!(sent, Outcome::Rejected);
+    }
     let places = w.library.kept_places(w.scope.profile(), series(7)).await;
     let episodes: Vec<_> = places.unwrap().into_iter().map(|at| at.episode).collect();
     assert_eq!(episodes, [ep(3, 4)]);
+    let special = w.one(None, pos(series(7), ep(0, 1), 300, 1000)).await;
+    assert_eq!(special, Outcome::Applied);
 }
 
 /// A device that kept such a place while it was offline sends it with others: only that one is
