@@ -499,6 +499,7 @@ fn spawn_mock_server() -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
     ];
     let profiles_bytes = Arc::new(encode(&ProfileList {
         profiles: profiles.clone(),
+        active: None,
     }));
     let entered_bytes = Arc::new(encode(&ProfileEntered {
         profile: profiles[0].clone(),

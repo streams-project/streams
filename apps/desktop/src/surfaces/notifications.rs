@@ -322,6 +322,7 @@ mod tests {
             }),
             profiles: Some(contract::account::ProfileList {
                 profiles: vec![super::super::tests::a_profile("Ada", false, false)],
+                active: None,
             }),
             ..View::default()
         });
@@ -438,6 +439,7 @@ mod tests {
         });
         signed_in.views[0].profiles = Some(contract::account::ProfileList {
             profiles: vec![super::super::tests::a_profile("Ada", false, false)],
+            active: None,
         });
         let asks = member.apply(&signed_in);
         let req = asks

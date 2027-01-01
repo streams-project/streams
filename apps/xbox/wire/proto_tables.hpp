@@ -1103,6 +1103,7 @@ inline constexpr Field fields_207[] = {
 };
 inline constexpr Field fields_208[] = {
     {1, "profiles", Kind::Message, 33, "contract.v1.Profile"},
+    {2, "active", Kind::String, 68, ""},
 };
 inline constexpr Field fields_209[] = {
     {1, "autoplay_next", Kind::Bool, 20, ""},
@@ -1728,7 +1729,7 @@ inline constexpr Message messages[] = {
     {"contract.v1.ProfileEntered", fields_205, 2},
     {"contract.v1.ProfileGate", fields_206, 2},
     {"contract.v1.ProfileLimits", fields_207, 2},
-    {"contract.v1.ProfileList", fields_208, 1},
+    {"contract.v1.ProfileList", fields_208, 2},
     {"contract.v1.ProfileSettings", fields_209, 8},
     {"contract.v1.ProfileTransfer", fields_210, 1},
     {"contract.v1.ProfileUpdate", fields_211, 4},

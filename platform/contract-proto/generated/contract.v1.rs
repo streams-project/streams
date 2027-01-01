@@ -3457,6 +3457,9 @@ pub struct Profile {
 pub struct ProfileList {
     #[prost(message, repeated, tag = "1")]
     pub profiles: ::prost::alloc::vec::Vec<Profile>,
+    /// The profile this session is in, as the server has it. Absent when it is in none.
+    #[prost(string, optional, tag = "2")]
+    pub active: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProfileCreate {

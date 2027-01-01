@@ -108,7 +108,7 @@ S106,behaviour,changed,server,server pages,"Clauses from third party captures en
 S107,behaviour,carried,server,server pages,,
 S108,behaviour,carried,server,server titles,,
 S109,behaviour,changed,server,server titles,A bad file keeps the last good value. A missing file gives the default.,Who owns each piece of data
-S110,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
+S110,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold.",What connects to what
 S111,behaviour,carried,server,server index,,
 S112,behaviour,changed,server,server play,"POST /v1/play takes title and episode. The door knows device and profile, and the server reads title facts itself. A series without an episode plays where the title page would pick it up, else its first numbered episode, and the answer names the episode.",Play gate and ranking
 S113,behaviour,changed,server,server play,"One ranker on the server takes viewer language, original language and capability and prefers the adaptive master. Tie order is data. The client re-sort ends.",Play gate and ranking
@@ -159,7 +159,7 @@ S157,behaviour,carried,server,server pages,,
 S158,behaviour,carried,server,server pages,,
 S159,behaviour,carried,server,server pages,,
 S160,behaviour,carried,server,server pages,,
-S161,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
+S161,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold.",What connects to what
 S162,behaviour,carried,server,server door,,
 S163,behaviour,carried,server,server door,,
 S164,behaviour,dropped,dropped,dropped,,Signed token checks and the 5 minute token memory are removed by opaque tokens. S61's age_rating clause carries into server rules.
@@ -183,7 +183,7 @@ S181,behaviour,carried,server,server subtitles,,
 S182,behaviour,carried,server,server subtitles,,
 S183,behaviour,carried,server,server subtitles,,
 S184,behaviour,changed,server,base/net-guard,"Two named profiles over one deny table: fetch guard (5 hops, no cookies) and provider client (10 redirects, cookies).",Where every other behaviour lives
-S185,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
+S185,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold.",What connects to what
 S186,behaviour,carried,server,server door,,
 S187,behaviour,carried,server,finder,,
 S188,behaviour,carried,server,finder,,
@@ -215,15 +215,15 @@ S213,behaviour,carried,server,server door,,
 S214,behaviour,carried,server,"server deploy and CI, phone rules in finder",,
 S215,behaviour,carried,server,server door,,
 S216,behaviour,carried,server,server index,,
-S217,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
-S218,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
+S217,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold.",What connects to what
+S218,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold.",What connects to what
 S219,behaviour,changed,server,server index,"A hash per file in one manifest replaces the size and time stamp, so a copy keeps working and a wrong file swap is refused.",Data builder
 S220,behaviour,carried,server,data,,
 S221,behaviour,carried,server,server index,,
 S222,behaviour,carried,server,server door,,
 S223,behaviour,changed,server,server mail,"The auth service's send email hook calls the server's mail module on the same machine. Provider is a setting, SMTP included. The refusal shape holds.",Accounts and sign in
 S224,behaviour,changed,server,"server deploy and CI, phone rules in finder","One forward migration chain replaces the setup file, and CI compares a fresh install to a migrated one. server/deploy/auth-init makes roles, schema, generated secrets, OTP length 8 and expiry 600.",Database
-S225,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. Rate limits hold.",What connects to what
+S225,behaviour,changed,server,server door,"The API is bearer only with no cookies, so CORS answers * and a null Origin stays safe. Origin lists and the canonical origin end. The profile header ends, because the active profile sits on the session. A client may say which profile a request is meant for in client-profile, which only refuses and never picks. Rate limits hold.",What connects to what
 S226,behaviour,dropped,dropped,dropped,,Signed token checks and the 5 minute token memory are removed by opaque tokens. S61's age_rating clause carries into server rules.
 S227,behaviour,carried,server,finder,,
 S228,behaviour,carried,server,server door,,

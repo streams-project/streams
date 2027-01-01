@@ -622,6 +622,7 @@ impl Core {
         out.view.gate = Some(GateView { ask: false });
         out.view.profiles = Some(ProfileList {
             profiles: Vec::new(),
+            active: None,
         });
         let mut route = match reason {
             EndReason::Everywhere | EndReason::Refused => target(Target::SignIn),

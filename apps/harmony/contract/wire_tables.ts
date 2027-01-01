@@ -4842,6 +4842,13 @@ export const MESSAGES: Record<string, FieldSpec[]> = {
       "message",
       33,
       "contract.v1.Profile"
+    ],
+    [
+      2,
+      "active",
+      "string",
+      68,
+      ""
     ]
   ],
   "contract.v1.ProfileSettings": [

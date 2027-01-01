@@ -1956,6 +1956,7 @@ mod tests {
             }),
             profiles: Some(ProfileList {
                 profiles: vec![a_profile("Ada", false, false), a_profile("Bo", true, false)],
+                active: None,
             }),
             ..View::default()
         });

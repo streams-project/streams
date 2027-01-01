@@ -653,6 +653,10 @@
     },
     "ProfileList": {
       "properties": {
+        "active": {
+          "description": "The profile this session is in, as the server has it. Absent when it is in none.",
+          "type": "string"
+        },
         "profiles": {
           "items": {
             "$ref": "#/$defs/Profile"

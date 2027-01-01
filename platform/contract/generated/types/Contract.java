@@ -14743,10 +14743,21 @@ public final class Contract {
     }
 
     public static final class ProfileList implements Wire {
+        private final String active;
         private final List<Profile> profiles;
 
-        public ProfileList(List<Profile> profiles) {
+        public ProfileList(String active, List<Profile> profiles) {
+            this.active = active;
             this.profiles = profiles;
+        }
+
+        /** The profile this session is in, as the server has it. Absent when it is in none. */
+        public boolean hasActive() {
+            return active != null;
+        }
+
+        public String getActive() {
+            return active == null ? "" : active;
         }
 
         public List<Profile> getProfilesList() {
@@ -14763,15 +14774,21 @@ public final class Contract {
 
         public static ProfileList read(Object $json) {
             Map<String, Object> $fields = Json.object($json);
-            Object $raw0 = Json.need($fields, "profiles", "ProfileList");
+            Object $raw0 = Json.at($fields, "active");
+            Object $raw1 = Json.need($fields, "profiles", "ProfileList");
             return new ProfileList(
-                    Json.list($raw0, $x0 -> Profile.read($x0)));
+                    $raw0 == null ? null : Json.asText($raw0),
+                    Json.list($raw1, $x0 -> Profile.read($x0)));
         }
 
         @Override
         public void write(StringBuilder $out) {
             $out.append('{');
             int $count = 0;
+            if (active != null) {
+                $count = Json.key($out, $count, "active");
+                Json.text($out, active);
+            }
             $count = Json.key($out, $count, "profiles");
             $out.append('[');
             for (int $i0 = 0; $i0 < profiles.size(); $i0++) {

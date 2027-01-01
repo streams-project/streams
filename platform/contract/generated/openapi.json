@@ -45,6 +45,15 @@
         "schema": {
           "type": "string"
         }
+      },
+      "ClientProfile": {
+        "description": "The profile this request is meant for. It picks nothing: a session in another profile is answered `conflict`.",
+        "in": "header",
+        "name": "client-profile",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
       }
     },
     "schemas": {
@@ -5030,6 +5039,10 @@
       },
       "ProfileList": {
         "properties": {
+          "active": {
+            "description": "The profile this session is in, as the server has it. Absent when it is in none.",
+            "type": "string"
+          },
           "profiles": {
             "items": {
               "$ref": "#/components/schemas/Profile"
@@ -8070,6 +8083,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "description": "Where the last answer stopped.",
             "in": "query",
             "name": "cursor",
@@ -8155,6 +8171,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "requestBody": {
@@ -8711,6 +8730,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "requestBody": {
@@ -9553,6 +9575,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "cursor",
             "required": true,
@@ -9641,6 +9666,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "responses": {
@@ -9723,6 +9751,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           },
           {
             "description": "The cursor from a previous answer.",
@@ -9810,6 +9841,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "responses": {
@@ -9888,6 +9922,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "requestBody": {
@@ -9981,6 +10018,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "requestBody": {
@@ -10089,6 +10129,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -10188,6 +10231,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           },
           {
             "in": "path",
@@ -10292,6 +10338,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -10378,6 +10427,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -10462,6 +10514,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           },
           {
             "in": "path",
@@ -10566,6 +10621,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "id",
             "required": true,
@@ -10658,6 +10716,9 @@
             "content": {
               "application/json": {
                 "examples": {
+                  "active": {
+                    "externalValue": "../fixtures/2026-11-05/valid/ProfileList.active.json"
+                  },
                   "basic": {
                     "externalValue": "../fixtures/2026-11-05/valid/ProfileList.basic.json"
                   }
@@ -10907,6 +10968,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           }
         ],
         "responses": {
@@ -12283,6 +12347,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "name",
             "required": true,
@@ -12385,6 +12452,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "description": "The search text.",
             "in": "query",
             "name": "q",
@@ -12474,6 +12544,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           },
           {
             "description": "The search text.",
@@ -12652,6 +12725,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "description": "The title key.",
             "in": "query",
             "name": "title",
@@ -12749,6 +12825,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "file",
             "required": true,
@@ -12839,6 +12918,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           },
           {
             "in": "path",
@@ -12946,6 +13028,9 @@
             "$ref": "#/components/parameters/Client3"
           },
           {
+            "$ref": "#/components/parameters/ClientProfile"
+          },
+          {
             "in": "path",
             "name": "kind",
             "required": true,
@@ -13042,6 +13127,9 @@
           },
           {
             "$ref": "#/components/parameters/Client3"
+          },
+          {
+            "$ref": "#/components/parameters/ClientProfile"
           },
           {
             "in": "path",

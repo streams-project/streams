@@ -2314,6 +2314,8 @@ data class ProfileLimits(
 
 @Serializable
 data class ProfileList(
+    /** The profile this session is in, as the server has it. Absent when it is in none. */
+    @SerialName("active") val active: String? = null,
     @SerialName("profiles") val profiles: List<Profile>,
 )
 

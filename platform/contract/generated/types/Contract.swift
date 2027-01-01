@@ -4735,13 +4735,17 @@ public struct ProfileLimits: Codable, Equatable, Sendable {
 }
 
 public struct ProfileList: Codable, Equatable, Sendable {
+    /// The profile this session is in, as the server has it. Absent when it is in none.
+    public var active: String?
     public var profiles: [Profile]
 
     enum CodingKeys: String, CodingKey {
+        case active = "active"
         case profiles = "profiles"
     }
 
-    public init(profiles: [Profile]) {
+    public init(active: String? = nil, profiles: [Profile]) {
+        self.active = active
         self.profiles = profiles
     }
 }

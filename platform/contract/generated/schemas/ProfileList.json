@@ -38,6 +38,10 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "active": {
+      "description": "The profile this session is in, as the server has it. Absent when it is in none.",
+      "type": "string"
+    },
     "profiles": {
       "items": {
         "$ref": "#/$defs/Profile"

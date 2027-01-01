@@ -413,6 +413,7 @@ export const OPTIONAL: { readonly [message: string]: readonly string[] } = {
   "Profile": ["avatar", "language"],
   "ProfileCreate": ["kids"],
   "ProfileEnter": ["pin"],
+  "ProfileList": ["active"],
   "ProfileSettings": ["audio_language", "gender", "handle", "subtitle_language", "subtitle_style", "ui_language"],
   "ProfileUpdate": ["avatar", "kids", "language", "name"],
   "ProgressState": ["episode"],

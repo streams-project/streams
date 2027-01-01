@@ -3799,6 +3799,7 @@ mod tests {
             gate: Some(GateView { ask: true }),
             profiles: Some(contract::account::ProfileList {
                 profiles: vec![a_profile("Ada", false, false)],
+                active: None,
             }),
             ..View::default()
         });

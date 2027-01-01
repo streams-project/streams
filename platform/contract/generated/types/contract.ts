@@ -1573,6 +1573,8 @@ export interface ProfileLimits {
 }
 
 export interface ProfileList {
+  /** The profile this session is in, as the server has it. Absent when it is in none. */
+  active?: string;
   profiles: Profile[];
 }
 

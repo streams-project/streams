@@ -80,7 +80,11 @@ pub async fn list(
     for row in &rows {
         profiles.push(shown(&state, row).await?);
     }
-    send(&headers, &ProfileList { profiles }, Keep::Never)
+    let list = ProfileList {
+        profiles,
+        active: None,
+    };
+    send(&headers, &list, Keep::Never)
 }
 
 /// The Kids profile this session is inside, if it is inside one. The chooser opens over it, so

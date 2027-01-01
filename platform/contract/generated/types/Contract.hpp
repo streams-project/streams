@@ -6796,18 +6796,26 @@ struct PlayView {
 };
 
 struct ProfileList {
+    /// The profile this session is in, as the server has it. Absent when it is in none.
+    std::optional<std::string> active;
     std::vector<Profile> profiles;
 
     static ProfileList read(const Json::Value& document) {
         const Json::Value& fields = Json::object(document);
-        const Json::Value* raw0 = Json::need(fields, "profiles", "ProfileList");
+        const Json::Value* raw0 = Json::at(fields, "active");
+        const Json::Value* raw1 = Json::need(fields, "profiles", "ProfileList");
         return ProfileList{
-                Json::list<Profile>(*raw0, [](const Json::Value& x0) { return Profile::read(x0); })};
+                raw0 == nullptr ? std::optional<std::string>() : std::optional<std::string>(Json::as_text(*raw0)),
+                Json::list<Profile>(*raw1, [](const Json::Value& x0) { return Profile::read(x0); })};
     }
 
     void write(std::string& out) const {
         out += '{';
         int count = 0;
+        if (this->active.has_value()) {
+            count = Json::key(out, count, "active");
+            Json::text(out, (*this->active));
+        }
         count = Json::key(out, count, "profiles");
         out += '[';
         for (std::size_t index0 = 0; index0 < this->profiles.size(); index0++) {
