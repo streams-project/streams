@@ -76,7 +76,7 @@ private const val NEAR = 4
 private val CardFoot = Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))
 
 @Composable
-private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: String, on: Boolean, modifier: Modifier) {
+internal fun EpisodeCard(words: Map<String, String>, episode: Episode, label: String, on: Boolean, modifier: Modifier) {
     val shape = shapeOf(Round.card)
     val percent = if (episode.hasPercent()) episode.percent.coerceIn(0, 100) else 0
     Box(modifier.fillMaxWidth().height(CARD_HIGH.ref).saysItsWords(on)) {
@@ -87,16 +87,19 @@ private fun EpisodeCard(words: Map<String, String>, episode: Episode, label: Str
             Box(Modifier.fillMaxSize().background(CardFoot).decoration())
             Text(
                 label,
-                Modifier.align(Alignment.BottomStart).padding(start = 20.ref, bottom = if (percent > 0) 20.ref else 14.ref),
+                Modifier.align(Alignment.BottomStart).padding(start = 20.ref, bottom = if (percent > 0) 22.ref else 14.ref),
                 fontSize = 24.refType,
                 fontWeight = FontWeight.Medium,
             )
             if (percent > 0) {
+                // Held in from the edges, as on the other televisions, so the focus ring does not cover it.
                 Box(
                     Modifier
                         .align(Alignment.BottomStart)
+                        .padding(start = 16.ref, end = 16.ref, bottom = 10.ref)
                         .fillMaxWidth()
                         .height(6.ref)
+                        .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.28f)),
                 ) {
                     Box(Modifier.fillMaxWidth(percent / 100f).fillMaxHeight().background(Accent))
