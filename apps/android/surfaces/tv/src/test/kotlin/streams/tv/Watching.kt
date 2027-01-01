@@ -38,7 +38,11 @@ import streams.shared.parsing
  * request and its answer is where screens are wrong, and a shell that closed it would pass a test
  * against broken code.
  */
-internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null) : Shell {
+internal class Watching(
+    seen: Seen = Seen(),
+    private val filmReel: Reel? = null,
+    override val pictures: Pictures = NoPictures,
+) : Shell {
     init {
         // An answer given to this shell is on the page when `waitForIdle` returns.
         parsing = Dispatchers.Unconfined
@@ -94,8 +98,6 @@ internal class Watching(seen: Seen = Seen(), private val filmReel: Reel? = null)
         check(index >= 0) { "no pending ask matched among ${replies.map { it.first }}" }
         replies.removeAt(index).second(status, body)
     }
-
-    override val pictures: Pictures = NoPictures
 
     /**
      * A player that does nothing and refuses nothing. The player screen asks it for a picture and a

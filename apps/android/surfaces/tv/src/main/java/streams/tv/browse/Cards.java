@@ -370,8 +370,8 @@ final class Cards {
         static final int NAME_WIDE = WIDE - 2 * INSET;
 
         private static final int PROGRESS_HIGH = 6;
-        private static final int LOGO_MAX_W = 360;
-        private static final int LOGO_MAX_H = 110;
+        static final int LOGO_MAX_W = 360;
+        static final int LOGO_MAX_H = 110;
 
         private final Art.Source pictures;
         private final Art art;

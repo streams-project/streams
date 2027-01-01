@@ -31,15 +31,20 @@ import streams.tv.browse.Feed
  * `Want` has four parameters with defaults; wave 0's package S2 turns both into Java callable
  * shapes, and it owns `apps/android/ports`, which this package does not.
  */
-internal class ShellArt(private val shell: Shell) : Art.Source {
+internal class ShellArt(private val shell: Shell, private val look: FirstLook? = null) : Art.Source {
     override fun fetch(url: String, wide: Int, high: Int, done: Art.Done): Art.Stop {
+        val over = look?.reading()
         val stop = shell.pictures.fetch(Want(url, wide, high, false)) { answer: Picture ->
             // `Painted.picture` is an `android.graphics.Bitmap`, which `CoilPictures.kt:86-87`
             // states as the port's bargain for this family. Anything else is no picture, and the
             // caller draws its plate instead of waiting for one that is not coming.
             done.painted((answer as? Painted)?.picture as? android.graphics.Bitmap)
+            over?.invoke()
         }
-        return Art.Stop { stop.stop() }
+        return Art.Stop {
+            stop.stop()
+            over?.invoke()
+        }
     }
 }
 

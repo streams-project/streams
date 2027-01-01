@@ -11,12 +11,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import contract.Address
 import contract.v1.More
 import contract.v1.Section
 import contract.v1.Tile
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import streams.ports.Seen
 import streams.ports.Shell
 import streams.ports.text
@@ -119,7 +122,10 @@ fun Browse(shell: Shell, seen: Seen) {
     var menu by remember { mutableStateOf(false) }
     // Bumped by the Java screen when the remote has moved, so the two reads below follow it.
     var moved by remember { mutableIntStateOf(0) }
-    val pictures = remember(shell) { ShellArt(shell) }
+    val look = remember(shell) { FirstLook() }
+    val pictures = remember(shell) { ShellArt(shell, look) }
+    val looked = LocalLooked.current
+    val context = LocalContext.current
     keptWords = seen.words
 
     val emptyKey = if (rows.isEmpty() && lead == null) {
@@ -221,6 +227,19 @@ fun Browse(shell: Shell, seen: Seen) {
         }
     }
 
+    LaunchedEffect(look, looked, mine) {
+        if (!mine) return@LaunchedEffect
+        look.settled.first { it }
+        looked()
+    }
+    // The next press is read for once what is on screen is there, and dropped when the remote moves.
+    LaunchedEffect(place, feed, moved, mine) {
+        if (!mine) return@LaunchedEffect
+        delay(REST_MS)
+        look.settled.first { it }
+        readAhead(shell, store, place, context)
+    }
+
     val lastShown = remember { arrayOfNulls<Any>(4) }
     val askedHandler = remember(shell, current, rows, lead) {
         asking(shell, current, rows, lead, { menu = it }, { moved += 1 })
@@ -241,12 +260,13 @@ fun Browse(shell: Shell, seen: Seen) {
                 lastShown[2] = emptyKey
                 lastShown[3] = seen.rtl
                 view.show(place, feed, emptyKey)
+                if (mine) look.placed()
             }
             // The remote goes to the overlay and comes back, and the page keeps its place meanwhile.
             view.setLive(!menu)
         }
     }
-    BrowseDetailReader(shell, store, onTile, lead, seen.words, screen.value)
+    BrowseDetailReader(shell, store, onTile, lead, seen.words, screen.value, look)
     if (menu) ProfileMenu(shell, seen, person) { menu = false }
 }
 
@@ -259,14 +279,19 @@ private fun BrowseDetailReader(
     lead: Tile?,
     words: Map<String, String>,
     view: BrowseView?,
+    look: FirstLook,
 ) {
     if (onTile != null) {
         val detail by streams.shared.detailOf(shell, store, onTile.title)
         LaunchedEffect(detail, lead, words, view) {
             view?.told(storyOf(detail, lead, words))
+            if (view != null && detail != null) look.told()
         }
     } else {
-        LaunchedEffect(view) { view?.told(null) }
+        LaunchedEffect(view) {
+            view?.told(null)
+            look.told()
+        }
     }
 }
 

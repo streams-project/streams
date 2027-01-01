@@ -48,6 +48,7 @@ fun Television(shell: Shell) {
     val search = rememberSearch(seen.active)
     val pages = remember { HashMap<String, Any>() }
     val opening = remember { OpeningState() }
+    val looked = remember(opening) { { opening.looked = true } }
     // Whether this run has been past the profile chooser, so Back there returns rather than leaves.
     var inside by remember { mutableStateOf(false) }
     Brand {
@@ -68,6 +69,7 @@ fun Television(shell: Shell) {
                 val density = LocalDensity.current
                 CompositionLocalProvider(
                     LocalCovered provides !opening.opened,
+                    LocalLooked provides looked,
                     LocalPages provides pages,
                     LocalLayoutDirection provides way,
                     LocalDensity provides Density(density.density, density.fontScale * scale),

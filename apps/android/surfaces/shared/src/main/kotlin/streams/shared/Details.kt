@@ -25,6 +25,13 @@ class DetailStore {
 @Composable
 fun rememberDetails() = remember { DetailStore() }
 
+/** Reads a title's details before anything shows them, unless they are kept already. */
+suspend fun keepDetail(shell: Shell, store: DetailStore, title: TitleKey) {
+    val mine = shell.seen.value.sessionScope to title
+    if (mine in store.kept) return
+    shell.read("/v1/titles/" + title.text.replace(':', '/'), TitleDetail::parseFrom)?.also { store.kept[mine] = it }
+}
+
 /** The details of whatever has focus, once the viewer settles on it. */
 @Composable
 fun detailOf(shell: Shell, store: DetailStore, title: TitleKey): State<TitleDetail?> {

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Stable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,8 @@ private const val SHORT_REST = 0.6f
  * the two waits are the same wait seen from either side of the cover.
  */
 const val WAIT_AT_MOST = 8f
+/** Longest it waits for the pictures of a page that could show without them. */
+const val LOOK_AT_MOST = REST + SHORT_REST + 1f
 private const val RING_FADE = 0.35f
 private const val SECOND = OPENING_SECOND
 private const val NOTES_AT = 2.05f
@@ -117,6 +120,8 @@ class OpeningState {
     var roll by mutableStateOf(false)
     /** The landing's showreel can play. */
     var landingReady by mutableStateOf(false)
+    /** A page of rows has every picture it opens with. */
+    var looked by mutableStateOf(false)
     var chimeDone by mutableStateOf(false)
     var swellDone by mutableStateOf(false)
 
@@ -130,6 +135,9 @@ class OpeningState {
 
 /** True while the opening covers the screens: they keep their state but take no keys. */
 val LocalCovered = compositionLocalOf { false }
+
+/** Said by a page of rows once every picture it opens with is there. */
+val LocalLooked = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * The opening, over whatever the first screen is: the landing for a visitor, profiles or home for a
@@ -153,8 +161,9 @@ fun OpeningLayer(shell: Shell, seen: Seen, state: OpeningState) {
     if (state.opened) return
     val target = seen.route?.target
     val landing = target == Target.TARGET_START
-    val ready = seen.words.isNotEmpty() && target != null && target != Target.TARGET_WAIT && (!landing || state.landingReady)
-    Opening(ready, if (landing) FILM_LEAD else 0f) { moment ->
+    val can = seen.words.isNotEmpty() && target != null && target != Target.TARGET_WAIT && (!landing || state.landingReady)
+    val rows = target == Target.TARGET_HOME || target == Target.TARGET_KIDS_HOME
+    Opening(can && (!rows || state.looked), if (landing) FILM_LEAD else 0f, can) { moment ->
         when (moment) {
             Moment.NOTES -> state.notes = true
             Moment.WARM -> state.shown = true
@@ -185,14 +194,19 @@ private fun artOf(resources: Resources): OpeningArt {
     return openingArtAt(resources, pxPerUnit)
 }
 
-/** The opening itself. `ready` turns true when the screen under it can show; the rest waits for it. */
+/**
+ * The opening itself. `ready` turns true when the screen under it is whole; the rest waits for it.
+ * `can` is true when that screen can show but pictures of it are still on their way, which is worth
+ * waiting [LOOK_AT_MOST] for and not longer.
+ */
 @Composable
-fun Opening(ready: Boolean, lead: Float, moment: (Moment) -> Unit) {
+fun Opening(ready: Boolean, lead: Float, can: Boolean = ready, moment: (Moment) -> Unit) {
     val resources = LocalContext.current.resources
     val art = remember { artOf(resources) }
     val leadNow by rememberUpdatedState(lead)
     val clock = remember { mutableFloatStateOf(0f) }
     val readyNow by rememberUpdatedState(ready)
+    val canNow by rememberUpdatedState(can)
     val tell by rememberUpdatedState(moment)
     // When the second stage starts. Unknown until the landing is ready.
     val second = remember { mutableFloatStateOf(Float.NaN) }
@@ -208,7 +222,7 @@ fun Opening(ready: Boolean, lead: Float, moment: (Moment) -> Unit) {
         while (true) {
             val t = withFrameNanos { (it - start) / 1e9f }
             clock.floatValue = t
-            if (readyAt.isNaN() && (readyNow || t >= WAIT_AT_MOST)) readyAt = t
+            if (readyAt.isNaN() && (readyNow || t >= if (canNow) LOOK_AT_MOST else WAIT_AT_MOST)) readyAt = t
             once(t >= NOTES_AT, Moment.NOTES)
             once(t >= REST, Moment.WARM)
             if (second.floatValue.isNaN() && t >= REST) {
