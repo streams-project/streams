@@ -106,6 +106,15 @@ final class PicturesTests: XCTestCase {
         )
     }
 
+    /// The picture host sends a file a third smaller to those who say they read WebP.
+    func testTheAdapterSaysItReadsTheSmallerFormatAndCanOpenIt() throws {
+        let said = UrlPictures().session.configuration.httpAdditionalHeaders?["Accept"] as? String
+        XCTAssertEqual(said?.hasPrefix("image/webp,"), true)
+        // One blue pixel, WebP without loss. A header this family could not keep would show no picture.
+        let dot = try XCTUnwrap(Data(base64Encoded: "UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ0f/+ByKi/wEA"))
+        XCTAssertNotNil(UIImage(data: dot))
+    }
+
     /// A picture the adapter has read before is answered in place, which is what lets a row that
     /// scrolls back draw in the same frame instead of one frame later.
     func testTheAdapterAnswersInPlaceForAPictureItHasAlreadyRead() {

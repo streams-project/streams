@@ -159,7 +159,7 @@ pub(super) fn draw(surface: &Surface, scene: &mut Scene) {
                 ImageRole::Poster,
                 ImageRole::Art,
             ],
-            scene.window.drawn_px(art.wide),
+            scene.window.picture_px(art.wide),
         ) {
             scene.add(Part::picture(art, Corner::Card, url).fitted(role == ImageRole::Poster));
         }

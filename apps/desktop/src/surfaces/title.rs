@@ -97,7 +97,7 @@ fn travel_key(surface: &Surface, window: super::Window, detail: &TitleDetail) ->
     {
         season.number.hash(&mut h);
         season.episodes.len().hash(&mut h);
-        let still_px = window.drawn_px(STILL.0);
+        let still_px = window.picture_px(STILL.0);
         for ep in &season.episodes {
             ep.overview.hash(&mut h);
             super::browse::image_for_width(&ep.images, &EPISODE_ART, still_px)
@@ -621,7 +621,7 @@ fn episode(
     let shot = super::browse::image_for_width(
         &episode.images,
         &EPISODE_ART,
-        scene.window.drawn_px(STILL.0),
+        scene.window.picture_px(STILL.0),
     );
     let still_at = inside.x + NUMBER;
     let (beside, most) = WORDS;
@@ -799,7 +799,7 @@ fn like_this(scene: &mut Scene, tiles: &[Tile], inside: Rect, top: f64) -> f64 {
         } else if let Some((url, role)) = super::browse::image_for_width(
             &tile.images,
             &super::browse::TILE_ART,
-            scene.window.drawn_px(rect.wide),
+            scene.window.picture_px(rect.wide),
         ) {
             scene.add(
                 Part::picture(rect, Corner::Card, url)

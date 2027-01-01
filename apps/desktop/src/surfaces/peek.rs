@@ -528,8 +528,8 @@ fn face(surface: &Surface, scene: &mut Scene, shown: &Shown, art: Rect) {
         );
         scene.add(pair);
     } else {
-        let wide_px = scene.window.drawn_px(art.wide);
-        let card_px = scene.window.drawn_px(shown.wide);
+        let wide_px = scene.window.picture_px(art.wide);
+        let card_px = scene.window.picture_px(shown.wide);
         let card_url =
             super::browse::image_for_width(&tile.images, &TILE_ART, card_px).map(|(url, _)| url);
         let picture = super::browse::image_for_width(&tile.images, &TILE_ART, wide_px).map_or_else(

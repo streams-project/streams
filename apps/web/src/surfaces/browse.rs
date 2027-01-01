@@ -20,8 +20,8 @@ use super::peek::{Peek, PeekCard};
 use super::search::{Offered, SearchBox};
 use super::words::{fill, filled, number};
 use super::{
-    CARD_ROLES, ChosenCard, display_metrics, drawn_px, empty, focus, grid_tile_css_wide, icons,
-    image_for_width, image_with_role, label_text, maybe_text, notifications, on_window,
+    CARD_ROLES, ChosenCard, display_metrics, empty, focus, grid_tile_css_wide, icons,
+    image_for_width, image_with_role, label_text, maybe_text, notifications, on_window, picture_px,
     row_tile_css_wide, says_its_name, title, title_address, txt, watch_address,
 };
 use crate::host;
@@ -919,7 +919,7 @@ pub(super) fn Card(
         } else {
             row_tile_css_wide(vw)
         };
-        drawn_px(css_wide, dpr)
+        picture_px(css_wide, dpr)
     });
     let chosen = Memo::new(move |_| {
         selection.with_value(Option::is_some) && (rank.is_none() || display_metrics().0 < 960.0)
@@ -955,7 +955,7 @@ pub(super) fn Card(
     let poster = Memo::new(move |_| {
         rank?;
         let (vw, dpr) = display_metrics();
-        let target = drawn_px(row_tile_css_wide(vw) * 0.5, dpr);
+        let target = picture_px(row_tile_css_wide(vw) * 0.5, dpr);
         tile_images.with_value(|images| {
             image_for_width(images, &[ImageRole::Poster, ImageRole::Art], target)
                 .map(|(url, _)| url)

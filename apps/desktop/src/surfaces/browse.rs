@@ -1101,8 +1101,8 @@ pub(super) fn chosen_card(
             card.compact_url(role, pixels)
                 .or_else(|| image_for_width(&card.images, &[role], pixels).map(|(url, _)| url))
         };
-        let picture = select(ImageRole::Backdrop, scene.window.drawn_px(wide))?;
-        let logo = select(ImageRole::Logo, scene.window.drawn_px(wide * share))?;
+        let picture = select(ImageRole::Backdrop, scene.window.picture_px(wide))?;
+        let logo = select(ImageRole::Logo, scene.window.picture_px(wide * share))?;
         Some((picture, logo))
     };
     let (picture, logo) = urls(rect.wide)?;
@@ -1241,7 +1241,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
         if let Some((url, _)) = image_for_width(
             &tile.images,
             &POSTER_ART,
-            scene.window.drawn_px(poster.wide),
+            scene.window.picture_px(poster.wide),
         ) {
             scene.add(Part::picture(poster, Corner::CardEnd, url).saying(tile.name.clone()));
         } else {
@@ -1274,7 +1274,7 @@ fn tile_at(surface: &Surface, scene: &mut Scene, rect: Rect, tile: &Tile, kind: 
     if let Some(pair) = chosen_card(scene, rect, tile, Corner::Card, None) {
         scene.add(pair);
     } else if let Some((url, role)) =
-        image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
+        image_for_width(&tile.images, &TILE_ART, scene.window.picture_px(rect.wide))
     {
         scene.add(
             Part::picture(rect, Corner::Card, url)
@@ -1488,7 +1488,7 @@ fn row(surface: &Surface, scene: &mut Scene, section: &Section, y: f64) -> f64 {
             if !ranked && let Some(pair) = chosen_card(scene, rect, tile, Corner::Card, None) {
                 scene.add(pair.running_past());
             } else if let Some((url, _)) =
-                image_for_width(&tile.images, roles, scene.window.drawn_px(rect.wide))
+                image_for_width(&tile.images, roles, scene.window.picture_px(rect.wide))
             {
                 scene.add(Part::picture(rect, Corner::Card, url).running_past());
             }

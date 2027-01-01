@@ -80,6 +80,14 @@ impl Window {
     pub fn drawn_px(self, logical_wide: f64) -> u32 {
         (logical_wide.max(1.0) * self.scale.max(1.0)).ceil() as u32
     }
+
+    /// The width a picture should have for a box of `logical_wide`: a quarter more than is drawn,
+    /// because a small file as wide as its box looks soft (`picture_px` on the website).
+    #[must_use]
+    pub fn picture_px(self, logical_wide: f64) -> u32 {
+        let drawn = self.drawn_px(logical_wide);
+        drawn.saturating_add(drawn.div_ceil(4))
+    }
 }
 
 /// The page margin at this width: 24, 36, 48 or 60.

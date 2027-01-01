@@ -513,6 +513,8 @@ var imageCacheTotalBytes = 0
 var imageCacheTick: UInt64 = 0
 var imageGeneration: UInt64 = 0
 var imageFailed: [String: Date] = [:]
+/// The picture host sends WebP, about a third smaller, to those who say they read it.
+let pictureFormats = "image/webp,image/*;q=0.9,*/*;q=0.5"
 var imageInFlight: [String: URLSessionDataTask] = [:]
 var lastCardAnchor: (String, Double)? = nil
 var scrollDown = true
@@ -697,6 +699,7 @@ func loadPicture(_ urlStr: String, fallbackUrl: String? = nil, maxPx: CGFloat, s
     }
     var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3.0)
     req.httpMethod = "GET"
+    req.setValue(pictureFormats, forHTTPHeaderField: "Accept")
     if synchronous {
         let sem = DispatchSemaphore(value: 0)
         var loaded: DecodedPicture? = nil
@@ -799,6 +802,7 @@ func prefetchVisiblePictures(_ frame: FrameDTO) {
             }
             var req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3.0)
             req.httpMethod = "GET"
+            req.setValue(pictureFormats, forHTTPHeaderField: "Accept")
             let sem = DispatchSemaphore(value: 0)
             var loaded: DecodedPicture? = nil
             URLSession.shared.dataTask(with: req) { data, resp, _ in

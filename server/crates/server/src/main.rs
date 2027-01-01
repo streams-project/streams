@@ -260,9 +260,10 @@ async fn serve(config: Config) -> Result<()> {
         tokio::task::spawn_blocking(move || server_api::jobs::ready_index(&state, &set));
     }
     server_api::jobs::start(&state);
+    let pictures = state.config.image_base.clone();
     let app = server_api::router(state);
     let app = match web_root {
-        Some(root) => server_api::site::with_site(app, Path::new(&root)),
+        Some(root) => server_api::site::with_site(app, Path::new(&root), pictures.as_deref()),
         None => app,
     };
     let app = app.into_make_service_with_connect_info::<SocketAddr>();

@@ -84,14 +84,17 @@ struct MacWideCard: SwiftUI.View {
 }
 
 struct MacCardRequests: Hashable {
+    /// A quarter more than is drawn: a small file as wide as its box looks soft (`picture_px` on the website).
+    private static let spare: CGFloat = 1.25
+
     let picture: Want
     let lettering: Want
 
     init?(_ art: CardArt, box: CGSize, scale: CGFloat) {
         let logoBox = Self.logoRect(art, in: box).size
-        let letteringPixels = pictureWidth(logoBox.width, scale)
+        let letteringPixels = pictureWidth(logoBox.width * Self.spare, scale)
         let pictureURL = art.hasPicture ? Self.url(art.picture, widths: art.pictureWidths,
-            standard: [500, 780, 1280], pixels: pictureWidth(box.width, scale)) : nil
+            standard: [500, 780, 1280], pixels: pictureWidth(box.width * Self.spare, scale)) : nil
         guard let picture = pictureURL.map({ wanted($0, box, scale) })
                     ?? PictureKind.wide.request(in: art.images, box: box, scale: scale),
               let letteringURL = (art.hasLogo ? Self.url(art.logo, widths: art.logoWidths,

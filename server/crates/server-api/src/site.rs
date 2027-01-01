@@ -7,7 +7,7 @@ use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::Request;
 use axum::http::header::{
-    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, LAST_MODIFIED, RANGE,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, LAST_MODIFIED, LINK, RANGE,
 };
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{Next, from_fn};
@@ -177,9 +177,27 @@ async fn pressed(files: &Files, path: String, way: Option<Way>, response: Respon
     Response::from_parts(parts, Body::from(small))
 }
 
+/// The `link` header that opens a line to the host of this address, or none when it has no host.
+fn line_to(address: &str) -> Option<HeaderValue> {
+    let (scheme, rest) = address.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let plain = |host: &str| {
+        host.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
+    };
+    if !matches!(scheme, "https" | "http") || host.is_empty() || !plain(host) {
+        return None;
+    }
+    HeaderValue::from_str(&format!("<{scheme}://{host}>; rel=preconnect")).ok()
+}
+
 /// The API with the website around it. This looks at the path alone: routing it through the
 /// router again would add a captured value that every `Path` in the API would then read.
-pub fn with_site(api: Router, root: &Path) -> Router {
+///
+/// `pictures` is where the titles' pictures come from. The page names it, so the browser has the
+/// line to it open before the first answer says which pictures to read.
+pub fn with_site(api: Router, root: &Path, pictures: Option<&str>) -> Router {
+    let line = pictures.and_then(line_to);
     let files = ServeDir::new(root).fallback(ServeFile::new(root.join("index.html")));
     let site = ServiceBuilder::new()
         .layer(fixed("content-security-policy", POLICY))
@@ -190,6 +208,7 @@ pub fn with_site(api: Router, root: &Path) -> Router {
     api.layer(from_fn(move |request: Request, next: Next| {
         let site = site.clone();
         let kept = kept.clone();
+        let line = line.clone();
         async move {
             let path = request.uri().path().to_owned();
             if for_the_api(&path) {
@@ -202,7 +221,8 @@ pub fn with_site(api: Router, root: &Path) -> Router {
                     .find(|way| way.read_by(headers));
                 let mut response = site.oneshot(request).await.into_response();
                 // A missing file gets the page, which must not be kept in the file's place.
-                let lasting = response.status().is_success() && !is_page(&response);
+                let page = is_page(&response);
+                let lasting = response.status().is_success() && !page;
                 if whole {
                     response = pressed(&kept, path.clone(), way, response).await;
                 }
@@ -214,6 +234,9 @@ pub fn with_site(api: Router, root: &Path) -> Router {
                 response
                     .headers_mut()
                     .insert(CACHE_CONTROL, HeaderValue::from_static(policy));
+                if page && let Some(line) = line {
+                    response.headers_mut().insert(LINK, line);
+                }
                 response
             }
         }
@@ -253,7 +276,7 @@ mod tests {
                 "/v1/things/{id}",
                 get(|AxumPath(id): AxumPath<String>| async move { id }),
             );
-        with_site(api, root)
+        with_site(api, root, Some("https://pictures.example/t/p/w780"))
     }
 
     async fn read(app: Router, path: &str) -> (StatusCode, String, bool) {
@@ -263,6 +286,39 @@ mod tests {
         let policy = answer.headers().contains_key("content-security-policy");
         let body = to_bytes(answer.into_body(), 4096).await.unwrap();
         (status, String::from_utf8_lossy(&body).into_owned(), policy)
+    }
+
+    #[tokio::test]
+    async fn the_page_opens_a_line_to_the_pictures_and_nothing_else_does() {
+        let dir = folder();
+        for (path, wanted) in [
+            ("/", true),
+            ("/browse", true),
+            ("/app.js", false),
+            ("/v1/hello", false),
+        ] {
+            let request = Request::get(path).body(Body::empty()).unwrap();
+            let answer = app(&dir).oneshot(request).await.unwrap();
+            let line = answer.headers().get("link").map(|v| v.to_str().unwrap());
+            let named = "<https://pictures.example>; rel=preconnect";
+            assert_eq!(line, wanted.then_some(named), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_line_is_named_only_for_a_plain_host() {
+        assert!(line_to("http://127.0.0.1:8080/t/p").is_some());
+        for bad in [
+            "",
+            "/t/p",
+            "https://",
+            "ftp://a.example",
+            "https://a b/",
+            "https://a>;x/",
+            "https://me:pw@a.example/",
+        ] {
+            assert!(line_to(bad).is_none(), "{bad}");
+        }
     }
 
     #[tokio::test]

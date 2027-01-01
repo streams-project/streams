@@ -436,7 +436,7 @@ fn named_tile(scene: &mut Scene, rect: Rect, tile: &Tile) {
         return;
     }
     if let Some((url, role)) =
-        image_for_width(&tile.images, &TILE_ART, scene.window.drawn_px(rect.wide))
+        image_for_width(&tile.images, &TILE_ART, scene.window.picture_px(rect.wide))
     {
         scene.add(Part::picture(rect, Corner::Card, url).fitted(role == ImageRole::Poster));
     }

@@ -30,7 +30,10 @@ public typealias PlatformImage = NSImage
 ///   is given to this session alone, and a build that does not construct this class now gets no
 ///   pictures at all rather than pictures through somebody else's cache.
 public final class UrlPictures: Pictures, @unchecked Sendable {
-    private let session: URLSession
+    /// The picture host sends WebP, about a third smaller, to those who say they read it.
+    static let formats = "image/webp,image/*;q=0.9,*/*;q=0.5"
+
+    let session: URLSession
     private let most: Int
     private let decodedBytes: Int
     private let decodes = OperationQueue()
@@ -77,6 +80,7 @@ public final class UrlPictures: Pictures, @unchecked Sendable {
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: memoryBytes, diskCapacity: diskBytes, directory: nil)
         config.requestCachePolicy = .returnCacheDataElseLoad
+        config.httpAdditionalHeaders = ["Accept": Self.formats]
         self.session = URLSession(configuration: config)
         self.most = most
     }

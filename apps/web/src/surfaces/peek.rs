@@ -18,7 +18,7 @@ use super::age::AgeTicket;
 use super::sizes::page_edge;
 use super::title::{length_of, play_first, play_from};
 use super::{
-    ChosenCard, display_metrics, drawn_px, icons, image_for_width, label_text, on_window,
+    ChosenCard, display_metrics, icons, image_for_width, label_text, on_window, picture_px,
     title_address, txt, watch_address,
 };
 use crate::host;
@@ -306,8 +306,8 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
     let roles = [ImageRole::Backdrop, ImageRole::Still, ImageRole::Poster];
     // The URL already decoded on the card underneath, and the wider URL for the grown hover card.
     // Keeping the card image visible until the wider image loads prevents any blank flash.
-    let card_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide / GROWN, dpr));
-    let wide_picture = image_for_width(&tile.images, &roles, drawn_px(place.wide, dpr));
+    let card_picture = image_for_width(&tile.images, &roles, picture_px(place.wide / GROWN, dpr));
+    let wide_picture = image_for_width(&tile.images, &roles, picture_px(place.wide, dpr));
     let base_failed = RwSignal::new(false);
     let hi_ready = RwSignal::new(false);
     let hi_failed = RwSignal::new(false);
@@ -395,8 +395,8 @@ fn Card(peek: Peek, shown: Shown) -> impl IntoView {
             <button class="peek-art" tabindex="-1" aria-label=art_says on:click=move |_| host::go(&details)>
                 {if let Some(card) = tile.card {
                     view! {
-                        <ChosenCard card=*card name=name.clone() pixels=drawn_px(place.wide, dpr)
-                            fallback_pixels=drawn_px(place.wide / GROWN, dpr) loading="eager"/>
+                        <ChosenCard card=*card name=name.clone() pixels=picture_px(place.wide, dpr)
+                            fallback_pixels=picture_px(place.wide / GROWN, dpr) loading="eager"/>
                     }.into_any()
                 } else {
                     view! {

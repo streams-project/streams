@@ -18,9 +18,9 @@ use super::peek::{ListDisc, Rate};
 use super::report::{self, ReportSubject, Trouble};
 use super::words::{counted, filled, number};
 use super::{
-    CARD_ROLES, ChosenCard, display_metrics, drawn_px, episode_thumb_css_wide, focus, icons,
-    image_for_width, image_with_role, label_text, like_tile_css_wide, maybe_text, on_window,
-    panel_css_wide, says_its_name, title_address, txt, watch_address,
+    CARD_ROLES, ChosenCard, display_metrics, episode_thumb_css_wide, focus, icons, image_for_width,
+    image_with_role, label_text, like_tile_css_wide, maybe_text, on_window, panel_css_wide,
+    picture_px, says_its_name, title_address, txt, watch_address,
 };
 use crate::host;
 use crate::ports::address;
@@ -257,7 +257,7 @@ fn Episodes(title: TitleKey, seasons: Vec<u32>) -> impl IntoView {
                     let ep_images = StoredValue::new(episode.images);
                     let still = Memo::new(move |_| {
                         let (vw, dpr) = display_metrics();
-                        let target = drawn_px(episode_thumb_css_wide(vw), dpr);
+                        let target = picture_px(episode_thumb_css_wide(vw), dpr);
                         ep_images.with_value(|images| {
                             image_for_width(
                                 images,
@@ -317,7 +317,7 @@ fn like_this(tile: Tile) -> impl IntoView {
     let card = StoredValue::new(tile.card.map(|card| *card));
     let pixels = Memo::new(move |_| {
         let (vw, dpr) = display_metrics();
-        drawn_px(like_tile_css_wide(vw), dpr)
+        picture_px(like_tile_css_wide(vw), dpr)
     });
     let picture = Memo::new(move |_| {
         tile_images.with_value(|images| image_for_width(images, &CARD_ROLES, pixels.get()))
@@ -384,7 +384,7 @@ fn DetailsBody(
     let detail_images = StoredValue::new(detail.images.clone());
     let picture = Memo::new(move |_| {
         let (vw, dpr) = display_metrics();
-        let target = drawn_px(panel_css_wide(vw), dpr);
+        let target = picture_px(panel_css_wide(vw), dpr);
         detail_images.with_value(|images| {
             image_for_width(
                 images,
