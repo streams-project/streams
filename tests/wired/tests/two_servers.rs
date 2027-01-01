@@ -42,11 +42,26 @@ struct At {
 
 impl At {
     async fn ask(&self, method: &str, path: &str, token: &str, body: Value) -> (u16, Value) {
+        self.ask_for("", method, path, token, body).await
+    }
+
+    /// The same, meant for this profile.
+    async fn ask_for(
+        &self,
+        profile: &str,
+        method: &str,
+        path: &str,
+        token: &str,
+        body: Value,
+    ) -> (u16, Value) {
         let method = reqwest::Method::from_bytes(method.as_bytes()).expect("a method");
         let mut request = self
             .client
             .request(method.clone(), format!("{}{path}", self.base))
             .header("Api-Version", contract::version::WIRE_VERSION);
+        if !profile.is_empty() {
+            request = request.header(contract::api::PROFILE_HEADER, profile);
+        }
         if !token.is_empty() {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
@@ -290,5 +305,57 @@ async fn a_deleted_account_is_gone_from_every_server() {
     for path in [ACCOUNT, SETTINGS] {
         assert_eq!(one.status(path, &token).await, 401, "{path}");
         two.until(path, &token, 401).await;
+    }
+}
+
+/// Nothing here waits for the second server to hear of the switch. A request that names the
+/// profile it is meant for is answered for that one, however late the word is.
+#[tokio::test]
+async fn right_after_a_switch_every_server_answers_for_the_profile_that_was_meant() {
+    let pair = Pair::new("meant").await;
+    let (one, two) = (&pair.one, &pair.two);
+    let (token, _) = one.sign_in().await;
+    let (main, kids) = pair.profiles(&token).await;
+    let grown_up = format!("/v1/titles/movie/{ADULT_FLAG}");
+    for turn in 0..12 {
+        // The second server knows the profile before, and keeps it in memory.
+        one.enter(&token, &main).await;
+        two.until(&grown_up, &token, 200).await;
+        one.enter(&token, &kids).await;
+        let read = two.ask_for(&kids, "GET", &grown_up, &token, Value::Null);
+        assert_eq!(read.await.0, 403, "turn {turn}: shown to a child");
+
+        one.enter(&token, &main).await;
+        two.until(&grown_up, &token, 200).await;
+        one.enter(&token, &kids).await;
+        let op = json!({"ops": [{"op_id": format!("op-{turn}"), "command": "list",
+            "title": "movie:106", "in_list": turn % 2 == 0}]});
+        let write = two.ask_for(&kids, "POST", "/v1/commands", &token, op);
+        let (status, answer) = write.await;
+        assert_eq!(status, 200, "turn {turn}: {answer}");
+        let wrong: i64 = sqlx::query_scalar(
+            "select count(*) from title_state where profile_id = $1::text::uuid",
+        )
+        .bind(&main)
+        .fetch_one(&pair.pool)
+        .await
+        .expect("a count");
+        assert_eq!(wrong, 0, "turn {turn}: a child's list went to the grown up");
+    }
+}
+
+/// The routes of the account ask for no profile and are shut inside a Kids one. That is asked of
+/// the row itself, so a server that has not heard yet is no way around it.
+#[tokio::test]
+async fn right_after_entering_a_kids_profile_no_server_opens_the_account() {
+    let pair = Pair::new("shut").await;
+    let (one, two) = (&pair.one, &pair.two);
+    let (token, _) = one.sign_in().await;
+    let (main, kids) = pair.profiles(&token).await;
+    for turn in 0..12 {
+        one.enter(&token, &main).await;
+        two.until("/v1/devices", &token, 200).await;
+        one.enter(&token, &kids).await;
+        assert_eq!(two.status("/v1/devices", &token).await, 403, "turn {turn}");
     }
 }

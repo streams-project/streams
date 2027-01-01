@@ -11,7 +11,7 @@ use contract::account::{
     DeviceCardAnswer, DeviceCode, DeviceDecision, DeviceTokenAnswer, Done, ProfileEntered,
     ProfileList, SignUp, SignedIn,
 };
-use contract::command::CommandAnswer;
+use contract::command::{Changes, CommandAnswer};
 use contract::core_msg::{
     Action, BodyTarget, CoreConfig, CoreIn, CoreInTag, CoreOut, Effect, EffectBody, Event,
     EventBody, HttpMethod, NoAnswerReason,
@@ -56,6 +56,9 @@ struct Host {
     store: BTreeMap<String, Body>,
     /// Method and path of each request, by effect id, so a kept page can be read.
     asked: BTreeMap<String, (HttpMethod, String)>,
+    /// The next answer from an address that ends like this never arrives, though the server did
+    /// what it was asked.
+    lose: Option<&'static str>,
     view: Value,
     wake: Option<u64>,
 }
@@ -100,6 +103,7 @@ impl Host {
             media: Vec::new(),
             store: BTreeMap::new(),
             asked: BTreeMap::new(),
+            lose: None,
             view: json!({}),
             wake: None,
         }
@@ -243,9 +247,14 @@ impl Host {
                 if let Some(body) = body {
                     request = request.body(body.0);
                 }
-                let answer = match request.send().await {
-                    Ok(answer) => answer,
-                    Err(_) => {
+                let answer = request.send().await;
+                let lost = self.lose.is_some_and(|end| path.ends_with(end));
+                if lost {
+                    self.lose = None;
+                }
+                let answer = match answer {
+                    Ok(answer) if !lost => answer,
+                    _ => {
                         results.push(Event {
                             id: Some(id),
                             body: EventBody::HttpFailed {
@@ -368,6 +377,8 @@ impl Host {
                         let target = self.view["route"]["target"].as_str().unwrap_or("");
                         let path = match target {
                             "title" => "/v1/titles/movie/0",
+                            // The menu is kept beside the page, and both may come at once.
+                            _ if Screen::decode_proto(body.body.as_bytes()).is_err() => "/v1/nav",
                             _ => "/v1/screens/home",
                         };
                         let page = self.read(HttpMethod::Get, path, 200, body.body.as_bytes());
@@ -396,6 +407,7 @@ fn proto_value(name: &str, bytes: &[u8]) -> Value {
         };
     }
     read!(
+        Changes,
         CommandAnswer,
         DeviceCardAnswer,
         DeviceCode,
@@ -1018,4 +1030,79 @@ async fn play_on_a_series_starts_the_right_episode_in_one_request() {
     drop(finder);
     drop(database);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The server switches the profile and the answer is lost on the way. What was done before stays
+/// with the profile it was done in, and the device finds out which one it is in.
+#[tokio::test]
+async fn a_switch_whose_answer_is_lost_moves_nobodys_list() {
+    let server_binary = built("server");
+    let dir = std::env::temp_dir().join(format!("wired_lost_{}_proto", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let manifest = server_catalog::sample::write_sample(&dir);
+    let keys = server_catalog::sample::write_sample_key(&dir);
+    let database = migrated(&dir, &server_binary).await;
+    let port = free_port();
+    let base = format!("http://127.0.0.1:{port}");
+    let _server = start(
+        &server_binary,
+        &[
+            ("SERVER_LISTEN", format!("127.0.0.1:{port}")),
+            ("DATABASE_URL", database.url.clone()),
+            ("DATA_MANIFEST", manifest.to_string_lossy().into_owned()),
+            ("DATA_PUBLIC_KEYS", keys.to_string_lossy().into_owned()),
+            ("BRAND_NAME", String::from("Wired")),
+        ],
+    );
+    wait_for(&format!("{base}/v1/ready")).await;
+    let mut host = Host::layered(&base, "00112233445566778899aabbccddeeff", 4_000_000);
+    host.step(Vec::new()).await;
+    let (email, password) = ("lost@example.test", "a-password-for-this-run");
+    let join = join(email, password);
+    host.request("join", HttpMethod::Post, "/v1/auth/signup", &join)
+        .await;
+    host.step(vec![json!({"type": "action", "action": {
+        "action": "sign_in", "email": email, "password": password,
+    }})])
+    .await;
+    let id = |host: &Host, kids: bool| {
+        let all = host.view["profiles"]["profiles"]
+            .as_array()
+            .expect("profiles");
+        let found = all.iter().find(|row| row["kids"] == kids);
+        found.expect("a profile")["id"].clone()
+    };
+    let (main, kids) = (id(&host, false), id(&host, true));
+    let enter = |profile: &Value| json!({"type": "action", "action": {"action": "enter_profile", "profile": profile}});
+    host.step(vec![enter(&main)]).await;
+    assert_eq!(host.view["session"]["profile"], main);
+
+    // Pressed while the switch is on its way, so it belongs to the profile that is left.
+    host.lose = Some("/enter");
+    let press = json!({"type": "action", "action": {"action": "command", "command": {
+        "command": "list", "title": "movie:106", "in_list": true,
+    }}});
+    host.step(vec![enter(&kids), press]).await;
+    let pool = sqlx::PgPool::connect(&database.url).await.expect("a pool");
+    let lists = async || {
+        let sql = "select profile_id::text from title_state where in_list";
+        let rows: Vec<String> = sqlx::query_scalar(sql)
+            .fetch_all(&pool)
+            .await
+            .expect("lists");
+        rows
+    };
+    // Past the wait a change makes before it is sent.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    host.step(Vec::new()).await;
+    assert_eq!(
+        lists().await,
+        [""; 0],
+        "in the list of the profile entered after it"
+    );
+    assert_eq!(host.view["session"]["profile"], kids, "where it is now");
+
+    host.step(vec![enter(&main)]).await;
+    host.step(Vec::new()).await;
+    assert_eq!(lists().await, [main.as_str().expect("an id")]);
 }
