@@ -672,6 +672,7 @@ export class Host implements Shell {
         }
         if (view.session.state === 'signed_out' || this.seen.active !== wasActive) {
           this.seen.screen = null;
+          this.seen.nav = [];
           this.seen.detail = null;
           this.seen.unreadNotifications = 0;
         }

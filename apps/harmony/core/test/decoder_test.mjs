@@ -161,6 +161,15 @@ export function close(_h: number): void {}
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(host.seen.screen?.name, 'films', 'stale slower Screen decode must not overwrite current route');
 
+  // Another profile comes in: what the one before was shown goes, its menu too.
+  host.handle = 0;
+  host.seen.nav = [{ id: 'games', label: 'Games', screen: 'games' }];
+  host.apply({ effects: [], view: { session: { state: 'signed_in', profile: 'p1' } } });
+  assert.equal(host.seen.nav.length, 1, 'the same profile said again changes nothing');
+  host.apply({ effects: [], view: { session: { state: 'signed_in', profile: 'p2' } } });
+  assert.equal(host.seen.screen, null);
+  assert.equal(host.seen.nav.length, 0, 'the menu of the profile that was left is still up');
+
   // Verify Strings brand substitution & generation guard.
   host.applyDecodedStrings(
     wire.decode('contract.v1.Strings', encode('contract.v1.Strings', { lang: 'en', dir: 'ltr', texts: { k: 'Welcome to {brand}' } })),
