@@ -1527,3 +1527,35 @@ fn the_picker_a_viewer_opened_stays_when_the_profile_changes_elsewhere() {
     let out = step(&mut core, 6, vec![list_in(&asked, Some("p2"))]);
     assert_eq!((in_profile(&out), opens(&out)), (None, 0), "{:?}", out.view);
 }
+
+#[test]
+fn after_a_renewal_the_question_goes_before_a_batch_that_waited_longer() {
+    // A page is on its way when a renewal starts, so its conflict comes while a batch waits.
+    let begun = || {
+        let mut core = inside_p1();
+        let page = ev(json!({"type": "address", "address": "/browse"}));
+        let out = step(&mut core, 6, vec![page]);
+        let page = effect_id(&out, "/v1/screens/home");
+        let read = ev(json!({"id": "r1", "type": "action",
+            "action": {"action": "request", "method": "GET", "path": "/v1/changes"}}));
+        step(&mut core, 7, vec![read]);
+        let out = step(&mut core, 8, vec![http_done("r1", 401, None)]);
+        let refresh = effect_id(&out, "/v1/auth/refresh");
+        let out = step(&mut core, 9, vec![batch("b1"), another_profile(&page)]);
+        assert_eq!(http_paths(&out), [""; 0], "all of it waits for the token");
+        (core, refresh)
+    };
+    // With a new token, and with none, when they go on the token in hand.
+    for (status, body) in [(200, Some(tokens(3_600))), (503, None)] {
+        let (mut core, refresh) = begun();
+        let out = step(&mut core, 10, vec![http_done(&refresh, status, body)]);
+        assert_eq!(
+            (sent(&out, PROFILES), sent(&out, COMMANDS)),
+            (1, 0),
+            "{status}"
+        );
+        let asked = effect_id(&out, PROFILES);
+        let out = step(&mut core, 11, vec![list_in(&asked, Some("p1"))]);
+        assert_eq!(effect_id(&out, COMMANDS), "b1");
+    }
+}

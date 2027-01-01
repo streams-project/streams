@@ -349,10 +349,10 @@ impl Net {
         self.pending.remove(id)
     }
 
-    /// A switch of profile goes to the front, so a batch behind it still finds it on its way when
-    /// the held requests are sent in turn.
+    /// A switch of profile goes to the front, and so does the question which one is in use: a batch
+    /// behind them still finds them on their way when the held requests are sent in turn.
     pub(crate) fn hold(&mut self, held: Held) {
-        let first = held.request.purpose == Purpose::Enter;
+        let first = matches!(held.request.purpose, Purpose::Enter | Purpose::Active);
         let at = if first { 0 } else { self.held.len() };
         self.held.insert(at, held);
     }
