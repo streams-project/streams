@@ -271,13 +271,7 @@ impl Core {
             return;
         }
         if let Some(row) = list.profiles.iter().find(|row| row.id == *active) {
-            let home = if row.kids {
-                ScreenName::Kids
-            } else {
-                ScreenName::Home
-            };
-            let profile = row.clone();
-            self.entered(now, ProfileEntered { profile, home }, out);
+            self.entered(now, row.id.clone(), row.kids, out);
         }
     }
 
@@ -1292,7 +1286,8 @@ impl Core {
             }
             Purpose::Enter => {
                 if let Some(entered) = wire.read::<ProfileEntered>(&text) {
-                    self.entered(now, entered, out);
+                    let kids = entered.home == ScreenName::Kids;
+                    self.entered(now, entered.profile.id, kids, out);
                 }
             }
             Purpose::Card => {
@@ -1366,14 +1361,13 @@ impl Core {
         }
     }
 
-    fn entered(&mut self, now: Now, entered: ProfileEntered, out: &mut Out) {
+    fn entered(&mut self, now: Now, profile: String, kids: bool, out: &mut Out) {
         let from_gate = self.session.profile().is_none() || self.gate.asking();
-        let kids = entered.home == ScreenName::Kids;
         self.lost = false;
-        if self.session.profile() != Some(&entered.profile.id) {
+        if self.session.profile() != Some(&profile) {
             self.net.forget_profile();
         }
-        self.session.set_profile(entered.profile.id, kids);
+        self.session.set_profile(profile, kids);
         self.nav_loaded = false;
         self.gate.answered(now.wall_ms);
         out.view.gate = Some(GateView { ask: false });
