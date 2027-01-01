@@ -182,6 +182,38 @@ fn reasons_of(data: &DataSet, title: TitleKey, episode: Option<&EpisodeRef>) -> 
         .unwrap_or_default()
 }
 
+/// The stream slot of a play that has not started. It goes back however the play ends before that:
+/// with an error, or cut short by the deadline of its request or a viewer who hung up. A device that
+/// was already playing something else gives back the slot that play was using too, because the
+/// claim replaced it; that errs towards letting a viewer play, which is the direction a count
+/// should err in.
+#[derive(Default)]
+struct Slot(Option<(Arc<dyn StreamStore>, StreamKey, String)>);
+
+impl Slot {
+    async fn give_back(mut self) {
+        if let Some((streams, key, play_id)) = &self.0 {
+            streams.release(*key, play_id).await;
+        }
+        self.0 = None;
+    }
+
+    /// The play has started, or never had the slot.
+    fn let_go(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Some((streams, key, play_id)) = self.0.take()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        {
+            handle.spawn(async move { streams.release(key, &play_id).await });
+        }
+    }
+}
+
 impl Play {
     /// A gate over a finder, with no limit on simultaneous streams.
     #[must_use]
@@ -213,15 +245,6 @@ impl Play {
             account: scope.account(),
             session: scope.session(),
             profile: scope.profile(),
-        }
-    }
-
-    /// Give back the slot of a play that never started. A device that was already playing
-    /// something else gives back the slot that play was using too, because the claim replaced it;
-    /// that errs towards letting a viewer play, which is the direction a count should err in.
-    async fn release(&self, scope: &ProfileScope, play_id: &str) {
-        if let Some(streams) = &self.streams {
-            streams.release(Self::stream_key(scope), play_id).await;
         }
     }
 
@@ -284,11 +307,13 @@ impl Play {
         // stream limit belongs: a play this account may not have reaches no finder, and a play
         // that fails to find a source gives its slot straight back below.
         let play_id = Uuid::new_v4().to_string();
+        let mut slot = Slot::default();
         if let (Some((scope, _)), Some(streams)) = (member, &self.streams) {
-            let claim = streams
-                .claim(Self::stream_key(scope), &play_id, self.streams_max)
-                .await;
+            let key = Self::stream_key(scope);
+            slot = Slot(Some((streams.clone(), key, play_id.clone())));
+            let claim = streams.claim(key, &play_id, self.streams_max).await;
             if matches!(claim, Claim::Full { .. }) {
+                slot.let_go();
                 return Err(PlayError::TooMany);
             }
         }
@@ -308,17 +333,13 @@ impl Play {
         let found = match self.finder.find(&request).await {
             Ok(found) => found,
             Err(_) => {
-                if let Some((scope, _)) = member {
-                    self.release(scope, &play_id).await;
-                }
+                slot.give_back().await;
                 return Err(PlayError::NoFinder);
             }
         };
         if found.sources.is_empty() && found.outcome != FindOutcome::Pending && found.job.is_none()
         {
-            if let Some((scope, _)) = member {
-                self.release(scope, &play_id).await;
-            }
+            slot.give_back().await;
             return Err(PlayError::NoSource);
         }
         let viewing = Viewing {
@@ -341,9 +362,7 @@ impl Play {
         );
         attempts.truncate(ATTEMPTS_MAX);
         if attempts.is_empty() && found.outcome != FindOutcome::Pending && found.job.is_none() {
-            if let Some((scope, _)) = member {
-                self.release(scope, &play_id).await;
-            }
+            slot.give_back().await;
             return Err(PlayError::NoSource);
         }
         let start_at_ms = match (ask.start_at_ms, member) {
@@ -369,6 +388,7 @@ impl Play {
             Some((scope, _)) => owner_of(scope),
             None => VISITOR_OWNER.to_owned(),
         };
+        slot.let_go();
         self.sessions.insert(
             play_id.clone(),
             PlaySession {
@@ -952,6 +972,44 @@ mod tests {
         assert_eq!(start(&gate, &one).await, Err(PlayError::NoSource));
         assert_eq!(gate.live_streams(&one).await, 0);
         assert_eq!(start(&gate, &two).await, Err(PlayError::NoSource));
+    }
+
+    /// A finder that fails gives the slot back, and so does a request that runs out of time, or is
+    /// hung up on, while the finder is still looking.
+    #[tokio::test]
+    async fn a_play_that_failed_or_was_cut_short_gives_its_slot_back() {
+        use crate::finder::{Finder, FinderError, FinderJob, FinderReply};
+        use contract::finder::FindRequest;
+
+        struct NeverFinds;
+
+        #[async_trait::async_trait]
+        impl Finder for NeverFinds {
+            async fn find(&self, _: &FindRequest) -> Result<FinderReply, FinderError> {
+                std::future::pending().await
+            }
+            async fn rest(&self, _: &FinderJob) -> Result<FinderReply, FinderError> {
+                std::future::pending().await
+            }
+        }
+
+        let (door, account) = account().await;
+        let one = device(&door, account).await;
+        let down = finder();
+        down.down.store(true, Ordering::SeqCst);
+        let gate = Play::new(down).limiting(Arc::new(MemoryStreamStore::new()), 1);
+        assert_eq!(start(&gate, &one).await, Err(PlayError::NoFinder));
+        assert_eq!(gate.live_streams(&one).await, 0);
+
+        let gate = Play::new(Arc::new(NeverFinds));
+        let gate = gate.limiting(Arc::new(MemoryStreamStore::new()), 1);
+        let mut cut = Box::pin(start(&gate, &one));
+        let soon = std::time::Duration::from_millis(20);
+        assert!(tokio::time::timeout(soon, &mut cut).await.is_err());
+        assert_eq!(gate.live_streams(&one).await, 1, "held while it looks");
+        drop(cut);
+        tokio::time::sleep(soon).await;
+        assert_eq!(gate.live_streams(&one).await, 0);
     }
 
     #[tokio::test]
