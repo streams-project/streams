@@ -1713,6 +1713,14 @@ impl Surface {
             {
                 self.forget_secrets();
             }
+            // The page, the menu and the title of the profile before go with it. A title that
+            // stays open is read again for the one who looks now.
+            if self.session.as_ref().and_then(|s| s.scope.as_ref()) != session.scope.as_ref() {
+                self.screen = None;
+                self.nav.clear();
+                self.detail = None;
+                self.loaded_detail = None;
+            }
             self.session = Some(session.clone());
         }
         if let Some(route) = &view.route {
@@ -3855,6 +3863,80 @@ mod tests {
     use super::{Ask, Face, Field, Surface, Window};
     use crate::host::{Reply, Turn};
     use contract::core_msg::{GateView, Target, View};
+
+    /// The page, the menu and the title of one profile are gone as soon as another is in use, and
+    /// a title that stays open is read again for the one who looks now.
+    #[test]
+    fn nothing_of_the_profile_that_was_left_stays_on_screen() {
+        let inside = |profile: &str| contract::core_msg::SessionView {
+            state: contract::core_msg::SessionState::SignedIn,
+            user_id: Some("u1".to_owned()),
+            email: None,
+            expires_at_ms: None,
+            profile: Some(profile.to_owned()),
+            scope: Some(format!("u1/{profile}")),
+            ended: None,
+        };
+        let on_the_title: contract::core_msg::RouteTarget =
+            serde_json::from_str(r#"{"target":"title","title":"movie:7"}"#).expect("a route");
+        let page = |body| contract::core_msg::ScreenBody {
+            request: "e1".to_owned(),
+            body: contract::Body(body),
+            stale: false,
+        };
+        let mut surface = Surface::new();
+        let asks = surface.apply(&Turn {
+            views: vec![View {
+                session: Some(inside("p1")),
+                route: Some(on_the_title),
+                ..View::default()
+            }],
+            pages: vec![
+                page(on_the_wire::<contract::screen::Screen>(
+                    r#"{"name":"home","sections":[],"ttl_s":60,"refresh_on":[]}"#,
+                )),
+                page(on_the_wire::<contract::screen::Nav>(
+                    r#"{"items":[{"id":"games","label":"Games","screen":"games"}],"ttl_s":60}"#,
+                )),
+            ],
+            ..Turn::default()
+        });
+        let reads = |asks: &[Ask]| {
+            let of =
+                |ask: &&Ask| matches!(ask, Ask::Read { path, .. } if path == "/v1/titles/movie/7");
+            asks.iter().filter(of).count()
+        };
+        assert_eq!(reads(&asks), 1);
+        surface.apply(&Turn {
+            replies: vec![Reply {
+                request: "surface.detail:movie:7".to_owned(),
+                status: 200,
+                body: on_the_wire::<contract::screen::TitleDetail>(
+                    r#"{"title":"movie:7","name":"For a grown up","in_list":true}"#,
+                ),
+                elapsed_ms: 1,
+            }],
+            ..Turn::default()
+        });
+        let holds = |surface: &Surface| {
+            let (page, title) = (surface.screen.is_some(), surface.detail.is_some());
+            (page, surface.nav.len(), title)
+        };
+        assert_eq!(holds(&surface), (true, 1, true));
+
+        let switch = |profile: &str| Turn {
+            views: vec![View {
+                session: Some(inside(profile)),
+                ..View::default()
+            }],
+            ..Turn::default()
+        };
+        surface.apply(&switch("p1"));
+        assert_eq!(holds(&surface), (true, 1, true), "the same profile again");
+        let asks = surface.apply(&switch("p2"));
+        assert_eq!(holds(&surface), (false, 0, false));
+        assert_eq!(reads(&asks), 1, "{asks:?}");
+    }
 
     impl Surface {
         /// Type into a field, as a viewer does: put the caret in it first.

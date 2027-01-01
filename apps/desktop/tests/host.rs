@@ -729,3 +729,98 @@ fn player_listen_wires_driver_events_into_host_inbox() {
     let _ = turn;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Requests that wait for the test to answer them.
+#[derive(Clone, Default)]
+struct Waiting(Arc<Mutex<Vec<(String, Done)>>>);
+
+impl Network for Waiting {
+    fn send(&self, call: Call, done: Done) {
+        let path = call.url.replace(SERVER, "");
+        self.0.lock().expect("the list").push((path, done));
+    }
+
+    fn watch(&self, _changed: Box<dyn Fn(bool) + Send + Sync + 'static>) {}
+}
+
+impl Waiting {
+    fn answer(&self, path: &str, body: Vec<u8>) {
+        let mut waits = self.0.lock().expect("the list");
+        let at = waits.iter().position(|(asked, _)| asked == path);
+        let (_, done) = waits.remove(at.unwrap_or_else(|| panic!("{path} was not asked")));
+        drop(waits);
+        done(Answer::Reply {
+            status: 200,
+            etag: None,
+            body,
+        });
+    }
+}
+
+/// A title read in one profile and answered in the next says what the first one may see.
+#[test]
+fn a_read_made_in_the_profile_that_was_left_is_told_to_nobody() {
+    let seen = Seen::default();
+    let network = Waiting::default();
+    let mut host = host(Box::new(network.clone()), &seen, true);
+    host.step(Vec::new());
+    let act = |action| Event {
+        id: None,
+        body: EventBody::Action { action },
+    };
+    host.step(vec![act(Action::SignIn {
+        email: String::from("someone@example.test"),
+        password: String::from("a password"),
+    })]);
+    network.answer("/v1/auth/password", signed_in());
+    host.drain();
+    let ask = |id: &str, path: &str| Event {
+        id: Some(id.to_owned()),
+        body: EventBody::Action {
+            action: Action::Request {
+                method: HttpMethod::Get,
+                path: path.to_owned(),
+                body: None,
+            },
+        },
+    };
+    let (title, account) = ("/v1/titles/movie/7", "/v1/devices");
+    for (profile, late) in [("p1", false), ("p2", true)] {
+        let id = format!("title-{profile}");
+        // Asked in the profile before, and answered only after this one is in use.
+        host.step(vec![act(Action::EnterProfile {
+            profile: profile.to_owned(),
+            pin: None,
+        })]);
+        if late {
+            host.step(vec![ask("late", title), ask("mine", account)]);
+        }
+        let entered = format!(
+            r#"{{"profile":{{"id":"{profile}","name":"A","kids":false,"main":true,
+            "has_pin":false}},"home":"home"}}"#
+        );
+        let entered: contract::account::ProfileEntered =
+            serde_json::from_str(&entered).expect("an entry");
+        let entered = WIRE.write(&entered).expect("written").0;
+        network.answer(&format!("/v1/profiles/{profile}/enter"), entered);
+        if late {
+            network.answer(title, PAGE.to_vec());
+            network.answer(account, PAGE.to_vec());
+        }
+        // The switch and the late answers may come in one turn.
+        let turn = host.drain();
+        let said = |id: &str| {
+            let of = turn.replies.iter().find(|reply| reply.request == id);
+            of.map(|reply| (reply.status, reply.body.clone()))
+        };
+        if late {
+            assert_eq!(said("late"), Some((0, Vec::new())), "shown to {profile}");
+            assert_eq!(said("mine"), Some((200, PAGE.to_vec())), "of the account");
+        }
+        host.step(vec![ask(&id, title)]);
+        network.answer(title, PAGE.to_vec());
+        let turn = host.drain();
+        let mine = turn.replies.iter().find(|reply| reply.request == id);
+        assert_eq!(mine.map(|reply| reply.status), Some(200), "its own read");
+    }
+}
