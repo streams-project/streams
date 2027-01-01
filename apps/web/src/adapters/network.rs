@@ -10,8 +10,8 @@ use web_sys::{AbortController, RequestInit, Response};
 
 use crate::adapters::timers::Timeout;
 use crate::host::{
-    answer, current_title_request, hand_reply, keep_page, retry_title_request, step, title_path,
-    window,
+    answer, current_title_request, hand_reply, keep_page, may_hear, retry_title_request, step,
+    title_path, window,
 };
 
 pub async fn perform(
@@ -22,6 +22,7 @@ pub async fn perform(
     body: Option<Body>,
     deadline_ms: u32,
     to: BodyTarget,
+    asked_in: Option<String>,
 ) {
     let carried_token = headers.contains_key("Authorization");
     let title = to == BodyTarget::Screen && title_path(&path).is_some();
@@ -30,6 +31,7 @@ pub async fn perform(
         return;
     }
     let result = send(method, &path, &headers, body, deadline_ms).await;
+    let mine = may_hear(method, &headers, asked_in.as_deref());
     if title && !current_title_request(&id) {
         step(vec![answer(id, EventBody::Cancelled)]);
         return;
@@ -47,7 +49,7 @@ pub async fn perform(
             let good = (200..300).contains(&status);
             let to_screen = to == BodyTarget::Screen && good;
             if to_screen {
-                keep_page(&id, &path, &text);
+                keep_page(&id, &path, asked_in.as_deref(), &text);
             }
             if title && status == 401 && carried_token {
                 retry_title_request(&id);
@@ -55,7 +57,12 @@ pub async fn perform(
             // The core answers this 401 by refreshing and sending the same id again, so the reply
             // waits for that answer. Sending again from a screen would be a second request.
             if status != 401 || !carried_token {
-                hand_reply(&id, status, text.clone());
+                let (status, text) = if mine {
+                    (status, text.clone())
+                } else {
+                    (0, Vec::new())
+                };
+                hand_reply(&id, status, text);
             }
             EventBody::HttpDone {
                 status,
