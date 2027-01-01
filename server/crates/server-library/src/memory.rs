@@ -279,7 +279,7 @@ impl LibraryRead for Arc<MemoryLibrary> {
             let mut rows: Vec<&EpisodeProgress> = p
                 .progress
                 .values()
-                .filter(|r| !p.hidden.contains_key(&r.title))
+                .filter(|r| r.is_placed() && !p.hidden.contains_key(&r.title))
                 .collect();
             rows.sort_by_key(|r| std::cmp::Reverse((r.changed_ms, r.seq)));
             rows.into_iter().take(limit).cloned().collect()

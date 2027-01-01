@@ -115,9 +115,10 @@ pub trait LibraryRead: Send + Sync {
         profile: ProfileId,
         title: TitleKey,
     ) -> Row<(bool, Option<contract::Rating>)>;
-    /// The newest positions, hidden titles left out.
+    /// The newest positions. Hidden titles are left out, and so is a position in a series that
+    /// names no episode, as old versions kept them: see [`EpisodeProgress::is_placed`].
     async fn recent(&self, profile: ProfileId, limit: usize) -> Row<Vec<EpisodeProgress>>;
-    /// The newest position of one title, or none when it is hidden.
+    /// The newest position of one title, from those `recent` holds.
     async fn newest_of(&self, profile: ProfileId, title: TitleKey) -> Row<Option<EpisodeProgress>>;
     /// Every saved position, newest first, hidden titles included. `recent` is what rows are
     /// built from; this is what a person is owed when they ask for their viewing activity, which

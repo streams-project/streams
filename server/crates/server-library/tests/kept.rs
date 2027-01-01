@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use contract::command::SettingKey;
-use contract::{Rating, TitleKey, TitleKind};
+use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
 use server_accounts::new_profile_id;
-use server_domain::ProfileId;
+use server_domain::{ManualClock, ProfileId};
 use server_library::{
-    KeptLibrary, LibraryRead, LibraryStore, LibraryTx, MemoryLibrary, TitleState,
+    EpisodeProgress, KeptLibrary, Library, LibraryRead, LibraryStore, LibraryTx, MemoryLibrary,
+    TitleState,
 };
 
 fn film(id: u32) -> TitleKey {
@@ -144,4 +145,47 @@ async fn a_title_past_the_kept_rows_still_shows_as_saved() {
     assert_eq!(never, (false, None));
     kept.delete_profile(profile).await.unwrap();
     assert!(kept.list(profile, 40).await.unwrap().is_empty());
+}
+
+/// A place in a series as a report leaves it, or as an old version did when it named no episode.
+async fn reach(store: &impl LibraryStore, profile: ProfileId, episode: Option<u32>, at: u64) {
+    let mut tx = store.begin(profile).await.unwrap();
+    let row = EpisodeProgress {
+        title: TitleKey::new(TitleKind::Tv, 7).unwrap(),
+        episode: episode.map(|episode| EpisodeRef { season: 3, episode }),
+        position_s: 300,
+        duration_s: 1_000,
+        completed: false,
+        version: 1,
+        changed_ms: at,
+        seq: tx.next_seq().await.unwrap(),
+        active_session_id: None,
+        restart_epoch: 0,
+    };
+    tx.put_progress(&row).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Old versions kept places in a series that name no episode. One newer than the real place does
+/// not stand in front of it, in the store or in what is kept of it.
+#[tokio::test]
+async fn an_old_place_that_names_no_episode_is_passed_over() {
+    let (store, kept) = both();
+    let profile = new_profile_id();
+    reach(&store, profile, Some(4), 10).await;
+    reach(&store, profile, None, 20).await;
+    let title = TitleKey::new(TitleKind::Tv, 7).unwrap();
+    let real = Some(EpisodeRef {
+        season: 3,
+        episode: 4,
+    });
+    let stores: [Arc<dyn LibraryStore>; 2] = [Arc::new(store), Arc::new(kept)];
+    for books in stores {
+        let newest = books.newest_of(profile, title).await.unwrap();
+        assert_eq!(newest.unwrap().episode, real);
+        let library = Library::new(books, Arc::new(ManualClock::new(30)));
+        let row = library.continue_watching(profile, 10).await.unwrap();
+        assert_eq!(row.len(), 1);
+        assert_eq!(row[0].episode, real);
+    }
 }

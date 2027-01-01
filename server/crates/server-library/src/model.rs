@@ -1,7 +1,7 @@
 //! The rows of a profile's library and the limits on them.
 
 use contract::command::FeedbackEvent;
-use contract::{EpisodeRef, Rating, TitleKey};
+use contract::{EpisodeRef, Rating, TitleKey, TitleKind};
 
 /// Bounds carried over from the old sync rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +75,15 @@ pub struct EpisodeProgress {
     pub seq: u64,
     pub active_session_id: Option<String>,
     pub restart_epoch: u64,
+}
+
+impl EpisodeProgress {
+    /// False for what old versions kept of a series with no episode named: it says nothing of
+    /// where the viewer is, so nothing that looks for their newest place may find it.
+    #[must_use]
+    pub fn is_placed(&self) -> bool {
+        self.title.kind() != TitleKind::Tv || self.episode.is_some()
+    }
 }
 
 /// One per-session watch history row, preserved non-destructively across restarts.

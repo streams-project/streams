@@ -426,3 +426,45 @@ async fn a_kept_history_stays_true_over_many_reports() {
         }
     }
 }
+
+/// A place an old version kept with no episode, newer than the real one, is passed over by the
+/// database and by what is kept of it.
+#[tokio::test]
+async fn an_old_place_that_names_no_episode_is_passed_over() {
+    let db = database::fresh().await;
+    let w = watched(&db.pool).await;
+    let real = PositionAsk {
+        profile: w.profile,
+        op_id: "real".into(),
+        title: series(),
+        episode: Some(EpisodeRef {
+            season: 3,
+            episode: 4,
+        }),
+        position_s: 300,
+        duration_s: 1_000,
+        watch_session_id: None,
+        intent: None,
+        base_version: None,
+        at: 10_000,
+        age_known: true,
+    };
+    w.report(&w.real, &real, Outcome::Applied).await;
+    let mut old = w.real.recent(w.profile, 1).await.unwrap().remove(0);
+    old.episode = None;
+    old.changed_ms = 20_000;
+    let mut tx = w.real.begin(w.profile).await.unwrap();
+    old.seq = tx.next_seq().await.unwrap();
+    tx.put_progress(&old).await.unwrap();
+    tx.commit().await.unwrap();
+    w.kept.wrote(w.profile);
+
+    let stores: [&dyn LibraryStore; 2] = [&w.real, &w.kept];
+    for store in stores {
+        let newest = store.newest_of(w.profile, series()).await.unwrap();
+        assert_eq!(newest.expect("a place").episode, real.episode);
+        let recent = store.recent(w.profile, 9).await.unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].episode, real.episode);
+    }
+}
