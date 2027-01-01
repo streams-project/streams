@@ -87,6 +87,15 @@ def suite_wiring() -> None:
         "so do the episodes and the sheet of a kept one",
         "DownloadSheet({" in over and ".direction(this.seen.rtl ? Direction.Rtl : Direction.Ltr)" in over,
     )
+    ep_panel = watch_text[watch_text.index("episodesPanel(detail:") : watch_text.index("private isCurrentEpisode(")]
+    goes_under = root_text[root_text.index("goesUnderBars(): boolean") : root_text.index("canBrowseDownloads():")]
+    ok(
+        "the player draws full screen and its episodes panel mirrors Back, aligns seasons to start, and uses compact vertical padding",
+        "this.target() === 'watch'" in goes_under
+        and ".scale(this.seen.rtl ? { x: -1 } : { x: 1 })" in ep_panel
+        and ".align(Alignment.TopStart)" in ep_panel
+        and "top: LengthMetrics.vp(WATCH_EPISODE_CONTENT_GAP)" in ep_panel,
+    )
     ok(
         "Watch.ets hands the XComponent surface id to shell.player.picture",
         "XComponentType.SURFACE" in watch_text and "this.shell.player.picture(surfaceId)" in watch_text,
