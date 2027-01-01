@@ -316,7 +316,16 @@ impl Core {
             out.view.session = Some(self.session.view());
             return;
         };
-        self.entered(now, row.id.clone(), row.kids, out);
+        if here.is_none() {
+            return;
+        }
+        self.adopt(now, row.id.clone(), row.kids, out);
+        // A picker that waits for the viewer is opened by what they pick on this device.
+        let picking = self.gate.asking()
+            || (self.route.as_ref()).is_some_and(|route| route.target == Target::Profiles);
+        if !picking {
+            self.go(now, target(self.home()), true, out);
+        }
     }
 
     /// Act for this profile from here on. Nothing of the one before goes on under its name.

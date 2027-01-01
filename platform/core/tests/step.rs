@@ -1467,3 +1467,63 @@ fn a_question_answered_with_the_same_profile_says_so() {
     assert_eq!(in_profile(&out).as_deref(), Some("p1"));
     assert_eq!(http_paths(&out), [""; 0], "and nothing is loaded for it");
 }
+
+const AWAY: u64 = 41 * 60_000;
+
+/// What the picker after time away is told in this step.
+fn picker(out: &CoreOut) -> Option<bool> {
+    Some(out.view.as_ref()?.gate.as_ref()?.ask)
+}
+
+/// Inside `p1` with both profiles known, and a question on its way.
+fn asked_in_p1() -> (Core, String) {
+    let (mut core, first, asked) = two_lists_asked();
+    step(&mut core, 7, vec![list_in(&first, None)]);
+    (core, asked)
+}
+
+fn opens(out: &CoreOut) -> usize {
+    let is = |effect: &&contract::core_msg::Effect| matches!(effect.body, EffectBody::Open { .. });
+    out.effects.iter().filter(is).count()
+}
+
+#[test]
+fn a_picker_that_waits_is_opened_only_by_an_entry_here() {
+    // It asks before the answer, or as the answer comes after a long sleep.
+    for asks_first in [true, false] {
+        let (mut core, asked) = asked_in_p1();
+        if asks_first {
+            let out = step(&mut core, AWAY, vec![ev(json!({"type": "activity"}))]);
+            assert_eq!(picker(&out), Some(true));
+        }
+        let out = step(&mut core, AWAY + 1, vec![list_in(&asked, Some("p2"))]);
+        assert_eq!(picker(&out), (!asks_first).then_some(true));
+        assert_eq!(in_profile(&out).as_deref(), Some("p2"), "but it is known");
+        assert_eq!((opens(&out), http_paths(&out)), (0, Vec::new()));
+
+        let out = step(&mut core, AWAY + 2, vec![enter("p1")]);
+        let id = effect_id(&out, "/v1/profiles/p1/enter");
+        let out = step(&mut core, AWAY + 3, vec![entered(&id, "p1")]);
+        assert_eq!(picker(&out), Some(false));
+        assert_eq!(meant(&out, "/v1/screens/home"), [Some("p1")]);
+    }
+}
+
+#[test]
+fn the_picker_a_viewer_opened_stays_when_the_profile_changes_elsewhere() {
+    let (mut core, asked) = asked_in_p1();
+    let to_picker = ev(json!({"type": "address", "address": "/profiles"}));
+    let out = step(&mut core, 8, vec![to_picker]);
+    assert_eq!(opens(&out), 1);
+    let out = step(&mut core, 9, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!((opens(&out), http_paths(&out)), (0, Vec::new()));
+
+    // Nobody has come in here yet, so there is nobody to follow.
+    let (mut core, _) = member(3_600);
+    let out = step(&mut core, 4, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    let out = step(&mut core, 5, vec![http_done(&id, 503, None)]);
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 6, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!((in_profile(&out), opens(&out)), (None, 0), "{:?}", out.view);
+}
