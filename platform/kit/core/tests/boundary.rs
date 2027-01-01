@@ -128,7 +128,10 @@ use serde_json::{Value, json};
 /// 2027-01-01: from 548_800, for 115 bytes: after a restart the picker stays owed until the
 /// profiles are known, and their list is asked for until it comes. A key pressed early opened a
 /// locked profile without its PIN.
-const SIZE_CEILING: u64 = 548_915;
+///
+/// 2027-01-01: from 548_915, for 23 bytes: that list holds no batch back. While it failed, a
+/// change of the viewer waited behind it, and signing out lost it.
+const SIZE_CEILING: u64 = 548_938;
 
 /// What a television actually downloads, which nothing measured until 2026-11-14.
 ///
@@ -163,7 +166,8 @@ const SIZE_CEILING: u64 = 548_915;
 /// written above `SIZE_CEILING`.
 /// 2027-01-01: from 159_474, for 17 bytes, for the order and the restart written above it.
 /// 2027-01-01: from 159_491, for 47 bytes, for the picker that stays owed.
-const GZIP_CEILING: u64 = 159_538;
+/// 2027-01-01: from 159_538, for 12 bytes, for the list that holds no batch back.
+const GZIP_CEILING: u64 = 159_550;
 
 /// One run of one session: its name, its tape and the bytes the native run wrote.
 struct Run {
