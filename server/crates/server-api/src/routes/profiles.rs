@@ -80,9 +80,11 @@ pub async fn list(
     for row in &rows {
         profiles.push(shown(&state, row).await?);
     }
+    // From the row itself: an app asks this when it has lost track of the profile it is in.
+    let active = deadline::store(door(&state)?.active_now(&member)).await?;
     let list = ProfileList {
         profiles,
-        active: None,
+        active: active.map(|id| id.to_string()),
     };
     send(&headers, &list, Keep::Never)
 }

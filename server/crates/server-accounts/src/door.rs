@@ -618,14 +618,25 @@ impl Door {
         })
     }
 
+    /// The profile the session is in, from its row. What the caller was read from may be kept, and
+    /// older than a switch made on another server.
+    ///
+    /// # Errors
+    /// `Unauthorized` when the session is gone, or the store's refusal.
+    pub async fn active_now(&self, member: &Member) -> Result<Option<ProfileId>, DoorError> {
+        let row = self.store.session(member.session_id()).await?;
+        Ok(row.ok_or(DoorError::Unauthorized)?.active_profile)
+    }
+
     /// Refuse account, profile-management, device, step-up, and passkey actions while the session
     /// is inside a Kids profile (Decisions 33, 34, 69). Leaving Kids goes through profile entry,
     /// where any adult profile PIN is checked.
     ///
     /// # Errors
-    /// `Refused("kids_profile")` when the active profile is Kids, or the store's refusal.
+    /// `Refused("kids_profile")` when the active profile is Kids, `Unauthorized` when the session is
+    /// gone, or the store's refusal.
     pub async fn require_not_kids(&self, member: &Member) -> Result<(), DoorError> {
-        let Some(profile_id) = member.active_profile() else {
+        let Some(profile_id) = self.active_now(member).await? else {
             return Ok(());
         };
         if let Some(profile) = self.store.profile(member.account(), profile_id).await?

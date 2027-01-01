@@ -3,9 +3,10 @@
 use axum::extract::FromRequestParts;
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
+use contract::api::PROFILE_HEADER;
 use contract::client::DeviceClass;
 use server_accounts::{AccessDecision, Door, Member, ProfileScope};
-use server_domain::DoorError;
+use server_domain::{DoorError, ProfileId};
 use server_rules::{RuleError, Viewer};
 
 use crate::deadline;
@@ -194,9 +195,41 @@ impl FromRequestParts<Shared> for Watching {
             Some(member) => member,
             None => deadline::store(door.member(token)).await?,
         };
-        let scope = deadline::store(door.scope(&member)).await?;
-        Ok(Self { member, scope })
+        let scope = deadline::store(door.scope(&member)).await;
+        match meant(&parts.headers)? {
+            Some(meant) if !scope.as_ref().is_ok_and(|scope| scope.profile() == meant) => {
+                Self::in_profile(door, &member, meant).await
+            }
+            _ => Ok(Self {
+                member,
+                scope: scope?,
+            }),
+        }
     }
+}
+
+impl Watching {
+    /// The caller, if the session is in this profile. What this server keeps may be older than a
+    /// switch made on another one, so the row itself is asked before anything is refused.
+    async fn in_profile(door: &Door, kept: &Member, meant: ProfileId) -> ApiResult<Self> {
+        let row = door.member_by_session(kept.session_id(), kept.account());
+        let member = deadline::store(row).await?;
+        let scope = deadline::store(door.scope(&member)).await?;
+        if scope.profile() == meant {
+            Ok(Self { member, scope })
+        } else {
+            Err(ApiError::another_profile())
+        }
+    }
+}
+
+/// The profile this request is meant for, when the app says so.
+fn meant(headers: &HeaderMap) -> ApiResult<Option<ProfileId>> {
+    let Some(said) = headers.get(PROFILE_HEADER) else {
+        return Ok(None);
+    };
+    let id = said.to_str().ok().and_then(|id| ProfileId::parse(id).ok());
+    id.map(Some).ok_or_else(|| ApiError::bad("profile"))
 }
 
 /// Build a [`Viewer`] from a verified [`ProfileScope`].
