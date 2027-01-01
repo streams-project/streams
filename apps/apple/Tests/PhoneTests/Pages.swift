@@ -53,6 +53,37 @@ final class PageTests: XCTestCase {
         }
     }
 
+    /// A page keeps what it drew while the next answer is on its way, but never across a switch of
+    /// profile: a child would stand on a grown up's page, with its buttons.
+    func testAPageOfTheProfileThatWasLeftIsNotHeldUntilTheNextOneComes() {
+        func inside(_ profile: String) -> Contract.View {
+            Contract.View.with {
+                $0.session = SessionView.with {
+                    $0.state = .signedIn
+                    $0.profile = profile
+                    $0.scope = "u1/\(profile)"
+                }
+            }
+        }
+        for screen in [ScreenName.home, .new, .mine] {
+            let (shell, seen) = homeSeen()
+            seen.take(inside("p1"))
+            seen.route = RouteTarget(screen: screen, target: .screen)
+            seen.screen = Screen(name: screen, sections: [section("one", "Picked", .row, [tile("Glasshouse", "tv:13")])], ttlS: 60)
+            let window = UIWindow(frame: CGRect(origin: .zero, size: phone))
+            window.rootViewController = UIHostingController(rootView: Phone(shell: shell))
+            window.makeKeyAndVisible()
+            func spoken() -> Bool {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+                return words(heard(in: window)).contains { $0.contains("Glasshouse") }
+            }
+            XCTAssertTrue(spoken(), "\(screen)")
+            seen.take(inside("p2"))
+            XCTAssertFalse(spoken(), "\(screen) still shows the page of the one before")
+            window.isHidden = true
+        }
+    }
+
     func testGamesHasAPageOfItsOwnThatSaysWhatIsThere() {
         let (_, found) = app(.games, nil)
         XCTAssertTrue(words(found).contains("Games"))

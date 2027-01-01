@@ -19,6 +19,11 @@ struct Pages: View {
     }
 
     var body: some View {
+        // A page holds what it drew while the next answer comes. In another profile it starts anew.
+        page.id(seen.scope)
+    }
+
+    @ViewBuilder private var page: some View {
         let route = place ?? seen.route
         switch route?.screen {
         case .search: SearchView(shell: shell, seen: seen, state: search ?? ownedSearch)
