@@ -28,6 +28,9 @@ struct EpisodeCard: View {
     let runtime: String?
     let on: Bool
 
+    /// How far the episode was watched, in hundredths; none where it was never started.
+    private var watched: UInt32 { episode.hasPercent ? min(episode.percent, 100) : 0 }
+
     var body: some View {
         let shape = shapeOf(Round.card)
         ZStack(alignment: .topLeading) {
@@ -35,7 +38,14 @@ struct EpisodeCard: View {
                 Raised
                 Art(pictures, images: episode.images, box: CGSize(width: episodeCardWide, height: episodeCardHigh))
                 cardFoot
-                Text(label).brand(24, 500).foregroundStyle(.white).padding(.leading, 20.ref).padding(.bottom, 14.ref)
+                Text(label).brand(24, 500).foregroundStyle(.white).padding(.leading, 20.ref).padding(.bottom, watched > 0 ? 22.ref : 14.ref)
+                // Held in from the edges, as on the other televisions, so the focus ring does not cover it.
+                if watched > 0 {
+                    WatchedBar(percent: watched, high: 6)
+                        .clipShape(Capsule())
+                        .padding(.horizontal, 16.ref)
+                        .padding(.bottom, 10.ref)
+                }
             }
             .frame(width: episodeCardWide.ref, height: episodeCardHigh.ref)
             .clipShape(shape)

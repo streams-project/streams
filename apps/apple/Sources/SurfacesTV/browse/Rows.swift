@@ -156,6 +156,7 @@ func tileName(_ tile: Tile, _ words: [String: String], ranked: Bool) -> String {
 
 struct WatchedBar: View {
     let percent: UInt32
+    var high: CGFloat = 8
 
     var body: some View {
         GeometryReader { space in
@@ -163,7 +164,7 @@ struct WatchedBar: View {
                 .fill(Accent)
                 .frame(width: space.size.width * CGFloat(min(percent, 100)) / 100)
         }
-        .frame(height: 8.ref)
+        .frame(height: high.ref)
         .background(Color.white.opacity(0.3))
         .accessibilityHidden(true)
     }
