@@ -79,11 +79,11 @@ final class MacWideCards: XCTestCase {
         let box = CGSize(width: 263, height: 148)
         let normal = try XCTUnwrap(MacCardRequests(art, box: box, scale: 1))
         XCTAssertEqual(normal.picture.url, "https://images.example/w500/clean.jpg")
-        XCTAssertEqual(normal.lettering.url, "https://images.example/w92/mark.png")
+        XCTAssertEqual(normal.lettering.url, "https://images.example/w154/mark.png")
 
         let retina = try XCTUnwrap(MacCardRequests(art, box: box, scale: 2))
         XCTAssertEqual(retina.picture.url, "https://images.example/w780/clean.jpg")
-        XCTAssertEqual(retina.lettering.url, "https://images.example/w185/mark.png")
+        XCTAssertEqual(retina.lettering.url, "https://images.example/w300/mark.png")
 
         art.pictureWidths = [780, 1280]
         art.logoWidths = [154, 300]
@@ -197,7 +197,7 @@ final class MacWideCards: XCTestCase {
         let box = CGSize(width: 256, height: 144)
         XCTAssertEqual(MacCardRequests.logoRect(art, in: box).minX, 153.6, accuracy: 0.001)
         XCTAssertEqual(MacCardRequests.logoRect(art, in: box).minY, 7.92, accuracy: 0.001)
-        XCTAssertEqual(try XCTUnwrap(MacCardRequests(art, box: box, scale: 1)).lettering.url, "small")
-        XCTAssertEqual(try XCTUnwrap(MacCardRequests(art, box: box, scale: 2)).lettering.url, "medium")
+        XCTAssertEqual(try XCTUnwrap(MacCardRequests(art, box: box, scale: 1)).lettering.url, "medium")
+        XCTAssertEqual(try XCTUnwrap(MacCardRequests(art, box: box, scale: 2)).lettering.url, "large")
     }
 }
