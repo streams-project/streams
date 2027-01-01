@@ -64,6 +64,8 @@ private final class PageFocus {
     var extra: [Contract.Section] = []
     var cursor: Cursor?
     var reading = false
+    /// True once every picture this page opens with has been there.
+    @ObservationIgnored var looked = false
     /// True once this page's first cursor has been taken from the answer.
     var seeded = false
     /// Where each row was left, by the row's id: the place and the title on it. A row the viewer comes
@@ -170,7 +172,10 @@ public struct Browse: View {
     @State private var focus: PageFocus?
     @Environment(\.pages) private var memory
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var scale
+    @Environment(\.looked) private var looked
     @State private var store = DetailStore()
+    @State private var reads = Reads()
     @State private var shownRow = 0
     @State private var menu = false
     @State private var loadingTab: Int?
@@ -317,6 +322,10 @@ public struct Browse: View {
         }
 
         let way = focus.way
+        let look = Look(
+            rows: rows, open: showRow ? focus.row : nil, inRow: inRow, lead: lead, scale: scale,
+            columnOf: focus.columnOf, known: { store.kept[$0]?.images ?? [] }
+        )
         return ZStack(alignment: .topLeading) {
             TopBar(
                 pictures: shell.pictures,
@@ -370,11 +379,37 @@ public struct Browse: View {
             }
             readOn(focus, rows.count)
         }
+        .task(id: look) { await readAhead(look, focus) }
+        .onDisappear { reads.keep([]) }
         .onChange(of: focus.row) { _, now in
             // The new direction is drawn first, then the rows move.
             DispatchQueue.main.async { withAnimation(reduceMotion ? nil : glide(riseTime)) { shownRow = now } }
             readOn(focus, rows.count)
         }
+    }
+
+    /// The pictures of this page, and then the ones one more press would show, until the remote moves.
+    private func readAhead(_ look: Look, _ focus: PageFocus) async {
+        reads.keep(look.now + look.next)
+        if !focus.looked {
+            reads.start(look.now, shell.pictures)
+            // The words of the title on top, and its drawn name when only they have it.
+            if let lead = look.lead, let told = await keepDetail(shell, store, lead.title),
+               let mark = markWanted(lead.images + told.images, heroMark, scale) {
+                await reads.wait([mark], shell.pictures)
+            }
+            await reads.wait(look.now, shell.pictures)
+            if Task.isCancelled { return }
+            focus.looked = true
+            looked()
+        }
+        try? await Task.sleep(nanoseconds: restMs * 1_000_000)
+        if Task.isCancelled { return }
+        // What is on screen is never behind what may come next.
+        await reads.wait(look.now, shell.pictures)
+        if Task.isCancelled { return }
+        reads.start(look.next, shell.pictures)
+        if let below = look.below { await keepDetail(shell, store, below) }
     }
 
     /// The rest of the page. The server builds many more rows than one answer carries and hands back

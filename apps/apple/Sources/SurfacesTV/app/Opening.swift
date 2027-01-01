@@ -19,6 +19,8 @@ private let rest = 3.2
 private let shortRest = 0.6
 /// Longest the opening waits for the landing before it goes on anyway.
 private let waitAtMost = 8.0
+/// Longest it waits for the pictures of a page that could show without them.
+let lookAtMost = rest + shortRest + 1
 private let ringFade = 0.35
 private let secondLong = 2.0
 private let notesAt = 2.05
@@ -246,6 +248,8 @@ public final class OpeningState {
     var roll = false
     /// The landing's showreel can play.
     var landingReady = false
+    /// A page of rows has every picture it opens with.
+    var looked = false
     var soundsOver = false
 
     public init() {}
@@ -274,7 +278,8 @@ public struct OpeningLayer: View {
     public var body: some View {
         let target = seen.route?.target
         let landing = target == .start
-        let ready = !seen.words.isEmpty && target != nil && target != .wait && (!landing || state.landingReady)
+        let rows = target == .home || target == .kidsHome
+        let can = !seen.words.isEmpty && target != nil && target != .wait && (!landing || state.landingReady)
         ZStack {
             if !state.soundsOver {
                 Film(shell: shell, url: "\(seen.server)/tv/opening-chime.m4a", loop: false, on: state.notes) {}
@@ -285,7 +290,7 @@ public struct OpeningLayer: View {
                 .frame(width: 0, height: 0)
             }
             if !state.opened {
-                Opening(ready: ready, lead: landing ? filmLead : 0) { moment in
+                Opening(ready: can && (!rows || state.looked), can: can, lead: landing ? filmLead : 0) { moment in
                     switch moment {
                     case .notes: state.notes = true
                     case .warm: state.shown = true
@@ -328,6 +333,7 @@ public struct BrandLockup: View {
 private final class Clock {
     var start: Date?
     var ready = false
+    var can = false
     var lead = 0.0
     var readyAt = Double.nan
     var second = Double.nan
@@ -440,15 +446,19 @@ private func second(_ c: inout GraphicsContext, _ art: BrandArt, _ u: Double) {
     part(&c, art, art.arrow, x, grown, 1 - see)
 }
 
-/// The opening itself. `ready` turns true when the screen under it can show; the rest waits for it.
+/// The opening itself. `ready` turns true when the screen under it is whole; the rest waits for it.
+/// `can` is true when that screen can show but pictures of it are still on their way, which is worth
+/// waiting `lookAtMost` for and not longer.
 public struct Opening: View {
     let ready: Bool
+    let can: Bool
     let lead: Double
     let moment: (Moment) -> Void
     @State private var clock = Clock()
 
-    public init(ready: Bool, lead: Double, moment: @escaping (Moment) -> Void) {
+    public init(ready: Bool, can: Bool, lead: Double, moment: @escaping (Moment) -> Void) {
         self.ready = ready
+        self.can = can
         self.lead = lead
         self.moment = moment
     }
@@ -460,7 +470,7 @@ public struct Opening: View {
         func once(_ at: Bool, _ which: Moment) {
             if at && c.told.insert("\(which)").inserted { moment(which) }
         }
-        if c.readyAt.isNaN && (c.ready || t >= waitAtMost) { c.readyAt = t }
+        if c.readyAt.isNaN && (c.ready || t >= (c.can ? lookAtMost : waitAtMost)) { c.readyAt = t }
         once(t >= notesAt, .notes)
         once(t >= rest, .warm)
         if c.second.isNaN && t >= rest {
@@ -522,6 +532,7 @@ public struct Opening: View {
             return true
         }
         .onChange(of: ready, initial: true) { _, now in clock.ready = now }
+        .onChange(of: can, initial: true) { _, now in clock.can = now }
         .onChange(of: lead, initial: true) { _, now in clock.lead = now }
         .onAppear { _ = BrandArt.shared }
     }

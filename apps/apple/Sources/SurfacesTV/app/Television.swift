@@ -28,6 +28,7 @@ public struct Television: View {
                 .opacity(opening.shown || opening.opened ? 1 : 0)
                 .environment(\.covered, !opening.opened)
                 .environment(\.pages, memory)
+                .environment(\.looked) { opening.looked = true }
                 // A right to left language mirrors every screen; the player keeps its own way (Watch).
                 .environment(\.layoutDirection, seen.rtl ? .rightToLeft : .leftToRight)
             OpeningLayer(shell: shell, seen: seen, state: opening)

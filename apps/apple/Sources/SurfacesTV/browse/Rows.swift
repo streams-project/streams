@@ -3,9 +3,10 @@ import Ports
 import SwiftUI
 
 private let step: CGFloat = 328
-private let ahead = 5
-private let nextPosters = 6
-private let posterBox = CGSize(width: 311, height: 504)
+/// How many posters stand beside the open card, and how many the row under it shows.
+let postersBeside = 5
+let nextPosters = 6
+let posterBox = CGSize(width: 311, height: 504)
 private let slide = 0.24
 private let fade = 0.2
 
@@ -23,6 +24,7 @@ let openMarkScale = openWide / heroWide
 /// scaling it in one ratio. An earlier pair, 305 x 102, was 3:1 by hand and 2.99:1 in fact.
 let openMarkWide = heroMark.width * openMarkScale
 let openMarkHigh = heroMark.height * openMarkScale
+let openMark = CGSize(width: openMarkWide, height: openMarkHigh)
 private let gutter: CGFloat = 17
 
 /// A ranked row keeps the same tile and widens the gutter, so each rank numeral has its own room:
@@ -252,7 +254,7 @@ struct OpenRow: View {
             Text(section.title ?? "").brand(32, 700).foregroundStyle(.white).offset(x: pageEdge.ref, y: 146.ref)
                 .accessibilityAddTraits(.isHeader)
             if ranked {
-                ForEach(at..<min(at + ahead + 1, tiles.count), id: \.self) { index in
+                ForEach(at..<min(at + postersBeside + 1, tiles.count), id: \.self) { index in
                     let edge = index == at ? lead : placeOf(index)
                     if let rank = rankOf(tiles[index]) {
                         RankMark(rank: rank)
@@ -266,7 +268,7 @@ struct OpenRow: View {
                     .offset(x: (lead - pitch - 8).ref, y: 202.ref)
             }
             // The poster under the card is drawn too, so a title leaving the card slides out from it.
-            ForEach(at..<min(at + ahead + 1, tiles.count), id: \.self) { index in
+            ForEach(at..<min(at + postersBeside + 1, tiles.count), id: \.self) { index in
                 Poster(pictures: shell.pictures, tile: tiles[index], words: words, ranked: ranked)
                     .offset(x: placeOf(index).ref, y: 202.ref)
             }

@@ -8,6 +8,8 @@ private let settleMs: UInt64 = 240
 @MainActor
 public final class DetailStore {
     var kept: [TitleKey: TitleDetail] = [:]
+    /// Reads under way, so that a title read ahead and then arrived on is asked about once.
+    var asking: [TitleKey: Task<TitleDetail?, Never>] = [:]
     public init() {}
 }
 
@@ -22,9 +24,21 @@ func detailOf(_ shell: Shell, _ store: DetailStore, _ title: TitleKey) async -> 
     if let kept = store.kept[title] { return kept }
     try? await Task.sleep(nanoseconds: settleMs * 1_000_000)
     if Task.isCancelled { return nil }
-    guard let text = await shell.read(detailPath(title)),
-          let detail = try? TitleDetail(serializedBytes: text) else { return nil }
-    store.kept[title] = detail
+    return await keepDetail(shell, store, title)
+}
+
+/// The same, asked at once: for a title nothing has to settle on first.
+@MainActor
+@discardableResult
+func keepDetail(_ shell: Shell, _ store: DetailStore, _ title: TitleKey) async -> TitleDetail? {
+    if let kept = store.kept[title] { return kept }
+    let asking = store.asking[title] ?? Task { @MainActor in
+        await shell.read(detailPath(title)).flatMap { try? TitleDetail(serializedBytes: $0) }
+    }
+    store.asking[title] = asking
+    let detail = await asking.value
+    store.asking[title] = nil
+    if let detail { store.kept[title] = detail }
     return detail
 }
 
