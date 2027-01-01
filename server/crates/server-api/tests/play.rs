@@ -373,6 +373,22 @@ async fn a_series_that_starts_over_starts_at_its_very_beginning() {
     );
 }
 
+/// After the last episode of a season comes the first there is of the next one there is.
+#[tokio::test]
+async fn a_series_goes_on_over_a_season_that_is_missing() {
+    let gap = "INSERT INTO seasons VALUES ('tv',105,4,'Season 4','','','',1);
+        INSERT INTO episodes VALUES ('tv',105,4,2,'Later','','','',40,0);";
+    let server = common::harness_play_on(finding(2), &[], gap);
+    let token = enter(&server, false).await;
+    watched(&server, &token, "tv:105", 2, 2_990).await;
+    let answer = play("tv:105").token(&token).on(&server.state).await;
+    let (now, next) = (&answer.body["episode"], &answer.body["next_episode"]);
+    assert_eq!(*now, json!({ "season": 1, "episode": 3 }));
+    assert_eq!(*next, json!({ "season": 4, "episode": 2 }));
+    watched(&server, &token, "tv:105", 3, 2_990).await;
+    assert_eq!(plays(&server, &token, "tv:105").await, (4, 2, 0));
+}
+
 /// Series 105 has episodes 1 and 3 of all it once had, and 114 lists none.
 const SHORTENED_SERIES: &str = "
     DELETE FROM episodes WHERE title_id = 105 AND episode_number = 2;
@@ -439,7 +455,9 @@ async fn the_first_episode_is_the_first_there_is_and_a_series_with_none_says_so(
 #[tokio::test]
 async fn a_series_with_no_episode_is_held_to_the_rules_before_one_is_picked() {
     let finder = finding(2);
-    let for_kids = "UPDATE catalog SET genres = 'Kids' WHERE title_id = 9002 AND media_type = 'tv'";
+    // The refused one has no episode, so picking one before the rules would answer no_source.
+    let for_kids = "UPDATE catalog SET genres = 'Kids' WHERE title_id = 9002 AND media_type = 'tv';
+        DELETE FROM episodes WHERE title_id = 102;";
     let server = common::harness_play_on(finder.clone(), &[], for_kids);
     let kids = enter(&server, true).await;
     let refused = play("tv:102").token(&kids).on(&server.state).await;

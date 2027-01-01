@@ -1220,6 +1220,58 @@ fn the_episode_the_server_picked_is_the_episode_of_the_play() {
     assert_eq!((title.to_string().as_str(), episode), ("tv:7", &picked));
 }
 
+/// When a source of the picked episode breaks, the next one goes on in that episode at the same
+/// place, and at its end that episode is saved and the one the server named next is asked for.
+#[test]
+fn a_source_that_breaks_in_a_picked_episode_keeps_the_episode() {
+    let mut core = watching();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/watch/tv/7"}))],
+    );
+    let play = effect_id(&out, "/v1/play");
+    let answer = pb::<PlayAnswer>(json!({
+        "play_id": "p1",
+        "attempts": [attempt("one", FIRST, "g1"), attempt("two", SECOND, "g2")],
+        "start_at_ms": 61_000,
+        "episode": {"season": 2, "episode": 3},
+        "next_episode": {"season": 4, "episode": 2},
+        "autoplay_next": true,
+        "dropped": 0,
+        "more": false,
+    }));
+    let of = |season, episode| Some(contract::EpisodeRef { season, episode });
+    step(&mut core, 7, http_done(&play, 200, Some(answer)));
+    step(&mut core, 8, driver(1, &json!({"kind": "first_frame"})));
+    step(&mut core, 9, driver(1, &position(70_000, 1_920)));
+    let out = step(
+        &mut core,
+        10,
+        driver(1, &json!({"kind": "error", "class": "network"})),
+    );
+    assert!(
+        player_ops(&out).contains(&open(2, 70_000, SECOND)),
+        "{out:?}"
+    );
+    assert_eq!(play_view(&out).episode, of(2, 3));
+    assert_eq!(play_view(&out).next_episode, of(4, 2));
+
+    step(&mut core, 11, driver(2, &json!({"kind": "first_frame"})));
+    step(&mut core, 12, driver(2, &position(80_000, 1_920)));
+    let out = step(&mut core, 13, driver(2, &json!({"kind": "ended"})));
+    let saved: CommandBatch = request_body(&out, "/v1/commands");
+    let [op] = &saved.ops[..] else {
+        panic!("one position: {saved:?}");
+    };
+    let Command::Position { episode, .. } = &op.command else {
+        panic!("a position: {op:?}");
+    };
+    assert_eq!(*episode, of(2, 3));
+    let asked: contract::play::PlayRequest = request_body(&out, "/v1/play");
+    assert_eq!(asked.episode, of(4, 2));
+}
+
 /// A server from before this knew the field answers 400, and one that names no episode leaves the
 /// one that was asked for.
 #[test]
