@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use contract::Body;
-use contract::api::{self, Auth};
+use contract::api::{self, Auth, PROFILE_HEADER};
 use contract::core_msg::{BodyTarget, EffectBody, HttpClass, HttpMethod, NoAnswerReason};
 use contract::version::{API_VERSION_HEADER, WIRE_VERSION};
 
@@ -200,6 +200,8 @@ pub(crate) struct Request {
     pub body: Option<Body>,
     pub to: BodyTarget,
     pub purpose: Purpose,
+    /// The profile it was made in, on a route that acts for one. It says so whenever it is sent.
+    pub profile: Option<String>,
 }
 
 impl Request {
@@ -210,6 +212,7 @@ impl Request {
             body: None,
             to: BodyTarget::Core,
             purpose,
+            profile: None,
         }
     }
 
@@ -228,8 +231,13 @@ impl Request {
         route_of(self.method, &self.path).is_some_and(|route| !matches!(route.auth, Auth::Open))
     }
 
-    /// True for a batch of commands. It names no profile, so the server writes it to whichever
-    /// one the session is in when it arrives.
+    /// True when the server acts for the profile in use.
+    pub(crate) fn acts_for_profile(&self) -> bool {
+        route_of(self.method, &self.path).is_some_and(|route| route.auth == Auth::Profile)
+    }
+
+    /// True for a batch of commands. An older server does not look at the profile it is meant for
+    /// and writes it to whichever one the session is in when it arrives.
     pub(crate) fn is_batch(&self) -> bool {
         self.path == "/v1/commands"
     }
@@ -308,6 +316,9 @@ impl Net {
         if let Some(token) = token.filter(|token| !token.is_empty()) {
             headers.insert("Authorization".to_string(), format!("Bearer {token}"));
         }
+        if let Some(profile) = &request.profile {
+            headers.insert(PROFILE_HEADER.to_string(), profile.clone());
+        }
         EffectBody::Http {
             method: request.method,
             path: request.path.clone(),
@@ -362,8 +373,7 @@ impl Net {
     /// Forget what waits to be sent for the profile that was left.
     pub(crate) fn forget_profile(&mut self) {
         for held in self.take_held() {
-            let route = route_of(held.request.method, &held.request.path);
-            if route.is_none_or(|route| !matches!(route.auth, Auth::Profile)) {
+            if !held.request.acts_for_profile() {
                 self.hold(held);
             }
         }

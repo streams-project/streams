@@ -109,6 +109,8 @@ pub struct Core {
     route: Option<RouteTarget>,
     /// The switch of profile the viewer asked for while a batch of this one had no answer yet.
     enter_next: Option<Request>,
+    /// True while only the server knows which profile the session is in, and was asked.
+    lost: bool,
     nav_loaded: bool,
     visible: bool,
     run: String,
@@ -157,6 +159,7 @@ impl Core {
             asked: None,
             route: None,
             enter_next: None,
+            lost: false,
             nav_loaded: false,
             visible: true,
             run,
@@ -218,7 +221,10 @@ impl Core {
         self.send_as(now, id, request, out);
     }
 
-    fn send_as(&mut self, now: Now, id: String, request: Request, out: &mut Out) {
+    fn send_as(&mut self, now: Now, id: String, mut request: Request, out: &mut Out) {
+        if request.acts_for_profile() {
+            request.profile = self.session.profile().map(ToString::to_string);
+        }
         if request.takes_token() && self.session.must_wait(now) {
             self.net.hold(Held {
                 id,
@@ -235,7 +241,7 @@ impl Core {
     /// A batch and a switch of profile are never on their way together: whichever the server read
     /// second would decide whose list the batch changes.
     fn settle_switch(&mut self, now: Now, out: &mut Out) {
-        if self.net.switching() {
+        if self.lost || self.net.switching() {
             return;
         }
         self.release(|held| held.parked, out);
@@ -246,8 +252,37 @@ impl Core {
         }
     }
 
+    /// A switch got no clear answer, or the server has the session in another profile than this
+    /// core thinks. Nothing is guessed: the server says which one it is.
+    fn lose_track(&mut self, now: Now, out: &mut Out) {
+        if !core::mem::replace(&mut self.lost, true) {
+            let request = Request::new(HttpMethod::Get, "/v1/profiles", Purpose::Profiles);
+            self.send(now, request, out);
+        }
+    }
+
+    /// The server named the profile the session is in, or nothing, as an older one does.
+    fn found(&mut self, now: Now, list: &ProfileList, out: &mut Out) {
+        if !core::mem::take(&mut self.lost) || self.net.switching() {
+            return;
+        }
+        let Some(active) = &list.active else { return };
+        if self.session.profile() == Some(active) {
+            return;
+        }
+        if let Some(row) = list.profiles.iter().find(|row| row.id == *active) {
+            let home = if row.kids {
+                ScreenName::Kids
+            } else {
+                ScreenName::Home
+            };
+            let profile = row.clone();
+            self.entered(now, ProfileEntered { profile, home }, out);
+        }
+    }
+
     fn emit(&mut self, id: String, request: Request, retried: bool, out: &mut Out) {
-        if request.is_batch() && self.net.switching() {
+        if request.is_batch() && (self.lost || self.net.switching()) {
             self.net.hold(Held {
                 id,
                 request,
@@ -614,6 +649,7 @@ impl Core {
         self.session.end(reason);
         self.net.forget_session();
         self.enter_next = None;
+        self.lost = false;
         self.gate.clear();
         self.nav_loaded = false;
         let name = self.wire.session_secret();
@@ -1033,6 +1069,10 @@ impl Core {
             );
             if waited_on {
                 self.http_failed(now, pending, NoAnswerReason::Cancelled, out);
+            } else if pending.request.purpose == Purpose::Enter {
+                self.lose_track(now, out);
+            } else if pending.request.purpose == Purpose::Profiles {
+                self.lost = false;
             }
         }
     }
@@ -1162,15 +1202,24 @@ impl Core {
             self.unauthorized(now, id, request, serial, retried, out);
             return;
         }
-        if error
-            .as_ref()
-            .is_some_and(|error| error.code == ErrorCode::UpgradeRequired)
-        {
+        let code_is = |code| error.as_ref().is_some_and(|error| error.code == code);
+        if code_is(ErrorCode::UpgradeRequired) {
             self.upgrade = true;
             self.go(now, target(Target::Upgrade), false, out);
             return;
         }
         let retry_after = error.as_ref().and_then(|error| error.retry_after_s);
+        if code_is(ErrorCode::Conflict) && request.profile.is_some() {
+            // One about a profile that was left is only late.
+            if request.profile.as_deref() == self.session.profile() {
+                self.lose_track(now, out);
+            }
+            // A play that was pressed says why nothing happens. The rest is asked for again by the
+            // home of the right profile, or kept by whoever sent it.
+            if !matches!(request.purpose, Purpose::Play(_) | Purpose::More(_)) {
+                return;
+            }
+        }
         match net::problem_of_status(status, retry_after) {
             None => self.answer(now, request.purpose, body, out),
             Some(problem) => self.refused(now, request.purpose, status, problem, error, out),
@@ -1233,6 +1282,7 @@ impl Core {
             Purpose::Profiles => {
                 if let Some(list) = wire.read::<ProfileList>(&text) {
                     self.gate.set_profiles(list.profiles.len());
+                    self.found(now, &list, out);
                     out.view.profiles = Some(list);
                     // the question needs this count, and after a restart it may be due now
                     self.used(now, out);
@@ -1317,6 +1367,7 @@ impl Core {
     fn entered(&mut self, now: Now, entered: ProfileEntered, out: &mut Out) {
         let from_gate = self.session.profile().is_none() || self.gate.asking();
         let kids = entered.home == ScreenName::Kids;
+        self.lost = false;
         if self.session.profile() != Some(&entered.profile.id) {
             self.net.forget_profile();
         }
@@ -1415,7 +1466,15 @@ impl Core {
             Purpose::SignIn(serial) | Purpose::Account(serial) => {
                 self.account_failed(serial, problem, error, out);
             }
-            Purpose::Enter | Purpose::Profiles => self.problem(problem, error, out),
+            Purpose::Enter | Purpose::Profiles => {
+                if purpose == Purpose::Profiles {
+                    self.lost = false;
+                } else if status == 0 || status >= 500 {
+                    // The server may have switched all the same.
+                    self.lose_track(now, out);
+                }
+                self.problem(problem, error, out);
+            }
             Purpose::SignOut
             | Purpose::Card
             | Purpose::Marks(_)

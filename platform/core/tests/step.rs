@@ -1001,3 +1001,161 @@ fn of_two_picks_in_a_row_the_last_one_wins_and_neither_overtakes_a_batch() {
     let out = step(&mut core, 8, vec![entered(&first, "p2")]);
     assert_eq!(sent(&out, ENTER_P3), 1);
 }
+
+/// What a request says of the profile it is meant for.
+fn meant<'a>(out: &'a CoreOut, wanted: &str) -> Vec<Option<&'a str>> {
+    let of = |effect: &'a contract::core_msg::Effect| match &effect.body {
+        EffectBody::Http { path, headers, .. } if path == wanted => Some(
+            headers
+                .get(contract::api::PROFILE_HEADER)
+                .map(String::as_str),
+        ),
+        _ => None,
+    };
+    out.effects.iter().filter_map(of).collect()
+}
+
+const PROFILES: &str = "/v1/profiles";
+const NAV: &str = "/v1/nav";
+
+/// The server says this request was for another profile than the session is in.
+fn another_profile(id: &str) -> Event {
+    let error = pb::<contract::error::ErrorBody>(json!({
+        "code": "conflict", "label": "error.try_again", "build": "b"
+    }));
+    http_done(id, 409, Some(error))
+}
+
+/// The list of profiles, with the one the server has the session in.
+fn list_in(id: &str, active: Option<&str>) -> Event {
+    let mut list = json!({"profiles": [profile("p1"), profile("p2")]});
+    if let Some(active) = active {
+        list["active"] = json!(active);
+    }
+    http_done(id, 200, Some(pb::<ProfileList>(list)))
+}
+
+fn in_profile(out: &CoreOut) -> Option<String> {
+    let session = out.view.as_ref()?.session.as_ref()?;
+    session.profile.clone()
+}
+
+#[test]
+fn a_request_names_the_profile_it_was_made_for() {
+    let mut core = inside_p1();
+    let account = ev(json!({"id": "a", "type": "action",
+        "action": {"action": "request", "method": "GET", "path": PROFILES}}));
+    let out = step(&mut core, 6, vec![batch("b1"), account]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+    assert_eq!(meant(&out, PROFILES), [None], "about the account");
+
+    // Sent again with a new token, it still says the same.
+    let out = step(&mut core, 7, vec![http_done("b1", 401, None)]);
+    let refresh = effect_id(&out, "/v1/auth/refresh");
+    let renewed = http_done(&refresh, 200, Some(tokens(3_600)));
+    let out = step(&mut core, 8, vec![renewed]);
+    assert_eq!(meant(&out, COMMANDS), [Some("p1")]);
+}
+
+#[test]
+fn a_switch_with_no_clear_answer_is_asked_about_before_a_batch_goes() {
+    let lost = [
+        EventBody::HttpFailed {
+            reason: contract::core_msg::NoAnswerReason::Timeout,
+        },
+        EventBody::Cancelled,
+        EventBody::HttpDone {
+            status: 503,
+            headers: BTreeMap::new(),
+            body: None,
+        },
+    ];
+    for (body, active, sent_after) in lost
+        .into_iter()
+        .flat_map(|body| [(body.clone(), "p2", 0), (body, "p1", 1)])
+    {
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let id = Some(effect_id(&out, ENTER_P2));
+        step(&mut core, 7, vec![batch("b1")]);
+        let out = step(&mut core, 8, vec![Event { id, body }]);
+        assert_eq!((sent(&out, COMMANDS), sent(&out, PROFILES)), (0, 1));
+        let asked = effect_id(&out, PROFILES);
+        let out = step(&mut core, 9, vec![list_in(&asked, Some(active))]);
+        assert_eq!(sent(&out, COMMANDS), sent_after, "in {active}");
+        if active == "p2" {
+            assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+            assert_eq!(meant(&out, "/v1/screens/home"), [Some("p2")]);
+        }
+    }
+
+    // A server that does not say leaves things as they were, and so does one with no answer.
+    for answer in [Some(None), None] {
+        let mut core = inside_p1();
+        let out = step(&mut core, 6, vec![enter("p2")]);
+        let id = effect_id(&out, ENTER_P2);
+        step(&mut core, 7, vec![batch("b1")]);
+        let out = step(&mut core, 8, vec![http_done(&id, 503, None)]);
+        let asked = effect_id(&out, PROFILES);
+        let answer = match answer {
+            Some(active) => list_in(&asked, active),
+            None => http_done(&asked, 503, None),
+        };
+        let out = step(&mut core, 9, vec![answer]);
+        assert_eq!(effect_id(&out, COMMANDS), "b1");
+    }
+}
+
+#[test]
+fn a_session_found_in_another_profile_is_followed_there() {
+    // Entered from outside the core, as a PIN panel that asks the server itself does.
+    let mut core = inside_p1();
+    step(&mut core, 6, vec![batch("b1")]);
+    let out = step(&mut core, 7, vec![another_profile("b1")]);
+    assert_eq!(http_paths(&out), [PROFILES], "asked once, and nothing else");
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!(in_profile(&out).as_deref(), Some("p2"));
+
+    // An answer about the profile that was left is late, and nothing to follow.
+    let mut core = inside_p1();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/browse"}))],
+    );
+    let page = effect_id(&out, "/v1/screens/home");
+    let out = step(&mut core, 7, vec![enter("p2")]);
+    let id = effect_id(&out, ENTER_P2);
+    step(&mut core, 8, vec![entered(&id, "p2")]);
+    let out = step(&mut core, 9, vec![another_profile(&page)]);
+    assert_eq!(http_paths(&out), [""; 0]);
+    assert!(out.view.is_none(), "{:?}", out.view);
+}
+
+#[test]
+fn a_page_for_another_profile_shows_no_trouble_and_the_right_one_loads() {
+    let mut core = inside_p1();
+    let out = step(
+        &mut core,
+        6,
+        vec![ev(json!({"type": "address", "address": "/browse"}))],
+    );
+    let page = effect_id(&out, "/v1/screens/home");
+    let out = step(&mut core, 7, vec![another_profile(&page)]);
+    assert!(out.view.is_none(), "{:?}", out.view);
+    let notice = |effect: &contract::core_msg::Effect| {
+        matches!(
+            &effect.body,
+            EffectBody::View {
+                notice: Some(_),
+                ..
+            }
+        )
+    };
+    assert!(!out.effects.iter().any(notice), "{:?}", out.effects);
+    let asked = effect_id(&out, PROFILES);
+    let out = step(&mut core, 8, vec![list_in(&asked, Some("p2"))]);
+    assert_eq!(meant(&out, "/v1/screens/home"), [Some("p2")]);
+    assert_eq!(meant(&out, NAV), [Some("p2")]);
+}
