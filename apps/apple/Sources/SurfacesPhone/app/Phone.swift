@@ -31,32 +31,36 @@ public struct Phone: View {
         BrandFont.asked = asked(type)
         Speaking.digits = seen.words["language.digits"] ?? "latn"
         Speaking.code = seen.language.isEmpty ? "en" : seen.language
-        let route = seen.route
+        // Who is watching is asked again in place of whatever is up: the page, what lies under it, its
+        // sheets and the saved films make way, so nothing of them is seen, read or gone back to.
+        let asks = seen.asksWho
+        let route = seen.stands
+        let savedOpen = place.savedOpen && !asks
         let over = route.map { !$0.isGround } ?? false
         let below = over ? ground : route
         return GeometryReader { room in
             ZStack {
                 Back.ignoresSafeArea()
-                if let below, below.isGround, !seen.profiles.isEmpty || !over {
+                if let below, below.isGround, !asks, !seen.profiles.isEmpty || !over {
                     Pages(shell: shell, seen: seen, search: search, place: below)
                         .id("\(below.address) \(BrandFont.asked)")
                         .transition(.opacity)
                         // Out of sight and out of reach while something stands over it.
                         .allowsHitTesting(!over)
-                        .unread(over || place.savedOpen || place.sheet != nil)
+                        .unread(over || savedOpen || place.sheet != nil)
                         .overlay { if over { Color.black.opacity(0.4 * (1 - aside / max(1, room.size.width))).ignoresSafeArea().allowsHitTesting(false) } }
                 }
                 if over, let route {
-                    page(seen)
+                    page(seen, route)
                         .background(Back.ignoresSafeArea())
-                        .id(route.target == .title ? route.address : route.target == .screen ? route.screen.word : String(route.target.rawValue))
+                        .id(asks ? "who" : route.target == .title ? route.address : route.target == .screen ? route.screen.word : String(route.target.rawValue))
                         // A page is set again when the text size changes under it, a film goes on.
                         .id(route.target == .watch ? 1 : BrandFont.asked)
                         .offset(x: seen.rtl ? -aside : aside)
                         .transition(.asymmetric(insertion: comes(from: .trailing, still).combined(with: .opacity), removal: .opacity))
-                        .unread(place.savedOpen || place.sheet != nil)
+                        .unread(!asks && (savedOpen || place.sheet != nil))
                 }
-                if place.savedOpen {
+                if savedOpen {
                     let apart = route == nil || route?.target == .wait || route?.target == .start
                     SavedPage(shell: shell, seen: seen, offline: apart)
                         .background(Back.ignoresSafeArea())
@@ -64,20 +68,20 @@ public struct Phone: View {
                         .transition(.asymmetric(insertion: comes(from: .trailing, still).combined(with: .opacity), removal: .opacity))
                         .unread(place.sheet != nil)
                 }
-                if place.savedOpen ? !place.choosing : route?.keepsBar == true, !seen.nav.isEmpty || (seen.active != nil && !place.savedOpen) {
-                    BarAtFoot(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: place.savedOpen ? "mine" : place.tab.word, leave: place.closeSaved) { place.topAsked += 1 })
+                if savedOpen ? !place.choosing : route?.keepsBar == true, !seen.nav.isEmpty || (seen.active != nil && !savedOpen) {
+                    BarAtFoot(pictures: shell.pictures, items: makeBarItems(shell: shell, seen: seen, here: savedOpen ? "mine" : place.tab.word, leave: place.closeSaved) { place.topAsked += 1 })
                         .overlay(alignment: .bottomTrailing) { KidsPill(shell: shell, seen: seen, wide: room.size.width) }
                         .unread(place.sheet != nil)
                 }
                 // Before the server has answered: what is kept here can still be played without
                 // overlapping Door's Sign In button.
-                if !place.savedOpen, canOpenSaved, route == nil || route?.target == .wait {
+                if !savedOpen, canOpenSaved, route == nil || route?.target == .wait {
                     QuietButton(word: seen.anyWords["downloads.title"] ?? "", high: 48) { place.openSaved() }
                         .padding(.bottom, 24)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-                if let said = place.said { Said(word: said, above: route?.keepsBar == true) }
-                SheetLayer(says: seen.words["say.close"] ?? "")
+                if !asks, let said = place.said { Said(word: said, above: route?.keepsBar == true) }
+                if !asks { SheetLayer(says: seen.words["say.close"] ?? "") }
             }
             .animation(.easeOut(duration: 0.25), value: seen.route)
             .simultaneousGesture(backSwipe(route, room.size.width, seen.rtl))
@@ -99,6 +103,12 @@ public struct Phone: View {
             } ?? false
             let shown = route?.isGround == true ? sameScreen : route?.target == .title && seen.detail?.title == route?.title
             if shown, let word = seen.notice { place.say(seen.words[word] ?? word) }
+        }
+        .onChange(of: seen.asksWho) { _, asks in
+            guard asks else { return }
+            aside = 0
+            place.close()
+            place.closeSaved()
         }
         .onChange(of: seen.active) { _, _ in
             search = SearchState()
@@ -158,9 +168,8 @@ public struct Phone: View {
     }
 
     @ViewBuilder
-    private func page(_ seen: Seen) -> some View {
+    private func page(_ seen: Seen, _ route: RouteTarget?) -> some View {
         let words = seen.anyWords
-        let route = seen.route
         switch route?.target {
         case .start: Door(shell: shell, seen: seen)
         case .signIn: SignIn(shell: shell, seen: seen)
