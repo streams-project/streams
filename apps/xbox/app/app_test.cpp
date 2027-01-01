@@ -102,12 +102,19 @@ public:
                 enter.profile = *profile_on_activity;
                 profile_on_activity.reset();
                 handleAction("", enter, out);
+            } else if (ev.kind == CoreEventMsg::Kind::Activity && gate_on_activity) {
+                if (!out.view.has_value()) out.view.emplace();
+                out.view->gate_ask = *gate_on_activity;
+                gate_on_activity.reset();
             } else if (ev.kind == CoreEventMsg::Kind::Activity && signed_out_on_activity) {
                 signed_out_on_activity = false;
                 if (!out.view.has_value()) out.view.emplace();
                 CoreRoute r;
                 r.target = "sign_in";
                 out.view->route = r;
+                CoreSession gone;
+                gone.state = "signed_out";
+                out.view->session = gone;
             }
         }
         return out;
@@ -306,6 +313,7 @@ public:
     bool respond_to_start = false;
     std::vector<contract::Profile> starting_profiles;
     std::optional<std::string> profile_on_activity;
+    std::optional<bool> gate_on_activity;
     bool enter_my_list = false;
 
 private:
@@ -666,6 +674,58 @@ int main() {
         }
         ok(gate_app.gate().editor() && gate_app.gate().editor()->person().id == "p2",
            "the current profile's own PIN success opens its editor");
+    }
+
+    {
+        // Who is watching, asked again after time away: in place of whatever is up, and no way round.
+        using streams::gate::Step;
+        auto review = std::make_unique<FakeBridge>();
+        auto *core = review.get();
+        core->respond_to_start = true;
+        for (const char *id : {"p1", "p2"}) {
+            contract::Profile profile;
+            profile.id = id;
+            profile.name = id;
+            profile.has_pin = true;
+            core->starting_profiles.push_back(profile);
+        }
+        App idle_app(std::move(review));
+        std::int64_t tick = 100;
+        auto wall = [&] { return 1700000000000LL + tick; };
+        idle_app.start(cfg, wall(), tick);
+        pumpHttp(idle_app, {{"/v1/strings/en", sampleStringsJson()}}, tick);
+        core->profile_on_activity = "p1";
+        idle_app.onResume(wall(), tick);
+        pumpHttp(idle_app, {{"/v1/screens/home", sampleHomeJson()}}, tick);
+        const auto up = idle_app.activeScreen();
+        ok(up == ActiveScreen::Browse, "the page is up first");
+        auto gate = [&](bool ask) {
+            core->gate_on_activity = ask;
+            idle_app.onResume(wall(), tick);
+        };
+        auto press = [&](Word word) { idle_app.press(word, wall(), tick); };
+        gate(true);
+        ok(idle_app.activeScreen() == ActiveScreen::ProfileGate && idle_app.gate().step() == Step::Chooser,
+           "the picker stands in place of the page once it asks");
+        const auto asked = core->addresses.size();
+        idle_app.clearOutbox();
+        for (int n = 0; n < 3; ++n) press(Word::Back);
+        press(Word::Search);
+        ok(core->addresses.size() == asked && !idle_app.outbox().back_unhandled &&
+               idle_app.activeScreen() == ActiveScreen::ProfileGate,
+           "Back and Search do not get past it");
+        press(Word::Ok);
+        ok(idle_app.gate().step() == Step::Pin, "a locked profile asks for its PIN there");
+        idle_app.onResume(wall(), tick);
+        ok(idle_app.activeScreen() == ActiveScreen::ProfileGate && idle_app.gate().step() == Step::Pin,
+           "a view that says nothing of it changes nothing");
+        gate(false);
+        ok(idle_app.activeScreen() == up, "the page that was up is back");
+        gate(true);
+        ok(idle_app.gate().step() == Step::Chooser, "a PIN half typed is gone when it asks anew");
+        core->signed_out_on_activity = true;
+        idle_app.onResume(wall(), tick);
+        ok(idle_app.activeScreen() == ActiveScreen::DoorSignIn, "signing out answers it");
     }
 
     std::int64_t t = 1000;

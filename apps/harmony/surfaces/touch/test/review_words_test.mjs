@@ -146,7 +146,8 @@ try {
     themeClean,
     extractFunction(downloadsSrc, 'episodeMark'),
     'export class BackHarness {',
-    '  seen: { route: { target: string } | null } = { route: null };',
+    '  asks: boolean = false;',
+    '  seen: { route: { target: string } | null; asksWho: () => boolean } = { route: null, asksWho: () => this.asks };',
     '  trail: string[] = ["/home"];',
     '  backs: number = 0;',
     hostSrc.slice(holdBackStart, holdBackEnd),
@@ -161,6 +162,15 @@ try {
   writeFileSync(tsPath, harnessTs);
   execFileSync('tsc', ['--strict', '--target', 'ES2020', '--module', 'CommonJS', '--outDir', out, tsPath], { stdio: 'inherit' });
   const mod = await import(pathToFileURL(join(out, 'harness.js')).href);
+
+  // While who is watching is asked, Back closes what the picker opened and then is the system's.
+  const asked = new mod.BackHarness();
+  asked.asks = true;
+  let pinOpen = true;
+  asked.holdBack(() => { const was = pinOpen; pinOpen = false; return was; }, 'gate');
+  assert.equal(asked.systemBack(), true, 'Back closes the PIN first');
+  assert.equal(asked.systemBack(), false, 'and then leaves the app, never to the page behind');
+  assert.equal(asked.backs, 0);
 
   // HM1 runtime: owner-scoped LIFO holdBack stack prevents disappearing sibling from clearing top overlay handler.
   const bh = new mod.BackHarness();

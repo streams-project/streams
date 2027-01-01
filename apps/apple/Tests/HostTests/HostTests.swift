@@ -766,6 +766,29 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(seen.unreadNotifications, 0)
     }
 
+    @MainActor
+    func testWhoIsWatchingIsAskedUntilTheCoreSaysItIsAnswered() {
+        func gate(_ ask: Bool) -> View { .with { $0.gate = .with { $0.ask = ask } } }
+        let seen = Seen()
+        seen.route = RouteTarget.with { $0.target = .watch }
+        seen.take(inside("p1"))
+        seen.take(gate(true))
+        XCTAssertFalse(seen.asksWho, "there is nobody to choose yet")
+        seen.profiles = [Profile.with { $0.id = "p1" }]
+        XCTAssertTrue(seen.asksWho)
+        XCTAssertEqual(seen.stands?.target, .profiles)
+        XCTAssertEqual(seen.route?.target, .watch, "where the core says is kept")
+        seen.take(View())
+        seen.take(inside("p1"))
+        XCTAssertTrue(seen.asksWho, "a view that says nothing of it changes nothing")
+        seen.take(gate(false))
+        XCTAssertFalse(seen.asksWho)
+        XCTAssertEqual(seen.stands?.target, .watch)
+        seen.take(gate(true))
+        seen.take(View.with { $0.session = .with { $0.state = .signedOut } })
+        XCTAssertFalse(seen.asksWho)
+    }
+
     /// A title, the menu and a screen's own read, all asked for in one profile and answered in the next.
     @MainActor
     func testWhatOneProfileAskedForIsNotShownToTheNext() async throws {

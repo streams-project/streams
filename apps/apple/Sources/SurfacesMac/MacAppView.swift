@@ -90,7 +90,8 @@ public struct MacAppView: SwiftUI.View {
 
     @ViewBuilder
     private func routeView(_ seen: Seen) -> some SwiftUI.View {
-        switch seen.route?.target {
+        // Who is watching is asked again in place of whatever is up, which makes way for it.
+        switch seen.stands?.target {
         case .start:
             MacDoorView(shell: shell, seen: seen, email: $email) { join in
                 joining = join
@@ -101,7 +102,8 @@ public struct MacAppView: SwiftUI.View {
         case .activate:
             MacActivateView(shell: shell, seen: seen)
         case .profiles:
-            MacProfilesView(shell: shell, seen: seen, sent: sent) { shell.back() }
+            MacProfilesView(shell: shell, seen: seen, sent: seen.asksWho ? nil : sent) { shell.back() }
+                .id(seen.asksWho)
         case .title:
             MacTitleView(shell: shell, seen: seen)
         case .watch:

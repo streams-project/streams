@@ -9,6 +9,9 @@ public final class Room: Downloads, @unchecked Sendable {
     public var plays = true
     public private(set) var played: [String] = []
 
+    /// How many times the film over the app was taken away.
+    public private(set) var stopped = 0
+
     public init() {}
 
     public func listen(_ say: @escaping @Sendable (String, TransferState, Int64?) -> Void) {}
@@ -21,4 +24,5 @@ public final class Room: Downloads, @unchecked Sendable {
         played.append(key)
         return plays
     }
+    @MainActor public func stopPlaying() { stopped += 1 }
 }

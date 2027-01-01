@@ -147,6 +147,8 @@ public:
     const streams::door::Landing &landing() const { return landing_; }
     const streams::door::SignIn &signIn() const { return sign_in_; }
     const streams::gate::Gate &gate() const { return gate_; }
+    /// True while the profile picker stands in place of every page: after time away, until answered.
+    bool asksWho() const { return gate_asks_ && !profiles_.empty(); }
     const streams::settings::Settings &settings() const { return settings_; }
     const streams::help::GetHelp &help() const { return help_; }
     const streams::notifications::Spot &notifications() const { return notifications_; }
@@ -369,6 +371,8 @@ private:
     std::vector<std::string> trail_;
     std::string here_ = "/";
     bool inside_ = false;
+    /// The core's own word that who is watching is asked again (`View.gate`).
+    bool gate_asks_ = false;
 
     // Core step queue, pending requests, timers.
     std::deque<CoreEventMsg> queue_;

@@ -90,7 +90,10 @@ fun Root(shell: Shell, tv: Boolean) {
             LocalDensity provides Density(density.density, density.fontScale * scale),
         ) {
         Box(Modifier.fillMaxSize().background(Back)) {
-            if (!tv && downloadsOpen) {
+            // Who is watching is asked again over whatever is up: the page, its sheets and the saved
+            // films make way, so nothing of them is seen, read or gone back to.
+            LaunchedEffect(seen.asksWho) { if (seen.asksWho) downloadsOpen = false }
+            if (!tv && downloadsOpen && !seen.asksWho) {
                 // It lies over the page that opened it, so going anywhere closes it first.
                 val leaving = remember(shell) {
                     object : Shell by shell {
@@ -103,7 +106,7 @@ fun Root(shell: Shell, tv: Boolean) {
                 }
                 return@Box
             }
-            val target = seen.route?.target
+            val target = if (seen.asksWho) Target.TARGET_PROFILES else seen.route?.target
             LaunchedEffect(target) { if (target != Target.TARGET_START && target != Target.TARGET_SIGN_IN) joining = false }
             val canBrowseDownloads = !tv && !seen.active.isNullOrBlank() && !seen.sessionScope.isNullOrBlank() && shell.downloads != null
             val openDownloads: (() -> Unit)? = if (canBrowseDownloads) ({ downloadsOpen = true }) else null
@@ -119,7 +122,8 @@ fun Root(shell: Shell, tv: Boolean) {
                 target == Target.TARGET_START -> Door(shell, seen) { joining = it }
                 target == Target.TARGET_SIGN_IN -> if (tv) Code(shell, seen) else SignIn(shell, seen, joining)
                 target == Target.TARGET_ACTIVATE -> ActivateScreen(shell, seen)
-                target == Target.TARGET_PROFILES -> Gate(shell, seen)
+                // A PIN half typed in the picker of before goes with it.
+                target == Target.TARGET_PROFILES -> key(seen.asksWho) { Gate(shell, seen) }
                 target == Target.TARGET_TITLE -> Title(shell, seen, tv = false, openDownloads = openDownloads)
                 target == Target.TARGET_WATCH -> Watch(shell, seen, tv)
                 target == Target.TARGET_NOT_FOUND -> ProblemScreen(

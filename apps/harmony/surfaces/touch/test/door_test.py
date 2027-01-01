@@ -137,6 +137,13 @@ def suite_wiring() -> None:
         "this.target() === 'start'" in root_text and "DoorScreen({" in root_text,
     )
     ok(
+        "Root.ets draws the picker in a branch of its own while who is watching is asked, before any page",
+        re.search(r"if \(this\.seen\.asksWho\(\)\) \{\s*Gate\(\{", root_text) is not None
+        and root_text.index("(this.seen.asksWho())") < root_text.index("this.target() === 'profiles'")
+        and "return this.seen.stands();" in root_text
+        and re.search(r"if \(seen\.asksWho\(\)\) \{\s*this\.downloadsOpen = false;", root_text) is not None,
+    )
+    ok(
         "Root.ets routes target === 'sign_in' to SignInScreen and target === 'activate' to ActivateScreen",
         "this.target() === 'sign_in'" in root_text
         and "SignInScreen({" in root_text

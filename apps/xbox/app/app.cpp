@@ -255,6 +255,7 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
     const auto prev_scope = session_scope_;
     const auto prev_user = session_user_;
     const auto prev_play = play_view_;
+    const bool asked = asksWho();
 
     // Hello: brand, limits, features, initial strings fetch (`Host.kt:384-386`).
     if (view.hello.has_value()) {
@@ -289,6 +290,7 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
             session_scope_.reset();
             session_user_.clear();
             inside_ = false;
+            gate_asks_ = false;
             profile_menu_open_ = false;
             trail_.clear();
         } else {
@@ -320,10 +322,20 @@ void App::applyView(const CoreView &view, std::int64_t now_ms, std::int64_t mono
         retrying_.clear();
     }
 
-    if (view.profiles.has_value()) {
-        profiles_ = *view.profiles;
-        syncGateState(now_ms, mono_ms);
+    if (view.gate_ask.has_value()) gate_asks_ = *view.gate_ask;
+    if (view.profiles.has_value()) profiles_ = *view.profiles;
+    if (asksWho() != asked) {
+        // Another picker: a PIN half typed goes with the one before, and while it asks Back has
+        // nowhere to go. What lay over the page goes too.
+        gate_ = streams::gate::Gate({}, profiles_max_, pin_digits_, false, profile_name_max_,
+                                    language_);
+        profile_menu_open_ = false;
+        watch_episodes_open_ = false;
+        watch_episodes_resume_ = false;
+        ++watch_episodes_generation_;
+        outbox_.needs_redraw = true;
     }
+    if (view.profiles.has_value() || asksWho() != asked) syncGateState(now_ms, mono_ms);
 
     if (view.device_sign_in.has_value()) {
         device_sign_in_ = *view.device_sign_in;
@@ -1189,6 +1201,7 @@ void App::refreshNotifications(std::int64_t now_ms, std::int64_t mono_ms) {
 // ------------------------------------------------------------------------------- Active Screen
 
 ActiveScreen App::activeScreen() const {
+    if (asksWho()) return ActiveScreen::ProfileGate;
     if (!route_.has_value() || route_->target.empty() || route_->target == "wait") {
         return lost_ ? ActiveScreen::Lost : ActiveScreen::Waiting;
     }
@@ -1736,8 +1749,8 @@ void App::syncGateState(std::int64_t now_ms, std::int64_t mono_ms) {
         people.push_back(streams::reading::personOf(p, server_));
     }
     if (gate_.people().empty() && !people.empty()) {
-        gate_ = streams::gate::Gate(people, profiles_max_, pin_digits_, inside_, profile_name_max_,
-                                    language_);
+        gate_ = streams::gate::Gate(people, profiles_max_, pin_digits_, inside_ && !asksWho(),
+                                    profile_name_max_, language_);
         if (!cached_languages_.empty()) {
             gate_.setLanguages(cached_languages_);
         }
@@ -1745,7 +1758,7 @@ void App::syncGateState(std::int64_t now_ms, std::int64_t mono_ms) {
         gate_.arrived(people);
     }
 
-    if (route_.has_value() && route_->target == "profiles") {
+    if (asksWho() || (route_.has_value() && route_->target == "profiles")) {
         if (const auto *focused = gate_.on()) {
             fetchGateFeature(focused->id, now_ms, mono_ms);
         }
